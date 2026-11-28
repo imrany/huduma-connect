@@ -41,6 +41,7 @@ export const users = sqliteTable('users', {
     onDelete: 'set null',
   }),
   avatarColor: text('avatar_color').notNull().default('#059669'),
+  avatarUrl: text('avatar_url'),
   emailNotifications: integer('email_notifications', {mode: 'boolean'})
     .notNull()
     .default(true),
@@ -192,3 +193,14 @@ export const userDepartments = sqliteTable(
     uniqueIndex('user_departments_unique_idx').on(table.userId, table.departmentId),
   ],
 );
+
+export const userSessions = sqliteTable('user_sessions', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  tokenHash: text('token_hash').notNull().unique(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  expiresAt: integer('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull(),
+});

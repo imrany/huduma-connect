@@ -32,7 +32,7 @@ export const PosterStudioPage: React.FC = () => {
     type?: string;
     dept?: string;
   };
-  const {user} = useHuduma();
+  const {user, isAuthLoading} = useHuduma();
   const toast = useToast();
 
   const {data: channelsData, isLoading} = useQuery({
@@ -61,6 +61,7 @@ export const PosterStudioPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
@@ -72,7 +73,7 @@ export const PosterStudioPage: React.FC = () => {
     if (user.role === 'citizen') {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
-  }, [user, navigate]);
+  }, [user, isAuthLoading, navigate]);
 
   // Determine initial mode & department from role and URL search params
   useEffect(() => {
@@ -144,7 +145,7 @@ export const PosterStudioPage: React.FC = () => {
     }
   }, [posterMode, activeDept, branding?.centerName, branding?.centerLocation]);
 
-  if (!user || user.role === 'citizen' || user.role === 'manager') return null;
+  if (isAuthLoading || !user || user.role === 'citizen' || user.role === 'manager') return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const centreName = branding?.centerName || 'Huduma Centre';

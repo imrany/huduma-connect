@@ -1,6 +1,12 @@
 import type {Server as HttpServer} from 'http';
 import {WebSocket, WebSocketServer} from 'ws';
-import {loadUserById, verifyAccessToken, type AuthUser} from './auth.ts';
+import {
+  loadUserById,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  verifyAccessToken,
+  type AuthUser,
+} from './auth.ts';
 
 export interface ReplyPreview {
   id: number;
@@ -20,6 +26,7 @@ export interface HydratedMessage {
   senderName: string;
   senderRole: string;
   senderAvatarColor: string;
+  senderAvatarUrl?: string | null;
   recipientId: number | null;
   citizenId: number | null;
   citizenName?: string | null;
@@ -255,7 +262,9 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 
   wss.on('connection', (ws, req) => {
     const reqUrl = new URL(req.url || '/ws', 'http://localhost');
-    const token = reqUrl.searchParams.get('token') || '';
+    const queryToken = reqUrl.searchParams.get('token') || '';
+    const cookies = parseCookies(req.headers.cookie);
+    const token = queryToken || cookies[SESSION_COOKIE_NAME] || '';
     const payload = verifyAccessToken(token);
 
     if (!payload) {

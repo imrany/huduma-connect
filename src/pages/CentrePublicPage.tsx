@@ -38,6 +38,7 @@ export const CentrePublicPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const centerName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+  const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
   const liveDepts = (bootstrap?.departments || []).filter((d) => !d.isGeneral);
 
   const filteredDepts = useMemo(() => {
@@ -262,26 +263,40 @@ export const CentrePublicPage: React.FC = () => {
               </p>
             </div>
 
-            {liveDepts.length > 0 && (
-              <div className="relative w-full sm:w-72">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                <Input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search counters or desks..."
-                  className="pl-9 text-xs"
-                />
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {!isFirstRunSetup && !user && !deptSignupDisabled && (
+                <Link
+                  to="/login"
+                  search={{mode: 'department'}}
+                  className="text-sm font-semibold text-red-600 hover:underline whitespace-nowrap"
+                >
+                  Register a Department Desk &rarr;
+                </Link>
+              )}
+              {liveDepts.length > 0 && (
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                  <Input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search counters or desks..."
+                    className="pl-9 text-xs"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {isLoading ? (
             <div className="mt-6 text-sm text-neutral-500">Loading service desks...</div>
           ) : liveDepts.length === 0 ? (
             <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">
-              No specialized agency counters have been listed at {centerName} yet. Visit{' '}
-              <span className="font-semibold text-black">#general</span> for general assistance.
+              {isFirstRunSetup
+                ? 'Complete the first-time administrator setup to initialize the centre and begin registering government department desks.'
+                : deptSignupDisabled
+                  ? `No specialized agency counters are listed at ${centerName} yet. Visit #general for general assistance.`
+                  : `No specialized agency counters have been registered at ${centerName} yet. Agency officers can register their counter or citizens can visit #general for assistance.`}
             </Card>
           ) : filteredDepts.length === 0 ? (
             <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">

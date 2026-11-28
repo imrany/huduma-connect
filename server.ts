@@ -8,7 +8,9 @@ import multer from 'multer';
 import path from 'path';
 import {createServer as createViteServer} from 'vite';
 import {
+  clearSessionCookie,
   createAccessToken,
+  extractRequestToken,
   generateRecoveryCodesForUser,
   hashPassword,
   hashResetToken,
@@ -16,6 +18,8 @@ import {
   requireAdmin,
   requireAuth,
   requireMonitorAccess,
+  revokeAccessToken,
+  setSessionCookie,
   signUploadFilename,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
@@ -66,8 +70,10 @@ dotenv.config();
 const PORT = 3000;
 const uploadsDir = path.resolve(process.cwd(), 'uploads');
 const logosDir = path.resolve(uploadsDir, 'logos');
+const avatarsDir = path.resolve(uploadsDir, 'avatars');
 fs.mkdirSync(uploadsDir, {recursive: true});
 fs.mkdirSync(logosDir, {recursive: true});
+fs.mkdirSync(avatarsDir, {recursive: true});
 
 initDatabase();
 initWebPush();
@@ -117,6 +123,7 @@ const ALLOWED_EXTENSIONS = new Set([
 ]);
 
 const ALLOWED_LOGO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg']);
+const ALLOWED_AVATAR_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -178,6 +185,57 @@ const logoUpload = multer({
   },
 });
 
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, avatarsDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = ALLOWED_AVATAR_EXTENSIONS.has(ext) ? ext : '.png';
+      cb(null, `${crypto.randomUUID()}${safeExt}`);
+    },
+  }),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = file.mimetype.toLowerCase();
+    if (mime.startsWith('image/') && ALLOWED_AVATAR_EXTENSIONS.has(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Profile photo must be a PNG, JPG, WEBP, or GIF image under 5MB.'));
+    }
+  },
+});
+
+function deleteOldAvatarFile(avatarUrl?: string | null): boolean {
+  if (!avatarUrl || !avatarUrl.startsWith('/api/avatars/')) {
+    return false;
+  }
+  const rawName = avatarUrl.slice('/api/avatars/'.length).split('?')[0] || '';
+  let decoded = rawName;
+  try {
+    decoded = decodeURIComponent(rawName);
+  } catch {
+    // keep rawName
+  }
+  const safeName = path.basename(decoded);
+  if (!safeName) return false;
+  const resolvedPath = path.resolve(avatarsDir, safeName);
+  if (!resolvedPath.startsWith(avatarsDir + path.sep)) {
+    return false;
+  }
+  if (fs.existsSync(resolvedPath)) {
+    try {
+      fs.unlinkSync(resolvedPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function inferAttachmentKind(mimetype: string, originalname: string): AttachmentKind {
   const mime = mimetype.toLowerCase();
   const ext = path.extname(originalname).toLowerCase();
@@ -212,6 +270,7 @@ function serializeUser(row: typeof users.$inferSelect) {
     role: row.role,
     departmentId: row.departmentId,
     avatarColor: row.avatarColor,
+    avatarUrl: row.avatarUrl || null,
     emailNotifications: row.emailNotifications,
     pushNotifications: row.pushNotifications,
     isBlocked: Boolean(row.isBlocked),
@@ -282,6 +341,7 @@ function hydrateMessages(
       name: users.name,
       role: users.role,
       avatarColor: users.avatarColor,
+      avatarUrl: users.avatarUrl,
     })
     .from(users)
     .where(inArray(users.id, Array.from(userIds)))
@@ -341,6 +401,7 @@ function hydrateMessages(
       senderName: sender?.name || 'Unknown User',
       senderRole: sender?.role || 'citizen',
       senderAvatarColor: sender?.avatarColor || '#059669',
+      senderAvatarUrl: sender?.avatarUrl || null,
       recipientId: r.recipientId ?? null,
       citizenId: r.citizenId,
       citizenName: citizen?.name || null,
@@ -432,6 +493,26 @@ async function startServer() {
       res.status(404).json({error: 'Logo not found'});
       return;
     }
+    res.sendFile(resolvedPath);
+  });
+
+  // Public strictly-confined user profile avatar serving
+  app.get('/api/avatars/:filename', (req: Request, res: Response) => {
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename) {
+      res.status(404).json({error: 'Avatar not found'});
+      return;
+    }
+    const resolvedPath = path.resolve(avatarsDir, filename);
+    if (!resolvedPath.startsWith(avatarsDir + path.sep)) {
+      res.status(403).json({error: 'Access denied'});
+      return;
+    }
+    if (!fs.existsSync(resolvedPath)) {
+      res.status(404).json({error: 'Avatar not found'});
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(resolvedPath);
   });
 
@@ -617,6 +698,7 @@ async function startServer() {
 
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
         const token = createAccessToken(inserted.id);
+        setSessionCookie(res, token);
         res.status(201).json({
           token,
           user: serializeUser(inserted),
@@ -716,6 +798,7 @@ async function startServer() {
         .get();
 
       const token = createAccessToken(inserted.id);
+      setSessionCookie(res, token);
       const branding = getBrandingPayload();
 
       void sendEmailNotification({
@@ -945,6 +1028,7 @@ async function startServer() {
 
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(createdOfficer.id, 6);
         const token = createAccessToken(createdOfficer.id);
+        setSessionCookie(res, token);
 
         void sendEmailNotification({
           to: createdOfficer.email,
@@ -1005,6 +1089,7 @@ async function startServer() {
       }
 
       const token = createAccessToken(userRow.id);
+      setSessionCookie(res, token);
       res.json({
         token,
         user: serializeUser(userRow),
@@ -1073,6 +1158,7 @@ async function startServer() {
       }
 
       const token = createAccessToken(userRow.id);
+      setSessionCookie(res, token);
       res.json({
         token,
         user: serializeUser(userRow),
@@ -1297,8 +1383,115 @@ async function startServer() {
     }
   });
 
+  app.get('/api/auth/session', (req: Request, res: Response) => {
+    const {token, source} = extractRequestToken(req);
+    if (!token) {
+      res.json({authenticated: false, user: null});
+      return;
+    }
+
+    const payload = verifyAccessToken(token);
+    if (!payload) {
+      if (source === 'cookie') {
+        clearSessionCookie(res);
+      }
+      res.json({authenticated: false, user: null});
+      return;
+    }
+
+    const row = db.select().from(users).where(eq(users.id, payload.uid)).get();
+    if (!row || row.isBlocked) {
+      revokeAccessToken(token);
+      if (source === 'cookie') {
+        clearSessionCookie(res);
+      }
+      res.json({authenticated: false, user: null});
+      return;
+    }
+
+    res.json({
+      authenticated: true,
+      token,
+      user: serializeUser(row),
+    });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const {token, source} = extractRequestToken(req);
+    if (source === 'cookie' && !req.headers['x-requested-with']) {
+      const originHeader = req.headers.origin;
+      const forwardedHost = req.headers['x-forwarded-host'];
+      const targetHost =
+        (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
+      let sameOrigin = false;
+      if (typeof originHeader === 'string' && originHeader && targetHost) {
+        try {
+          sameOrigin = new URL(originHeader).host === targetHost;
+        } catch {
+          sameOrigin = false;
+        }
+      }
+      if (!sameOrigin) {
+        res.status(403).json({error: 'Cross-site request blocked.'});
+        return;
+      }
+    }
+
+    if (token) {
+      revokeAccessToken(token);
+    }
+    clearSessionCookie(res);
+    res.json({ok: true});
+  });
+
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     res.json({user: req.user});
+  });
+
+  // Upload or replace profile photo (all authenticated users; deletes old avatar file cleanly)
+  app.post(
+    '/api/auth/avatar',
+    requireAuth,
+    avatarUpload.single('avatar'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (!req.file) {
+        res.status(400).json({error: 'Please select an image file (PNG, JPG, WEBP, or GIF).'});
+        return;
+      }
+
+      const existing = db.select().from(users).where(eq(users.id, user.id)).get();
+      if (!existing) {
+        res.status(404).json({error: 'Account not found'});
+        return;
+      }
+
+      const nextAvatarUrl = `/api/avatars/${encodeURIComponent(req.file.filename)}`;
+      db.update(users).set({avatarUrl: nextAvatarUrl}).where(eq(users.id, user.id)).run();
+
+      deleteOldAvatarFile(existing.avatarUrl);
+
+      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      res.json({
+        user: serializeUser(updated),
+        avatarUrl: nextAvatarUrl,
+      });
+    },
+  );
+
+  // Remove profile photo (all authenticated users; deletes old avatar file from disk)
+  app.delete('/api/auth/avatar', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const existing = db.select().from(users).where(eq(users.id, user.id)).get();
+    if (!existing) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    deleteOldAvatarFile(existing.avatarUrl);
+    db.update(users).set({avatarUrl: null}).where(eq(users.id, user.id)).run();
+    const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
+    res.json({user: serializeUser(updated)});
   });
 
   // Security & Account Recovery Status (authenticated)
@@ -1555,9 +1748,9 @@ async function startServer() {
         .get()?.count || 0;
 
     let isJoined = false;
-    const header = req.headers.authorization;
-    if (header && header.startsWith('Bearer ')) {
-      const payload = verifyAccessToken(header.slice('Bearer '.length).trim());
+    const {token: viewerToken} = extractRequestToken(req);
+    if (viewerToken) {
+      const payload = verifyAccessToken(viewerToken);
       if (payload) {
         const viewer = loadUserById(payload.uid);
         if (viewer) {
@@ -2068,6 +2261,7 @@ async function startServer() {
           nationalId: users.nationalId,
           location: users.location,
           avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
           isBlocked: users.isBlocked,
         })
         .from(users)
@@ -2085,6 +2279,7 @@ async function startServer() {
           citizenNationalId: profile?.nationalId || '',
           citizenLocation: profile?.location || '',
           avatarColor: profile?.avatarColor || '#0284C7',
+          avatarUrl: profile?.avatarUrl || null,
           citizenBlocked: Boolean(profile?.isBlocked),
         };
       });
@@ -2124,6 +2319,7 @@ async function startServer() {
         name: string;
         role: UserRole;
         avatarColor: string;
+        avatarUrl: string | null;
         departmentId: number | null;
       }> = [];
 
@@ -2134,6 +2330,7 @@ async function startServer() {
             name: users.name,
             role: users.role,
             avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
             departmentId: users.departmentId,
           })
           .from(users)
@@ -2146,6 +2343,7 @@ async function startServer() {
             name: users.name,
             role: users.role,
             avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
             departmentId: users.departmentId,
           })
           .from(users)
@@ -2190,6 +2388,7 @@ async function startServer() {
                   name: users.name,
                   role: users.role,
                   avatarColor: users.avatarColor,
+                  avatarUrl: users.avatarUrl,
                   departmentId: users.departmentId,
                 })
                 .from(users)
@@ -2212,6 +2411,7 @@ async function startServer() {
           name: p.name,
           role: p.role,
           avatarColor: p.avatarColor,
+          avatarUrl: p.avatarUrl || null,
           isOnline: onlineSet.has(p.id),
         }))
         .sort((a, b) => {
@@ -2998,6 +3198,7 @@ async function startServer() {
           role: users.role,
           departmentId: users.departmentId,
           avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
           emailNotifications: users.emailNotifications,
           pushNotifications: users.pushNotifications,
           isBlocked: users.isBlocked,
@@ -3566,6 +3767,7 @@ async function startServer() {
       }
 
       disconnectUserSockets(targetId, 'Account removed by administrator');
+      deleteOldAvatarFile(target.avatarUrl);
       db.delete(users).where(eq(users.id, targetId)).run();
       res.json({ok: true});
     },

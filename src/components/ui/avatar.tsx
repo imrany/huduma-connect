@@ -1,9 +1,10 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {cn} from '../../lib/utils.ts';
 
 interface UserAvatarProps {
   name: string;
   color?: string;
+  src?: string | null;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   online?: boolean;
   className?: string;
@@ -19,10 +20,17 @@ const SIZE_MAP = {
 export const UserAvatar: React.FC<UserAvatarProps> = ({
   name,
   color = '#DC2626',
+  src,
   size = 'md',
   online,
   className,
 }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
   const initials = (name || 'U')
     .trim()
     .split(/\s+/)
@@ -32,16 +40,28 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     .toUpperCase()
     .slice(0, 2);
 
+  const showImage = Boolean(src && !imgError);
+
   return (
     <div className={cn('relative inline-flex shrink-0', className)}>
       <div
-        style={{backgroundColor: color}}
+        style={{backgroundColor: showImage ? undefined : color}}
         className={cn(
-          'flex items-center justify-center rounded-full font-bold text-white',
+          'flex items-center justify-center overflow-hidden rounded-full font-bold text-white',
+          showImage && 'border border-neutral-200 bg-neutral-100',
           SIZE_MAP[size],
         )}
       >
-        {initials || 'U'}
+        {showImage ? (
+          <img
+            src={src!}
+            alt={name}
+            onError={() => setImgError(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          initials || 'U'
+        )}
       </div>
       {typeof online === 'boolean' && (
         <span

@@ -27,7 +27,7 @@ import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isOnline} = useHuduma();
+  const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
   const searchParams = useSearch({strict: false}) as {dept?: string};
 
@@ -48,6 +48,7 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [selectedSlug, setSelectedSlug] = useState<string>('');
 
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
@@ -59,7 +60,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     if (user.role === 'citizen') {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
-  }, [user, navigate]);
+  }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
     if (editableDepartments.length === 0) return;
@@ -117,7 +118,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setLogoPreview(dept.logoUrl || null);
   }, [dept]);
 
-  if (!user || user.role === 'citizen' || user.role === 'manager') return null;
+  if (isAuthLoading || !user || user.role === 'citizen' || user.role === 'manager') return null;
 
   const handleLogoChange = (file: File | undefined) => {
     if (!file) return;

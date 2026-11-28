@@ -1,8 +1,10 @@
+import {useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Bell,
   BellOff,
+  Camera,
   Check,
   Copy,
   Database,
@@ -18,7 +20,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -55,8 +57,11 @@ const AVATAR_SWATCHES = [
 
 export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
-  const {user, isOnline, outboxCount, isSyncingOutbox, syncOutbox, refreshUser} = useHuduma();
+  const queryClient = useQueryClient();
+  const {user, isAuthLoading, isOnline, outboxCount, isSyncingOutbox, syncOutbox, refreshUser} =
+    useHuduma();
   const toast = useToast();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -69,6 +74,7 @@ export const SettingsPage: React.FC = () => {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => isNotificationSoundEnabled());
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -87,6 +93,7 @@ export const SettingsPage: React.FC = () => {
   const [securitySaving, setSecuritySaving] = useState(false);
 
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
@@ -108,9 +115,9 @@ export const SettingsPage: React.FC = () => {
         setHasPasscode(sec.hasPasscode);
       })
       .catch(() => {});
-  }, [user, navigate]);
+  }, [user, isAuthLoading, navigate]);
 
-  if (!user) return null;
+  if (isAuthLoading || !user) return null;
 
   const isReadOnlyManager = user.role === 'manager';
   const roleLabel =
@@ -121,6 +128,63 @@ export const SettingsPage: React.FC = () => {
         : user.role === 'department'
           ? 'Department Officer'
           : 'Citizen';
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = 'Profile photo must be smaller than 5MB.';
+      setErrorMsg(msg);
+      toast.warning(msg);
+      return;
+    }
+    setUploadingAvatar(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      await api.uploadAvatar(file);
+      await refreshUser();
+      await queryClient.invalidateQueries({queryKey: ['messages']});
+      await queryClient.invalidateQueries({queryKey: ['inquiries']});
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+      await queryClient.invalidateQueries({queryKey: ['admin-overview']});
+      const msg = user.avatarUrl
+        ? 'Profile photo replaced and previous photo removed.'
+        : 'Profile photo uploaded.';
+      setStatusMsg(msg);
+      toast.success(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to upload profile photo';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingAvatar(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      await api.deleteAvatar();
+      await refreshUser();
+      await queryClient.invalidateQueries({queryKey: ['messages']});
+      await queryClient.invalidateQueries({queryKey: ['inquiries']});
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+      await queryClient.invalidateQueries({queryKey: ['admin-overview']});
+      const msg = 'Profile photo removed.';
+      setStatusMsg(msg);
+      toast.info(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to remove profile photo';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -425,18 +489,63 @@ export const SettingsPage: React.FC = () => {
 
         {/* Card-free sections separated cleanly with hairline borders */}
         <div className="divide-y divide-neutral-200 border-t border-neutral-200">
-          {/* Section 1: Identity & Email Alerts */}
+          {/* Section 1: Identity, Profile Photo & Email Alerts */}
           <motion.section variants={staggerItem} className="py-8">
-            <div className="flex items-center gap-3 pb-5">
-              <UserAvatar name={name || user.name} color={avatarColor} size="md" />
-              <div>
-                <h2 className="font-display text-lg font-semibold text-black">
-                  Identity &amp; Email Alerts
-                </h2>
-                <p className="text-xs text-neutral-600">
-                  {user.email} · Role:{' '}
-                  <span className="font-semibold text-red-600">{roleLabel}</span>
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-6">
+              <div className="flex items-center gap-3.5">
+                <UserAvatar
+                  name={name || user.name}
+                  color={avatarColor}
+                  src={user.avatarUrl}
+                  size="lg"
+                />
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-black">
+                    Identity &amp; Profile Photo
+                  </h2>
+                  <p className="text-xs text-neutral-600">
+                    {user.email} · Role:{' '}
+                    <span className="font-semibold text-red-600">{roleLabel}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleAvatarSelected(e)}
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingAvatar || !isOnline}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5 text-red-600" />
+                  <span>
+                    {uploadingAvatar
+                      ? 'Uploading...'
+                      : user.avatarUrl
+                        ? 'Change Photo'
+                        : 'Upload Photo'}
+                  </span>
+                </Button>
+                {user.avatarUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={uploadingAvatar || !isOnline}
+                    onClick={() => void handleRemoveAvatar()}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-neutral-500" />
+                    <span>Remove</span>
+                  </Button>
+                )}
               </div>
             </div>
 

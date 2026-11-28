@@ -55,6 +55,7 @@ export function initDatabase() {
       role TEXT NOT NULL DEFAULT 'citizen',
       department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
       avatar_color TEXT NOT NULL DEFAULT '#059669',
+      avatar_url TEXT,
       email_notifications INTEGER NOT NULL DEFAULT 1,
       push_notifications INTEGER NOT NULL DEFAULT 1,
       is_blocked INTEGER NOT NULL DEFAULT 0,
@@ -158,6 +159,15 @@ export function initDatabase() {
 
     CREATE UNIQUE INDEX IF NOT EXISTS user_departments_unique_idx
       ON user_departments(user_id, department_id);
+
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe migrations for existing columns
@@ -177,6 +187,7 @@ export function initDatabase() {
   ensureColumn('users', 'location', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'passcode_hash', 'TEXT');
+  ensureColumn('users', 'avatar_url', 'TEXT');
   ensureColumn('users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
 
   ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');

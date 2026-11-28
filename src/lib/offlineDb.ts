@@ -48,6 +48,7 @@ export interface ChatMessage {
   senderName: string;
   senderRole: string;
   senderAvatarColor: string;
+  senderAvatarUrl?: string | null;
   recipientId?: number | null;
   citizenId: number | null;
   citizenName?: string | null;
@@ -81,6 +82,7 @@ export interface OutboxItem {
   senderName: string;
   senderRole: string;
   senderAvatarColor: string;
+  senderAvatarUrl?: string | null;
   createdAt: string;
 }
 

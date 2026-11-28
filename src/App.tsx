@@ -37,7 +37,10 @@ const queryClient = new QueryClient({
 });
 
 function IndexRedirect() {
-  const {user} = useHuduma();
+  const {user, isAuthLoading} = useHuduma();
+  if (isAuthLoading) {
+    return null;
+  }
   if (user) {
     return <Navigate to="/channels/$channelId" params={{channelId: 'general'}} />;
   }

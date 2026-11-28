@@ -142,6 +142,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const {channelId: routeSlug} = useParams({from: '/channels/$channelId'});
   const {
     user,
+    isAuthLoading,
     isOnline,
     wsConnected,
     onlineUserIds,
@@ -198,12 +199,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
     }
     void isPushSubscribed().then(setPushActive);
-  }, [user, navigate]);
+  }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
     setSelectedCitizenId(null);
@@ -417,7 +419,7 @@ export const ChatWorkspacePage: React.FC = () => {
     messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
   }, [filteredMessages.length, activeChannel?.slug]);
 
-  if (!user) return null;
+  if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
     (t) => activeChannel && t.channelId === activeChannel.id && t.userId !== user.id,
@@ -679,6 +681,7 @@ export const ChatWorkspacePage: React.FC = () => {
         senderName: user.name,
         senderRole: user.role,
         senderAvatarColor: user.avatarColor,
+        senderAvatarUrl: user.avatarUrl || null,
         createdAt: new Date().toISOString(),
       });
       await refreshOutboxCount();
@@ -1149,12 +1152,12 @@ export const ChatWorkspacePage: React.FC = () => {
         <div className="border-t border-neutral-200 bg-white p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
-              <div
-                style={{backgroundColor: user.avatarColor}}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-              >
-                {user.name.slice(0, 2).toUpperCase()}
-              </div>
+              <UserAvatar
+                name={user.name}
+                color={user.avatarColor}
+                src={user.avatarUrl}
+                size="md"
+              />
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-black">{user.name}</div>
                 <div className="flex items-center gap-1.5 text-[11px] text-neutral-600">
@@ -1459,12 +1462,13 @@ export const ChatWorkspacePage: React.FC = () => {
                               : 'bg-white hover:bg-neutral-50'
                           }`}
                         >
-                          <div
-                            style={{backgroundColor: inq.avatarColor}}
-                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                          >
-                            {inq.citizenName.slice(0, 2).toUpperCase()}
-                          </div>
+                          <UserAvatar
+                            name={inq.citizenName}
+                            color={inq.avatarColor}
+                            src={inq.avatarUrl}
+                            size="md"
+                            className="mt-0.5"
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-xs font-bold text-black">
@@ -1543,12 +1547,12 @@ export const ChatWorkspacePage: React.FC = () => {
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>All Chats</span>
                     </button>
-                    <div
-                      style={{backgroundColor: selectedInquiry.avatarColor}}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                    >
-                      {selectedInquiry.citizenName.slice(0, 2).toUpperCase()}
-                    </div>
+                    <UserAvatar
+                      name={selectedInquiry.citizenName}
+                      color={selectedInquiry.avatarColor}
+                      src={selectedInquiry.avatarUrl}
+                      size="sm"
+                    />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2 text-xs">
                         <span className="font-bold text-black">{selectedInquiry.citizenName}</span>
@@ -1701,6 +1705,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     <UserAvatar
                       name={msg.senderName}
                       color={msg.senderAvatarColor}
+                      src={msg.senderAvatarUrl}
                       size="md"
                       className="mt-0.5"
                     />
@@ -2190,6 +2195,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   <UserAvatar
                                     name={participant.name}
                                     color={participant.avatarColor}
+                                    src={participant.avatarUrl}
                                     size="xs"
                                     online={participant.isOnline}
                                   />

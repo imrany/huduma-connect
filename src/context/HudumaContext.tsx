@@ -21,6 +21,7 @@ export interface TypingUser {
 
 interface HudumaContextValue {
   user: UserProfile | null;
+  isAuthLoading: boolean;
   isOnline: boolean;
   wsConnected: boolean;
   onlineUserIds: number[];
@@ -43,6 +44,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const toast = useToast();
   const isOnline = useOnlineStatus();
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
@@ -55,6 +57,32 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     toastRef.current = toast;
   }, [toast]);
+
+  // Restore persistent session from HttpOnly cookie across page reloads / browser restarts
+  useEffect(() => {
+    let active = true;
+    void api
+      .restoreSession()
+      .then((res) => {
+        if (!active) return;
+        if (res.authenticated && res.token && res.user) {
+          setAuthToken(res.token);
+          setUser(res.user);
+        } else {
+          setAuthToken(null);
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        // Keep current in-memory state on transient offline network error
+      })
+      .finally(() => {
+        if (active) setIsAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const refreshOutboxCount = useCallback(async () => {
     if (!user) {
@@ -361,6 +389,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const signInWithSession = useCallback((token: string, profile: UserProfile) => {
     setAuthToken(token);
     setUser(profile);
+    setIsAuthLoading(false);
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -369,8 +398,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   }, []);
 
   const logout = useCallback(() => {
+    void api.logoutSession().catch(() => {});
     setAuthToken(null);
     setUser(null);
+    setIsAuthLoading(false);
     setOnlineUserIds([]);
     setTypingUsers([]);
     queryClient.clear();
@@ -416,6 +447,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     <HudumaContext.Provider
       value={{
         user,
+        isAuthLoading,
         isOnline,
         wsConnected,
         onlineUserIds,

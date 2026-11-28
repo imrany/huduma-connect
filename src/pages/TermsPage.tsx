@@ -29,7 +29,7 @@ export const TermsPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Back to Overview</span>
+              <span>Back to Info</span>
             </Link>
             <Link
               to="/centre"

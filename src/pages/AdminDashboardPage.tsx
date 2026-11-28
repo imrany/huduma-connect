@@ -82,7 +82,7 @@ const columnHelper = createColumnHelper<typeof commTableFeatures, CommRow>();
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isOnline} = useHuduma();
+  const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
 
   const [tab, setTab] = useState<AdminTab>('communications');
@@ -148,6 +148,7 @@ export const AdminDashboardPage: React.FC = () => {
   const hasMonitorAccess = isPrimaryAdmin || isReadOnlyManager;
 
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
@@ -155,7 +156,7 @@ export const AdminDashboardPage: React.FC = () => {
     if (user.role !== 'admin' && user.role !== 'manager') {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
-  }, [user, navigate]);
+  }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
     if (isReadOnlyManager && tab === 'posters') {
@@ -339,7 +340,7 @@ export const AdminDashboardPage: React.FC = () => {
     onGlobalFilterChange: setGlobalFilter,
   });
 
-  if (!user || !hasMonitorAccess) return null;
+  if (isAuthLoading || !user || !hasMonitorAccess) return null;
 
   const kpis = data?.kpis;
   const nonGeneralDepts = (data?.departments || []).filter((d) => !d.isGeneral);
@@ -1603,6 +1604,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 <UserAvatar
                                   name={u.name}
                                   color={u.avatarColor}
+                                  src={u.avatarUrl}
                                   size="xs"
                                 />
                                 <span>{u.name}</span>

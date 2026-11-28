@@ -43,7 +43,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
             to="/info"
             className="transition hover:text-black hover:underline whitespace-nowrap"
           >
-            About System
+            Info
           </Link>
           <Link
             to="/privacy"

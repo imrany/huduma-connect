@@ -2,9 +2,11 @@ import crypto from 'crypto';
 import {and, eq, isNull} from 'drizzle-orm';
 import type {NextFunction, Request, Response} from 'express';
 import {db} from '../src/db/index.ts';
-import {recoveryCodes, users, type UserRole} from '../src/db/schema.ts';
+import {recoveryCodes, userSessions, users, type UserRole} from '../src/db/schema.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+export const SESSION_COOKIE_NAME = 'huduma_session';
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getSigningSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
@@ -23,6 +25,7 @@ export interface AuthUser {
   role: UserRole;
   departmentId: number | null;
   avatarColor: string;
+  avatarUrl: string | null;
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked: boolean;
@@ -30,6 +33,7 @@ export interface AuthUser {
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
+  authToken?: string;
 }
 
 export function hashPassword(password: string): Promise<string> {
@@ -73,20 +77,55 @@ interface TokenPayload {
   exp: number;
 }
 
-export function createAccessToken(userId: number, ttlSeconds = 60 * 60 * 24 * 7): string {
-  const payload: TokenPayload = {
-    uid: userId,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSigningSecret())
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
+function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function createAccessToken(
+  userId: number,
+  ttlSeconds = SESSION_TTL_SECONDS,
+): string {
+  const rawToken = `hs_${crypto.randomBytes(32).toString('base64url')}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = nowSec + ttlSeconds;
+  db.insert(userSessions)
+    .values({
+      tokenHash: hashSessionToken(rawToken),
+      userId,
+      expiresAt,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    })
+    .run();
+  return rawToken;
+}
+
+export function revokeAccessToken(token: string): void {
+  if (!token || !token.startsWith('hs_')) return;
+  db.update(userSessions)
+    .set({revokedAt: new Date().toISOString()})
+    .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
+    .run();
 }
 
 export function verifyAccessToken(token: string): TokenPayload | null {
+  if (!token) return null;
+
+  if (token.startsWith('hs_')) {
+    const row = db
+      .select()
+      .from(userSessions)
+      .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
+      .get();
+    if (!row) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (row.expiresAt <= nowSec) {
+      db.delete(userSessions).where(eq(userSessions.id, row.id)).run();
+      return null;
+    }
+    return {uid: row.userId, exp: row.expiresAt};
+  }
+
   const parts = token.split('.');
   if (parts.length !== 2) {
     return null;
@@ -114,6 +153,81 @@ export function verifyAccessToken(token: string): TokenPayload | null {
     return parsed;
   } catch {
     return null;
+  }
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export function setSessionCookie(
+  res: Response,
+  token: string,
+  ttlSeconds = SESSION_TTL_SECONDS,
+): void {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ttlSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+export function extractRequestToken(req: Request): {
+  token: string | null;
+  source: 'bearer' | 'cookie' | null;
+} {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const bearer = header.slice('Bearer '.length).trim();
+    if (bearer) {
+      return {token: bearer, source: 'bearer'};
+    }
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken) {
+    return {token: cookieToken, source: 'cookie'};
+  }
+  return {token: null, source: null};
+}
+
+function isSameOriginSafeForCookieMutation(req: Request): boolean {
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (typeof xRequestedWith === 'string' && xRequestedWith.trim().length > 0) {
+    return true;
+  }
+  const originHeader = req.headers.origin;
+  if (typeof originHeader !== 'string' || !originHeader) {
+    return false;
+  }
+  try {
+    const originHost = new URL(originHeader).host;
+    const forwardedHost = req.headers['x-forwarded-host'];
+    const targetHost =
+      (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
+    return Boolean(targetHost && originHost === targetHost);
+  } catch {
+    return false;
   }
 }
 
@@ -224,6 +338,7 @@ export function loadUserById(userId: number): AuthUser | null {
     role: row.role,
     departmentId: row.departmentId,
     avatarColor: row.avatarColor,
+    avatarUrl: row.avatarUrl || null,
     emailNotifications: row.emailNotifications,
     pushNotifications: row.pushNotifications,
     isBlocked: Boolean(row.isBlocked),
@@ -231,27 +346,38 @@ export function loadUserById(userId: number): AuthUser | null {
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
+  const {token, source} = extractRequestToken(req);
+  if (!token || !source) {
     res.status(401).json({error: 'Authentication required'});
     return;
   }
-  const token = header.slice('Bearer '.length).trim();
+  if (
+    source === 'cookie' &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+    !isSameOriginSafeForCookieMutation(req)
+  ) {
+    res.status(403).json({error: 'Cross-site request validation failed'});
+    return;
+  }
   const payload = verifyAccessToken(token);
   if (!payload) {
+    if (source === 'cookie') clearSessionCookie(res);
     res.status(401).json({error: 'Invalid or expired session token'});
     return;
   }
   const user = loadUserById(payload.uid);
   if (!user) {
+    if (source === 'cookie') clearSessionCookie(res);
     res.status(401).json({error: 'Account not found'});
     return;
   }
   if (user.isBlocked) {
+    if (source === 'cookie') clearSessionCookie(res);
     res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
     return;
   }
   req.user = user;
+  req.authToken = token;
   next();
 }
 

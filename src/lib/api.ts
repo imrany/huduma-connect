@@ -9,6 +9,7 @@ export interface ChatParticipant {
   name: string;
   role: UserRole;
   avatarColor: string;
+  avatarUrl?: string | null;
   isOnline: boolean;
 }
 
@@ -24,6 +25,7 @@ export interface UserProfile {
   role: UserRole;
   departmentId: number | null;
   avatarColor: string;
+  avatarUrl?: string | null;
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked?: boolean;
@@ -65,6 +67,7 @@ export interface InquirySummary {
   citizenNationalId: string;
   citizenLocation: string;
   avatarColor: string;
+  avatarUrl?: string | null;
   lastMessage: string;
   lastMessageAt: string;
   messageCount: number;
@@ -131,6 +134,7 @@ export function getAuthToken(): string | null {
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'XMLHttpRequest');
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
@@ -140,6 +144,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const res = await fetch(path, {
     ...init,
+    credentials: 'same-origin',
     headers,
   });
 
@@ -228,7 +233,32 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  restoreSession: () =>
+    apiFetch<{authenticated: boolean; token?: string; user: UserProfile | null}>(
+      '/api/auth/session',
+    ),
+
+  logoutSession: () =>
+    apiFetch<{ok: boolean}>('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
   me: () => apiFetch<{user: UserProfile}>('/api/auth/me'),
+
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append('avatar', file);
+    return apiFetch<{user: UserProfile; avatarUrl: string}>('/api/auth/avatar', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  deleteAvatar: () =>
+    apiFetch<{user: UserProfile}>('/api/auth/avatar', {
+      method: 'DELETE',
+    }),
 
   getSecurityStatus: () =>
     apiFetch<{recoveryEmail: string; remainingRecoveryCodes: number; hasPasscode: boolean}>(

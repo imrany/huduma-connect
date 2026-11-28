@@ -57,7 +57,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         return (
           <Link to="/info">
             <Button variant="outline" size="sm">
-              <span>About System</span>
+              <span>Info</span>
             </Button>
           </Link>
         );
