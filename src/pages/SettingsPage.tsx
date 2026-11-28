@@ -78,7 +78,22 @@ export const SettingsPage: React.FC = () => {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const showError = (msg: string | null) => {
+    setErrorMsg(msg);
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    if (msg) {
+      errorTimerRef.current = setTimeout(() => setErrorMsg(null), 2000);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    };
+  }, []);
+  
   // Security & Recovery state
   const [recoveryEmail, setRecoveryEmail] = useState(user?.recoveryEmail || '');
   const [remainingCodes, setRemainingCodes] = useState<number | null>(null);

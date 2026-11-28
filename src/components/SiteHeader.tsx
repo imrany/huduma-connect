@@ -146,10 +146,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
     if (effectiveFirstRunSetup) {
       if (activeTab === 'login') {
-        return (
-          <Button variant="outline" size="sm" onClick={() => void navigate({to: '/info'})}>
-            <span>About System</span>
-          </Button>
+        return (<></>
         );
       }
       return (

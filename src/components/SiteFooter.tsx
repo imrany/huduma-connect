@@ -23,7 +23,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
     <footer className="border-t border-neutral-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-xs text-neutral-600">
-          <span className="font-semibold text-black">Huduma Hub</span>
+          <span className="font-semibold text-black">Powered by Huduma Hub</span>
           {centreIsConfigured && centerName && centerName !== 'Huduma Centre' && (
             <>
               <span className="mx-2 text-neutral-300" aria-hidden="true">

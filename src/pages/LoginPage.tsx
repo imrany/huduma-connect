@@ -443,12 +443,12 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
-      <SiteHeader
+      {/*<SiteHeader
         branding={branding}
         activeTab="login"
         isFirstRunSetup={isFirstRunSetup || Boolean(pendingRecoveryGate)}
         joinSlug={searchParams?.join}
-      />
+      />*/}
 
       {!isOnline && (
         <div className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
@@ -465,6 +465,7 @@ export const LoginPage: React.FC = () => {
         }`}
       >
         <div>
+          <div>Back to</div>
           {isFirstRunSetup && !pendingRecoveryGate && (
             <div className="mb-8">
               <h1
@@ -1609,8 +1610,6 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
       </main>
-
-      <SiteFooter branding={branding} />
     </div>
   );
 };

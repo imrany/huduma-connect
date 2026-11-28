@@ -385,7 +385,7 @@ export const InfoPage: React.FC = () => {
         </motion.section>
 
         {/* Asymmetric Bento Architecture Grid (01 - 04) */}
-        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-12">
+        <motion.section {...sectionReveal} className="py-12">
           <div className="max-w-2xl">
             <h2 className="font-display text-2xl font-bold tracking-tight text-black">
               What Huduma Hub does and what it solves
@@ -412,7 +412,7 @@ export const InfoPage: React.FC = () => {
                   <Hash className="h-4 w-4 text-red-600" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black">
-                  Shared #general Public Lobby
+                  Shared <span className="text-[#15803D]">#general</span> Public Lobby
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700">
                   All citizens, department officers, and centre administrators share one real-time
@@ -571,7 +571,7 @@ export const InfoPage: React.FC = () => {
         </motion.section>
 
         {/* Interactive Access Role Explorer */}
-        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-12">
+        <motion.section {...sectionReveal}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl font-bold tracking-tight text-black">
@@ -666,7 +666,7 @@ export const InfoPage: React.FC = () => {
         </motion.section>
 
         {/* Frequently Asked System Questions Accordion */}
-        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-12">
+        <motion.section {...sectionReveal} className="py-12">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-4">
               <h2 className="font-display text-2xl font-bold tracking-tight text-black">
@@ -717,7 +717,7 @@ export const InfoPage: React.FC = () => {
 
         {/* Dedicated Huduma Centre Directory or First-Time Setup Launch */}
         {bootstrap && (
-          <motion.section {...sectionReveal} className="py-12">
+          <motion.section {...sectionReveal}>
             {isFirstRunSetup ? (
               <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
                 <div className="max-w-2xl">
