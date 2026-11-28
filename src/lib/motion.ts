@@ -17,12 +17,24 @@ export const SPRING_SNAPPY = {
   mass: 0.8,
 };
 
+export const VIEWPORT_ONCE = {
+  once: true,
+  amount: 0.12,
+} as const;
+
+export const sectionReveal = {
+  initial: {opacity: 0, y: 12},
+  whileInView: {opacity: 1, y: 0},
+  viewport: VIEWPORT_ONCE,
+  transition: {duration: 0.22, ease: EASE_OUT_EXPO},
+} as const;
+
 export const staggerContainer = {
   hidden: {opacity: 0},
   visible: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.04,
+      staggerChildren: 0.045,
       delayChildren: 0.02,
     },
   },
