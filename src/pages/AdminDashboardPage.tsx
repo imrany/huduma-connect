@@ -20,26 +20,31 @@ import {
   Ban,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  Clock,
   ExternalLink,
   Eye,
   ImagePlus,
+  Info,
+  LogOut,
   Mail,
   Megaphone,
-  Menu,
   MessageSquare,
+  MoreHorizontal,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
   Search,
+  Settings,
   Shield,
   Trash2,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {HudumaLogo, HudumaWordmark} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -47,6 +52,12 @@ import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '../components/ui/dropdown-menu.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -59,11 +70,11 @@ import {
 import {
   bannerReveal,
   FAST_TRANSITION,
-  SPRING_SNAPPY,
   staggerContainer,
   staggerItem,
 } from '../lib/motion.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
+import {validateKenyanPhone} from '../lib/phone.ts';
 
 type AdminTab = 'communications' | 'staff' | 'notifications' | 'posters';
 
@@ -82,11 +93,10 @@ const columnHelper = createColumnHelper<typeof commTableFeatures, CommRow>();
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline} = useHuduma();
+  const {user, isAuthLoading, isOnline, logout} = useHuduma();
   const toast = useToast();
 
   const [tab, setTab] = useState<AdminTab>('communications');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalFilter, setGlobalFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -122,6 +132,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [broadcastEmail, setBroadcastEmail] = useState(true);
 
   // Inline confirmation & busy states (no window.confirm)
+  const [confirmDenyDeptId, setConfirmDenyDeptId] = useState<number | null>(null);
   const [confirmDeleteDeptId, setConfirmDeleteDeptId] = useState<number | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<number | null>(null);
   const [busyDeptId, setBusyDeptId] = useState<number | null>(null);
@@ -344,18 +355,78 @@ export const AdminDashboardPage: React.FC = () => {
 
   const kpis = data?.kpis;
   const nonGeneralDepts = (data?.departments || []).filter((d) => !d.isGeneral);
+  const pendingDepts = nonGeneralDepts.filter((d) => d.isApproved === false);
+  const approvedDepts = nonGeneralDepts.filter((d) => d.isApproved !== false);
+  const pendingApprovalsCount = pendingDepts.length || kpis?.pendingDepartments || 0;
+
+  const handleApproveDepartment = async (dept: (typeof nonGeneralDepts)[number]) => {
+    setErrorMsg(null);
+    setFeedback(null);
+    setBusyDeptId(dept.id);
+    try {
+      await api.approveDepartment(dept.id);
+      setConfirmDenyDeptId(null);
+      await refetch();
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      const msg = `${dept.name} approved and is now active on Huduma Hub.`;
+      setFeedback(msg);
+      toast.success(msg, {title: 'Department Approved'});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to approve department';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setBusyDeptId(null);
+    }
+  };
+
+  const handleDenyDepartment = async (dept: (typeof nonGeneralDepts)[number]) => {
+    setErrorMsg(null);
+    setFeedback(null);
+    setBusyDeptId(dept.id);
+    try {
+      await api.denyDepartment(dept.id);
+      setConfirmDenyDeptId(null);
+      await refetch();
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      const msg = `Denied and removed pending department ${dept.name}.`;
+      setFeedback(msg);
+      toast.info(msg, {title: 'Department Removed'});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to deny department';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setBusyDeptId(null);
+    }
+  };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setFeedback(null);
+
+    let normalizedDeptPhone = '';
+    if (deptPhone.trim()) {
+      const phoneCheck = validateKenyanPhone(deptPhone);
+      if (!phoneCheck.valid) {
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        setErrorMsg(msg);
+        toast.warning(msg);
+        return;
+      }
+      normalizedDeptPhone = phoneCheck.normalized;
+    }
+
     try {
       const form = new FormData();
       form.append('name', deptName);
       form.append('shortCode', deptCode);
       form.append('description', deptDesc);
       form.append('companyEmail', deptEmail);
-      form.append('companyPhone', deptPhone);
+      form.append('companyPhone', normalizedDeptPhone);
       form.append('registrationNumber', deptReg);
       form.append('officeLocation', deptLoc);
       form.append('counterNumber', deptCounter);
@@ -403,11 +474,23 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
+    let normalizedStaffPhone = '';
+    if (staffPhone.trim()) {
+      const phoneCheck = validateKenyanPhone(staffPhone);
+      if (!phoneCheck.valid) {
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        setErrorMsg(msg);
+        toast.warning(msg);
+        return;
+      }
+      normalizedStaffPhone = phoneCheck.normalized;
+    }
+
     try {
       await api.createUser({
         name: staffName,
         email: staffEmail,
-        phone: staffPhone,
+        phone: normalizedStaffPhone,
         nationalId: staffNationalId,
         password: staffPassword,
         role: staffRole,
@@ -494,13 +577,26 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     setFeedback(null);
+
+    let normalizedSupportPhone = '';
+    if (centerPhoneInput.trim()) {
+      const phoneCheck = validateKenyanPhone(centerPhoneInput);
+      if (!phoneCheck.valid) {
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        setErrorMsg(msg);
+        toast.warning(msg);
+        return;
+      }
+      normalizedSupportPhone = phoneCheck.normalized;
+    }
+
     setSavingCentreProfile(true);
     try {
       const res = await api.updateCentreProfile({
         centerName: centerNameInput,
         centerLocation: centerLocationInput,
         supportEmail: centerEmailInput,
-        supportPhone: centerPhoneInput,
+        supportPhone: normalizedSupportPhone,
         serviceHours: centerHoursInput,
         centerDescription: centerDescInput,
       });
@@ -528,58 +624,196 @@ export const AdminDashboardPage: React.FC = () => {
     <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
-      {/* Responsive 3-Zone Admin Header */}
+      {/* Clean 3-Zone Admin Header with Dropdown Navigation */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:gap-6 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <HudumaLogo alt="Huduma Hub" size="sm" />
-            <div className="min-w-0">
-              <HudumaWordmark className="text-sm sm:text-base" />
-              <div className="hidden truncate text-[11px] font-medium text-neutral-500 sm:block">
-                {data?.branding?.centerName
-                  ? `${data.branding.centerName} · ${isReadOnlyManager ? 'Monitor' : 'Admin'}`
-                  : isReadOnlyManager
-                    ? 'Read-Only Monitor'
-                    : 'Admin Console'}
-              </div>
-            </div>
-          </div>
-
-          <nav
-            aria-label="Admin navigation"
-            className="hidden items-center gap-6 lg:flex"
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6">
+          <Link
+            to="/admin"
+            className="flex min-w-0 items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            {(
-              [
-                {id: 'communications', label: 'Communications'},
-                {id: 'staff', label: 'Departments & Staff'},
-                {id: 'notifications', label: 'Email & Broadcasts'},
-                ...(isPrimaryAdmin ? [{id: 'posters' as const, label: 'QR Posters'}] : []),
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                  tab === item.id
-                    ? 'text-black'
-                    : 'text-neutral-600 hover:text-black'
-                }`}
-              >
-                <span>{item.label}</span>
-                {tab === item.id && (
-                  <motion.span
-                    layoutId="admin-tab-underline"
-                    transition={SPRING_SNAPPY}
-                    className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
-                  />
-                )}
-              </button>
-            ))}
-          </nav>
+            <HudumaLogo alt="Huduma Hub" size="sm" />
+            <HudumaWordmark className="text-sm sm:text-base" />
+          </Link>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <DropdownMenu
+              align="right"
+              label="Admin console sections"
+              menuClassName="w-72"
+              trigger={({open, toggle}) => {
+                const activeMeta =
+                  tab === 'communications'
+                    ? {label: 'Communications', icon: <MessageSquare className="h-3.5 w-3.5 text-red-600" />}
+                    : tab === 'staff'
+                      ? {label: 'Departments & Staff', icon: <Building2 className="h-3.5 w-3.5 text-red-600" />}
+                      : tab === 'notifications'
+                        ? {label: 'Email & Broadcasts', icon: <Megaphone className="h-3.5 w-3.5 text-red-600" />}
+                        : {label: 'QR Posters', icon: <QrCode className="h-3.5 w-3.5 text-red-600" />};
+
+                return (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    className="flex h-9 items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-black transition hover:border-neutral-400 focus:outline-none whitespace-nowrap shrink-0"
+                  >
+                    {activeMeta.icon}
+                    <span>{activeMeta.label}</span>
+                    {pendingApprovalsCount > 0 && (
+                      <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                        {pendingApprovalsCount}
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-neutral-400 transition-transform ${
+                        open ? 'rotate-180 text-red-600' : ''
+                      }`}
+                    />
+                  </button>
+                );
+              }}
+            >
+              {({close}) => (
+                <>
+                  <DropdownMenuLabel>Console Views</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    active={tab === 'communications'}
+                    icon={<MessageSquare className="h-3.5 w-3.5 text-red-600" />}
+                    description="Live inquiry feed across rooms"
+                    onClick={() => {
+                      setTab('communications');
+                      close();
+                    }}
+                  >
+                    Communications
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    active={tab === 'staff'}
+                    icon={<Building2 className="h-3.5 w-3.5 text-red-600" />}
+                    description="Approvals, desks, users & policy"
+                    trailing={
+                      pendingApprovalsCount > 0 ? (
+                        <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                          {pendingApprovalsCount}
+                        </span>
+                      ) : undefined
+                    }
+                    onClick={() => {
+                      setTab('staff');
+                      close();
+                    }}
+                  >
+                    Departments &amp; Staff
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    active={tab === 'notifications'}
+                    icon={<Mail className="h-3.5 w-3.5 text-red-600" />}
+                    description="Broadcasts & email dispatch logs"
+                    onClick={() => {
+                      setTab('notifications');
+                      close();
+                    }}
+                  >
+                    Email &amp; Broadcasts
+                  </DropdownMenuItem>
+                  {isPrimaryAdmin && (
+                    <DropdownMenuItem
+                      active={tab === 'posters'}
+                      icon={<QrCode className="h-3.5 w-3.5 text-red-600" />}
+                      description="Entrance & counter QR posters"
+                      onClick={() => {
+                        setTab('posters');
+                        close();
+                      }}
+                    >
+                      QR Posters
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+            </DropdownMenu>
+
+            <DropdownMenu
+              align="right"
+              label="Admin quick actions"
+              menuClassName="w-56"
+              trigger={({open, toggle}) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-expanded={open}
+                  aria-haspopup="menu"
+                  aria-label="More admin links"
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-700 transition hover:border-neutral-400 hover:text-black focus:outline-none whitespace-nowrap shrink-0"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                  <span className="hidden md:inline">More</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-neutral-400 transition-transform ${
+                      open ? 'rotate-180 text-red-600' : ''
+                    }`}
+                  />
+                </button>
+              )}
+            >
+              {({close}) => (
+                <>
+                  <DropdownMenuLabel>Workspace &amp; Pages</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    icon={<Building2 className="h-3.5 w-3.5 text-emerald-700" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/centre'});
+                    }}
+                  >
+                    Huduma Centre Page
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/info'});
+                    }}
+                  >
+                    System Info
+                  </DropdownMenuItem>
+                  {isPrimaryAdmin && (
+                    <DropdownMenuItem
+                      icon={<Building2 className="h-3.5 w-3.5 text-red-600" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/department-settings'});
+                      }}
+                    >
+                      Department Desk Settings
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/settings'});
+                    }}
+                  >
+                    Account Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    danger
+                    icon={<LogOut className="h-3.5 w-3.5 text-red-600" />}
+                    onClick={() => {
+                      close();
+                      logout();
+                      void navigate({to: '/login'});
+                    }}
+                  >
+                    Sign Out
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenu>
+
             <Button
               variant="outline"
               size="sm"
@@ -591,62 +825,8 @@ export const AdminDashboardPage: React.FC = () => {
               <span className="hidden sm:inline">Back to Chat</span>
               <span className="sm:hidden">Chat</span>
             </Button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-expanded={mobileMenuOpen}
-              aria-label={mobileMenuOpen ? 'Close admin menu' : 'Open admin menu'}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:bg-neutral-50 lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
           </div>
         </div>
-
-        {/* Collapsible Responsive Tablet/Mobile Menu */}
-        <AnimatePresence>
-          {mobileMenuOpen && (
-            <motion.div
-              initial={{opacity: 0, y: -6}}
-              animate={{opacity: 1, y: 0}}
-              exit={{opacity: 0, y: -6}}
-              transition={FAST_TRANSITION}
-              className="border-t border-neutral-200 bg-white px-4 py-3 lg:hidden"
-            >
-              <nav aria-label="Mobile admin tabs" className="grid gap-1 sm:grid-cols-2">
-                {(
-                  [
-                    {id: 'communications' as const, label: 'Communications'},
-                    {id: 'staff' as const, label: 'Departments & Staff'},
-                    {id: 'notifications' as const, label: 'Email & Broadcasts'},
-                    ...(isPrimaryAdmin ? [{id: 'posters' as const, label: 'QR Posters'}] : []),
-                  ]
-                ).map((item) => {
-                  const active = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setTab(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                        active
-                          ? 'bg-red-50 font-semibold text-red-700'
-                          : 'text-neutral-700 hover:bg-neutral-50'
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {active && <span className="h-1.5 w-1.5 rounded-full bg-red-600" />}
-                    </button>
-                  );
-                })}
-              </nav>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
@@ -655,10 +835,11 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="flex items-center gap-2.5">
               <Eye className="h-4 w-4 shrink-0 text-red-600" />
               <span>
-                <span className="font-semibold text-black">Read-Only Manager Mode</span> · You can
+                <span className="font-semibold text-black">Manager Monitor &amp; Desk Approvals</span> · You can
                 inspect <span className="font-mono font-semibold text-black">#general</span>, all
-                department chats, client threads, staff assignments, and email logs. Changes require
-                the primary Centre Administrator.
+                department chats, client threads, and email logs, set the Department Desk sign-up policy,
+                and approve or deny newly registered Department Desks. Other changes require the primary
+                Centre Administrator.
               </span>
             </div>
             <button
@@ -852,6 +1033,135 @@ export const AdminDashboardPage: React.FC = () => {
               transition={{duration: 0.15}}
               className="space-y-6"
             >
+              {/* Pending Department Approvals Queue (Admin & Manager) */}
+              {pendingDepts.length > 0 && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50/40 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-amber-700" />
+                      <h2 className="font-display text-base font-semibold text-black">
+                        Pending Department Desk Approvals
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-amber-900 tabular-nums">
+                      {pendingDepts.length} awaiting review
+                    </span>
+                  </div>
+
+                  <p className="mt-2.5 text-xs text-neutral-700">
+                    Newly registered Department Desks remain inactive until approved by an
+                    Administrator or Manager. Approving activates the service desk and notifies the
+                    desk officer; denying permanently removes the registration and pending officer
+                    account.
+                  </p>
+
+                  <div className="mt-4 space-y-3">
+                    {pendingDepts.map((dept) => (
+                      <div
+                        key={dept.id}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-white p-4"
+                      >
+                        <div className="flex min-w-0 items-start gap-3">
+                          {dept.logoUrl ? (
+                            <img
+                              src={dept.logoUrl}
+                              alt={dept.name}
+                              className="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                            />
+                          ) : (
+                            <div
+                              style={{backgroundColor: dept.accentColor}}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
+                            >
+                              {dept.shortCode}
+                            </div>
+                          )}
+
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-black">{dept.name}</span>
+                              <span className="font-mono text-xs font-semibold text-red-600">
+                                {dept.shortCode}
+                              </span>
+                              {dept.registrationNumber && (
+                                <span className="font-mono text-[11px] text-neutral-500">
+                                  Reg: {dept.registrationNumber}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-neutral-600">{dept.description}</p>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500">
+                              <span>
+                                Location:{' '}
+                                <span className="font-medium text-neutral-800">
+                                  {dept.officeLocation || 'Active Huduma Centre'}
+                                </span>
+                              </span>
+                              {dept.counterNumber && (
+                                <span>
+                                  Counter:{' '}
+                                  <span className="font-medium text-neutral-800">
+                                    {dept.counterNumber}
+                                  </span>
+                                </span>
+                              )}
+                              {dept.companyEmail && <span>{dept.companyEmail}</span>}
+                              {dept.companyPhone && (
+                                <span className="font-mono">{dept.companyPhone}</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busyDeptId === dept.id || !isOnline}
+                            onClick={() => void handleApproveDepartment(dept)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>
+                              {busyDeptId === dept.id ? 'Processing...' : 'Approve & Activate'}
+                            </span>
+                          </button>
+
+                          {confirmDenyDeptId === dept.id ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyDeptId === dept.id || !isOnline}
+                                onClick={() => void handleDenyDepartment(dept)}
+                                className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                              >
+                                Confirm Removal
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDenyDeptId(null)}
+                                className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50"
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyDeptId === dept.id || !isOnline}
+                              onClick={() => setConfirmDenyDeptId(dept.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Deny</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Department Desk Sign-Up Access Control (Admin & Manager) */}
               <form
                 onSubmit={(e) => void handleSaveDepartmentSignupPolicy(e)}
@@ -1009,15 +1319,14 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-neutral-600">
-                        Physical Location
+                        Huduma Centre Location (61 Kenya Centres)
                       </label>
-                      <input
-                        type="text"
+                      <HudumaCentreSelect
+                        compact
                         required
                         value={centerLocationInput}
-                        onChange={(e) => setCenterLocationInput(e.target.value)}
-                        placeholder="e.g. Kenyatta Avenue, Nairobi"
-                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                        onChange={setCenterLocationInput}
+                        placeholder="Search & select Huduma Centre..."
                       />
                     </div>
                     <div>
@@ -1117,7 +1426,7 @@ export const AdminDashboardPage: React.FC = () => {
                         type="tel"
                         value={staffPhone}
                         onChange={(e) => setStaffPhone(e.target.value)}
-                        placeholder="Phone Number"
+                        placeholder="+254 7XX XXX XXX"
                         className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                       />
                       <input
@@ -1177,7 +1486,7 @@ export const AdminDashboardPage: React.FC = () => {
                         className="mt-3 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                       >
                         <option value="">Assign Department...</option>
-                        {nonGeneralDepts.map((d) => (
+                        {approvedDepts.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name} ({d.shortCode})
                           </option>
@@ -1235,7 +1544,7 @@ export const AdminDashboardPage: React.FC = () => {
                         type="tel"
                         value={deptPhone}
                         onChange={(e) => setDeptPhone(e.target.value)}
-                        placeholder="Office Phone"
+                        placeholder="Kenyan Phone (+254...)"
                         className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                       />
                       <input
@@ -1333,14 +1642,14 @@ export const AdminDashboardPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/70">
-                      {nonGeneralDepts.length === 0 ? (
+                      {approvedDepts.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-4 py-6 text-center text-xs text-slate-500">
-                            No departments registered yet.
+                            No active departments registered yet.
                           </td>
                         </tr>
                       ) : (
-                        nonGeneralDepts.map((d) => (
+                        approvedDepts.map((d) => (
                           <tr key={d.id} className="hover:bg-slate-50">
                             <td className="px-4 py-3">
                               <button
@@ -1700,7 +2009,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       }}
                                     className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 disabled:opacity-50"
                                   >
-                                    {nonGeneralDepts.map((d) => (
+                                    {approvedDepts.map((d) => (
                                       <option key={d.id} value={d.id}>
                                         {d.name}
                                       </option>
@@ -1998,7 +2307,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                 <div className="flex flex-col items-center justify-center rounded-xl border border-neutral-200 bg-neutral-50 p-4 lg:col-span-4">
                   <QrCodeSvg
-                    value={`${window.location.origin}/login?mode=citizen`}
+                    value={`${window.location.origin}/register?mode=citizen`}
                     size={140}
                     className="h-32 w-32 rounded-lg bg-white p-2"
                     ariaLabel="Huduma Centre entrance QR preview"
@@ -2023,10 +2332,10 @@ export const AdminDashboardPage: React.FC = () => {
                   </span>
                 </div>
 
-                {nonGeneralDepts.length === 0 ? (
+                {approvedDepts.length === 0 ? (
                   <div className="px-5 py-8 text-center text-xs text-neutral-500">
-                    No department desks registered yet. Add a department under Departments &amp;
-                    Staff first.
+                    No active department desks registered yet. Approve or add a department under
+                    Departments &amp; Staff first.
                   </div>
                 ) : (
                   <motion.div
@@ -2035,7 +2344,7 @@ export const AdminDashboardPage: React.FC = () => {
                     animate="visible"
                     className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3"
                   >
-                    {nonGeneralDepts.map((dept) => (
+                    {approvedDepts.map((dept) => (
                       <motion.div
                         key={dept.id}
                         variants={staggerItem}

@@ -2,7 +2,13 @@ import crypto from 'crypto';
 import {and, eq, isNull} from 'drizzle-orm';
 import type {NextFunction, Request, Response} from 'express';
 import {db} from '../src/db/index.ts';
-import {recoveryCodes, userSessions, users, type UserRole} from '../src/db/schema.ts';
+import {
+  departments,
+  recoveryCodes,
+  userSessions,
+  users,
+  type UserRole,
+} from '../src/db/schema.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 export const SESSION_COOKIE_NAME = 'huduma_session';
@@ -345,6 +351,20 @@ export function loadUserById(userId: number): AuthUser | null {
   };
 }
 
+export function isDepartmentApprovedForUser(user: Pick<AuthUser, 'role' | 'departmentId'>): boolean {
+  if (user.role !== 'department') return true;
+  if (!user.departmentId) return false;
+  const dept = db
+    .select({
+      isApproved: departments.isApproved,
+      isGeneral: departments.isGeneral,
+    })
+    .from(departments)
+    .where(eq(departments.id, user.departmentId))
+    .get();
+  return Boolean(dept && (dept.isGeneral || dept.isApproved));
+}
+
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const {token, source} = extractRequestToken(req);
   if (!token || !source) {
@@ -374,6 +394,14 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   if (user.isBlocked) {
     if (source === 'cookie') clearSessionCookie(res);
     res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
+    return;
+  }
+  if (!isDepartmentApprovedForUser(user)) {
+    if (source === 'cookie') clearSessionCookie(res);
+    res.status(403).json({
+      error:
+        'Your department desk registration is pending approval by the centre administrator or manager.',
+    });
     return;
   }
   req.user = user;

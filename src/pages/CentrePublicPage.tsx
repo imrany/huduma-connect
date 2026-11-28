@@ -56,8 +56,8 @@ export const CentrePublicPage: React.FC = () => {
 
   const centreJoinUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/login`
-      : 'https://huduma.hub/login';
+      ? `${window.location.origin}/register?mode=citizen`
+      : 'https://huduma.hub/register?mode=citizen';
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
@@ -115,22 +115,24 @@ export const CentrePublicPage: React.FC = () => {
                   <span>Enter #general Reception</span>
                   <ArrowRight className="h-4 w-4" />
                 </Button>
-              ) : (
-                <Link
-                  to="/login"
-                  search={{mode: isFirstRunSetup ? 'login' : 'citizen'}}
-                >
+              ) : isFirstRunSetup ? (
+                <Link to="/login">
                   <Button size="lg">
-                    <span>
-                      {isFirstRunSetup ? 'Launch Centre Setup' : 'Register & Connect to Desks'}
-                    </span>
+                    <span>Launch Centre Setup</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </Link>
+              ) : (
+                <Link to="/register" search={{mode: 'citizen'}}>
+                  <Button size="lg">
+                    <span>Register &amp; Connect to Desks</span>
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
               )}
 
               {!user && !isFirstRunSetup && (
-                <Link to="/login" search={{mode: 'login'}}>
+                <Link to="/login">
                   <Button variant="outline" size="lg">
                     <span>Sign In</span>
                   </Button>
@@ -266,7 +268,7 @@ export const CentrePublicPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-3">
               {!isFirstRunSetup && !user && !deptSignupDisabled && (
                 <Link
-                  to="/login"
+                  to="/register"
                   search={{mode: 'department'}}
                   className="text-sm font-semibold text-red-600 hover:underline whitespace-nowrap"
                 >

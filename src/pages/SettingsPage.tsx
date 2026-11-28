@@ -38,6 +38,7 @@ import {
 } from '../lib/notificationSound.ts';
 import {clearAllOfflineCache} from '../lib/offlineDb.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
+import {validateKenyanPhone} from '../lib/phone.ts';
 import {
   isPushSubscribed,
   subscribeToWebPush,
@@ -188,18 +189,32 @@ export const SettingsPage: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setStatusMsg(null);
     setErrorMsg(null);
+
+    let normalizedPhone = '';
+    if (phone.trim()) {
+      const phoneCheck = validateKenyanPhone(phone);
+      if (!phoneCheck.valid) {
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        setErrorMsg(msg);
+        toast.warning(msg);
+        return;
+      }
+      normalizedPhone = phoneCheck.normalized;
+    }
+
+    setSaving(true);
     try {
       await api.updatePreferences({
         name,
-        phone,
+        phone: normalizedPhone,
         nationalId,
         location,
         avatarColor,
         emailNotifications,
       });
+      if (normalizedPhone) setPhone(normalizedPhone);
       await refreshUser();
       const msg = 'Profile and notification preferences saved.';
       setStatusMsg(msg);
@@ -578,6 +593,7 @@ export const SettingsPage: React.FC = () => {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+254 7XX XXX XXX"
                   />
                 </div>
 

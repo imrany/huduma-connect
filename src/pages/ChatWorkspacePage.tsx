@@ -7,6 +7,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CornerUpLeft,
   ExternalLink,
@@ -14,11 +15,13 @@ import {
   Film,
   Hash,
   Image as ImageIcon,
+  Info,
   Lock,
   LogOut,
   MapPin,
   Menu,
   Mic,
+  MoreHorizontal,
   Paperclip,
   Plus,
   QrCode,
@@ -51,6 +54,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '../components/ui/dropdown-menu.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -1296,56 +1305,7 @@ export const ChatWorkspacePage: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              {!activeChannel?.isGeneral && activeChannel && (
-                <Link
-                  to="/departments/$slug"
-                  params={{slug: activeChannel.slug}}
-                  className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-black md:inline-flex whitespace-nowrap shrink-0"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-red-600" />
-                  <span>Desk Info</span>
-                </Link>
-              )}
-
-              {(user.role === 'admin' ||
-                (user.role === 'department' &&
-                  activeChannel &&
-                  !activeChannel.isGeneral &&
-                  user.departmentId === activeChannel.id)) && (
-                <Link
-                  to="/poster"
-                  search={
-                    activeChannel && !activeChannel.isGeneral
-                      ? {type: 'department', dept: activeChannel.slug}
-                      : {type: 'centre'}
-                  }
-                  className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-red-600 hover:text-red-600 md:inline-flex whitespace-nowrap shrink-0"
-                >
-                  <QrCode className="h-3.5 w-3.5 text-red-600" />
-                  <span>QR Poster</span>
-                </Link>
-              )}
-
-              {!activeChannel?.isGeneral &&
-                activeChannel &&
-                (user.role === 'admin' ||
-                  (user.role === 'department' && user.departmentId === activeChannel.id)) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void navigate({
-                        to: '/department-settings',
-                        search: {dept: activeChannel.slug},
-                      })
-                    }
-                    className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-red-600 hover:text-red-600 md:inline-flex whitespace-nowrap shrink-0"
-                  >
-                    <Building2 className="h-3.5 w-3.5 text-red-600" />
-                    <span>Desk Settings</span>
-                  </button>
-                )}
-
+            <div className="flex items-center gap-2.5 shrink-0">
               <div className="relative hidden sm:block">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                 <input
@@ -1364,6 +1324,154 @@ export const ChatWorkspacePage: React.FC = () => {
                 </span>
                 <span className="hidden md:inline">online</span>
               </div>
+
+              <DropdownMenu
+                align="right"
+                label="Room & workspace options"
+                menuClassName="w-60"
+                trigger={({open, toggle}) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    aria-label="Room tools"
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:text-black focus:outline-none whitespace-nowrap shrink-0"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5 text-neutral-600" />
+                    <span className="hidden sm:inline">Tools</span>
+                    <ChevronDown
+                      className={`h-3 w-3 text-neutral-400 transition-transform ${
+                        open ? 'rotate-180 text-red-600' : ''
+                      }`}
+                    />
+                  </button>
+                )}
+              >
+                {({close}) => {
+                  const canEditActiveDesk =
+                    !activeChannel?.isGeneral &&
+                    activeChannel &&
+                    (user.role === 'admin' ||
+                      (user.role === 'department' && user.departmentId === activeChannel.id));
+                  const canRequestPoster =
+                    user.role === 'admin' ||
+                    (user.role === 'department' &&
+                      activeChannel &&
+                      !activeChannel.isGeneral &&
+                      user.departmentId === activeChannel.id);
+
+                  const showRoomTools = Boolean((activeChannel && !activeChannel.isGeneral) || canRequestPoster);
+
+                  return (
+                    <>
+                      {showRoomTools && <DropdownMenuLabel>Room Tools</DropdownMenuLabel>}
+                      {activeChannel && !activeChannel.isGeneral && (
+                        <>
+                          <DropdownMenuItem
+                            icon={<ExternalLink className="h-3.5 w-3.5 text-red-600" />}
+                            onClick={() => {
+                              close();
+                              void navigate({
+                                to: '/departments/$slug',
+                                params: {slug: activeChannel.slug},
+                              });
+                            }}
+                          >
+                            Public Desk Profile
+                          </DropdownMenuItem>
+                          {canEditActiveDesk && (
+                            <DropdownMenuItem
+                              icon={<Building2 className="h-3.5 w-3.5 text-red-600" />}
+                              onClick={() => {
+                                close();
+                                void navigate({
+                                  to: '/department-settings',
+                                  search: {dept: activeChannel.slug},
+                                });
+                              }}
+                            >
+                              Department Desk Settings
+                            </DropdownMenuItem>
+                          )}
+                        </>
+                      )}
+
+                      {canRequestPoster && (
+                        <DropdownMenuItem
+                          icon={<QrCode className="h-3.5 w-3.5 text-red-600" />}
+                          onClick={() => {
+                            close();
+                            void navigate({
+                              to: '/poster',
+                              search:
+                                activeChannel && !activeChannel.isGeneral
+                                  ? {type: 'department', dept: activeChannel.slug}
+                                  : {type: 'centre'},
+                            });
+                          }}
+                        >
+                          Request QR Poster
+                        </DropdownMenuItem>
+                      )}
+
+                      {showRoomTools && <DropdownMenuSeparator />}
+
+                      <DropdownMenuLabel>Workspace</DropdownMenuLabel>
+                      {isAdminOrManager && (
+                        <DropdownMenuItem
+                          icon={<Shield className="h-3.5 w-3.5 text-red-600" />}
+                          onClick={() => {
+                            close();
+                            void navigate({to: '/admin'});
+                          }}
+                        >
+                          Admin Console
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        icon={<Building2 className="h-3.5 w-3.5 text-emerald-700" />}
+                        onClick={() => {
+                          close();
+                          void navigate({to: '/centre'});
+                        }}
+                      >
+                        Huduma Centre Directory
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
+                        onClick={() => {
+                          close();
+                          void navigate({to: '/info'});
+                        }}
+                      >
+                        System Info
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
+                        onClick={() => {
+                          close();
+                          void navigate({to: '/settings'});
+                        }}
+                      >
+                        Account Settings
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        danger
+                        icon={<LogOut className="h-3.5 w-3.5 text-red-600" />}
+                        onClick={() => {
+                          close();
+                          logout();
+                          void navigate({to: '/login'});
+                        }}
+                      >
+                        Sign Out
+                      </DropdownMenuItem>
+                    </>
+                  );
+                }}
+              </DropdownMenu>
             </div>
           </header>
 

@@ -162,7 +162,7 @@ export const PosterStudioPage: React.FC = () => {
             activeDept.description ||
             `Open a private 1-to-1 chat with ${activeDept.name}.`,
           placementLabel: customHeadline.trim() || `Chat Directly with ${activeDept.name}`,
-          scanTargetUrl: `${origin}/login?mode=citizen&join=${encodeURIComponent(activeDept.slug)}`,
+          scanTargetUrl: `${origin}/register?mode=citizen&join=${encodeURIComponent(activeDept.slug)}`,
           scanStepThree: `Join ${activeDept.shortCode} Chat Room`,
           footerLeft: [
             activeDept.serviceHours ? `Hours: ${activeDept.serviceHours}` : '',
@@ -184,7 +184,7 @@ export const PosterStudioPage: React.FC = () => {
             customBriefInfo.trim() ||
             `Welcome to ${centreName}. Scan to register or sign in to the digital citizen service hub.`,
           placementLabel: customHeadline.trim() || 'Join Our Digital Service Hub',
-          scanTargetUrl: `${origin}/login?mode=citizen`,
+          scanTargetUrl: `${origin}/register?mode=citizen`,
           scanStepThree: `Join ${centreName}`,
           footerLeft: [
             branding?.centerLocation || '',

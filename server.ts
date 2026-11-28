@@ -14,6 +14,7 @@ import {
   generateRecoveryCodesForUser,
   hashPassword,
   hashResetToken,
+  isDepartmentApprovedForUser,
   loadUserById,
   requireAdmin,
   requireAuth,
@@ -37,6 +38,7 @@ import {
   broadcastNewMessage,
   broadcastReactionUpdate,
   canUserReceiveChannelMessage,
+  disconnectDepartmentSockets,
   disconnectUserSockets,
   getOnlineUserIds,
   type HydratedMessage,
@@ -50,6 +52,7 @@ import {
   setAppConfigValue,
 } from './src/db/index.ts';
 import {evaluatePasswordStrength} from './src/lib/password.ts';
+import {validateKenyanPhone} from './src/lib/phone.ts';
 import {
   departments,
   emailLogs,
@@ -223,6 +226,34 @@ function deleteOldAvatarFile(avatarUrl?: string | null): boolean {
   if (!safeName) return false;
   const resolvedPath = path.resolve(avatarsDir, safeName);
   if (!resolvedPath.startsWith(avatarsDir + path.sep)) {
+    return false;
+  }
+  if (fs.existsSync(resolvedPath)) {
+    try {
+      fs.unlinkSync(resolvedPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function deleteOldLogoFile(logoUrl?: string | null): boolean {
+  if (!logoUrl || !logoUrl.startsWith('/api/logos/')) {
+    return false;
+  }
+  const rawName = logoUrl.slice('/api/logos/'.length).split('?')[0] || '';
+  let decoded = rawName;
+  try {
+    decoded = decodeURIComponent(rawName);
+  } catch {
+    // keep rawName
+  }
+  const safeName = path.basename(decoded);
+  if (!safeName) return false;
+  const resolvedPath = path.resolve(logosDir, safeName);
+  if (!resolvedPath.startsWith(logosDir + path.sep)) {
     return false;
   }
   if (fs.existsSync(resolvedPath)) {
@@ -524,7 +555,11 @@ async function startServer() {
       .where(eq(users.role, 'admin'))
       .get();
 
-    const deptRows = db.select().from(departments).all().filter((d) => !d.isBlocked);
+    const deptRows = db
+      .select()
+      .from(departments)
+      .all()
+      .filter((d) => !d.isBlocked && (d.isGeneral || Boolean(d.isApproved)));
     const citizenRow = db
       .select({count: sql<number>`count(*)`})
       .from(users)
@@ -601,11 +636,11 @@ async function startServer() {
         const cleanCenterName = (body.centerName || body.appName || '').trim();
         const cleanLocation = (body.centerLocation || '').trim();
         const cleanSupportEmail = (body.supportEmail || '').trim().toLowerCase();
-        const cleanSupportPhone = (body.supportPhone || '').trim();
+        const rawSupportPhone = (body.supportPhone || '').trim();
         const cleanName = (body.name || '').trim();
         const cleanEmail = (body.email || '').trim().toLowerCase();
         const cleanRecoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || cleanEmail;
-        const cleanPhone = (body.phone || '').trim();
+        const rawPhone = (body.phone || '').trim();
         const cleanNationalId = (body.nationalId || '').trim();
         const password = body.password || '';
 
@@ -620,7 +655,7 @@ async function startServer() {
           !cleanName ||
           !cleanEmail.includes('@') ||
           !cleanRecoveryEmail.includes('@') ||
-          !cleanPhone ||
+          !rawPhone ||
           !cleanNationalId ||
           !password
         ) {
@@ -630,6 +665,21 @@ async function startServer() {
           });
           return;
         }
+
+        const phoneCheck = validateKenyanPhone(rawPhone);
+        if (!phoneCheck.valid) {
+          res.status(400).json({error: phoneCheck.error});
+          return;
+        }
+
+        const supportPhoneCheck = validateKenyanPhone(rawSupportPhone || phoneCheck.normalized);
+        if (!supportPhoneCheck.valid) {
+          res.status(400).json({error: `Support phone: ${supportPhoneCheck.error}`});
+          return;
+        }
+
+        const cleanPhone = phoneCheck.normalized;
+        const cleanSupportPhone = supportPhoneCheck.normalized;
 
         const strength = evaluatePasswordStrength(password);
         if (!strength.valid) {
@@ -648,7 +698,7 @@ async function startServer() {
         setAppConfigValue('center_name', cleanCenterName);
         setAppConfigValue('center_location', cleanLocation);
         setAppConfigValue('support_email', cleanSupportEmail || cleanEmail);
-        setAppConfigValue('support_phone', cleanSupportPhone || cleanPhone);
+        setAppConfigValue('support_phone', cleanSupportPhone);
         if (logoUrl) {
           setAppConfigValue('app_logo_url', logoUrl);
         }
@@ -664,12 +714,13 @@ async function startServer() {
               shortCode: 'GEN',
               description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
               companyEmail: cleanSupportEmail || cleanEmail,
-              companyPhone: cleanSupportPhone || cleanPhone,
+              companyPhone: cleanSupportPhone,
               officeLocation: cleanLocation,
               logoUrl: logoUrl || null,
               iconName: 'hash',
               accentColor: '#059669',
               isGeneral: true,
+              isApproved: true,
               createdAt: now,
             })
             .run();
@@ -735,7 +786,7 @@ async function startServer() {
 
       const cleanName = (name || '').trim();
       const cleanEmail = (email || '').trim().toLowerCase();
-      const cleanPhone = (phone || '').trim();
+      const rawPhone = (phone || '').trim();
       const cleanNationalId = (nationalId || '').trim();
       const cleanLocation = (location || '').trim();
       const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
@@ -743,7 +794,7 @@ async function startServer() {
       if (
         !cleanName ||
         !cleanEmail.includes('@') ||
-        !cleanPhone ||
+        !rawPhone ||
         !cleanNationalId ||
         !cleanLocation ||
         !password
@@ -754,6 +805,13 @@ async function startServer() {
         });
         return;
       }
+
+      const phoneCheck = validateKenyanPhone(rawPhone);
+      if (!phoneCheck.valid) {
+        res.status(400).json({error: phoneCheck.error});
+        return;
+      }
+      const cleanPhone = phoneCheck.normalized;
 
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
@@ -871,13 +929,17 @@ async function startServer() {
           return;
         }
 
+        const branding = getBrandingPayload();
         const deptName = (body.departmentName || '').trim();
         const shortCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
         const description = (body.description || '').trim();
         const companyEmail = (body.companyEmail || '').trim().toLowerCase();
-        const companyPhone = (body.companyPhone || '').trim();
+        const rawCompanyPhone = (body.companyPhone || '').trim();
         const registrationNumber = (body.registrationNumber || '').trim();
-        const officeLocation = (body.officeLocation || '').trim();
+        const officeLocation =
+          branding.centerLocation.trim() ||
+          branding.centerName.trim() ||
+          (body.officeLocation || '').trim();
         const counterNumber = (body.counterNumber || '').trim();
         const floorWing = (body.floorWing || '').trim();
         const serviceHours = (body.serviceHours || '').trim();
@@ -890,7 +952,7 @@ async function startServer() {
         const officerName = (body.name || '').trim();
         const officerEmail = (body.email || '').trim().toLowerCase();
         const recoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || officerEmail;
-        const officerPhone = (body.phone || '').trim();
+        const rawOfficerPhone = (body.phone || '').trim();
         const officerNationalId = (body.nationalId || '').trim();
         const password = body.password || '';
 
@@ -904,10 +966,11 @@ async function startServer() {
           !shortCode ||
           !description ||
           !companyEmail.includes('@') ||
-          !companyPhone ||
+          !rawCompanyPhone ||
           !registrationNumber ||
           !officeLocation
         ) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(400).json({
             error:
               'All department details (name, short code, description, official email, phone, registration code, and office location) are required.',
@@ -915,14 +978,22 @@ async function startServer() {
           return;
         }
 
+        const companyPhoneCheck = validateKenyanPhone(rawCompanyPhone);
+        if (!companyPhoneCheck.valid) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+          res.status(400).json({error: `Department phone: ${companyPhoneCheck.error}`});
+          return;
+        }
+
         if (
           !officerName ||
           !officerEmail.includes('@') ||
           !recoveryEmail.includes('@') ||
-          !officerPhone ||
+          !rawOfficerPhone ||
           !officerNationalId ||
           !password
         ) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(400).json({
             error:
               'Officer full name, login email, valid recovery email, phone, ID number, and password are required.',
@@ -930,8 +1001,19 @@ async function startServer() {
           return;
         }
 
+        const officerPhoneCheck = validateKenyanPhone(rawOfficerPhone);
+        if (!officerPhoneCheck.valid) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+          res.status(400).json({error: `Officer phone: ${officerPhoneCheck.error}`});
+          return;
+        }
+
+        const companyPhone = companyPhoneCheck.normalized;
+        const officerPhone = officerPhoneCheck.normalized;
+
         const strength = evaluatePasswordStrength(password);
         if (!strength.valid) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(400).json({error: strength.error});
           return;
         }
@@ -942,6 +1024,7 @@ async function startServer() {
           .where(eq(users.email, officerEmail))
           .get();
         if (existingUser) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(409).json({error: 'An account with this officer email already exists.'});
           return;
         }
@@ -951,11 +1034,13 @@ async function startServer() {
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/(^-|-$)/g, '');
         if (!baseSlug || baseSlug === 'general') {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(400).json({error: 'Choose a valid, unique department name.'});
           return;
         }
         const existingDept = getDepartmentBySlug(baseSlug);
         if (existingDept) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(409).json({
             error: 'A department with this name already exists. Contact an administrator.',
           });
@@ -976,6 +1061,7 @@ async function startServer() {
               iconName: 'hash',
               accentColor: '#059669',
               isGeneral: true,
+              isApproved: true,
               createdAt: now,
             })
             .run();
@@ -1000,6 +1086,7 @@ async function startServer() {
             iconName: 'building',
             accentColor,
             isGeneral: false,
+            isApproved: false,
             createdAt: now,
           })
           .returning()
@@ -1027,18 +1114,34 @@ async function startServer() {
           .get();
 
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(createdOfficer.id, 6);
-        const token = createAccessToken(createdOfficer.id);
-        setSessionCookie(res, token);
+        broadcastDepartmentUpdated(createdDept.id);
 
         void sendEmailNotification({
           to: createdOfficer.email,
-          subject: `Department Desk Activated: ${createdDept.name}`,
-          text: `Hello ${createdOfficer.name}, your department room for ${createdDept.name} (${createdDept.shortCode}) is now live.`,
-          html: `<p>Hello <strong>${createdOfficer.name}</strong>,</p><p>Your department desk <strong>${createdDept.name} (${createdDept.shortCode})</strong> is now live. You have access to <strong>#general</strong> and your private department room.</p>`,
+          subject: `Department Registration Pending Approval: ${createdDept.name}`,
+          text: `Hello ${createdOfficer.name}, your registration for ${createdDept.name} (${createdDept.shortCode}) has been received and is pending approval by the Huduma Centre Administrator or Manager.`,
+          html: `<p>Hello <strong>${createdOfficer.name}</strong>,</p><p>Your registration for <strong>${createdDept.name} (${createdDept.shortCode})</strong> has been submitted at <strong>${officeLocation}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
         });
 
+        const reviewers = db
+          .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
+          .from(users)
+          .where(and(or(eq(users.role, 'admin'), eq(users.role, 'manager')), eq(users.isBlocked, false)))
+          .all();
+        for (const rev of reviewers) {
+          if (rev.emailNotifications) {
+            void sendEmailNotification({
+              to: rev.email,
+              subject: `[${branding.appName}] Department Approval Needed: ${createdDept.name}`,
+              text: `A new department desk (${createdDept.name} / ${createdDept.shortCode}) registered at ${officeLocation} and awaits your approval in the Admin Console.`,
+              html: `<p>Hello <strong>${rev.name}</strong>,</p><p><strong>${createdDept.name} (${createdDept.shortCode})</strong> registered as a department desk and requires approval or denial in the Admin Console.</p>`,
+            });
+          }
+        }
+
         res.status(201).json({
-          token,
+          pendingApproval: true,
+          message: `${createdDept.name} registration submitted. It will go live once approved by the centre Administrator or Manager.`,
           user: serializeUser(createdOfficer),
           department: createdDept,
           recoveryCodes: generatedRecoveryCodes,
@@ -1088,6 +1191,14 @@ async function startServer() {
         return;
       }
 
+      if (!isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error:
+            'Your department desk registration is pending approval by the centre administrator or manager.',
+        });
+        return;
+      }
+
       const token = createAccessToken(userRow.id);
       setSessionCookie(res, token);
       res.json({
@@ -1114,6 +1225,7 @@ async function startServer() {
       const rawIdentifier = (identifier || '').trim();
       const cleanLower = rawIdentifier.toLowerCase();
       const rawPasscode = (passcode || '').trim();
+      const phoneLookup = validateKenyanPhone(rawIdentifier);
 
       if (!rawIdentifier || !rawPasscode) {
         res.status(400).json({
@@ -1131,6 +1243,7 @@ async function startServer() {
             or(
               eq(users.email, cleanLower),
               eq(users.phone, rawIdentifier),
+              ...(phoneLookup.valid ? [eq(users.phone, phoneLookup.normalized)] : []),
               eq(users.nationalId, rawIdentifier),
             ),
           ),
@@ -1400,7 +1513,7 @@ async function startServer() {
     }
 
     const row = db.select().from(users).where(eq(users.id, payload.uid)).get();
-    if (!row || row.isBlocked) {
+    if (!row || row.isBlocked || !isDepartmentApprovedForUser(row)) {
       revokeAccessToken(token);
       if (source === 'cookie') {
         clearSessionCookie(res);
@@ -1705,7 +1818,12 @@ async function startServer() {
         updates.name = name.trim().slice(0, 80);
       }
       if (typeof phone === 'string' && phone.trim().length > 0) {
-        updates.phone = phone.trim().slice(0, 40);
+        const phoneCheck = validateKenyanPhone(phone);
+        if (!phoneCheck.valid) {
+          res.status(400).json({error: phoneCheck.error});
+          return;
+        }
+        updates.phone = phoneCheck.normalized;
       }
       if (typeof nationalId === 'string' && nationalId.trim().length > 0) {
         updates.nationalId = nationalId.trim().slice(0, 40);
@@ -1735,7 +1853,7 @@ async function startServer() {
   // Public Department Profile Page Data (no auth required; checks optional token for isJoined)
   app.get('/api/public/departments/:slug', (req: Request, res: Response) => {
     const dept = getDepartmentBySlug(String(req.params.slug));
-    if (!dept || dept.isGeneral) {
+    if (!dept || dept.isGeneral || !dept.isApproved) {
       res.status(404).json({error: 'Department not found'});
       return;
     }
@@ -1773,7 +1891,7 @@ async function startServer() {
       .select()
       .from(departments)
       .all()
-      .filter((d) => !d.isGeneral && !d.isBlocked && d.id !== dept.id)
+      .filter((d) => !d.isGeneral && !d.isBlocked && Boolean(d.isApproved) && d.id !== dept.id)
       .map((d) => ({
         id: d.id,
         slug: d.slug,
@@ -1813,7 +1931,11 @@ async function startServer() {
   // Channels visible to current user (citizens see #general + joined departments)
   app.get('/api/channels', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const allDepts = db.select().from(departments).all();
+    const allDepts = db
+      .select()
+      .from(departments)
+      .all()
+      .filter((d) => d.isGeneral || Boolean(d.isApproved));
 
     let joinedDeptIds = new Set<number>();
     if (user.role === 'citizen') {
@@ -1835,7 +1957,7 @@ async function startServer() {
       }
     }
 
-    // Department officers see #general + ONLY their own room; citizens see #general + joined departments; admin & manager see #general + all departments
+    // Department officers see #general + ONLY their own room; citizens see #general + joined departments; admin & manager see #general + all approved departments
     const visibleDepts =
       user.role === 'department'
         ? allDepts.filter((d) => d.isGeneral || d.id === user.departmentId)
@@ -1950,6 +2072,7 @@ async function startServer() {
                 and(
                   inArray(departments.id, requestedIds),
                   eq(departments.isGeneral, false),
+                  eq(departments.isApproved, true),
                   eq(departments.isBlocked, false),
                 ),
               )
@@ -1982,8 +2105,8 @@ async function startServer() {
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
-      if (!dept || dept.isGeneral) {
-        res.status(404).json({error: 'Department not found'});
+      if (!dept || dept.isGeneral || !dept.isApproved) {
+        res.status(404).json({error: 'Department not found or pending approval.'});
         return;
       }
       if (user.role !== 'citizen') {
@@ -2077,6 +2200,12 @@ async function startServer() {
         res.status(404).json({error: 'Department not found'});
         return;
       }
+      if (!dept.isApproved && user.role !== 'admin') {
+        res.status(403).json({
+          error: 'This department desk is pending approval by the centre administrator or manager.',
+        });
+        return;
+      }
 
       if (
         user.role === 'citizen' ||
@@ -2129,7 +2258,17 @@ async function startServer() {
         updates.companyEmail = clean || null;
       }
       if (typeof body.companyPhone === 'string') {
-        updates.companyPhone = body.companyPhone.trim().slice(0, 40) || null;
+        const rawPhone = body.companyPhone.trim();
+        if (rawPhone) {
+          const phoneCheck = validateKenyanPhone(rawPhone);
+          if (!phoneCheck.valid) {
+            res.status(400).json({error: phoneCheck.error});
+            return;
+          }
+          updates.companyPhone = phoneCheck.normalized;
+        } else {
+          updates.companyPhone = null;
+        }
       }
       if (typeof body.registrationNumber === 'string') {
         updates.registrationNumber = body.registrationNumber.trim().slice(0, 60) || null;
@@ -2179,6 +2318,10 @@ async function startServer() {
       }
       if (dept.isGeneral) {
         res.json({inquiries: []});
+        return;
+      }
+      if (!dept.isApproved) {
+        res.status(403).json({error: 'Department desk is pending approval.'});
         return;
       }
       if (user.role === 'citizen') {
@@ -2295,7 +2438,7 @@ async function startServer() {
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
-      if (!dept) {
+      if (!dept || (!dept.isGeneral && !dept.isApproved)) {
         res.status(404).json({error: 'Channel not found'});
         return;
       }
@@ -2430,7 +2573,7 @@ async function startServer() {
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
-      if (!dept) {
+      if (!dept || (!dept.isGeneral && !dept.isApproved)) {
         res.status(404).json({error: 'Channel not found'});
         return;
       }
@@ -2504,6 +2647,14 @@ async function startServer() {
         const dept = getDepartmentBySlug(String(req.params.slug));
         if (!dept) {
           res.status(404).json({error: 'Channel not found'});
+          return;
+        }
+
+        if (!dept.isGeneral && !dept.isApproved) {
+          res.status(403).json({
+            error:
+              'This department desk is awaiting approval by the centre administrator or manager.',
+          });
           return;
         }
 
@@ -3048,8 +3199,8 @@ async function startServer() {
       const citizenId = Number(req.params.citizenId);
       const status = req.body.status === 'resolved' ? 'resolved' : 'open';
 
-      if (!dept || dept.isGeneral || !Number.isFinite(citizenId)) {
-        res.status(400).json({error: 'Invalid department inquiry parameters'});
+      if (!dept || dept.isGeneral || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid or unapproved department inquiry parameters'});
         return;
       }
 
@@ -3272,6 +3423,7 @@ async function startServer() {
         const ds = deptStatsMap.get(d.id);
         return {
           ...d,
+          isApproved: Boolean(d.isApproved),
           isBlocked: Boolean(d.isBlocked),
           messageCount: ds?.messageCount || 0,
           clientCount: ds?.clientIds.size || 0,
@@ -3329,7 +3481,8 @@ async function startServer() {
           openInquiries: openInquiriesSet.size,
           resolvedInquiries: resolvedInquiriesSet.size,
           totalUsers: allUsers.length,
-          totalDepartments: allDepts.filter((d) => !d.isGeneral).length,
+          totalDepartments: allDepts.filter((d) => !d.isGeneral && Boolean(d.isApproved)).length,
+          pendingDepartments: allDepts.filter((d) => !d.isGeneral && !d.isApproved).length,
           emailsSent: emailsSentCount,
           pushSubscribers: pushSubsCount,
           onlineNow: getOnlineUserIds().length,
@@ -3415,7 +3568,17 @@ async function startServer() {
         setAppConfigValue('support_email', clean);
       }
       if (typeof body.supportPhone === 'string') {
-        setAppConfigValue('support_phone', body.supportPhone.trim().slice(0, 40));
+        const rawPhone = body.supportPhone.trim();
+        if (rawPhone) {
+          const phoneCheck = validateKenyanPhone(rawPhone);
+          if (!phoneCheck.valid) {
+            res.status(400).json({error: phoneCheck.error});
+            return;
+          }
+          setAppConfigValue('support_phone', phoneCheck.normalized);
+        } else {
+          setAppConfigValue('support_phone', '');
+        }
       }
       if (typeof body.centerDescription === 'string') {
         setAppConfigValue('center_description', body.centerDescription.trim().slice(0, 400));
@@ -3468,8 +3631,25 @@ async function startServer() {
 
       const existing = getDepartmentBySlug(slug);
       if (existing) {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
         res.status(409).json({error: 'A department channel with this slug already exists.'});
         return;
+      }
+
+      const rawCompanyPhone = (body.companyPhone || '').trim();
+      let normalizedCompanyPhone: string | null = null;
+      if (rawCompanyPhone) {
+        const phoneCheck = validateKenyanPhone(rawCompanyPhone);
+        if (!phoneCheck.valid) {
+          if (req.file) {
+            deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+          }
+          res.status(400).json({error: phoneCheck.error});
+          return;
+        }
+        normalizedCompanyPhone = phoneCheck.normalized;
       }
 
       const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
@@ -3482,7 +3662,7 @@ async function startServer() {
           shortCode: cleanCode,
           description: cleanDesc,
           companyEmail: (body.companyEmail || '').trim().toLowerCase() || null,
-          companyPhone: (body.companyPhone || '').trim() || null,
+          companyPhone: normalizedCompanyPhone,
           registrationNumber: (body.registrationNumber || '').trim() || null,
           officeLocation: (body.officeLocation || '').trim() || null,
           counterNumber: (body.counterNumber || '').trim(),
@@ -3496,6 +3676,7 @@ async function startServer() {
               ? body.accentColor
               : '#059669',
           isGeneral: false,
+          isApproved: true,
           isBlocked: false,
           createdAt: new Date().toISOString(),
         })
@@ -3504,6 +3685,112 @@ async function startServer() {
 
       broadcastDepartmentUpdated(created.id);
       res.status(201).json({department: created});
+    },
+  );
+
+  // Admin & Manager: Approve a pending self-registered department desk
+  app.post(
+    '/api/admin/departments/:id/approve',
+    requireAuth,
+    requireMonitorAccess,
+    (req: AuthenticatedRequest, res: Response) => {
+      const deptId = Number(req.params.id);
+      if (!Number.isFinite(deptId)) {
+        res.status(400).json({error: 'Invalid department ID'});
+        return;
+      }
+      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+
+      const updated = db
+        .update(departments)
+        .set({isApproved: true})
+        .where(eq(departments.id, deptId))
+        .returning()
+        .get();
+
+      const assignedOfficers = db
+        .select()
+        .from(users)
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
+        .all();
+
+      const branding = getBrandingPayload();
+      const notifiedEmails = new Set<string>();
+      for (const officer of assignedOfficers) {
+        notifiedEmails.add(officer.email);
+        void sendEmailNotification({
+          to: officer.email,
+          subject: `[${branding.appName}] Department Desk Approved: ${dept.name}`,
+          text: `Hello ${officer.name}, your department desk ${dept.name} (${dept.shortCode}) has been approved by ${req.user!.name} and is now active on ${branding.appName}. You may now sign in.`,
+          html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your department desk <strong>${dept.name} (${dept.shortCode})</strong> has been approved and is now active on <strong>${branding.appName}</strong>. You can now sign in to your desk workspace.</p>`,
+        });
+      }
+      if (dept.companyEmail && !notifiedEmails.has(dept.companyEmail)) {
+        void sendEmailNotification({
+          to: dept.companyEmail,
+          subject: `[${branding.appName}] Department Desk Approved: ${dept.name}`,
+          text: `Your department desk ${dept.name} (${dept.shortCode}) has been approved and is now active on ${branding.appName}.`,
+          html: `<p>Your department desk <strong>${dept.name} (${dept.shortCode})</strong> has been approved and is now active on <strong>${branding.appName}</strong>.</p>`,
+        });
+      }
+
+      broadcastDepartmentUpdated(deptId);
+      res.json({ok: true, department: updated});
+    },
+  );
+
+  // Admin & Manager: Deny and remove a pending self-registered department desk
+  app.post(
+    '/api/admin/departments/:id/deny',
+    requireAuth,
+    requireMonitorAccess,
+    (req: AuthenticatedRequest, res: Response) => {
+      const deptId = Number(req.params.id);
+      if (!Number.isFinite(deptId)) {
+        res.status(400).json({error: 'Invalid department ID'});
+        return;
+      }
+      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      if (dept.isApproved) {
+        res.status(400).json({
+          error:
+            'Active approved departments cannot be denied here. Use Remove as primary administrator instead.',
+        });
+        return;
+      }
+
+      disconnectDepartmentSockets(deptId, 'Department registration denied');
+
+      const pendingOfficers = db
+        .select()
+        .from(users)
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
+        .all();
+
+      const branding = getBrandingPayload();
+      for (const officer of pendingOfficers) {
+        void sendEmailNotification({
+          to: officer.email,
+          subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
+          text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration and the pending desk has been removed.`,
+          html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
+        });
+        deleteOldAvatarFile(officer.avatarUrl);
+        db.delete(users).where(eq(users.id, officer.id)).run();
+      }
+
+      deleteOldLogoFile(dept.logoUrl);
+      db.delete(departments).where(eq(departments.id, deptId)).run();
+      broadcastDepartmentUpdated(deptId);
+      res.json({ok: true});
     },
   );
 
@@ -3562,6 +3849,8 @@ async function startServer() {
         return;
       }
 
+      disconnectDepartmentSockets(deptId, 'Department removed by administrator');
+      deleteOldLogoFile(dept.logoUrl);
       db.delete(departments).where(eq(departments.id, deptId)).run();
       broadcastDepartmentUpdated(deptId);
       res.json({ok: true});
@@ -3589,9 +3878,19 @@ async function startServer() {
 
         const cleanName = (name || '').trim();
         const cleanEmail = (email || '').trim().toLowerCase();
-        const cleanPhone = (phone || '').trim();
+        const rawPhone = (phone || '').trim();
         const cleanNationalId = (nationalId || '').trim();
         const cleanLocation = (location || '').trim();
+
+        let cleanPhone = '';
+        if (rawPhone) {
+          const phoneCheck = validateKenyanPhone(rawPhone);
+          if (!phoneCheck.valid) {
+            res.status(400).json({error: phoneCheck.error});
+            return;
+          }
+          cleanPhone = phoneCheck.normalized;
+        }
 
         if (role === 'admin') {
           res.status(400).json({

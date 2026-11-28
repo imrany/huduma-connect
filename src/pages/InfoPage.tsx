@@ -76,26 +76,29 @@ export const InfoPage: React.FC = () => {
                 </Button>
               ) : (
                 <>
-                  <Link
-                    to="/login"
-                    search={{mode: isFirstRunSetup ? 'login' : 'citizen'}}
-                  >
-                    <Button size="lg">
-                      <span>
-                        {isFirstRunSetup ? 'Launch First-Time Setup' : 'Create Citizen Account'}
-                      </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                  {!isFirstRunSetup && !deptSignupDisabled && (
-                    <Link
-                      to="/login"
-                      search={{mode: 'department'}}
-                    >
-                      <Button variant="outline" size="lg">
-                        <span>Register a Department Desk</span>
+                  {isFirstRunSetup ? (
+                    <Link to="/login">
+                      <Button size="lg">
+                        <span>Launch First-Time Setup</span>
+                        <ArrowRight className="h-4 w-4" />
                       </Button>
                     </Link>
+                  ) : (
+                    <>
+                      <Link to="/register" search={{mode: 'citizen'}}>
+                        <Button size="lg">
+                          <span>Create Citizen Account</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Button>
+                      </Link>
+                      {!deptSignupDisabled && (
+                        <Link to="/register" search={{mode: 'department'}}>
+                          <Button variant="outline" size="lg">
+                            <span>Register a Department Desk</span>
+                          </Button>
+                        </Link>
+                      )}
+                    </>
                   )}
                 </>
               )}

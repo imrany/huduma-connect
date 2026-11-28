@@ -18,6 +18,7 @@ export interface CachedChannel {
   iconName: string;
   accentColor: string;
   isGeneral: boolean;
+  isApproved?: boolean;
   isBlocked?: boolean;
   messageCount: number;
   openInquiries: number;

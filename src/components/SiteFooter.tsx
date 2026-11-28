@@ -58,6 +58,13 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
             Terms &amp; Conditions
           </Link>
           <Link
+            to="/register"
+            search={{mode: 'citizen'}}
+            className="transition hover:text-black hover:underline whitespace-nowrap"
+          >
+            Register
+          </Link>
+          <Link
             to="/login"
             className="transition hover:text-black hover:underline whitespace-nowrap"
           >

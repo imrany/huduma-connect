@@ -85,6 +85,7 @@ export interface AdminOverviewData {
     resolvedInquiries: number;
     totalUsers: number;
     totalDepartments: number;
+    pendingDepartments?: number;
     emailsSent: number;
     pushSubscribers: number;
     onlineNow: number;
@@ -186,7 +187,9 @@ export const api = {
 
   registerDepartment: (form: FormData) =>
     apiFetch<{
-      token: string;
+      token?: string;
+      pendingApproval?: boolean;
+      message?: string;
       user: UserProfile;
       department: CachedChannel;
       recoveryCodes?: string[];
@@ -513,6 +516,18 @@ export const api = {
     apiFetch<{department: CachedChannel}>(`/api/admin/departments/${deptId}`, {
       method: 'PATCH',
       body: JSON.stringify({isBlocked}),
+    }),
+
+  approveDepartment: (deptId: number) =>
+    apiFetch<{ok: boolean; department: CachedChannel}>(`/api/admin/departments/${deptId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  denyDepartment: (deptId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/departments/${deptId}/deny`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     }),
 
   deleteDepartment: (deptId: number) =>

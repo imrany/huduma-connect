@@ -22,6 +22,7 @@ import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
+import {RegisterPage} from './pages/RegisterPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
 
@@ -89,9 +90,38 @@ const loginRoute = createRoute({
   path: '/login',
   validateSearch: (
     search: Record<string, unknown>,
-  ): {mode?: 'login' | 'citizen' | 'department'; join?: string} => {
-    const out: {mode?: 'login' | 'citizen' | 'department'; join?: string} = {};
+  ): {
+    mode?: 'login' | 'citizen' | 'department';
+    join?: string;
+    pendingDept?: string;
+  } => {
+    const out: {
+      mode?: 'login' | 'citizen' | 'department';
+      join?: string;
+      pendingDept?: string;
+    } = {};
     if (search.mode === 'citizen' || search.mode === 'department' || search.mode === 'login') {
+      out.mode = search.mode;
+    }
+    if (typeof search.join === 'string' && search.join.trim()) {
+      out.join = search.join.trim();
+    }
+    if (typeof search.pendingDept === 'string' && search.pendingDept.trim()) {
+      out.pendingDept = search.pendingDept.trim();
+    }
+    return out;
+  },
+  component: LoginPage,
+});
+
+const registerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/register',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {mode?: 'citizen' | 'department'; join?: string} => {
+    const out: {mode?: 'citizen' | 'department'; join?: string} = {};
+    if (search.mode === 'citizen' || search.mode === 'department') {
       out.mode = search.mode;
     }
     if (typeof search.join === 'string' && search.join.trim()) {
@@ -99,7 +129,7 @@ const loginRoute = createRoute({
     }
     return out;
   },
-  component: LoginPage,
+  component: RegisterPage,
 });
 
 const infoRoute = createRoute({
@@ -177,6 +207,7 @@ const posterRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  registerRoute,
   infoRoute,
   centreRoute,
   privacyRoute,

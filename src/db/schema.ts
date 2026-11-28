@@ -22,6 +22,7 @@ export const departments = sqliteTable('departments', {
   iconName: text('icon_name').notNull().default('building'),
   accentColor: text('accent_color').notNull().default('#059669'),
   isGeneral: integer('is_general', {mode: 'boolean'}).notNull().default(false),
+  isApproved: integer('is_approved', {mode: 'boolean'}).notNull().default(true),
   isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),
 });

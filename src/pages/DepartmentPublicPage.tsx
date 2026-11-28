@@ -60,7 +60,7 @@ export const DepartmentPublicPage: React.FC = () => {
 
     if (!user) {
       void navigate({
-        to: '/login',
+        to: '/register',
         search: {mode: 'citizen', join: dept.slug},
       });
       return;

@@ -1,6 +1,7 @@
 import type {Server as HttpServer} from 'http';
 import {WebSocket, WebSocketServer} from 'ws';
 import {
+  isDepartmentApprovedForUser,
   loadUserById,
   parseCookies,
   SESSION_COOKIE_NAME,
@@ -245,6 +246,27 @@ export function disconnectUserSockets(userId: number, reason = 'Account blocked'
   }
 }
 
+export function disconnectDepartmentSockets(
+  departmentId: number,
+  reason = 'Department desk unavailable',
+) {
+  let removed = false;
+  for (const c of Array.from(clients)) {
+    if (c.user.role === 'department' && c.user.departmentId === departmentId) {
+      clients.delete(c);
+      try {
+        c.ws.close(4003, reason);
+      } catch {
+        // ignore close error
+      }
+      removed = true;
+    }
+  }
+  if (removed) {
+    broadcastPresence();
+  }
+}
+
 function canUserEmitTyping(
   user: AuthUser,
   channelIsGeneral: boolean,
@@ -279,6 +301,10 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     }
     if (user.isBlocked) {
       ws.close(4003, 'Account blocked');
+      return;
+    }
+    if (!isDepartmentApprovedForUser(user)) {
+      ws.close(4003, 'Department pending approval');
       return;
     }
 

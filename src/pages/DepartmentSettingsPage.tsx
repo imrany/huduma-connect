@@ -23,6 +23,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {validateKenyanPhone} from '../lib/phone.ts';
 
 export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -135,10 +136,22 @@ export const DepartmentSettingsPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSlug) return;
-    setSaving(true);
     setStatusMsg(null);
     setErrorMsg(null);
 
+    let normalizedPhone = '';
+    if (companyPhone.trim()) {
+      const phoneCheck = validateKenyanPhone(companyPhone);
+      if (!phoneCheck.valid) {
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        setErrorMsg(msg);
+        toast.warning(msg);
+        return;
+      }
+      normalizedPhone = phoneCheck.normalized;
+    }
+
+    setSaving(true);
     try {
       const form = new FormData();
       form.append('name', name);
@@ -150,7 +163,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       form.append('serviceHours', serviceHours);
       form.append('servicesOffered', servicesOffered);
       form.append('companyEmail', companyEmail);
-      form.append('companyPhone', companyPhone);
+      form.append('companyPhone', normalizedPhone);
       form.append('registrationNumber', registrationNumber);
       form.append('accentColor', accentColor);
       if (logoFile) {
@@ -507,6 +520,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="tel"
                       value={companyPhone}
                       onChange={(e) => setCompanyPhone(e.target.value)}
+                      placeholder="+254 7XX XXX XXX"
                     />
                   </div>
 
