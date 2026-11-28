@@ -31,12 +31,14 @@ export const TermsPage: React.FC = () => {
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to About System</span>
             </Link>
-            <Link
-              to="/centre"
-              className="text-xs font-semibold text-red-600 transition hover:underline"
-            >
-              {branding?.centerName || 'Huduma Centre'} Directory &rarr;
-            </Link>
+            {!isFirstRunSetup && bootstrap?.hasAdmin && (
+              <Link
+                to="/centre"
+                className="text-xs font-semibold text-red-600 transition hover:underline"
+              >
+                {branding?.centerName || 'Huduma Centre'} Directory &rarr;
+              </Link>
+            )}
           </div>
           <h1
             className="mt-4 font-display text-3xl font-bold tracking-tight text-black sm:text-4xl"

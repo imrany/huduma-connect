@@ -715,30 +715,56 @@ export const InfoPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Link to Dedicated Huduma Centre Directory */}
-        <motion.section {...sectionReveal} className="py-12">
-          <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
-            <div className="max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D]">
-                <Building2 className="h-4 w-4" />
-                <span>Active Huduma Centre Directory</span>
+        {/* Dedicated Huduma Centre Directory or First-Time Setup Launch */}
+        {bootstrap && (
+          <motion.section {...sectionReveal} className="py-12">
+            {isFirstRunSetup ? (
+              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
+                <div className="max-w-2xl">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-red-600">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>First-Time Hub Configuration</span>
+                  </div>
+                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black">
+                    Ready to launch your Huduma Centre service hub?
+                  </h2>
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Set up your branch identity, emblem, and primary administrator account to
+                    activate the public directory, #general lobby, and department desks.
+                  </p>
+                </div>
+                <Link to="/login">
+                  <Button size="lg">
+                    <span>Launch First-Time Setup</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </Link>
               </div>
-              <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black">
-                Looking for branch hours, live counters, or specific service desks?
-              </h2>
-              <p className="mt-1 text-sm text-neutral-600">
-                Visit the dedicated Huduma Centre page to view branch contact details, live desk
-                metrics, walk-in QR check-in, and the full list of registered counters.
-              </p>
-            </div>
-            <Link to="/centre">
-              <Button variant="outline" size="lg">
-                <span>Visit {centreDisplayName}</span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </Link>
-          </div>
-        </motion.section>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
+                <div className="max-w-2xl">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D]">
+                    <Building2 className="h-4 w-4" />
+                    <span>Active Huduma Centre Directory</span>
+                  </div>
+                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black">
+                    Looking for branch hours, live counters, or specific service desks?
+                  </h2>
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Visit the dedicated Huduma Centre page to view branch contact details, live desk
+                    metrics, walk-in QR check-in, and the full list of registered counters.
+                  </p>
+                </div>
+                <Link to="/centre">
+                  <Button variant="outline" size="lg">
+                    <span>Visit {centreDisplayName}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </Link>
+              </div>
+            )}
+          </motion.section>
+        )}
       </main>
 
       <SiteFooter branding={branding} />

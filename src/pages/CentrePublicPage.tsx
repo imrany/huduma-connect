@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Link, useNavigate} from '@tanstack/react-router';
+import {Link, Navigate, useNavigate} from '@tanstack/react-router';
 import {
   ArrowRight,
   Building2,
@@ -174,6 +174,14 @@ export const CentrePublicPage: React.FC = () => {
 
   const currentGuide =
     ARRIVAL_STEPS.find((s) => s.id === activeGuideStep) || ARRIVAL_STEPS[0];
+
+  if (isLoading && !bootstrap) {
+    return null;
+  }
+
+  if (bootstrap && !bootstrap.hasAdmin) {
+    return <Navigate to="/info" />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
