@@ -13,13 +13,13 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
@@ -28,6 +28,7 @@ export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const {user, isOnline} = useHuduma();
+  const toast = useToast();
   const searchParams = useSearch({strict: false}) as {dept?: string};
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
@@ -161,9 +162,13 @@ export const DepartmentSettingsPage: React.FC = () => {
       await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
       await queryClient.invalidateQueries({queryKey: ['admin-overview']});
       fireCelebrationConfetti();
-      setStatusMsg('Department counter number, location, and desk details updated.');
+      const msg = 'Department counter number, location, and desk details updated.';
+      setStatusMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save department settings');
+      const msg = err instanceof Error ? err.message : 'Failed to save department settings';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -173,9 +178,10 @@ export const DepartmentSettingsPage: React.FC = () => {
     <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
-      <header className="border-b border-neutral-200 bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-8">
-          <div className="flex items-center gap-3 shrink-0">
+      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8 sm:py-10">
+        {/* Back button at top, followed by title and desk actions */}
+        <div className="space-y-4 border-b border-neutral-200 pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Button
               variant="ghost"
               size="sm"
@@ -189,18 +195,21 @@ export const DepartmentSettingsPage: React.FC = () => {
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Room</span>
             </Button>
+            <PWAInstallButton />
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <HudumaLogo size="xs" />
-            <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
-              Department Desk Settings
-            </h1>
-          </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-black sm:text-3xl">
+                Department Desk Settings
+              </h1>
+              <p className="mt-1 text-sm text-neutral-600">
+                Configure your Huduma counter number, branch location, operating hours, and citizen-facing profile.
+              </p>
+            </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
             {selectedSlug && (
-              <>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Link to="/poster" search={{type: 'department', dept: selectedSlug}}>
                   <Button size="sm">
                     <QrCode className="h-3.5 w-3.5" />
@@ -213,14 +222,10 @@ export const DepartmentSettingsPage: React.FC = () => {
                     <span>Public Page</span>
                   </Button>
                 </Link>
-              </>
+              </div>
             )}
-            <PWAInstallButton />
           </div>
         </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
         {user.role === 'admin' && editableDepartments.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5">
             <div>

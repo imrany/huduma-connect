@@ -9,16 +9,21 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import {motion, MotionConfig} from 'motion/react';
+import {Toaster} from './components/Toaster.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
+import {ToastProvider} from './context/ToastContext.tsx';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
+import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
+import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
+import {TermsPage} from './pages/TermsPage.tsx';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -100,6 +105,24 @@ const infoRoute = createRoute({
   component: InfoPage,
 });
 
+const centreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/centre',
+  component: CentrePublicPage,
+});
+
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: PrivacyPolicyPage,
+});
+
+const termsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terms',
+  component: TermsPage,
+});
+
 const departmentPublicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/departments/$slug',
@@ -152,6 +175,9 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   infoRoute,
+  centreRoute,
+  privacyRoute,
+  termsRoute,
   departmentPublicRoute,
   channelRoute,
   adminRoute,
@@ -175,9 +201,12 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
-        <HudumaProvider>
-          <RouterProvider router={router} />
-        </HudumaProvider>
+        <ToastProvider>
+          <HudumaProvider>
+            <RouterProvider router={router} />
+            <Toaster />
+          </HudumaProvider>
+        </ToastProvider>
       </MotionConfig>
     </QueryClientProvider>
   );

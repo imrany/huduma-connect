@@ -13,13 +13,13 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {SPRING_SNAPPY} from '../lib/motion.ts';
 import {downloadPosterPng, type PosterRenderData} from '../lib/posterCanvas.ts';
@@ -33,6 +33,7 @@ export const PosterStudioPage: React.FC = () => {
     dept?: string;
   };
   const {user} = useHuduma();
+  const toast = useToast();
 
   const {data: channelsData, isLoading} = useQuery({
     queryKey: ['channels', user?.id],
@@ -110,10 +111,10 @@ export const PosterStudioPage: React.FC = () => {
   // Reset editable defaults when switching target mode or department
   useEffect(() => {
     if (posterMode === 'centre') {
-      const appTitle = branding?.appName || 'Huduma Centre';
+      const centerTitle = branding?.centerName || 'Huduma Centre';
       setCustomHeadline('Join Our Digital Service Hub');
       setCustomBriefInfo(
-        `Connect directly with ${appTitle} reception and agency counters from your phone. Ask questions in the public lobby, join specific department desks, and attach documents without waiting in line.`,
+        `Connect directly with ${centerTitle} reception and agency counters on Huduma Hub. Ask questions in the public lobby, join specific department desks, and attach documents without waiting in line.`,
       );
       setCustomPlacementSubtitle(
         branding?.centerLocation
@@ -141,12 +142,12 @@ export const PosterStudioPage: React.FC = () => {
           .join(' · '),
       );
     }
-  }, [posterMode, activeDept, branding?.appName, branding?.centerLocation]);
+  }, [posterMode, activeDept, branding?.centerName, branding?.centerLocation]);
 
   if (!user || user.role === 'citizen' || user.role === 'manager') return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const centreName = branding?.appName || 'Huduma Centre';
+  const centreName = branding?.centerName || 'Huduma Centre';
 
   const posterData: PosterRenderData =
     posterMode === 'department' && activeDept
@@ -199,6 +200,7 @@ export const PosterStudioPage: React.FC = () => {
   const handleCopyUrl = async () => {
     await navigator.clipboard.writeText(posterData.scanTargetUrl);
     setCopiedUrl(true);
+    toast.success('QR destination link copied to clipboard.');
     window.setTimeout(() => setCopiedUrl(false), 2000);
   };
 
@@ -215,8 +217,11 @@ export const PosterStudioPage: React.FC = () => {
           ? `huduma-${activeDept.slug}-counter-poster.png`
           : 'huduma-centre-entrance-poster.png';
       await downloadPosterPng(posterData, fileSlug);
+      toast.success(`Downloaded ${fileSlug}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to export poster image');
+      const msg = err instanceof Error ? err.message : 'Unable to export poster image';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setDownloadingPng(false);
     }
@@ -226,9 +231,12 @@ export const PosterStudioPage: React.FC = () => {
     <div className="min-h-screen bg-white text-black print:bg-white">
       <div className="print:hidden">
         <OfflineBanner />
+      </div>
 
-        <header className="border-b border-neutral-200 bg-white px-6 py-4">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-8">
+      <main className="mx-auto max-w-7xl px-6 py-8 sm:py-10 print:max-w-none print:p-0">
+        {/* Back button at top, followed by title and export actions */}
+        <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 print:hidden">
+          <div>
             <Button
               variant="ghost"
               size="sm"
@@ -242,15 +250,19 @@ export const PosterStudioPage: React.FC = () => {
               <ArrowLeft className="h-4 w-4" />
               <span>{isAdmin ? 'Back to Monitor' : 'Back to Room'}</span>
             </Button>
+          </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <HudumaLogo logoUrl={branding?.logoUrl} size="xs" />
-              <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-black sm:text-3xl">
                 Printable QR Poster Studio
               </h1>
+              <p className="mt-1 text-sm text-neutral-600">
+                Customize entrance and counter QR posters for print or PNG export.
+              </p>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant="outline"
                 size="sm"
@@ -270,10 +282,7 @@ export const PosterStudioPage: React.FC = () => {
               </Button>
             </div>
           </div>
-        </header>
-      </div>
-
-      <main className="mx-auto max-w-7xl px-6 py-8 print:max-w-none print:p-0">
+        </div>
         {errorMsg && (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 print:hidden">
             {errorMsg}

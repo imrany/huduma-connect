@@ -18,20 +18,17 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useState} from 'react';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
-import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
+import {SiteFooter} from '../components/SiteFooter.tsx';
+import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
-import {
-  bannerReveal,
-  FAST_TRANSITION,
-  SPRING_SNAPPY,
-  staggerContainer,
-  staggerItem,
-} from '../lib/motion.ts';
+import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
+import {evaluatePasswordStrength} from '../lib/password.ts';
 
 type AuthMode = 'login' | 'citizen' | 'department';
 type LoginMethod = 'password' | 'passcode' | 'forgot';
@@ -41,8 +38,9 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const searchParams = useSearch({strict: false}) as {mode?: string; join?: string};
   const {user, isOnline, signInWithSession} = useHuduma();
+  const toast = useToast();
 
-  const {data: bootstrap, isLoading: loadingBootstrap} = useQuery({
+  const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
@@ -79,6 +77,7 @@ export const LoginPage: React.FC = () => {
   const [nationalId, setNationalId] = useState('');
   const [location, setLocation] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [citizenPasscode, setCitizenPasscode] = useState('');
 
   // Client passcode login + Admin/Dept password reset fields
@@ -88,6 +87,7 @@ export const LoginPage: React.FC = () => {
   const [emailResetCode, setEmailResetCode] = useState('');
   const [recoveryBackupCode, setRecoveryBackupCode] = useState('');
   const [newResetPassword, setNewResetPassword] = useState('');
+  const [confirmNewResetPassword, setConfirmNewResetPassword] = useState('');
 
   // Post-signup one-time recovery codes gate (Admin & Department)
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
@@ -120,6 +120,12 @@ export const LoginPage: React.FC = () => {
   const [accentColor, setAccentColor] = useState('#DC2626');
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
+  const [deptSignupCode, setDeptSignupCode] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+
+  const deptSignupMode = bootstrap?.departmentSignupMode || 'open';
+  const deptSignupDisabled = deptSignupMode === 'disabled';
+  const deptSignupRestricted = deptSignupMode === 'restricted';
 
   useEffect(() => {
     if (
@@ -127,11 +133,22 @@ export const LoginPage: React.FC = () => {
       searchParams?.mode === 'department' ||
       searchParams?.mode === 'login'
     ) {
-      setMode(searchParams.mode);
+      if (searchParams.mode === 'department' && deptSignupDisabled) {
+        setMode('login');
+      } else {
+        setMode(searchParams.mode);
+      }
       setLoginMethod('password');
       setError(null);
     }
-  }, [searchParams?.mode]);
+  }, [searchParams?.mode, deptSignupDisabled]);
+
+  useEffect(() => {
+    if (deptSignupDisabled && mode === 'department') {
+      setMode('login');
+      setError(null);
+    }
+  }, [deptSignupDisabled, mode]);
 
   useEffect(() => {
     if (!user || submitting || pendingRecoveryGate || pendingCitizenOnboarding) return;
@@ -203,6 +220,14 @@ export const LoginPage: React.FC = () => {
 
   const handleNextDeptStep = () => {
     setError(null);
+    if (deptSignupDisabled) {
+      setError('Department desk self-registration is currently disabled by centre administration.');
+      return;
+    }
+    if (deptSignupRestricted && !deptSignupCode.trim()) {
+      setError('Enter the Department Authorization Code provided by centre administration.');
+      return;
+    }
     if (
       !deptName.trim() ||
       !deptCode.trim() ||
@@ -229,9 +254,31 @@ export const LoginPage: React.FC = () => {
   const handleInitialSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
+
+    const strength = evaluatePasswordStrength(password);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (password !== confirmPassword) {
+      const msg = 'Passwords do not match. Please re-enter the same password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+    if (!acceptedTerms) {
+      const msg = 'Please accept the Terms & Conditions and Privacy Policy to continue.';
+      setError(msg);
+      toast.warning(msg, {title: 'Terms Required'});
+      return;
+    }
+
     setSubmitting(true);
     try {
       const form = new FormData();
+      form.append('centerName', appName);
       form.append('appName', appName);
       form.append('centerLocation', centerLocation);
       form.append('supportEmail', supportEmail);
@@ -242,11 +289,13 @@ export const LoginPage: React.FC = () => {
       form.append('phone', phone);
       form.append('nationalId', nationalId);
       form.append('password', password);
+      form.append('acceptedTerms', 'true');
       if (adminPasscode) form.append('passcode', adminPasscode);
       if (appLogoFile) form.append('logo', appLogoFile);
 
       const res = await api.claimAdmin(form);
       fireCelebrationConfetti();
+      toast.success('Centre configured and administrator account created.');
       setSubmitting(false);
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setPendingRecoveryGate({
@@ -261,7 +310,9 @@ export const LoginPage: React.FC = () => {
         void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Initial setup failed');
+      const msg = err instanceof Error ? err.message : 'Initial setup failed';
+      setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -269,6 +320,12 @@ export const LoginPage: React.FC = () => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
+    if (!acceptedTerms) {
+      const msg = 'Please accept the Terms & Conditions and Privacy Policy to sign in.';
+      setError(msg);
+      toast.warning(msg, {title: 'Terms Required'});
+      return;
+    }
     setSubmitting(true);
     try {
       const res =
@@ -276,8 +333,9 @@ export const LoginPage: React.FC = () => {
           ? await api.loginWithPasscode({
               identifier: clientIdentifier,
               passcode: loginPasscodeInput,
+              acceptedTerms: true,
             })
-          : await api.login({email, password});
+          : await api.login({email, password, acceptedTerms: true});
 
       let targetSlug = 'general';
       if (searchParams?.join) {
@@ -294,10 +352,13 @@ export const LoginPage: React.FC = () => {
         }
       }
 
+      toast.success(`Welcome back, ${res.user.name}.`);
       signInWithSession(res.token, res.user);
       void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed');
+      const msg = err instanceof Error ? err.message : 'Sign in failed';
+      setError(msg);
+      toast.error(msg, {title: 'Sign In Failed'});
     } finally {
       setSubmitting(false);
     }
@@ -311,8 +372,11 @@ export const LoginPage: React.FC = () => {
       const res = await api.requestPasswordResetEmail({email});
       setRecoveryEmailSent(true);
       setNotice(res.message);
+      toast.info(res.message, {title: 'Reset Code Dispatched'});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not dispatch reset code');
+      const msg = err instanceof Error ? err.message : 'Could not dispatch reset code';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -321,6 +385,21 @@ export const LoginPage: React.FC = () => {
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
+
+    const strength = evaluatePasswordStrength(newResetPassword);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (newResetPassword !== confirmNewResetPassword) {
+      const msg = 'New password and confirmation do not match.';
+      setError(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res =
@@ -336,14 +415,19 @@ export const LoginPage: React.FC = () => {
               newPassword: newResetPassword,
             });
       setNotice(res.message);
+      toast.success(res.message, {title: 'Password Reset'});
       setLoginMethod('password');
       setPassword('');
+      setConfirmPassword('');
       setEmailResetCode('');
       setRecoveryBackupCode('');
       setNewResetPassword('');
+      setConfirmNewResetPassword('');
       setRecoveryEmailSent(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Password reset failed');
+      const msg = err instanceof Error ? err.message : 'Password reset failed';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -352,6 +436,27 @@ export const LoginPage: React.FC = () => {
   const handleCitizenRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
+
+    const strength = evaluatePasswordStrength(password);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (password !== confirmPassword) {
+      const msg = 'Passwords do not match. Please re-enter the same password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+    if (!acceptedTerms) {
+      const msg = 'Please accept the Terms & Conditions and Privacy Policy to register.';
+      setError(msg);
+      toast.warning(msg, {title: 'Terms Required'});
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await api.registerCitizen({
@@ -362,8 +467,10 @@ export const LoginPage: React.FC = () => {
         location,
         password,
         passcode: citizenPasscode.trim() || undefined,
+        acceptedTerms: true,
       });
       fireCelebrationConfetti();
+      toast.success('Citizen account created.');
 
       if (liveDepts.length > 0) {
         const preselected = searchParams?.join
@@ -382,7 +489,9 @@ export const LoginPage: React.FC = () => {
         void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
       }, 450);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Citizen registration failed');
+      const msg = err instanceof Error ? err.message : 'Citizen registration failed';
+      setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -413,7 +522,9 @@ export const LoginPage: React.FC = () => {
       signInWithSession(token, createdUser);
       void navigate({to: '/channels/$channelId', params: {channelId: firstSlug}});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save selected departments');
+      const msg = err instanceof Error ? err.message : 'Failed to save selected departments';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -422,10 +533,45 @@ export const LoginPage: React.FC = () => {
   const handleDepartmentRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
-    if (!deptLogoFile) {
-      setError('Please upload your department or company logo.');
+    if (deptSignupDisabled) {
+      const msg = 'Department desk self-registration is disabled by centre administration.';
+      setError(msg);
+      toast.error(msg);
       return;
     }
+    if (deptSignupRestricted && !deptSignupCode.trim()) {
+      const msg = 'Department authorization code is required.';
+      setError(msg);
+      toast.warning(msg);
+      return;
+    }
+    if (!deptLogoFile) {
+      const msg = 'Please upload your department or company logo.';
+      setError(msg);
+      toast.warning(msg);
+      return;
+    }
+
+    const strength = evaluatePasswordStrength(password);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (password !== confirmPassword) {
+      const msg = 'Passwords do not match. Please re-enter the same password.';
+      setError(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+    if (!acceptedTerms) {
+      const msg = 'Please accept the Terms & Conditions and Privacy Policy to register.';
+      setError(msg);
+      toast.warning(msg, {title: 'Terms Required'});
+      return;
+    }
+
     setSubmitting(true);
     try {
       const form = new FormData();
@@ -446,9 +592,12 @@ export const LoginPage: React.FC = () => {
       form.append('phone', phone);
       form.append('nationalId', nationalId);
       form.append('password', password);
+      form.append('acceptedTerms', 'true');
+      if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
 
       const res = await api.registerDepartment(form);
       fireCelebrationConfetti();
+      toast.success(`${res.department.name} desk registered.`);
       setSubmitting(false);
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setPendingRecoveryGate({
@@ -466,7 +615,9 @@ export const LoginPage: React.FC = () => {
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Department registration failed');
+      const msg = err instanceof Error ? err.message : 'Department registration failed';
+      setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -475,6 +626,7 @@ export const LoginPage: React.FC = () => {
     if (!pendingRecoveryGate) return;
     await navigator.clipboard.writeText(pendingRecoveryGate.codes.join('\n'));
     setCopiedCodes(true);
+    toast.success('Recovery codes copied to clipboard.');
     window.setTimeout(() => setCopiedCodes(false), 2000);
   };
 
@@ -493,9 +645,10 @@ export const LoginPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `huduma-recovery-codes-${pendingRecoveryGate.user.role}.txt`;
+    link.download = `huduma-hub-recovery-codes-${pendingRecoveryGate.user.role}.txt`;
     link.click();
     URL.revokeObjectURL(url);
+    toast.success(`Downloaded huduma-hub-recovery-codes-${pendingRecoveryGate.user.role}.txt`);
   };
 
   const handleConfirmRecoveryGate = () => {
@@ -517,168 +670,27 @@ export const LoginPage: React.FC = () => {
     );
   });
 
+  const isCompactLoginView =
+    !isFirstRunSetup &&
+    !pendingCitizenOnboarding &&
+    !pendingRecoveryGate &&
+    mode === 'login';
+
   return (
-    <div className="min-h-screen bg-white text-black">
-      {/* Clean 3-Zone Top Navigation Bar */}
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
-          {/* Zone 1: Single-line Brand Title */}
-          <Link to="/info" className="flex items-center gap-3 shrink-0">
-            <HudumaLogo
-              logoUrl={branding?.logoUrl}
-              alt={branding?.appName || 'Huduma Hub'}
-              size="sm"
-            />
-            <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
-              {branding?.appName || 'Huduma Hub'}
-            </span>
-          </Link>
-
-          {/* Zone 2: Clean Single-Line Text Navigation */}
-          <nav className="hidden items-center gap-6 md:flex">
-            {!isFirstRunSetup && !pendingCitizenOnboarding && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    setLoginMethod('password');
-                    resetFeedback();
-                  }}
-                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                    mode === 'login'
-                      ? 'text-black'
-                      : 'text-neutral-600 hover:text-black'
-                  }`}
-                >
-                  <span>Sign In</span>
-                  {mode === 'login' && (
-                    <motion.span
-                      layoutId="login-nav-underline"
-                      transition={SPRING_SNAPPY}
-                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
-                    />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('citizen');
-                    resetFeedback();
-                  }}
-                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                    mode === 'citizen'
-                      ? 'text-black'
-                      : 'text-neutral-600 hover:text-black'
-                  }`}
-                >
-                  <span>Citizen Account</span>
-                  {mode === 'citizen' && (
-                    <motion.span
-                      layoutId="login-nav-underline"
-                      transition={SPRING_SNAPPY}
-                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
-                    />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('department');
-                    resetFeedback();
-                  }}
-                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                    mode === 'department'
-                      ? 'text-black'
-                      : 'text-neutral-600 hover:text-black'
-                  }`}
-                >
-                  <span>Department Registration</span>
-                  {mode === 'department' && (
-                    <motion.span
-                      layoutId="login-nav-underline"
-                      transition={SPRING_SNAPPY}
-                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
-                    />
-                  )}
-                </button>
-              </>
-            )}
-            <Link
-              to="/info"
-              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-            >
-              About System
-            </Link>
-          </nav>
-
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center gap-3 shrink-0">
-            <PWAInstallButton />
-            {!isFirstRunSetup && !pendingCitizenOnboarding && mode !== 'login' && (
-              <Button
-                size="sm"
-                className="md:hidden"
-                onClick={() => {
-                  setMode('login');
-                  setLoginMethod('password');
-                  resetFeedback();
-                }}
-              >
-                Sign In
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile sub-nav */}
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-          {!isFirstRunSetup && !pendingCitizenOnboarding && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setLoginMethod('password');
-                  resetFeedback();
-                }}
-                className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'login' ? 'text-red-600' : 'text-neutral-600'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('citizen');
-                  resetFeedback();
-                }}
-                className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'citizen' ? 'text-red-600' : 'text-neutral-600'
-                }`}
-              >
-                Citizen Account
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('department');
-                  resetFeedback();
-                }}
-                className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'department' ? 'text-red-600' : 'text-neutral-600'
-                }`}
-              >
-                Department Registration
-              </button>
-            </>
-          )}
-          <Link to="/info" className="text-xs font-semibold text-neutral-600 whitespace-nowrap">
-            About System
-          </Link>
-        </div>
-      </header>
+    <div className="flex min-h-screen flex-col bg-white text-black">
+      <SiteHeader
+        branding={branding}
+        activeTab={mode}
+        isFirstRunSetup={
+          isFirstRunSetup || Boolean(pendingCitizenOnboarding) || Boolean(pendingRecoveryGate)
+        }
+        onSelectAuthMode={(nextMode) => {
+          setMode(nextMode);
+          setLoginMethod('password');
+          resetFeedback();
+        }}
+        joinSlug={searchParams?.join}
+      />
 
       {!isOnline && (
         <div className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
@@ -689,180 +701,65 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
 
-      {/* Open Card-Free Two-Column Editorial Layout */}
-      <main className="mx-auto max-w-6xl px-6 py-10 lg:py-14">
-        <div className="grid gap-12 lg:grid-cols-12 lg:gap-16">
-          {/* Left Context Column: Real API Data Only */}
-          <div className="lg:col-span-5">
-            <h1
-              className="font-display text-3xl font-bold tracking-tight text-black sm:text-4xl"
-              style={{textWrap: 'balance'}}
-            >
-              {isFirstRunSetup
-                ? 'Set up your Huduma service hub.'
-                : branding?.appName || 'Huduma Hub'}
-            </h1>
-            <p className="mt-3 text-base leading-relaxed text-neutral-700">
-              {isFirstRunSetup
-                ? 'Configure your centre identity and create the primary administrator account to launch the public lobby and department inquiry rooms.'
-                : 'Connect in the public reception channel or add only the Huduma departments you need for private 1-to-1 personal inquiries.'}
-            </p>
+      {/* Focused Single-Column Auth Layout */}
+      <main
+        className={`mx-auto w-full flex-1 px-6 py-10 lg:py-14 ${
+          isCompactLoginView ? 'max-w-lg' : 'max-w-2xl'
+        }`}
+      >
+        <div>
+          {isFirstRunSetup && !pendingRecoveryGate && (
+            <div className="mb-8">
+              <h1
+                className="font-display text-3xl font-bold tracking-tight text-black"
+                style={{textWrap: 'balance'}}
+              >
+                Set up your Huduma service hub.
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-neutral-600">
+                Configure your centre identity and primary administrator account to launch the
+                workspace.
+              </p>
+            </div>
+          )}
 
-            {/* Real-time API Metrics & Branding Info */}
-            {!loadingBootstrap && bootstrap && (
-              <div className="mt-8 space-y-6 border-t border-neutral-200 pt-6">
-                {bootstrap.hasAdmin && (
-                  <>
-                    <div className="grid grid-cols-3 gap-4">
-                      <div>
-                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
-                          {bootstrap.stats.departmentCount}
-                        </div>
-                        <div className="mt-0.5 text-xs text-neutral-600">Departments</div>
-                      </div>
-                      <div>
-                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
-                          {bootstrap.stats.citizenCount}
-                        </div>
-                        <div className="mt-0.5 text-xs text-neutral-600">Citizens</div>
-                      </div>
-                      <div>
-                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
-                          {bootstrap.stats.messageCount}
-                        </div>
-                        <div className="mt-0.5 text-xs text-neutral-600">Messages</div>
-                      </div>
-                    </div>
-
-                    {(branding?.centerLocation || branding?.supportEmail || branding?.supportPhone) && (
-                      <div className="space-y-1 border-t border-neutral-200 pt-5 text-xs text-neutral-700">
-                        {branding.centerLocation && (
-                          <div>
-                            <span className="font-semibold text-black">Branch: </span>
-                            {branding.centerLocation}
-                          </div>
-                        )}
-                        {branding.supportEmail && (
-                          <div>
-                            <span className="font-semibold text-black">Support: </span>
-                            {branding.supportEmail}
-                            {branding.supportPhone ? ` · ${branding.supportPhone}` : ''}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Live Registered Departments Directory with Public Page links */}
-                    <div className="border-t border-neutral-200 pt-5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-black">
-                          Registered Service Desks
-                        </span>
-                        <span className="font-mono text-[11px] font-semibold text-red-600 tabular-nums">
-                          {liveDepts.length} live
-                        </span>
-                      </div>
-                      {liveDepts.length === 0 ? (
-                        <p className="mt-2 text-xs text-neutral-600">
-                          No departments registered yet. Departments can register their desk using
-                          the Department Registration tab.
-                        </p>
-                      ) : (
-                        <motion.ul
-                          variants={staggerContainer}
-                          initial="hidden"
-                          animate="visible"
-                          className="mt-3 divide-y divide-neutral-200"
-                        >
-                          {liveDepts.map((dept) => (
-                            <motion.li key={dept.id} variants={staggerItem}>
-                              <Link
-                                to="/departments/$slug"
-                                params={{slug: dept.slug}}
-                                className="group flex items-center gap-3 py-2.5 transition hover:bg-neutral-50"
-                              >
-                                {dept.logoUrl ? (
-                                  <img
-                                    src={dept.logoUrl}
-                                    alt={dept.name}
-                                    className="h-8 w-8 rounded-lg border border-neutral-200 object-cover shrink-0"
-                                  />
-                                ) : (
-                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black">
-                                    <Building2 className="h-4 w-4" />
-                                  </div>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <div className="truncate text-sm font-medium text-black group-hover:underline">
-                                    {dept.name}
-                                  </div>
-                                  <div className="truncate text-xs text-neutral-600">
-                                    <span className="font-mono font-semibold text-red-600">
-                                      {dept.shortCode}
-                                    </span>
-                                    {dept.counterNumber
-                                      ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
-                                      : ''}
-                                    {dept.floorWing ? ` · ${dept.floorWing}` : ''}
-                                    {dept.officeLocation ? ` · ${dept.officeLocation}` : ''}
-                                  </div>
-                                </div>
-                                <span className="text-[11px] font-semibold text-red-600 transition-transform group-hover:translate-x-0.5 shrink-0">
-                                  View desk &rarr;
-                                </span>
-                              </Link>
-                            </motion.li>
-                          ))}
-                        </motion.ul>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {isFirstRunSetup && (
-                  <div className="space-y-3 text-xs leading-relaxed text-neutral-700">
-                    <div className="font-semibold text-black">Guided Setup Steps</div>
-                    {[
-                      {step: 1 as const, label: 'Centre Identity & Contacts'},
-                      {step: 2 as const, label: 'Official Emblem & Preview'},
-                      {step: 3 as const, label: 'Primary Administrator Account'},
-                    ].map((item) => {
-                      const active = setupStep === item.step;
-                      const done = setupStep > item.step;
-                      return (
-                        <div
-                          key={item.step}
-                          className={`flex items-center gap-3 ${
-                            active
-                              ? 'font-semibold text-black'
-                              : done
-                                ? 'text-red-600'
-                                : 'text-neutral-500'
-                          }`}
-                        >
-                          <span
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums ${
-                              done
-                                ? 'bg-red-600 text-white'
-                                : active
-                                  ? 'border-2 border-red-600 text-red-600'
-                                  : 'border border-neutral-300 text-neutral-400'
-                            }`}
-                          >
-                            {done ? <Check className="h-3.5 w-3.5" /> : item.step}
-                          </span>
-                          <span>{item.label}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+          {!isFirstRunSetup &&
+            !pendingCitizenOnboarding &&
+            !pendingRecoveryGate && (
+              <div className="mb-7 flex items-center gap-6 border-b border-neutral-200">
+                {(
+                  [
+                    {id: 'login', label: 'Sign In'},
+                    {id: 'citizen', label: 'Citizen Account'},
+                    ...(!deptSignupDisabled
+                      ? [{id: 'department' as const, label: 'Department Desk'}]
+                      : []),
+                  ] as const
+                ).map((tab) => {
+                  const active = mode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setMode(tab.id);
+                        setLoginMethod('password');
+                        resetFeedback();
+                      }}
+                      className={`-mb-px border-b-2 pb-3 text-sm font-semibold transition whitespace-nowrap ${
+                        active
+                          ? 'border-red-600 text-black'
+                          : 'border-transparent text-neutral-500 hover:text-black'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </div>
 
-          {/* Right Form Column: Open, Clean, Card-Free */}
-          <div className="lg:col-span-7 lg:border-l lg:border-neutral-200 lg:pl-12">
+          <div>
             <AnimatePresence>
               {searchParams?.join &&
                 !isFirstRunSetup &&
@@ -1191,7 +1088,7 @@ export const LoginPage: React.FC = () => {
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                              Centre / Application Name
+                              Huduma Centre Name
                             </label>
                             <input
                               type="text"
@@ -1424,21 +1321,6 @@ export const LoginPage: React.FC = () => {
 
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                              Password
-                            </label>
-                            <input
-                              type="password"
-                              required
-                              minLength={6}
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="Minimum 6 characters"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               Recovery Email (optional)
                             </label>
                             <input
@@ -1447,6 +1329,41 @@ export const LoginPage: React.FC = () => {
                               onChange={(e) => setRecoveryEmail(e.target.value)}
                               placeholder="backup-admin@agency.go.ke"
                               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                              Password
+                            </label>
+                            <input
+                              type="password"
+                              required
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="Strong password (8+ chars)"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                              Confirm Password
+                            </label>
+                            <input
+                              type="password"
+                              required
+                              value={confirmPassword}
+                              onChange={(e) => setConfirmPassword(e.target.value)}
+                              placeholder="Re-enter password"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <PasswordStrengthHints
+                              password={password}
+                              confirmPassword={confirmPassword}
                             />
                           </div>
 
@@ -1466,6 +1383,33 @@ export const LoginPage: React.FC = () => {
                             </div>
                           )}
                         </div>
+
+                        <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+                          <input
+                            type="checkbox"
+                            required
+                            checked={acceptedTerms}
+                            onChange={(e) => setAcceptedTerms(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>
+                            I agree to the{' '}
+                            <Link
+                              to="/terms"
+                              className="font-semibold text-red-600 hover:underline"
+                            >
+                              Terms &amp; Conditions
+                            </Link>{' '}
+                            and{' '}
+                            <Link
+                              to="/privacy"
+                              className="font-semibold text-red-600 hover:underline"
+                            >
+                              Privacy Policy
+                            </Link>{' '}
+                            governing Huduma Hub.
+                          </span>
+                        </label>
 
                         <div className="flex items-center justify-between pt-2">
                           <button
@@ -1502,7 +1446,7 @@ export const LoginPage: React.FC = () => {
                   animate={{opacity: 1, y: 0}}
                   exit={{opacity: 0, y: -6}}
                   transition={{duration: 0.16}}
-                  className="max-w-md space-y-6"
+                  className="space-y-6"
                 >
                   <div>
                     <h2 className="font-display text-2xl font-bold text-slate-900">
@@ -1667,13 +1611,29 @@ export const LoginPage: React.FC = () => {
                               <input
                                 type="password"
                                 required
-                                minLength={6}
                                 value={newResetPassword}
                                 onChange={(e) => setNewResetPassword(e.target.value)}
-                                placeholder="Minimum 6 characters"
+                                placeholder="Strong password (8+ chars)"
                                 className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                               />
                             </div>
+                            <div>
+                              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                                Confirm New Password
+                              </label>
+                              <input
+                                type="password"
+                                required
+                                value={confirmNewResetPassword}
+                                onChange={(e) => setConfirmNewResetPassword(e.target.value)}
+                                placeholder="Re-enter new password"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                            </div>
+                            <PasswordStrengthHints
+                              password={newResetPassword}
+                              confirmPassword={confirmNewResetPassword}
+                            />
                             <button
                               type="submit"
                               disabled={submitting || !isOnline}
@@ -1722,13 +1682,29 @@ export const LoginPage: React.FC = () => {
                             <input
                               type="password"
                               required
-                              minLength={6}
                               value={newResetPassword}
                               onChange={(e) => setNewResetPassword(e.target.value)}
-                              placeholder="Minimum 6 characters"
+                              placeholder="Strong password (8+ chars)"
                               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                              Confirm New Password
+                            </label>
+                            <input
+                              type="password"
+                              required
+                              value={confirmNewResetPassword}
+                              onChange={(e) => setConfirmNewResetPassword(e.target.value)}
+                              placeholder="Re-enter new password"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                            />
+                          </div>
+                          <PasswordStrengthHints
+                            password={newResetPassword}
+                            confirmPassword={confirmNewResetPassword}
+                          />
                           <button
                             type="submit"
                             disabled={submitting || !isOnline}
@@ -1833,6 +1809,33 @@ export const LoginPage: React.FC = () => {
                         </>
                       )}
 
+                      <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={acceptedTerms}
+                          onChange={(e) => setAcceptedTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+                        />
+                        <span>
+                          I accept the{' '}
+                          <Link
+                            to="/terms"
+                            className="font-semibold text-red-600 hover:underline"
+                          >
+                            Terms &amp; Conditions
+                          </Link>{' '}
+                          and{' '}
+                          <Link
+                            to="/privacy"
+                            className="font-semibold text-red-600 hover:underline"
+                          >
+                            Privacy Policy
+                          </Link>
+                          .
+                        </span>
+                      </label>
+
                       <motion.button
                         type="submit"
                         whileHover={{y: -1}}
@@ -1862,18 +1865,23 @@ export const LoginPage: React.FC = () => {
                           className="font-semibold text-red-600 hover:underline"
                         >
                           Register as a Citizen
-                        </button>{' '}
-                        or{' '}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMode('department');
-                            resetFeedback();
-                          }}
-                          className="font-semibold text-red-600 hover:underline"
-                        >
-                          Register a Department
                         </button>
+                        {!deptSignupDisabled && (
+                          <>
+                            {' '}
+                            or{' '}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMode('department');
+                                resetFeedback();
+                              }}
+                              className="font-semibold text-red-600 hover:underline"
+                            >
+                              Register a Department
+                            </button>
+                          </>
+                        )}
                         .
                       </div>
                     </form>
@@ -1968,7 +1976,7 @@ export const LoginPage: React.FC = () => {
                       />
                     </div>
 
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="mb-1.5 block text-xs font-medium text-slate-700">
                         Email Address
                       </label>
@@ -1989,11 +1997,31 @@ export const LoginPage: React.FC = () => {
                       <input
                         type="password"
                         required
-                        minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimum 6 characters"
+                        placeholder="Strong password (8+ chars)"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Confirm Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <PasswordStrengthHints
+                        password={password}
+                        confirmPassword={confirmPassword}
                       />
                     </div>
 
@@ -2017,19 +2045,61 @@ export const LoginPage: React.FC = () => {
                     </div>
                   </div>
 
+                  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+                    />
+                    <span>
+                      I accept the{' '}
+                      <Link
+                        to="/terms"
+                        className="font-semibold text-red-600 hover:underline"
+                      >
+                        Terms &amp; Conditions
+                      </Link>{' '}
+                      and{' '}
+                      <Link
+                        to="/privacy"
+                        className="font-semibold text-red-600 hover:underline"
+                      >
+                        Privacy Policy
+                      </Link>
+                      .
+                    </span>
+                  </label>
+
                   <motion.button
                     type="submit"
                     whileHover={{y: -1}}
                     whileTap={{scale: 0.98}}
                     transition={FAST_TRANSITION}
                     disabled={submitting || !isOnline}
-                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                   >
                     <span>
                       {submitting ? 'Creating Citizen Account...' : 'Create Citizen Account'}
                     </span>
                     <ArrowRight className="h-4 w-4" />
                   </motion.button>
+
+                  <div className="border-t border-slate-200 pt-4 text-xs text-slate-600">
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        resetFeedback();
+                      }}
+                      className="font-semibold text-red-600 hover:underline"
+                    >
+                      Sign In
+                    </button>
+                    .
+                  </div>
                 </motion.form>
               ) : (
                 <motion.form
@@ -2246,6 +2316,25 @@ export const LoginPage: React.FC = () => {
                             />
                           </label>
                         </div>
+                        {deptSignupRestricted && (
+                          <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3.5">
+                            <label className="mb-1.5 block text-xs font-semibold text-amber-950">
+                              Department Authorization Code (Required)
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={deptSignupCode}
+                              onChange={(e) => setDeptSignupCode(e.target.value)}
+                              placeholder="Enter the authorization code issued by an administrator or manager"
+                              className="w-full rounded-lg border border-amber-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                            />
+                            <p className="mt-1 text-[11px] text-amber-900">
+                              Department desk registration is currently restricted to approved
+                              agencies with an active access code.
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex justify-end pt-2">
@@ -2328,22 +2417,7 @@ export const LoginPage: React.FC = () => {
                           />
                         </div>
 
-                        <div>
-                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                            Password
-                          </label>
-                          <input
-                            type="password"
-                            required
-                            minLength={6}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="Minimum 6 characters"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
+                        <div className="sm:col-span-2">
                           <label className="mb-1.5 block text-xs font-medium text-slate-700">
                             Recovery Email (optional)
                           </label>
@@ -2355,7 +2429,69 @@ export const LoginPage: React.FC = () => {
                             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                            Password
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Strong password (8+ chars)"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                            Confirm Password
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Re-enter password"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <PasswordStrengthHints
+                            password={password}
+                            confirmPassword={confirmPassword}
+                          />
+                        </div>
                       </div>
+
+                      <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={acceptedTerms}
+                          onChange={(e) => setAcceptedTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+                        />
+                        <span>
+                          I accept the{' '}
+                          <Link
+                            to="/terms"
+                            className="font-semibold text-red-600 hover:underline"
+                          >
+                            Terms &amp; Conditions
+                          </Link>{' '}
+                          and{' '}
+                          <Link
+                            to="/privacy"
+                            className="font-semibold text-red-600 hover:underline"
+                          >
+                            Privacy Policy
+                          </Link>
+                          .
+                        </span>
+                      </label>
 
                       <div className="flex items-center justify-between pt-2">
                         <button
@@ -2383,6 +2519,21 @@ export const LoginPage: React.FC = () => {
                           <ArrowRight className="h-4 w-4" />
                         </button>
                       </div>
+
+                      <div className="border-t border-slate-200 pt-4 text-xs text-slate-600">
+                        Already have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('login');
+                            resetFeedback();
+                          }}
+                          className="font-semibold text-red-600 hover:underline"
+                        >
+                          Sign In
+                        </button>
+                        .
+                      </div>
                     </div>
                   )}
                 </motion.form>
@@ -2391,6 +2542,8 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
       </main>
+
+      <SiteFooter branding={branding} />
     </div>
   );
 };

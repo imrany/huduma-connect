@@ -25,26 +25,37 @@ import {
   ImagePlus,
   Mail,
   Megaphone,
+  Menu,
   MessageSquare,
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   Search,
+  Shield,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {HudumaLogo, HudumaWordmark} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
+import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
-import {api, type AdminOverviewData, type UserRole} from '../lib/api.ts';
+import {useToast} from '../context/ToastContext.tsx';
+import {
+  api,
+  type AdminOverviewData,
+  type DepartmentSignupMode,
+  type UserRole,
+} from '../lib/api.ts';
 import {
   bannerReveal,
   FAST_TRANSITION,
@@ -52,6 +63,7 @@ import {
   staggerContainer,
   staggerItem,
 } from '../lib/motion.ts';
+import {evaluatePasswordStrength} from '../lib/password.ts';
 
 type AdminTab = 'communications' | 'staff' | 'notifications' | 'posters';
 
@@ -71,8 +83,10 @@ export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const {user, isOnline} = useHuduma();
+  const toast = useToast();
 
   const [tab, setTab] = useState<AdminTab>('communications');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalFilter, setGlobalFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -98,6 +112,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [staffPhone, setStaffPhone] = useState('');
   const [staffNationalId, setStaffNationalId] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
+  const [staffConfirmPassword, setStaffConfirmPassword] = useState('');
   const [staffRole, setStaffRole] = useState<UserRole>('department');
   const [staffDeptId, setStaffDeptId] = useState<number | ''>('');
 
@@ -111,6 +126,22 @@ export const AdminDashboardPage: React.FC = () => {
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<number | null>(null);
   const [busyDeptId, setBusyDeptId] = useState<number | null>(null);
   const [busyUserId, setBusyUserId] = useState<number | null>(null);
+
+  // Department Sign-up Policy state (editable by admin & manager)
+  const [signupPolicyMode, setSignupPolicyMode] = useState<DepartmentSignupMode>('open');
+  const [signupPolicyCode, setSignupPolicyCode] = useState('');
+  const [savingSignupPolicy, setSavingSignupPolicy] = useState(false);
+  const policySyncedRef = useRef(false);
+
+  // Huduma Centre Public Profile state (editable by primary admin)
+  const [centerNameInput, setCenterNameInput] = useState('');
+  const [centerLocationInput, setCenterLocationInput] = useState('');
+  const [centerEmailInput, setCenterEmailInput] = useState('');
+  const [centerPhoneInput, setCenterPhoneInput] = useState('');
+  const [centerHoursInput, setCenterHoursInput] = useState('');
+  const [centerDescInput, setCenterDescInput] = useState('');
+  const [savingCentreProfile, setSavingCentreProfile] = useState(false);
+  const centreSyncedRef = useRef(false);
 
   const isPrimaryAdmin = user?.role === 'admin';
   const isReadOnlyManager = user?.role === 'manager';
@@ -138,6 +169,24 @@ export const AdminDashboardPage: React.FC = () => {
     queryFn: () => api.getAdminOverview(),
     refetchInterval: 15000,
   });
+
+  useEffect(() => {
+    if (!data) return;
+    if (!policySyncedRef.current) {
+      setSignupPolicyMode(data.departmentSignupMode || 'open');
+      setSignupPolicyCode(data.departmentSignupCode || '');
+      policySyncedRef.current = true;
+    }
+    if (!centreSyncedRef.current && data.branding) {
+      setCenterNameInput(data.branding.centerName || '');
+      setCenterLocationInput(data.branding.centerLocation || '');
+      setCenterEmailInput(data.branding.supportEmail || '');
+      setCenterPhoneInput(data.branding.supportPhone || '');
+      setCenterHoursInput(data.branding.serviceHours || 'Monday – Friday, 8:00 AM – 5:00 PM');
+      setCenterDescInput(data.branding.centerDescription || '');
+      centreSyncedRef.current = true;
+    }
+  }, [data]);
 
   const filteredComms = useMemo(() => {
     const rows = data?.communications || [];
@@ -255,11 +304,14 @@ export const AdminDashboardPage: React.FC = () => {
                         try {
                           await api.deleteMessage(row.id);
                           await refetch();
-                          setFeedback('Message removed from channel.');
+                          const msg = 'Message removed from channel.';
+                          setFeedback(msg);
+                          toast.info(msg);
                         } catch (err) {
-                          setErrorMsg(
-                            err instanceof Error ? err.message : 'Unable to remove message',
-                          );
+                          const msg =
+                            err instanceof Error ? err.message : 'Unable to remove message';
+                          setErrorMsg(msg);
+                          toast.error(msg);
                         }
                       }}
                       className="rounded p-1.5 text-neutral-400 transition hover:bg-red-50 hover:text-red-700"
@@ -321,9 +373,13 @@ export const AdminDashboardPage: React.FC = () => {
       setDeptLogo(null);
       await refetch();
       await queryClient.invalidateQueries({queryKey: ['channels']});
-      setFeedback('New service department room created.');
+      const msg = 'New service department room created.';
+      setFeedback(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create department');
+      const msg = err instanceof Error ? err.message : 'Failed to create department';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -331,6 +387,21 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     setFeedback(null);
+
+    const strength = evaluatePasswordStrength(staffPassword);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setErrorMsg(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (staffPassword !== staffConfirmPassword) {
+      const msg = 'Passwords do not match. Please re-enter the same password.';
+      setErrorMsg(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+
     try {
       await api.createUser({
         name: staffName,
@@ -346,10 +417,15 @@ export const AdminDashboardPage: React.FC = () => {
       setStaffPhone('');
       setStaffNationalId('');
       setStaffPassword('');
+      setStaffConfirmPassword('');
       await refetch();
-      setFeedback('Account created and credentials logged via Nodemailer.');
+      const msg = 'Account created and credentials logged via Nodemailer.';
+      setFeedback(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create user');
+      const msg = err instanceof Error ? err.message : 'Failed to create user';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -366,11 +442,84 @@ export const AdminDashboardPage: React.FC = () => {
       setBroadcastTitle('');
       setBroadcastBody('');
       await refetch();
-      setFeedback(
-        `Announcement posted to #general · Web Push sent to ${res.pushSent} subscription(s) · ${res.emailsQueued} email(s) dispatched.`,
-      );
+      const msg = `Announcement posted to #general · Web Push sent to ${res.pushSent} subscription(s) · ${res.emailsQueued} email(s) dispatched.`;
+      setFeedback(msg);
+      toast.success(msg, {title: 'Broadcast Published'});
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Broadcast failed');
+      const msg = err instanceof Error ? err.message : 'Broadcast failed';
+      setErrorMsg(msg);
+      toast.error(msg);
+    }
+  };
+
+  const handleSaveDepartmentSignupPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setFeedback(null);
+    if (signupPolicyMode === 'restricted' && signupPolicyCode.trim().length < 4) {
+      const msg = 'Enter an access code of at least 4 characters for Restricted mode.';
+      setErrorMsg(msg);
+      toast.warning(msg);
+      return;
+    }
+    setSavingSignupPolicy(true);
+    try {
+      const res = await api.updateDepartmentSignupPolicy({
+        mode: signupPolicyMode,
+        signupCode: signupPolicyCode.trim(),
+      });
+      setSignupPolicyMode(res.departmentSignupMode);
+      setSignupPolicyCode(res.departmentSignupCode);
+      await refetch();
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      const label =
+        res.departmentSignupMode === 'disabled'
+          ? 'Disabled — Department Desk option is now hidden across sign-in and info pages.'
+          : res.departmentSignupMode === 'restricted'
+            ? 'Restricted — New Department Desk sign-ups now require the authorization code.'
+            : 'Enabled — Department Desk self-sign-up is open.';
+      setFeedback(label);
+      toast.success(label, {title: 'Sign-Up Policy Updated'});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update department sign-up policy';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setSavingSignupPolicy(false);
+    }
+  };
+
+  const handleSaveCentreProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setFeedback(null);
+    setSavingCentreProfile(true);
+    try {
+      const res = await api.updateCentreProfile({
+        centerName: centerNameInput,
+        centerLocation: centerLocationInput,
+        supportEmail: centerEmailInput,
+        supportPhone: centerPhoneInput,
+        serviceHours: centerHoursInput,
+        centerDescription: centerDescInput,
+      });
+      setCenterNameInput(res.branding.centerName);
+      setCenterLocationInput(res.branding.centerLocation);
+      setCenterEmailInput(res.branding.supportEmail);
+      setCenterPhoneInput(res.branding.supportPhone);
+      setCenterHoursInput(res.branding.serviceHours || '');
+      setCenterDescInput(res.branding.centerDescription || '');
+      await refetch();
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      const msg = `${res.branding.centerName} public centre details updated.`;
+      setFeedback(msg);
+      toast.success(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update centre profile';
+      setErrorMsg(msg);
+      toast.error(msg);
+    } finally {
+      setSavingCentreProfile(false);
     }
   };
 
@@ -378,21 +527,27 @@ export const AdminDashboardPage: React.FC = () => {
     <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
-      {/* Clean 3-Zone Top Bar */}
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-4">
-          <div className="flex items-center gap-3 shrink-0">
-            <HudumaLogo
-              logoUrl={data?.branding?.logoUrl}
-              alt={data?.branding?.appName || 'Huduma Hub'}
-              size="sm"
-            />
-            <span className="font-display text-base font-bold text-black whitespace-nowrap">
-              {data?.branding?.appName || 'Administrator Monitor'}
-            </span>
+      {/* Responsive 3-Zone Admin Header */}
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:gap-6 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <HudumaLogo alt="Huduma Hub" size="sm" />
+            <div className="min-w-0">
+              <HudumaWordmark className="text-sm sm:text-base" />
+              <div className="hidden truncate text-[11px] font-medium text-neutral-500 sm:block">
+                {data?.branding?.centerName
+                  ? `${data.branding.centerName} · ${isReadOnlyManager ? 'Monitor' : 'Admin'}`
+                  : isReadOnlyManager
+                    ? 'Read-Only Monitor'
+                    : 'Admin Console'}
+              </div>
+            </div>
           </div>
 
-          <nav className="hidden items-center gap-6 md:flex">
+          <nav
+            aria-label="Admin navigation"
+            className="hidden items-center gap-6 lg:flex"
+          >
             {(
               [
                 {id: 'communications', label: 'Communications'},
@@ -423,45 +578,74 @@ export const AdminDashboardPage: React.FC = () => {
             ))}
           </nav>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-            }
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Chat</span>
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
+              }
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Back to Chat</span>
+              <span className="sm:hidden">Chat</span>
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close admin menu' : 'Open admin menu'}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:bg-neutral-50 lg:hidden"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-          {(
-            [
-              'communications',
-              'staff',
-              'notifications',
-              ...(isPrimaryAdmin ? ['posters' as const] : []),
-            ] as AdminTab[]
-          ).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`text-xs font-semibold capitalize whitespace-nowrap ${
-                tab === t ? 'text-red-600' : 'text-neutral-600'
-              }`}
+        {/* Collapsible Responsive Tablet/Mobile Menu */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{opacity: 0, y: -6}}
+              animate={{opacity: 1, y: 0}}
+              exit={{opacity: 0, y: -6}}
+              transition={FAST_TRANSITION}
+              className="border-t border-neutral-200 bg-white px-4 py-3 lg:hidden"
             >
-              {t === 'staff'
-                ? 'Departments & Staff'
-                : t === 'notifications'
-                  ? 'Email & Broadcasts'
-                  : t === 'posters'
-                    ? 'QR Posters'
-                    : 'Communications'}
-            </button>
-          ))}
-        </div>
+              <nav aria-label="Mobile admin tabs" className="grid gap-1 sm:grid-cols-2">
+                {(
+                  [
+                    {id: 'communications' as const, label: 'Communications'},
+                    {id: 'staff' as const, label: 'Departments & Staff'},
+                    {id: 'notifications' as const, label: 'Email & Broadcasts'},
+                    ...(isPrimaryAdmin ? [{id: 'posters' as const, label: 'QR Posters'}] : []),
+                  ]
+                ).map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                        active
+                          ? 'bg-red-50 font-semibold text-red-700'
+                          : 'text-neutral-700 hover:bg-neutral-50'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {active && <span className="h-1.5 w-1.5 rounded-full bg-red-600" />}
+                    </button>
+                  );
+                })}
+              </nav>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
@@ -667,6 +851,236 @@ export const AdminDashboardPage: React.FC = () => {
               transition={{duration: 0.15}}
               className="space-y-6"
             >
+              {/* Department Desk Sign-Up Access Control (Admin & Manager) */}
+              <form
+                onSubmit={(e) => void handleSaveDepartmentSignupPolicy(e)}
+                className="rounded-2xl border border-neutral-200 bg-white p-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Shield className="h-4 w-4 text-red-600" />
+                    <h2 className="font-display text-base font-semibold text-black">
+                      Department Desk Self-Registration Policy
+                    </h2>
+                  </div>
+                  <span className="text-xs font-semibold text-neutral-600">
+                    Current:{' '}
+                    <span
+                      className={
+                        signupPolicyMode === 'disabled'
+                          ? 'text-red-600'
+                          : signupPolicyMode === 'restricted'
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }
+                    >
+                      {signupPolicyMode === 'disabled'
+                        ? 'Disabled (Hidden)'
+                        : signupPolicyMode === 'restricted'
+                          ? 'Restricted (Access Code Required)'
+                          : 'Enabled (Open)'}
+                    </span>
+                  </span>
+                </div>
+
+                <p className="mt-3 text-xs leading-relaxed text-neutral-600">
+                  Control whether new Department Desks can register themselves. When set to{' '}
+                  <span className="font-semibold text-black">Disabled</span>, the Department Desk
+                  tab and links are hidden on sign-in and overview pages and registration requests
+                  are blocked.
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  {(
+                    [
+                      {
+                        value: 'open',
+                        title: 'Enable (Open)',
+                        desc: 'Agencies can self-register directly from the portal.',
+                      },
+                      {
+                        value: 'restricted',
+                        title: 'Restrict (Access Code)',
+                        desc: 'Requires a shared authorization code to register a desk.',
+                      },
+                      {
+                        value: 'disabled',
+                        title: 'Disable',
+                        desc: 'Hides Department Desk sign-up completely from public pages.',
+                      },
+                    ] as const
+                  ).map((option) => {
+                    const selected = signupPolicyMode === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setSignupPolicyMode(option.value)}
+                        className={`rounded-xl border p-3.5 text-left transition ${
+                          selected
+                            ? 'border-red-600 bg-red-50/40'
+                            : 'border-neutral-200 bg-white hover:border-neutral-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-black">{option.title}</div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-neutral-600">
+                          {option.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {signupPolicyMode === 'restricted' && (
+                  <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                    <div className="min-w-[220px] flex-1">
+                      <label className="mb-1.5 block text-xs font-semibold text-amber-950">
+                        Department Registration Access Code
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={signupPolicyCode}
+                        onChange={(e) => setSignupPolicyCode(e.target.value)}
+                        placeholder="e.g. HUDUMA-DESK-2026"
+                        className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 font-mono text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = `HUDUMA-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+                        setSignupPolicyCode(code);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-950 transition hover:bg-amber-100"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Generate Code</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingSignupPolicy}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                  >
+                    <span>{savingSignupPolicy ? 'Saving Policy...' : 'Save Sign-Up Policy'}</span>
+                  </button>
+                </div>
+              </form>
+
+              {isPrimaryAdmin && (
+                <form
+                  onSubmit={(e) => void handleSaveCentreProfile(e)}
+                  className="rounded-2xl border border-neutral-200 bg-white p-6"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4 text-emerald-700" />
+                      <h2 className="font-display text-base font-semibold text-black">
+                        Huduma Centre Public Directory Profile
+                      </h2>
+                    </div>
+                    <Link
+                      to="/centre"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline"
+                    >
+                      <span>Open Dedicated Centre Page</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Huduma Centre Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={centerNameInput}
+                        onChange={(e) => setCenterNameInput(e.target.value)}
+                        placeholder="e.g. Huduma Centre GPO Nairobi"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Physical Location
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={centerLocationInput}
+                        onChange={(e) => setCenterLocationInput(e.target.value)}
+                        placeholder="e.g. Kenyatta Avenue, Nairobi"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Service Hours
+                      </label>
+                      <input
+                        type="text"
+                        value={centerHoursInput}
+                        onChange={(e) => setCenterHoursInput(e.target.value)}
+                        placeholder="Monday – Friday, 8:00 AM – 5:00 PM"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Support Email
+                      </label>
+                      <input
+                        type="email"
+                        value={centerEmailInput}
+                        onChange={(e) => setCenterEmailInput(e.target.value)}
+                        placeholder="support@hudumacentre.go.ke"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Support Phone
+                      </label>
+                      <input
+                        type="tel"
+                        value={centerPhoneInput}
+                        onChange={(e) => setCenterPhoneInput(e.target.value)}
+                        placeholder="+254 700 000 000"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-neutral-600">
+                        Centre Description
+                      </label>
+                      <input
+                        type="text"
+                        value={centerDescInput}
+                        onChange={(e) => setCenterDescInput(e.target.value)}
+                        placeholder="Short public description for citizens..."
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingCentreProfile}
+                      className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+                    >
+                      <span>{savingCentreProfile ? 'Saving...' : 'Save Centre Details'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {isPrimaryAdmin && (
                 <div className="grid gap-6 lg:grid-cols-2">
                   {/* Create Officer / Manager / Citizen */}
@@ -712,24 +1126,37 @@ export const AdminDashboardPage: React.FC = () => {
                         placeholder="ID / Staff Number"
                         className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                       />
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={staffPassword}
-                        onChange={(e) => setStaffPassword(e.target.value)}
-                        placeholder="Password (min 6 chars)"
-                        className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
-                      />
                       <select
                         value={staffRole}
                         onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                        className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
+                        className="sm:col-span-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                       >
                         <option value="department">Department Officer</option>
                         <option value="manager">Other Manager (Read-Only Monitor)</option>
                         <option value="citizen">Citizen</option>
                       </select>
+                      <input
+                        type="password"
+                        required
+                        value={staffPassword}
+                        onChange={(e) => setStaffPassword(e.target.value)}
+                        placeholder="Strong password (8+ chars)"
+                        className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                      <input
+                        type="password"
+                        required
+                        value={staffConfirmPassword}
+                        onChange={(e) => setStaffConfirmPassword(e.target.value)}
+                        placeholder="Confirm password"
+                        className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
+                      />
+                      <div className="sm:col-span-2">
+                        <PasswordStrengthHints
+                          password={staffPassword}
+                          confirmPassword={staffConfirmPassword}
+                        />
+                      </div>
                     </div>
 
                     {staffRole === 'manager' && (
@@ -1026,71 +1453,79 @@ export const AdminDashboardPage: React.FC = () => {
                                     <button
                                       type="button"
                                       disabled={busyDeptId === d.id}
-                                      onClick={async () => {
-                                        setErrorMsg(null);
-                                        setFeedback(null);
-                                        setBusyDeptId(d.id);
-                                        try {
-                                          await api.updateDepartmentBlock(d.id, !d.isBlocked);
-                                          await refetch();
-                                          await queryClient.invalidateQueries({
-                                            queryKey: ['channels'],
-                                          });
-                                          setFeedback(
-                                            !d.isBlocked
+                                        onClick={async () => {
+                                          setErrorMsg(null);
+                                          setFeedback(null);
+                                          setBusyDeptId(d.id);
+                                          try {
+                                            await api.updateDepartmentBlock(d.id, !d.isBlocked);
+                                            await refetch();
+                                            await queryClient.invalidateQueries({
+                                              queryKey: ['channels'],
+                                            });
+                                            const msg = !d.isBlocked
                                               ? `${d.name} blocked. Citizens cannot join or send messages.`
-                                              : `${d.name} unblocked and active again.`,
-                                          );
-                                        } catch (err) {
-                                          setErrorMsg(
-                                            err instanceof Error
-                                              ? err.message
-                                              : 'Failed to update department status',
-                                          );
-                                        } finally {
-                                          setBusyDeptId(null);
-                                        }
-                                      }}
-                                      className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
-                                        d.isBlocked
-                                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                          : 'border-amber-300 bg-white text-amber-800 hover:bg-amber-50'
-                                      }`}
-                                    >
-                                      {d.isBlocked ? (
-                                        <CheckCircle2 className="h-3 w-3" />
-                                      ) : (
-                                        <Ban className="h-3 w-3" />
-                                      )}
-                                      <span>{d.isBlocked ? 'Unblock' : 'Block'}</span>
-                                    </button>
-                                    {confirmDeleteDeptId === d.id ? (
-                                      <span className="inline-flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          disabled={busyDeptId === d.id}
-                                          onClick={async () => {
-                                            setErrorMsg(null);
-                                            setFeedback(null);
-                                            setBusyDeptId(d.id);
-                                            try {
-                                              await api.deleteDepartment(d.id);
-                                              setConfirmDeleteDeptId(null);
-                                              await refetch();
-                                              await queryClient.invalidateQueries({
-                                                queryKey: ['channels'],
-                                              });
-                                              setFeedback(`Removed department ${d.name}.`);
-                                            } catch (err) {
-                                              setErrorMsg(
-                                                err instanceof Error
-                                                  ? err.message
-                                                  : 'Failed to remove department',
-                                              );
-                                            } finally {
-                                              setBusyDeptId(null);
+                                              : `${d.name} unblocked and active again.`;
+                                            setFeedback(msg);
+                                            if (!d.isBlocked) {
+                                              toast.warning(msg);
+                                            } else {
+                                              toast.success(msg);
                                             }
-                                          }}
+                                          } catch (err) {
+                                            const msg =
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Failed to update department status';
+                                            setErrorMsg(msg);
+                                            toast.error(msg);
+                                          } finally {
+                                            setBusyDeptId(null);
+                                          }
+                                        }}
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                                          d.isBlocked
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                            : 'border-amber-300 bg-white text-amber-800 hover:bg-amber-50'
+                                        }`}
+                                      >
+                                        {d.isBlocked ? (
+                                          <CheckCircle2 className="h-3 w-3" />
+                                        ) : (
+                                          <Ban className="h-3 w-3" />
+                                        )}
+                                        <span>{d.isBlocked ? 'Unblock' : 'Block'}</span>
+                                      </button>
+                                      {confirmDeleteDeptId === d.id ? (
+                                        <span className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={busyDeptId === d.id}
+                                            onClick={async () => {
+                                              setErrorMsg(null);
+                                              setFeedback(null);
+                                              setBusyDeptId(d.id);
+                                              try {
+                                                await api.deleteDepartment(d.id);
+                                                setConfirmDeleteDeptId(null);
+                                                await refetch();
+                                                await queryClient.invalidateQueries({
+                                                  queryKey: ['channels'],
+                                                });
+                                                const msg = `Removed department ${d.name}.`;
+                                                setFeedback(msg);
+                                                toast.info(msg);
+                                              } catch (err) {
+                                                const msg =
+                                                  err instanceof Error
+                                                    ? err.message
+                                                    : 'Failed to remove department';
+                                                setErrorMsg(msg);
+                                                toast.error(msg);
+                                              } finally {
+                                                setBusyDeptId(null);
+                                              }
+                                            }}
                                           className="rounded-md bg-red-600 px-2 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                                         >
                                           Confirm
@@ -1194,67 +1629,73 @@ export const AdminDashboardPage: React.FC = () => {
                                 <select
                                   value={u.role}
                                   disabled={busyUserId === u.id}
-                                  onChange={async (e) => {
-                                    setErrorMsg(null);
-                                    setFeedback(null);
-                                    setBusyUserId(u.id);
-                                    try {
-                                      const nextRole = e.target.value as UserRole;
-                                      const fallbackDept =
-                                        nextRole === 'department'
-                                          ? u.departmentId || nonGeneralDepts[0]?.id || null
-                                          : null;
-                                      await api.updateUserRole(u.id, {
-                                        role: nextRole,
-                                        departmentId: fallbackDept,
-                                      });
-                                      await refetch();
-                                      setFeedback(`Updated ${u.name}'s role to ${nextRole}.`);
-                                    } catch (err) {
-                                      setErrorMsg(
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Failed to update role',
-                                      );
-                                    } finally {
-                                      setBusyUserId(null);
-                                    }
-                                  }}
-                                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 disabled:opacity-50"
-                                >
-                                  <option value="citizen">Citizen</option>
-                                  <option value="department">Department Officer</option>
-                                  <option value="manager">Manager (Read-Only)</option>
-                                </select>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              {u.role === 'department' ? (
-                                isPrimaryAdmin ? (
-                                  <select
-                                    value={u.departmentId || ''}
-                                    disabled={busyUserId === u.id}
                                     onChange={async (e) => {
                                       setErrorMsg(null);
                                       setFeedback(null);
                                       setBusyUserId(u.id);
                                       try {
+                                        const nextRole = e.target.value as UserRole;
+                                        const fallbackDept =
+                                          nextRole === 'department'
+                                            ? u.departmentId || nonGeneralDepts[0]?.id || null
+                                            : null;
                                         await api.updateUserRole(u.id, {
-                                          role: 'department',
-                                          departmentId: Number(e.target.value),
+                                          role: nextRole,
+                                          departmentId: fallbackDept,
                                         });
                                         await refetch();
-                                        setFeedback(`Reassigned ${u.name}'s department.`);
+                                        const msg = `Updated ${u.name}'s role to ${nextRole}.`;
+                                        setFeedback(msg);
+                                        toast.success(msg);
                                       } catch (err) {
-                                        setErrorMsg(
+                                        const msg =
                                           err instanceof Error
                                             ? err.message
-                                            : 'Failed to reassign department',
-                                        );
+                                            : 'Failed to update role';
+                                        setErrorMsg(msg);
+                                        toast.error(msg);
                                       } finally {
                                         setBusyUserId(null);
                                       }
                                     }}
+                                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 disabled:opacity-50"
+                                  >
+                                    <option value="citizen">Citizen</option>
+                                    <option value="department">Department Officer</option>
+                                    <option value="manager">Manager (Read-Only)</option>
+                                  </select>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                {u.role === 'department' ? (
+                                  isPrimaryAdmin ? (
+                                    <select
+                                      value={u.departmentId || ''}
+                                      disabled={busyUserId === u.id}
+                                      onChange={async (e) => {
+                                        setErrorMsg(null);
+                                        setFeedback(null);
+                                        setBusyUserId(u.id);
+                                        try {
+                                          await api.updateUserRole(u.id, {
+                                            role: 'department',
+                                            departmentId: Number(e.target.value),
+                                          });
+                                          await refetch();
+                                          const msg = `Reassigned ${u.name}'s department.`;
+                                          setFeedback(msg);
+                                          toast.success(msg);
+                                        } catch (err) {
+                                          const msg =
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Failed to reassign department';
+                                          setErrorMsg(msg);
+                                          toast.error(msg);
+                                        } finally {
+                                          setBusyUserId(null);
+                                        }
+                                      }}
                                     className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 disabled:opacity-50"
                                   >
                                     {nonGeneralDepts.map((d) => (
@@ -1299,17 +1740,22 @@ export const AdminDashboardPage: React.FC = () => {
                                             isBlocked: !u.isBlocked,
                                           });
                                           await refetch();
-                                          setFeedback(
-                                            !u.isBlocked
-                                              ? `${u.name} blocked and disconnected.`
-                                              : `${u.name} unblocked.`,
-                                          );
+                                          const msg = !u.isBlocked
+                                            ? `${u.name} blocked and disconnected.`
+                                            : `${u.name} unblocked.`;
+                                          setFeedback(msg);
+                                          if (!u.isBlocked) {
+                                            toast.warning(msg);
+                                          } else {
+                                            toast.success(msg);
+                                          }
                                         } catch (err) {
-                                          setErrorMsg(
+                                          const msg =
                                             err instanceof Error
                                               ? err.message
-                                              : 'Failed to update user status',
-                                          );
+                                              : 'Failed to update user status';
+                                          setErrorMsg(msg);
+                                          toast.error(msg);
                                         } finally {
                                           setBusyUserId(null);
                                         }
@@ -1340,13 +1786,16 @@ export const AdminDashboardPage: React.FC = () => {
                                               await api.deleteUser(u.id);
                                               setConfirmDeleteUserId(null);
                                               await refetch();
-                                              setFeedback(`Deleted account ${u.name}.`);
+                                              const msg = `Deleted account ${u.name}.`;
+                                              setFeedback(msg);
+                                              toast.info(msg);
                                             } catch (err) {
-                                              setErrorMsg(
+                                              const msg =
                                                 err instanceof Error
                                                   ? err.message
-                                                  : 'Failed to delete user',
-                                              );
+                                                  : 'Failed to delete user';
+                                              setErrorMsg(msg);
+                                              toast.error(msg);
                                             } finally {
                                               setBusyUserId(null);
                                             }
@@ -1521,11 +1970,11 @@ export const AdminDashboardPage: React.FC = () => {
                     MAIN ENTRANCE POSTER
                   </div>
                   <h2 className="font-display text-xl font-bold text-black">
-                    {data?.branding?.appName || 'Huduma Centre'} — Centre Access QR Poster
+                    {data?.branding?.centerName || 'Huduma Centre'} — Centre Access QR Poster
                   </h2>
                   <p className="max-w-2xl text-sm leading-relaxed text-neutral-600">
                     Print and hang this poster at the main Huduma Centre entrance. Citizens scan the
-                    large QR code to join the digital service hub running at{' '}
+                    large QR code to join the Huduma Hub workspace running at{' '}
                     <span className="font-semibold text-black">
                       {data?.branding?.centerLocation || 'this Huduma Centre'}
                     </span>
@@ -1553,7 +2002,7 @@ export const AdminDashboardPage: React.FC = () => {
                     ariaLabel="Huduma Centre entrance QR preview"
                   />
                   <span className="mt-2 font-mono text-[11px] text-neutral-600">
-                    Joins {data?.branding?.appName || 'Centre'} Lobby
+                    Joins {data?.branding?.centerName || 'Centre'} Lobby
                   </span>
                 </div>
               </div>

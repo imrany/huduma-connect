@@ -8,6 +8,7 @@ import {
   type ChatReaction,
 } from '../lib/offlineDb.ts';
 import {useOnlineStatus} from '../lib/useOnlineStatus.ts';
+import {useToast} from './ToastContext.tsx';
 
 export interface TypingUser {
   userId: number;
@@ -39,6 +40,7 @@ const HudumaContext = createContext<HudumaContextValue | null>(null);
 
 export function HudumaProvider({children}: {children: React.ReactNode}) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const isOnline = useOnlineStatus();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
@@ -48,6 +50,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const toastRef = useRef(toast);
+
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
   const refreshOutboxCount = useCallback(async () => {
     if (!user) {
@@ -66,6 +73,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       return;
     }
     setIsSyncingOutbox(true);
+    let syncedCount = 0;
     try {
       for (const item of items) {
         try {
@@ -80,6 +88,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             fileName: item.fileName,
           });
           await removeOutboxMessage(item.clientTempId);
+          syncedCount += 1;
         } catch {
           // Stop flushing if network drops mid-sync
           break;
@@ -88,6 +97,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       await refreshOutboxCount();
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
+      if (syncedCount > 0) {
+        toastRef.current.success(
+          `Synced ${syncedCount} offline message${syncedCount === 1 ? '' : 's'}.`,
+          {title: 'Back Online'},
+        );
+      }
     } finally {
       setIsSyncingOutbox(false);
     }
@@ -110,6 +125,23 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       setTypingUsers((prev) => prev.filter((t) => t.expiresAt > now));
     }, 1000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Listen for Service Worker push messages so open clients play notification sound + toast
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as
+        | {type?: string; payload?: {title?: string; body?: string}}
+        | undefined;
+      if (data?.type === 'HUDUMA_PUSH_RECEIVED') {
+        const title = data.payload?.title || 'Huduma Hub Alert';
+        const body = data.payload?.body || 'New activity in your service desk.';
+        toastRef.current.info(body, {title});
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, []);
 
   // WebSocket Lifecycle
@@ -147,6 +179,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           setTypingUsers([]);
           queryClient.clear();
           setWsConnected(false);
+          toastRef.current.warning('Your session ended or was revoked. Please sign in again.', {
+            title: 'Session Ended',
+          });
           return;
         }
         if (!cancelled) {
@@ -203,6 +238,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 };
               },
             );
+            if (incoming.senderId !== user.id && incoming.senderRole !== 'system') {
+              const preview =
+                incoming.content?.trim() ||
+                (incoming.attachmentName
+                  ? `Sent ${incoming.attachmentName}`
+                  : 'Sent an attachment');
+              toastRef.current.info(
+                preview.length > 90 ? `${preview.slice(0, 90)}…` : preview,
+                {title: incoming.senderName || 'New Message'},
+              );
+            }
             void queryClient.invalidateQueries({queryKey: ['channels']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
           } else if (

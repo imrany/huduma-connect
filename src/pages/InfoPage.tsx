@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React from 'react';
+import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
@@ -33,16 +34,17 @@ export const InfoPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const liveDepts = (bootstrap?.departments || []).filter((d) => !d.isGeneral);
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+  const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black">
       <SiteHeader
         branding={branding}
         activeTab="info"
         isFirstRunSetup={isFirstRunSetup}
       />
 
-      <main className="mx-auto max-w-6xl px-6 py-12 lg:py-16">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-12 lg:py-16">
         {/* Hero */}
         <motion.section
           initial={{opacity: 0, y: 8}}
@@ -61,9 +63,9 @@ export const InfoPage: React.FC = () => {
               One structured workspace for every Huduma Centre service inquiry.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700">
-              {branding?.appName || 'Huduma Hub'} replaces crowded reception queues, lost ticket
-              slips, and guesswork across agency counters with real-time Discord-inspired service
-              rooms—combining a shared public lobby with personal, private department chats.
+              Huduma Hub replaces crowded reception queues, lost ticket slips, and guesswork across
+              agency counters with real-time service rooms—combining a shared public lobby with
+              personal, private department chats.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-4">
               {user ? (
@@ -89,7 +91,7 @@ export const InfoPage: React.FC = () => {
                       <ArrowRight className="h-4 w-4" />
                     </Button>
                   </Link>
-                  {!isFirstRunSetup && (
+                  {!isFirstRunSetup && !deptSignupDisabled && (
                     <Link
                       to="/login"
                       search={{mode: 'department'}}
@@ -100,6 +102,13 @@ export const InfoPage: React.FC = () => {
                     </Link>
                   )}
                 </>
+              )}
+              {!isFirstRunSetup && bootstrap?.hasAdmin && (
+                <Link to="/centre">
+                  <Button variant="outline" size="lg">
+                    <span>Visit {branding?.centerName || 'Huduma Centre'}</span>
+                  </Button>
+                </Link>
               )}
             </div>
           </div>
@@ -297,7 +306,7 @@ export const InfoPage: React.FC = () => {
                 and click Join Us to add it to your personal chats.
               </p>
             </div>
-            {!isFirstRunSetup && !user && (
+            {!isFirstRunSetup && !user && !deptSignupDisabled && (
               <Link
                 to="/login"
                 search={{mode: 'department'}}
@@ -314,7 +323,9 @@ export const InfoPage: React.FC = () => {
             <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">
               {isFirstRunSetup
                 ? 'Complete the first-time administrator setup to initialize the centre and begin registering government department desks.'
-                : 'No specialized department desks have been registered yet. Agency officers can register their counter from the Department Registration screen.'}
+                : deptSignupDisabled
+                  ? 'No specialized department desks are listed yet. Centre administrators manage desk creation from the administration console.'
+                  : 'No specialized department desks have been registered yet. Agency officers can register their counter from the Department Desk sign-up tab.'}
             </Card>
           ) : (
             <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -380,6 +391,8 @@ export const InfoPage: React.FC = () => {
           )}
         </section>
       </main>
+
+      <SiteFooter branding={branding} />
     </div>
   );
 };

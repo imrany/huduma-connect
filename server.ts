@@ -45,6 +45,7 @@ import {
   initDatabase,
   setAppConfigValue,
 } from './src/db/index.ts';
+import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {
   departments,
   emailLogs,
@@ -373,13 +374,36 @@ function getReactionsForMessage(messageId: number): HydratedMessage['reactions']
   return Array.from(byEmoji.values());
 }
 
+type DepartmentSignupMode = 'open' | 'restricted' | 'disabled';
+
+function isAcceptedTerms(value: unknown): boolean {
+  return value === true || value === 'true';
+}
+
+function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string} {
+  const cfg = getAppConfigMap();
+  const rawMode = (cfg.department_signup_mode || 'open').trim();
+  const mode: DepartmentSignupMode =
+    rawMode === 'restricted' || rawMode === 'disabled' ? rawMode : 'open';
+  return {
+    mode,
+    code: (cfg.department_signup_code || '').trim(),
+  };
+}
+
 function getBrandingPayload() {
   const cfg = getAppConfigMap();
+  const configuredCenter =
+    (cfg.center_name || '').trim() ||
+    (cfg.app_name && cfg.app_name.trim() !== 'Huduma Hub' ? cfg.app_name.trim() : '');
   return {
-    appName: cfg.app_name || 'Huduma Hub',
+    appName: 'Huduma Hub',
+    centerName: configuredCenter || 'Huduma Centre',
     centerLocation: cfg.center_location || '',
     supportEmail: cfg.support_email || '',
     supportPhone: cfg.support_phone || '',
+    centerDescription: cfg.center_description || '',
+    serviceHours: cfg.center_service_hours || 'Monday – Friday, 8:00 AM – 5:00 PM',
     logoUrl: cfg.app_logo_url || null,
   };
 }
@@ -389,7 +413,7 @@ async function startServer() {
   app.use(express.json({limit: '2mb'}));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ok: true, service: 'huduma-connect'});
+    res.json({ok: true, service: 'huduma-hub'});
   });
 
   // Public strictly-confined logo serving
@@ -411,7 +435,7 @@ async function startServer() {
     res.sendFile(resolvedPath);
   });
 
-  // Bootstrap status & live app branding from SQLite
+  // Bootstrap status & live centre branding from SQLite
   app.get('/api/auth/bootstrap-status', (_req, res) => {
     const adminRow = db
       .select({count: sql<number>`count(*)`})
@@ -429,10 +453,13 @@ async function startServer() {
       .select({count: sql<number>`count(*)`})
       .from(messages)
       .get();
+    const signupPolicy = getDepartmentSignupPolicy();
 
     res.json({
       hasAdmin: (adminRow?.count || 0) > 0,
       adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      departmentSignupMode: signupPolicy.mode,
+      departmentSignupRestricted: signupPolicy.mode === 'restricted',
       branding: getBrandingPayload(),
       departments: deptRows,
       stats: {
@@ -451,6 +478,7 @@ async function startServer() {
       try {
         const body = req.body as {
           appName?: string;
+          centerName?: string;
           centerLocation?: string;
           supportEmail?: string;
           supportPhone?: string;
@@ -461,6 +489,7 @@ async function startServer() {
           nationalId?: string;
           password?: string;
           passcode?: string;
+          acceptedTerms?: boolean | string;
         };
 
         const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
@@ -483,7 +512,12 @@ async function startServer() {
           return;
         }
 
-        const cleanAppName = (body.appName || '').trim();
+        if (!isAcceptedTerms(body.acceptedTerms)) {
+          res.status(400).json({error: 'You must accept the Terms & Conditions to continue.'});
+          return;
+        }
+
+        const cleanCenterName = (body.centerName || body.appName || '').trim();
         const cleanLocation = (body.centerLocation || '').trim();
         const cleanSupportEmail = (body.supportEmail || '').trim().toLowerCase();
         const cleanSupportPhone = (body.supportPhone || '').trim();
@@ -494,9 +528,9 @@ async function startServer() {
         const cleanNationalId = (body.nationalId || '').trim();
         const password = body.password || '';
 
-        if (!cleanAppName || !cleanLocation) {
+        if (!cleanCenterName || !cleanLocation) {
           res.status(400).json({
-            error: 'Provide the Huduma Centre / Application Name and branch location.',
+            error: 'Provide the Huduma Centre branch name and physical location.',
           });
           return;
         }
@@ -507,12 +541,18 @@ async function startServer() {
           !cleanRecoveryEmail.includes('@') ||
           !cleanPhone ||
           !cleanNationalId ||
-          password.length < 6
+          !password
         ) {
           res.status(400).json({
             error:
-              'Administrator full name, email, valid recovery email, phone number, ID number, and password (min 6 characters) are required.',
+              'Administrator full name, email, valid recovery email, phone number, ID number, and password are required.',
           });
+          return;
+        }
+
+        const strength = evaluatePasswordStrength(password);
+        if (!strength.valid) {
+          res.status(400).json({error: strength.error});
           return;
         }
 
@@ -523,7 +563,8 @@ async function startServer() {
         }
 
         const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : '';
-        setAppConfigValue('app_name', cleanAppName);
+        setAppConfigValue('app_name', 'Huduma Hub');
+        setAppConfigValue('center_name', cleanCenterName);
         setAppConfigValue('center_location', cleanLocation);
         setAppConfigValue('support_email', cleanSupportEmail || cleanEmail);
         setAppConfigValue('support_phone', cleanSupportPhone || cleanPhone);
@@ -540,7 +581,7 @@ async function startServer() {
               slug: 'general',
               name: 'General Lobby',
               shortCode: 'GEN',
-              description: `Public reception chat room for ${cleanAppName}.`,
+              description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
               companyEmail: cleanSupportEmail || cleanEmail,
               companyPhone: cleanSupportPhone || cleanPhone,
               officeLocation: cleanLocation,
@@ -590,18 +631,25 @@ async function startServer() {
     },
   );
 
-  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, optional Quick Passcode)
+  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     try {
-      const {name, email, phone, nationalId, location, password, passcode} = req.body as {
-        name?: string;
-        email?: string;
-        phone?: string;
-        nationalId?: string;
-        location?: string;
-        password?: string;
-        passcode?: string;
-      };
+      const {name, email, phone, nationalId, location, password, passcode, acceptedTerms} =
+        req.body as {
+          name?: string;
+          email?: string;
+          phone?: string;
+          nationalId?: string;
+          location?: string;
+          password?: string;
+          passcode?: string;
+          acceptedTerms?: boolean;
+        };
+
+      if (!isAcceptedTerms(acceptedTerms)) {
+        res.status(400).json({error: 'You must accept the Terms & Conditions to sign up.'});
+        return;
+      }
 
       const cleanName = (name || '').trim();
       const cleanEmail = (email || '').trim().toLowerCase();
@@ -616,13 +664,18 @@ async function startServer() {
         !cleanPhone ||
         !cleanNationalId ||
         !cleanLocation ||
-        !password ||
-        password.length < 6
+        !password
       ) {
         res.status(400).json({
           error:
-            'Full name, email, phone number, National ID/Passport, location, and password (min 6 characters) are required.',
+            'Full name, email, phone number, National ID/Passport, location, and password are required.',
         });
+        return;
+      }
+
+      const strength = evaluatePasswordStrength(password);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
         return;
       }
 
@@ -683,7 +736,7 @@ async function startServer() {
     }
   });
 
-  // Department Registration (requires Company/Department details, Logo upload, and Officer details)
+  // Department Registration (enforces Admin/Manager open/restricted/disabled policy, Terms acceptance, and Department/Officer details)
   app.post(
     '/api/auth/register-department',
     logoUpload.single('logo'),
@@ -708,7 +761,32 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           password?: string;
+          signupCode?: string;
+          acceptedTerms?: boolean | string;
         };
+
+        const signupPolicy = getDepartmentSignupPolicy();
+        if (signupPolicy.mode === 'disabled') {
+          res.status(403).json({
+            error: 'Department desk sign-up is currently disabled by the centre administrator.',
+          });
+          return;
+        }
+        if (signupPolicy.mode === 'restricted') {
+          const providedCode = (body.signupCode || '').trim();
+          if (!signupPolicy.code || providedCode !== signupPolicy.code) {
+            res.status(403).json({
+              error:
+                'Department desk sign-up is restricted. Enter a valid department authorization code.',
+            });
+            return;
+          }
+        }
+
+        if (!isAcceptedTerms(body.acceptedTerms)) {
+          res.status(400).json({error: 'You must accept the Terms & Conditions to sign up.'});
+          return;
+        }
 
         const deptName = (body.departmentName || '').trim();
         const shortCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
@@ -760,12 +838,18 @@ async function startServer() {
           !recoveryEmail.includes('@') ||
           !officerPhone ||
           !officerNationalId ||
-          password.length < 6
+          !password
         ) {
           res.status(400).json({
             error:
-              'Officer full name, login email, valid recovery email, phone, ID number, and password (min 6 characters) are required.',
+              'Officer full name, login email, valid recovery email, phone, ID number, and password are required.',
           });
+          return;
+        }
+
+        const strength = evaluatePasswordStrength(password);
+        if (!strength.valid) {
+          res.status(400).json({error: strength.error});
           return;
         }
 
@@ -886,7 +970,15 @@ async function startServer() {
   // Login (Password)
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     try {
-      const {email, password} = req.body as {email?: string; password?: string};
+      const {email, password, acceptedTerms} = req.body as {
+        email?: string;
+        password?: string;
+        acceptedTerms?: boolean;
+      };
+      if (!isAcceptedTerms(acceptedTerms)) {
+        res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
+        return;
+      }
       const cleanEmail = (email || '').trim().toLowerCase();
       if (!cleanEmail || !password) {
         res.status(400).json({error: 'Email and password are required.'});
@@ -925,7 +1017,15 @@ async function startServer() {
   // Citizen / Client Quick Passcode Login (Email, Phone, or National ID + Passcode)
   app.post('/api/auth/login-passcode', async (req: Request, res: Response) => {
     try {
-      const {identifier, passcode} = req.body as {identifier?: string; passcode?: string};
+      const {identifier, passcode, acceptedTerms} = req.body as {
+        identifier?: string;
+        passcode?: string;
+        acceptedTerms?: boolean;
+      };
+      if (!isAcceptedTerms(acceptedTerms)) {
+        res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
+        return;
+      }
       const rawIdentifier = (identifier || '').trim();
       const cleanLower = rawIdentifier.toLowerCase();
       const rawPasscode = (passcode || '').trim();
@@ -1057,10 +1157,16 @@ async function startServer() {
       const cleanCode = (resetCode || '').trim();
       const nextPassword = newPassword || '';
 
-      if (!cleanEmail || !cleanCode || nextPassword.length < 6) {
+      if (!cleanEmail || !cleanCode || !nextPassword) {
         res.status(400).json({
-          error: 'Account email, 6-digit reset code, and a new password (min 6 characters) are required.',
+          error: 'Account email, 6-digit reset code, and a new password are required.',
         });
+        return;
+      }
+
+      const strength = evaluatePasswordStrength(nextPassword);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
         return;
       }
 
@@ -1134,11 +1240,16 @@ async function startServer() {
       const cleanRecoveryCode = (recoveryCode || '').trim().toUpperCase();
       const nextPassword = newPassword || '';
 
-      if (!cleanEmail || !cleanRecoveryCode || nextPassword.length < 6) {
+      if (!cleanEmail || !cleanRecoveryCode || !nextPassword) {
         res.status(400).json({
-          error:
-            'Account email, recovery code, and a new password (min 6 characters) are required.',
+          error: 'Account email, recovery code, and a new password are required.',
         });
+        return;
+      }
+
+      const strength = evaluatePasswordStrength(nextPassword);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
         return;
       }
 
@@ -1300,10 +1411,16 @@ async function startServer() {
         currentPassword?: string;
         newPassword?: string;
       };
-      if (!currentPassword || !newPassword || newPassword.length < 6) {
+      if (!currentPassword || !newPassword) {
         res.status(400).json({
-          error: 'Current password and a new password (min 6 characters) are required.',
+          error: 'Current password and a new password are required.',
         });
+        return;
+      }
+
+      const strength = evaluatePasswordStrength(newPassword);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
         return;
       }
 
@@ -3000,8 +3117,12 @@ async function startServer() {
         };
       });
 
+      const signupPolicy = getDepartmentSignupPolicy();
+
       res.json({
         branding: getBrandingPayload(),
+        departmentSignupMode: signupPolicy.mode,
+        departmentSignupCode: signupPolicy.code,
         kpis: {
           totalMessages: totalMessagesCount,
           openInquiries: openInquiriesSet.size,
@@ -3017,6 +3138,91 @@ async function startServer() {
         departments: enrichedDepartments,
         emailLogs: recentEmails,
       });
+    },
+  );
+
+  // Admin & Manager: Restrict, disable, or enable Department desk self-sign-up
+  app.patch(
+    '/api/admin/department-signup',
+    requireAuth,
+    requireMonitorAccess,
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as {mode?: string; signupCode?: string};
+      const rawMode = (body.mode || '').trim();
+      if (rawMode !== 'open' && rawMode !== 'restricted' && rawMode !== 'disabled') {
+        res.status(400).json({
+          error: 'Department signup mode must be open, restricted, or disabled.',
+        });
+        return;
+      }
+
+      const mode: DepartmentSignupMode = rawMode;
+      let nextCode = (body.signupCode || '').trim();
+      if (mode === 'restricted') {
+        if (!nextCode) {
+          const existingPolicy = getDepartmentSignupPolicy();
+          nextCode =
+            existingPolicy.code ||
+            `HUDUMA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        }
+        if (nextCode.length < 4 || nextCode.length > 40) {
+          res.status(400).json({
+            error: 'Authorization code must be between 4 and 40 characters.',
+          });
+          return;
+        }
+        setAppConfigValue('department_signup_code', nextCode);
+      } else if (typeof body.signupCode === 'string') {
+        setAppConfigValue('department_signup_code', nextCode);
+      }
+
+      setAppConfigValue('department_signup_mode', mode);
+      const updated = getDepartmentSignupPolicy();
+      res.json({
+        departmentSignupMode: updated.mode,
+        departmentSignupCode: updated.code,
+      });
+    },
+  );
+
+  // Primary Admin: Update dedicated Huduma Centre profile
+  app.patch(
+    '/api/admin/centre',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as {
+        centerName?: string;
+        centerLocation?: string;
+        supportEmail?: string;
+        supportPhone?: string;
+        centerDescription?: string;
+        serviceHours?: string;
+      };
+      if (typeof body.centerName === 'string' && body.centerName.trim()) {
+        setAppConfigValue('center_name', body.centerName.trim().slice(0, 120));
+      }
+      if (typeof body.centerLocation === 'string' && body.centerLocation.trim()) {
+        setAppConfigValue('center_location', body.centerLocation.trim().slice(0, 160));
+      }
+      if (typeof body.supportEmail === 'string') {
+        const clean = body.supportEmail.trim().toLowerCase();
+        if (clean && !clean.includes('@')) {
+          res.status(400).json({error: 'Enter a valid official support email.'});
+          return;
+        }
+        setAppConfigValue('support_email', clean);
+      }
+      if (typeof body.supportPhone === 'string') {
+        setAppConfigValue('support_phone', body.supportPhone.trim().slice(0, 40));
+      }
+      if (typeof body.centerDescription === 'string') {
+        setAppConfigValue('center_description', body.centerDescription.trim().slice(0, 400));
+      }
+      if (typeof body.serviceHours === 'string') {
+        setAppConfigValue('center_service_hours', body.serviceHours.trim().slice(0, 120));
+      }
+      res.json({branding: getBrandingPayload()});
     },
   );
 
@@ -3199,8 +3405,14 @@ async function startServer() {
             ? role
             : 'citizen';
 
-        if (!cleanName || !cleanEmail.includes('@') || !password || password.length < 6) {
-          res.status(400).json({error: 'Valid name, email, and password (min 6 chars) required.'});
+        if (!cleanName || !cleanEmail.includes('@') || !password) {
+          res.status(400).json({error: 'Valid name, email, and strong password are required.'});
+          return;
+        }
+
+        const strength = evaluatePasswordStrength(password);
+        if (!strength.valid) {
+          res.status(400).json({error: strength.error});
           return;
         }
 

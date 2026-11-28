@@ -30,17 +30,24 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+export type DepartmentSignupMode = 'open' | 'restricted' | 'disabled';
+
 export interface AppBranding {
   appName: string;
+  centerName: string;
   centerLocation: string;
   supportEmail: string;
   supportPhone: string;
+  centerDescription?: string;
+  serviceHours?: string;
   logoUrl: string | null;
 }
 
 export interface BootstrapStatus {
   hasAdmin: boolean;
   adminPasscodeRequired: boolean;
+  departmentSignupMode: DepartmentSignupMode;
+  departmentSignupRestricted: boolean;
   branding: AppBranding;
   departments: CachedChannel[];
   stats: {
@@ -67,6 +74,8 @@ export interface InquirySummary {
 
 export interface AdminOverviewData {
   branding: AppBranding;
+  departmentSignupMode: DepartmentSignupMode;
+  departmentSignupCode: string;
   kpis: {
     totalMessages: number;
     openInquiries: number;
@@ -163,6 +172,7 @@ export const api = {
     location: string;
     password: string;
     passcode?: string;
+    acceptedTerms: boolean;
   }) =>
     apiFetch<{token: string; user: UserProfile}>('/api/auth/register', {
       method: 'POST',
@@ -180,13 +190,13 @@ export const api = {
       body: form,
     }),
 
-  login: (body: {email: string; password: string}) =>
+  login: (body: {email: string; password: string; acceptedTerms: boolean}) =>
     apiFetch<{token: string; user: UserProfile}>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
-  loginWithPasscode: (body: {identifier: string; passcode: string}) =>
+  loginWithPasscode: (body: {identifier: string; passcode: string; acceptedTerms: boolean}) =>
     apiFetch<{token: string; user: UserProfile}>('/api/auth/login-passcode', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -440,6 +450,28 @@ export const api = {
     }),
 
   getAdminOverview: () => apiFetch<AdminOverviewData>('/api/admin/overview'),
+
+  updateDepartmentSignupPolicy: (body: {mode: DepartmentSignupMode; signupCode?: string}) =>
+    apiFetch<{departmentSignupMode: DepartmentSignupMode; departmentSignupCode: string}>(
+      '/api/admin/department-signup',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  updateCentreProfile: (body: {
+    centerName?: string;
+    centerLocation?: string;
+    supportEmail?: string;
+    supportPhone?: string;
+    centerDescription?: string;
+    serviceHours?: string;
+  }) =>
+    apiFetch<{branding: AppBranding}>('/api/admin/centre', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
 
   createDepartment: (form: FormData) =>
     apiFetch<{department: CachedChannel}>('/api/admin/departments', {

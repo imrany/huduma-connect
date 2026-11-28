@@ -38,7 +38,7 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
+import {HudumaLogo, HudumaWordmark} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -53,6 +53,7 @@ import {
 } from '../components/ui/dialog.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
   type AppBranding,
@@ -150,6 +151,7 @@ export const ChatWorkspacePage: React.FC = () => {
     stopTyping,
     refreshOutboxCount,
   } = useHuduma();
+  const toast = useToast();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
@@ -443,8 +445,11 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       await subscribeToWebPush();
       setPushActive(true);
+      toast.success('Web Push alerts enabled on this device.');
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Unable to enable push notifications');
+      const msg = err instanceof Error ? err.message : 'Unable to enable push notifications';
+      setSendError(msg);
+      toast.error(msg);
     }
   };
 
@@ -495,7 +500,9 @@ export const ChatWorkspacePage: React.FC = () => {
         setRecordingSeconds((s) => s + 1);
       }, 1000);
     } catch {
-      setSendError('Microphone permission is needed to record voice notes.');
+      const msg = 'Microphone permission is needed to record voice notes.';
+      setSendError(msg);
+      toast.error(msg);
     }
   };
 
@@ -577,14 +584,18 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       if (deleteConfirm.mode === 'media') {
         await api.deleteMessageMedia(deleteConfirm.msg.id);
+        toast.info('Uploaded media deleted.');
       } else {
         await api.deleteMyMessage(deleteConfirm.msg.id);
+        toast.info('Message deleted.');
       }
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
       setDeleteConfirm(null);
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Unable to delete item');
+      const msg = err instanceof Error ? err.message : 'Unable to delete item';
+      setSendError(msg);
+      toast.error(msg);
     } finally {
       setDeletingTarget(false);
     }
@@ -602,9 +613,10 @@ export const ChatWorkspacePage: React.FC = () => {
       (user.role === 'department' || user.role === 'admin') &&
       !selectedCitizenId
     ) {
-      setSendError(
-        'Select a citizen inquiry thread on the left or @mention a citizen before sending a private reply.',
-      );
+      const msg =
+        'Select a citizen inquiry thread on the left or @mention a citizen before sending a private reply.';
+      setSendError(msg);
+      toast.warning(msg);
       return;
     }
 
@@ -676,6 +688,9 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       if (!isOnline) {
         await queueOffline();
+        toast.info('Message queued offline and will sync automatically.', {
+          title: 'Queued Offline',
+        });
       } else {
         const res = await api.sendMessage({
           slug: activeChannel.slug,
@@ -701,6 +716,7 @@ export const ChatWorkspacePage: React.FC = () => {
       }
     } catch {
       await queueOffline();
+      toast.warning('Connection interrupted — message saved offline for auto-sync.');
     } finally {
       setSending(false);
     }
@@ -735,8 +751,15 @@ export const ChatWorkspacePage: React.FC = () => {
       await queryClient.invalidateQueries({queryKey: ['inquiries']});
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
+      toast.success(
+        status === 'resolved'
+          ? 'Inquiry marked as resolved.'
+          : 'Inquiry reopened.',
+      );
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Unable to update inquiry status');
+      const msg = err instanceof Error ? err.message : 'Unable to update inquiry status';
+      setSendError(msg);
+      toast.error(msg);
     }
   };
 
@@ -746,9 +769,11 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       if (dept.isJoined) {
         await api.leaveDepartment(dept.slug);
+        toast.info(`Removed ${dept.name} from your chats.`);
       } else {
         await api.joinDepartment(dept.slug);
         fireCelebrationConfetti();
+        toast.success(`Added ${dept.name} to your chats.`);
       }
       await queryClient.invalidateQueries({queryKey: ['channels']});
       if (!dept.isJoined) {
@@ -758,7 +783,9 @@ export const ChatWorkspacePage: React.FC = () => {
         void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
       }
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Unable to update department list');
+      const msg = err instanceof Error ? err.message : 'Unable to update department list';
+      setSendError(msg);
+      toast.error(msg);
     } finally {
       setTogglingDeptSlug(null);
     }
@@ -775,12 +802,11 @@ export const ChatWorkspacePage: React.FC = () => {
           onClick={() =>
             void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
           }
-          title={branding?.appName || 'General Lobby'}
+          title={branding?.centerName ? `${branding.centerName} · Huduma Hub` : 'Huduma Hub'}
           className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:border-red-600"
         >
           <HudumaLogo
-            logoUrl={branding?.logoUrl}
-            alt={branding?.appName || 'Huduma Hub'}
+            alt="Huduma Hub"
             size="md"
             framed={false}
             className="h-full w-full p-1"
@@ -936,8 +962,8 @@ export const ChatWorkspacePage: React.FC = () => {
       <div className="flex w-64 flex-1 flex-col border-r border-neutral-200 bg-neutral-50">
         <div className="flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-4">
           <div className="min-w-0">
-            <div className="truncate font-display text-sm font-bold text-black">
-              {branding?.appName || 'Huduma Hub'}
+            <div className="truncate text-sm">
+              <HudumaWordmark />
             </div>
             <div className="truncate text-[11px] font-medium text-red-600">
               {user.role === 'admin'

@@ -14,21 +14,28 @@ import {
   Send,
   ShieldCheck,
   Trash2,
-  User,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useState} from 'react';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
+import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
-import {Card} from '../components/ui/card.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '../lib/notificationSound.ts';
 import {clearAllOfflineCache} from '../lib/offlineDb.ts';
+import {evaluatePasswordStrength} from '../lib/password.ts';
 import {
   isPushSubscribed,
   subscribeToWebPush,
@@ -49,6 +56,7 @@ const AVATAR_SWATCHES = [
 export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const {user, isOnline, outboxCount, isSyncingOutbox, syncOutbox, refreshUser} = useHuduma();
+  const toast = useToast();
 
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -59,6 +67,7 @@ export const SettingsPage: React.FC = () => {
     user?.emailNotifications ?? true,
   );
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() => isNotificationSoundEnabled());
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -69,6 +78,7 @@ export const SettingsPage: React.FC = () => {
   const [hasPasscode, setHasPasscode] = useState<boolean>(Boolean(user?.hasPasscode));
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [recoveryPassword, setRecoveryPassword] = useState('');
   const [passcodeValue, setPasscodeValue] = useState('');
   const [passcodePassword, setPasscodePassword] = useState('');
@@ -127,9 +137,13 @@ export const SettingsPage: React.FC = () => {
         emailNotifications,
       });
       await refreshUser();
-      setStatusMsg('Profile and notification preferences saved.');
+      const msg = 'Profile and notification preferences saved.';
+      setStatusMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save preferences');
+      const msg = err instanceof Error ? err.message : 'Failed to save preferences';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -143,16 +157,22 @@ export const SettingsPage: React.FC = () => {
         await unsubscribeFromWebPush();
         await api.updatePreferences({pushNotifications: false});
         setPushSubscribed(false);
-        setStatusMsg('Web Push notifications disabled on this device.');
+        const msg = 'Web Push notifications disabled on this device.';
+        setStatusMsg(msg);
+        toast.info(msg);
       } else {
         await subscribeToWebPush();
         await api.updatePreferences({pushNotifications: true});
         setPushSubscribed(true);
-        setStatusMsg('Web Push notifications enabled on this device.');
+        const msg = 'Web Push notifications enabled on this device.';
+        setStatusMsg(msg);
+        toast.success(msg);
       }
       await refreshUser();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Push permission error');
+      const msg = err instanceof Error ? err.message : 'Push permission error';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -161,33 +181,77 @@ export const SettingsPage: React.FC = () => {
     setErrorMsg(null);
     try {
       const res = await api.testPush();
-      setStatusMsg(
-        res.sent > 0
-          ? `Test notification dispatched to ${res.sent} device(s).`
-          : 'No active push subscription found on server. Enable Web Push first.',
-      );
+      if (res.sent > 0) {
+        const msg = `Test notification dispatched to ${res.sent} device(s).`;
+        setStatusMsg(msg);
+        toast.success(msg);
+      } else {
+        const msg = 'No active push subscription found on server. Enable Web Push first.';
+        setStatusMsg(msg);
+        toast.warning(msg);
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to send test push');
+      const msg = err instanceof Error ? err.message : 'Failed to send test push';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setNotificationSoundEnabled(next);
+    if (next) {
+      playNotificationSound('success', true);
+      toast.success('Notification sound alerts enabled.', {silent: true});
+    } else {
+      toast.info('Notification sound alerts muted.', {silent: true});
+    }
+  };
+
+  const handleTestSound = () => {
+    playNotificationSound('info', true);
+    toast.info('Playing notification chime.', {silent: true});
   };
 
   const handleClearOfflineCache = async () => {
     await clearAllOfflineCache();
-    setStatusMsg('Local IndexedDB message cache cleared.');
+    const msg = 'Local IndexedDB message cache cleared.';
+    setStatusMsg(msg);
+    toast.info(msg);
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMsg(null);
     setErrorMsg(null);
+
+    const strength = evaluatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      const msg = strength.error || 'Please choose a strong password.';
+      setErrorMsg(msg);
+      toast.warning(msg, {title: 'Weak Password'});
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      const msg = 'New password and confirmation do not match.';
+      setErrorMsg(msg);
+      toast.warning(msg, {title: 'Password Mismatch'});
+      return;
+    }
+
     setSecuritySaving(true);
     try {
       const res = await api.changePassword({currentPassword, newPassword});
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmNewPassword('');
       setStatusMsg(res.message);
+      toast.success(res.message);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update password');
+      const msg = err instanceof Error ? err.message : 'Failed to update password';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSecuritySaving(false);
     }
@@ -206,9 +270,13 @@ export const SettingsPage: React.FC = () => {
       setRecoveryEmail(res.recoveryEmail);
       setRecoveryPassword('');
       await refreshUser();
-      setStatusMsg('Recovery email address updated.');
+      const msg = 'Recovery email address updated.';
+      setStatusMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update recovery email');
+      const msg = err instanceof Error ? err.message : 'Failed to update recovery email';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSecuritySaving(false);
     }
@@ -216,7 +284,9 @@ export const SettingsPage: React.FC = () => {
 
   const handleRegenerateCodes = async () => {
     if (!recoveryPassword) {
-      setErrorMsg('Enter your current password in the recovery section first to rotate codes.');
+      const msg = 'Enter your current password in the recovery section first to rotate codes.';
+      setErrorMsg(msg);
+      toast.warning(msg);
       return;
     }
     setStatusMsg(null);
@@ -227,9 +297,13 @@ export const SettingsPage: React.FC = () => {
       setFreshRecoveryCodes(res.recoveryCodes);
       setRemainingCodes(res.remainingRecoveryCodes);
       setRecoveryPassword('');
-      setStatusMsg('New single-use recovery codes generated. Save them offline now.');
+      const msg = 'New single-use recovery codes generated. Save them offline now.';
+      setStatusMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate recovery codes');
+      const msg = err instanceof Error ? err.message : 'Failed to generate recovery codes';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSecuritySaving(false);
     }
@@ -239,6 +313,7 @@ export const SettingsPage: React.FC = () => {
     if (!freshRecoveryCodes) return;
     await navigator.clipboard.writeText(freshRecoveryCodes.join('\n'));
     setCopiedCodes(true);
+    toast.success('Recovery codes copied to clipboard.');
     window.setTimeout(() => setCopiedCodes(false), 2000);
   };
 
@@ -256,9 +331,10 @@ export const SettingsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `huduma-recovery-codes-${user.role}.txt`;
+    link.download = `huduma-hub-recovery-codes-${user.role}.txt`;
     link.click();
     URL.revokeObjectURL(url);
+    toast.success(`Downloaded huduma-hub-recovery-codes-${user.role}.txt`);
   };
 
   const handleUpdatePasscode = async (e: React.FormEvent, clear = false) => {
@@ -275,13 +351,15 @@ export const SettingsPage: React.FC = () => {
       setPasscodeValue('');
       setPasscodePassword('');
       await refreshUser();
-      setStatusMsg(
-        res.hasPasscode
-          ? 'Client quick login passcode saved.'
-          : 'Client quick login passcode removed.',
-      );
+      const msg = res.hasPasscode
+        ? 'Client quick login passcode saved.'
+        : 'Client quick login passcode removed.';
+      setStatusMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update passcode');
+      const msg = err instanceof Error ? err.message : 'Failed to update passcode';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSecuritySaving(false);
     }
@@ -290,8 +368,15 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
-      <header className="border-b border-neutral-200 bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-8">
+
+      <motion.main
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="mx-auto max-w-4xl px-6 py-8 sm:py-10"
+      >
+        {/* Top Back Button + Install Action */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Button
             variant="ghost"
             size="sm"
@@ -302,30 +387,25 @@ export const SettingsPage: React.FC = () => {
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Channels</span>
           </Button>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <HudumaLogo size="xs" />
-            <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
-              Account & Notifications
-            </h1>
-          </div>
-          <div className="shrink-0">
-            <PWAInstallButton />
-          </div>
+          <PWAInstallButton />
         </div>
-      </header>
 
-      <motion.main
-        variants={staggerContainer}
-        initial="hidden"
-        animate="visible"
-        className="mx-auto max-w-4xl space-y-6 px-6 py-8"
-      >
+        {/* Page Titles */}
+        <div className="mt-5 pb-6">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-black sm:text-3xl">
+            Account &amp; Notifications
+          </h1>
+          <p className="mt-1 text-sm text-neutral-600">
+            Manage your profile identity, push &amp; audio alerts, password security, and offline sync cache.
+          </p>
+        </div>
+
         <AnimatePresence>
           {statusMsg && (
             <motion.div
               key="settings-status"
               {...bannerReveal}
-              className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-black"
+              className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-black"
             >
               <Check className="h-4 w-4 shrink-0 text-red-600" />
               <span>{statusMsg}</span>
@@ -336,35 +416,38 @@ export const SettingsPage: React.FC = () => {
             <motion.div
               key="settings-error"
               {...bannerReveal}
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+              className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
             >
               {errorMsg}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <motion.section variants={staggerItem}>
-          <Card className="p-6">
-            <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
+        {/* Card-free sections separated cleanly with hairline borders */}
+        <div className="divide-y divide-neutral-200 border-t border-neutral-200">
+          {/* Section 1: Identity & Email Alerts */}
+          <motion.section variants={staggerItem} className="py-8">
+            <div className="flex items-center gap-3 pb-5">
               <UserAvatar name={name || user.name} color={avatarColor} size="md" />
               <div>
                 <h2 className="font-display text-lg font-semibold text-black">
-                  Identity & Email Alerts
+                  Identity &amp; Email Alerts
                 </h2>
                 <p className="text-xs text-neutral-600">
-                  {user.email} · Role: <span className="font-semibold text-red-600">{roleLabel}</span>
+                  {user.email} · Role:{' '}
+                  <span className="font-semibold text-red-600">{roleLabel}</span>
                 </p>
               </div>
             </div>
 
             {isReadOnlyManager && (
-              <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-700">
+              <div className="mb-5 border-b border-neutral-200 pb-4 text-xs text-neutral-700">
                 Manager accounts are strictly read-only monitoring accounts. Contact the primary
                 Centre Administrator if your account details or password need updating.
               </div>
             )}
 
-            <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-5">
+            <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-5">
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-neutral-700">
@@ -433,7 +516,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+              <label className="flex cursor-pointer items-start gap-3 border-t border-neutral-100 pt-4">
                 <input
                   type="checkbox"
                   checked={emailNotifications}
@@ -443,7 +526,7 @@ export const SettingsPage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 text-sm font-medium text-black">
                     <Mail className="h-4 w-4 text-red-600" />
-                    <span>Nodemailer Email Notifications</span>
+                    <span>Email Notifications</span>
                   </div>
                   <p className="mt-1 text-xs text-neutral-600">
                     Receive email updates when department officers reply to your inquiries or when
@@ -460,333 +543,379 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
             </form>
-          </Card>
-        </motion.section>
+          </motion.section>
 
-        <motion.section
-          variants={staggerItem}
-          className="rounded-2xl border border-neutral-200 bg-white p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {pushSubscribed ? (
-                <Bell className="h-5 w-5 text-red-600" />
-              ) : (
-                <BellOff className="h-5 w-5 text-neutral-400" />
-              )}
+          {/* Section 2: Web Push & Audio Notifications */}
+          <motion.section variants={staggerItem} className="space-y-5 py-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                {pushSubscribed ? (
+                  <Bell className="h-5 w-5 text-red-600" />
+                ) : (
+                  <BellOff className="h-5 w-5 text-neutral-400" />
+                )}
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-black">
+                    Web Push &amp; Notification Audio
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    {pushSubscribed
+                      ? 'Active on this browser — alerts arrive with sound even in the background.'
+                      : 'Not subscribed to background browser push yet on this device.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {pushSubscribed && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleTestPush()}
+                    disabled={!isOnline}
+                  >
+                    <Send className="h-3.5 w-3.5 text-red-600" />
+                    <span>Send Test Push</span>
+                  </Button>
+                )}
+                <Button
+                  variant={pushSubscribed ? 'secondary' : 'primary'}
+                  size="sm"
+                  onClick={() => void handleTogglePush()}
+                  disabled={!isOnline}
+                >
+                  {pushSubscribed ? 'Disable Push' : 'Enable Push Alerts'}
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-100 pt-5">
+              <div className="flex items-center gap-3">
+                {soundEnabled ? (
+                  <Volume2 className="h-5 w-5 text-red-600" />
+                ) : (
+                  <VolumeX className="h-5 w-5 text-neutral-400" />
+                )}
+                <div>
+                  <div className="text-sm font-medium text-black">
+                    In-App &amp; Web Push Alert Chimes
+                  </div>
+                  <p className="text-xs text-neutral-500">
+                    {soundEnabled
+                      ? 'Audible chime plays when incoming messages or push notifications arrive.'
+                      : 'Notification chimes are currently muted on this device.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <Button variant="outline" size="sm" onClick={handleTestSound}>
+                  <Volume2 className="h-3.5 w-3.5 text-red-600" />
+                  <span>Test Sound</span>
+                </Button>
+                <Button
+                  variant={soundEnabled ? 'secondary' : 'primary'}
+                  size="sm"
+                  onClick={handleToggleSound}
+                >
+                  {soundEnabled ? 'Mute Audio' : 'Unmute Audio'}
+                </Button>
+              </div>
+            </div>
+          </motion.section>
+
+          {/* Section 3: Security & Account Recovery */}
+          <motion.section variants={staggerItem} className="py-8">
+            <div className="flex items-center gap-3 pb-5">
+              <ShieldCheck className="h-5 w-5 text-red-600" />
               <div>
-                <h2 className="font-display text-lg font-semibold text-black">
-                  Web Push Notifications
+                <h2 className="font-display text-lg font-semibold text-slate-900">
+                  Security &amp; Account Recovery
                 </h2>
-                <p className="text-xs text-neutral-500">
-                  {pushSubscribed
-                    ? 'Active on this browser — alerts arrive even when the tab is closed.'
-                    : 'Not subscribed yet on this device.'}
+                <p className="text-xs text-slate-500">
+                  {user.role === 'citizen'
+                    ? 'Update your account password or manage your quick client login passcode.'
+                    : 'Manage your password, recovery email, and single-use backup recovery codes.'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              {pushSubscribed && (
+            <div className="space-y-8">
+              {/* Password Change */}
+              <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <Lock className="h-4 w-4 text-slate-500" />
+                  <span>Change Password</span>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Current Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Enter current password"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      New Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Strong password (8+ chars)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Confirm New Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <PasswordStrengthHints
+                  password={newPassword}
+                  confirmPassword={confirmNewPassword}
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isReadOnlyManager || securitySaving || !isOnline}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Update Password
+                  </button>
+                </div>
+              </form>
+
+              {/* Admin & Department Recovery Email + Backup Recovery Codes */}
+              {(user.role === 'admin' || user.role === 'department') && (
+                <div className="space-y-5 border-t border-neutral-200 pt-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-black">
+                      <KeyRound className="h-4 w-4 text-red-600" />
+                      <span>Recovery Email &amp; Backup Codes</span>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                      {remainingCodes !== null
+                        ? `${remainingCodes} unused recovery code${remainingCodes === 1 ? '' : 's'} remaining`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => void handleUpdateRecoveryEmail(e)}
+                    className="grid gap-4 sm:grid-cols-2"
+                  >
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Recovery Email Address
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={recoveryEmail}
+                        onChange={(e) => setRecoveryEmail(e.target.value)}
+                        placeholder="backup@agency.go.ke"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Confirm Current Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={recoveryPassword}
+                        onChange={(e) => setRecoveryPassword(e.target.value)}
+                        placeholder="Required to save email or rotate codes"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleRegenerateCodes()}
+                        disabled={securitySaving || !isOnline}
+                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Generate New Recovery Codes
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={securitySaving || !isOnline}
+                        className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Save Recovery Email
+                      </button>
+                    </div>
+                  </form>
+
+                  {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
+                    <div className="space-y-3 border-t border-red-200 bg-red-50/50 p-4">
+                      <div className="text-xs font-semibold text-red-900">
+                        New Single-Use Recovery Codes (shown once — previous codes are invalidated)
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {freshRecoveryCodes.map((code) => (
+                          <div
+                            key={code}
+                            className="border border-red-200 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider text-black tabular-nums"
+                          >
+                            {code}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyRecoveryCodes()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadRecoveryCodes}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Download .txt</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Citizen Quick Login Passcode */}
+              {user.role === 'citizen' && (
+                <div className="space-y-4 border-t border-neutral-200 pt-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-black">
+                      <KeyRound className="h-4 w-4 text-red-600" />
+                      <span>Client Quick Login Passcode</span>
+                    </div>
+                    <span className="text-xs font-medium text-slate-600">
+                      {hasPasscode ? 'Passcode Active' : 'Not Configured'}
+                    </span>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => void handleUpdatePasscode(e, false)}
+                    className="grid gap-4 sm:grid-cols-2"
+                  >
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        {hasPasscode
+                          ? 'New Passcode (4–12 chars/digits)'
+                          : 'Set Passcode (4–12 chars/digits)'}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        maxLength={12}
+                        value={passcodeValue}
+                        onChange={(e) => setPasscodeValue(e.target.value)}
+                        placeholder="e.g. 2580"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Confirm Account Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={passcodePassword}
+                        onChange={(e) => setPasscodePassword(e.target.value)}
+                        placeholder="Enter account password"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
+                      {hasPasscode && (
+                        <button
+                          type="button"
+                          onClick={(e) => void handleUpdatePasscode(e, true)}
+                          disabled={securitySaving || !isOnline || !passcodePassword}
+                          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Disable Passcode
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={securitySaving || !isOnline}
+                        className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {hasPasscode ? 'Update Passcode' : 'Enable Quick Passcode'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          </motion.section>
+
+          {/* Section 4: Offline-First Sync & Cache */}
+          <motion.section variants={staggerItem} className="py-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Database className="h-5 w-5 text-red-600" />
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-black">
+                    Offline-First Sync &amp; Cache
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Queued offline messages:{' '}
+                    <span className="font-mono text-black tabular-nums">{outboxCount}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {outboxCount > 0 && isOnline && (
+                  <Button
+                    size="sm"
+                    onClick={() => void syncOutbox()}
+                    disabled={isSyncingOutbox}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isSyncingOutbox ? 'animate-spin' : ''}`} />
+                    <span>Sync Queued Messages</span>
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => void handleTestPush()}
-                  disabled={!isOnline}
+                  onClick={() => void handleClearOfflineCache()}
                 >
-                  <Send className="h-3.5 w-3.5 text-red-600" />
-                  <span>Send Test Alert</span>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear Local Cache</span>
                 </Button>
-              )}
-              <Button
-                variant={pushSubscribed ? 'secondary' : 'primary'}
-                size="sm"
-                onClick={() => void handleTogglePush()}
-                disabled={!isOnline}
-              >
-                {pushSubscribed ? 'Disable Push' : 'Enable Push Alerts'}
-              </Button>
-            </div>
-          </div>
-        </motion.section>
-
-        <motion.section
-          variants={staggerItem}
-          className="rounded-2xl border border-neutral-200 bg-white p-6"
-        >
-          <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
-            <ShieldCheck className="h-5 w-5 text-red-600" />
-            <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900">
-                Security & Account Recovery
-              </h2>
-              <p className="text-xs text-slate-500">
-                {user.role === 'citizen'
-                  ? 'Update your account password or manage your quick client login passcode.'
-                  : 'Manage your password, recovery email, and single-use backup recovery codes.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-6">
-            {/* Password Change */}
-            <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Lock className="h-4 w-4 text-slate-500" />
-                <span>Change Password</span>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter current password"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={isReadOnlyManager || securitySaving || !isOnline}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Update Password
-                </button>
-              </div>
-            </form>
-
-            {/* Admin & Department Recovery Email + Backup Recovery Codes */}
-            {(user.role === 'admin' || user.role === 'department') && (
-              <div className="space-y-5 border-t border-slate-200 pt-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-black">
-                    <KeyRound className="h-4 w-4 text-red-600" />
-                    <span>Recovery Email & Backup Codes</span>
-                  </div>
-                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
-                    {remainingCodes !== null
-                      ? `${remainingCodes} unused recovery code${remainingCodes === 1 ? '' : 's'} remaining`
-                      : ''}
-                  </span>
-                </div>
-
-                <form
-                  onSubmit={(e) => void handleUpdateRecoveryEmail(e)}
-                  className="grid gap-4 sm:grid-cols-2"
-                >
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                      Recovery Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={recoveryEmail}
-                      onChange={(e) => setRecoveryEmail(e.target.value)}
-                      placeholder="backup@agency.go.ke"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                      Confirm Current Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={recoveryPassword}
-                      onChange={(e) => setRecoveryPassword(e.target.value)}
-                      placeholder="Required to save email or rotate codes"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleRegenerateCodes()}
-                      disabled={securitySaving || !isOnline}
-                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      Generate New Recovery Codes
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={securitySaving || !isOnline}
-                      className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-                    >
-                      Save Recovery Email
-                    </button>
-                  </div>
-                </form>
-
-                {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-                  <div className="space-y-3 rounded-xl border border-red-200 bg-red-50/70 p-4">
-                    <div className="text-xs font-semibold text-red-900">
-                      New Single-Use Recovery Codes (shown once — previous codes are invalidated)
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {freshRecoveryCodes.map((code) => (
-                        <div
-                          key={code}
-                          className="rounded-lg border border-red-200 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider text-black tabular-nums"
-                        >
-                          {code}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyRecoveryCodes()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDownloadRecoveryCodes}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Download .txt</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Citizen Quick Login Passcode */}
-            {user.role === 'citizen' && (
-              <div className="space-y-4 border-t border-slate-200 pt-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-black">
-                    <KeyRound className="h-4 w-4 text-red-600" />
-                    <span>Client Quick Login Passcode</span>
-                  </div>
-                  <span className="text-xs font-medium text-slate-600">
-                    {hasPasscode ? 'Passcode Active' : 'Not Configured'}
-                  </span>
-                </div>
-
-                <form
-                  onSubmit={(e) => void handleUpdatePasscode(e, false)}
-                  className="grid gap-4 sm:grid-cols-2"
-                >
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                      {hasPasscode ? 'New Passcode (4–12 chars/digits)' : 'Set Passcode (4–12 chars/digits)'}
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={4}
-                      maxLength={12}
-                      value={passcodeValue}
-                      onChange={(e) => setPasscodeValue(e.target.value)}
-                      placeholder="e.g. 2580"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 focus:border-red-600 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                      Confirm Account Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={passcodePassword}
-                      onChange={(e) => setPasscodePassword(e.target.value)}
-                      placeholder="Enter account password"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
-                    {hasPasscode && (
-                      <button
-                        type="button"
-                        onClick={(e) => void handleUpdatePasscode(e, true)}
-                        disabled={securitySaving || !isOnline || !passcodePassword}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                      >
-                        Disable Passcode
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={securitySaving || !isOnline}
-                      className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-                    >
-                      {hasPasscode ? 'Update Passcode' : 'Enable Quick Passcode'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
-        </motion.section>
-
-        <motion.section
-          variants={staggerItem}
-          className="rounded-2xl border border-neutral-200 bg-white p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Database className="h-5 w-5 text-red-600" />
-              <div>
-                <h2 className="font-display text-lg font-semibold text-black">
-                  Offline-First Sync & Cache
-                </h2>
-                <p className="text-xs text-neutral-500">
-                  Queued offline messages:{' '}
-                  <span className="font-mono text-black tabular-nums">{outboxCount}</span>
-                </p>
               </div>
             </div>
-
-            <div className="flex items-center gap-3">
-              {outboxCount > 0 && isOnline && (
-                <Button
-                  size="sm"
-                  onClick={() => void syncOutbox()}
-                  disabled={isSyncingOutbox}
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncingOutbox ? 'animate-spin' : ''}`} />
-                  <span>Sync Queued Messages</span>
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void handleClearOfflineCache()}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Clear Local Cache</span>
-              </Button>
-            </div>
-          </div>
-        </motion.section>
+          </motion.section>
+        </div>
       </motion.main>
     </div>
   );

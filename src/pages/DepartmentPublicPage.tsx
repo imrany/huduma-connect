@@ -16,10 +16,12 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
+import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
@@ -34,6 +36,7 @@ export const DepartmentPublicPage: React.FC = () => {
   const queryClient = useQueryClient();
   const {slug} = useParams({from: '/departments/$slug'});
   const {user, isOnline} = useHuduma();
+  const toast = useToast();
 
   const [joining, setJoining] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -64,7 +67,9 @@ export const DepartmentPublicPage: React.FC = () => {
     }
 
     if (dept.isBlocked) {
-      setActionErr('This department desk is currently blocked by centre administration.');
+      const msg = 'This department desk is currently blocked by centre administration.';
+      setActionErr(msg);
+      toast.warning(msg);
       return;
     }
 
@@ -76,7 +81,9 @@ export const DepartmentPublicPage: React.FC = () => {
       ) {
         void navigate({to: '/channels/$channelId', params: {channelId: dept.slug}});
       } else {
-        setActionErr('Only citizen accounts join department service rooms for personal inquiries.');
+        const msg = 'Only citizen accounts join department service rooms for personal inquiries.';
+        setActionErr(msg);
+        toast.info(msg);
       }
       return;
     }
@@ -87,9 +94,13 @@ export const DepartmentPublicPage: React.FC = () => {
       fireCelebrationConfetti();
       await queryClient.invalidateQueries({queryKey: ['public-department', slug]});
       await queryClient.invalidateQueries({queryKey: ['channels']});
-      setActionMsg(`${dept.name} has been added to your personal chats.`);
+      const msg = `${dept.name} has been added to your personal chats.`;
+      setActionMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setActionErr(err instanceof Error ? err.message : 'Unable to join department');
+      const msg = err instanceof Error ? err.message : 'Unable to join department';
+      setActionErr(msg);
+      toast.error(msg);
     } finally {
       setJoining(false);
     }
@@ -104,26 +115,30 @@ export const DepartmentPublicPage: React.FC = () => {
       await api.leaveDepartment(dept.slug);
       await queryClient.invalidateQueries({queryKey: ['public-department', slug]});
       await queryClient.invalidateQueries({queryKey: ['channels']});
-      setActionMsg(`${dept.name} removed from your chat list.`);
+      const msg = `${dept.name} removed from your chat list.`;
+      setActionMsg(msg);
+      toast.info(msg);
     } catch (err) {
-      setActionErr(err instanceof Error ? err.message : 'Unable to update membership');
+      const msg = err instanceof Error ? err.message : 'Unable to update membership';
+      setActionErr(msg);
+      toast.error(msg);
     } finally {
       setJoining(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black">
       <SiteHeader branding={branding} activeTab="none" joinSlug={slug} />
 
-      <main className="mx-auto max-w-6xl px-6 py-10 lg:py-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
         <div className="mb-6">
           <Link
-            to="/info"
+            to="/centre"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>All Huduma Service Desks</span>
+            <span>Back to {branding?.centerName || 'Huduma Centre'}</span>
           </Link>
         </div>
 
@@ -471,10 +486,10 @@ export const DepartmentPublicPage: React.FC = () => {
                     Other Huduma Service Desks
                   </h2>
                   <Link
-                    to="/info"
+                    to="/centre"
                     className="text-xs font-semibold text-red-600 hover:underline"
                   >
-                    View full directory &rarr;
+                    View full centre directory &rarr;
                   </Link>
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -519,6 +534,8 @@ export const DepartmentPublicPage: React.FC = () => {
           </motion.div>
         )}
       </main>
+
+      <SiteFooter branding={branding} />
     </div>
   );
 };

@@ -3,11 +3,11 @@ import {ArrowRight} from 'lucide-react';
 import React from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import type {AppBranding} from '../lib/api.ts';
-import {HudumaLogo} from './HudumaLogo.tsx';
+import {HudumaLogo, HudumaWordmark} from './HudumaLogo.tsx';
 import {PWAInstallButton} from './PWAInstallButton.tsx';
 import {Button} from './ui/button.tsx';
 
-export type NavTabKey = 'login' | 'citizen' | 'department' | 'info' | 'none';
+export type NavTabKey = 'login' | 'citizen' | 'department' | 'info' | 'centre' | 'none';
 
 interface SiteHeaderProps {
   branding?: AppBranding;
@@ -18,7 +18,6 @@ interface SiteHeaderProps {
 }
 
 export const SiteHeader: React.FC<SiteHeaderProps> = ({
-  branding,
   activeTab = 'none',
   isFirstRunSetup = false,
   onSelectAuthMode,
@@ -26,134 +25,84 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 }) => {
   const navigate = useNavigate();
   const {user} = useHuduma();
-  const appTitle = branding?.appName || 'Huduma Hub';
 
-  const renderModeLink = (
-    tab: 'login' | 'citizen' | 'department',
-    label: string,
-    mobile = false,
-  ) => {
-    const isActive = activeTab === tab;
+  const handleModeSelect = (tab: 'login' | 'citizen' | 'department') => {
     if (onSelectAuthMode) {
+      onSelectAuthMode(tab);
+      return;
+    }
+    void navigate({
+      to: '/login',
+      search: joinSlug ? {mode: tab, join: joinSlug} : {mode: tab},
+    });
+  };
+
+  const renderPrimaryCta = () => {
+    if (user) {
       return (
-        <button
-          type="button"
-          onClick={() => onSelectAuthMode(tab)}
-          className={
-            mobile
-              ? `text-xs font-semibold whitespace-nowrap ${
-                  isActive ? 'text-red-600' : 'text-neutral-600'
-                }`
-              : `border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                  isActive
-                    ? 'border-red-600 text-black'
-                    : 'border-transparent text-neutral-600 hover:text-black'
-                }`
+        <Button
+          size="sm"
+          onClick={() =>
+            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
           }
         >
-          {label}
-        </button>
+          <span>Open Workspace</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Button>
+      );
+    }
+
+    if (isFirstRunSetup) {
+      if (onSelectAuthMode) {
+        return (
+          <Link to="/info">
+            <Button variant="outline" size="sm">
+              <span>About System</span>
+            </Button>
+          </Link>
+        );
+      }
+      return (
+        <Link to="/login" search={{mode: 'login'}}>
+          <Button size="sm">
+            <span>Start Setup</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </Link>
+      );
+    }
+
+    if (onSelectAuthMode && activeTab === 'login') {
+      return (
+        <Button size="sm" onClick={() => handleModeSelect('citizen')}>
+          <span>Register Citizen</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Button>
       );
     }
 
     return (
-      <Link
-        to="/login"
-        search={joinSlug ? {mode: tab, join: joinSlug} : {mode: tab}}
-        className={
-          mobile
-            ? `text-xs font-semibold whitespace-nowrap ${
-                isActive ? 'text-red-600' : 'text-neutral-600'
-              }`
-            : `border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
-                isActive
-                  ? 'border-red-600 text-black'
-                  : 'border-transparent text-neutral-600 hover:text-black'
-              }`
-        }
-      >
-        {label}
-      </Link>
+      <Button size="sm" onClick={() => handleModeSelect('login')}>
+        <span>Sign In</span>
+        <ArrowRight className="h-3.5 w-3.5" />
+      </Button>
     );
   };
 
   return (
-    <header className="border-b border-neutral-200 bg-white">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
-        {/* Zone 1: Brand Emblem & Name */}
-        <Link to="/info" className="flex items-center gap-3 shrink-0">
-          <HudumaLogo logoUrl={branding?.logoUrl} alt={appTitle} size="sm" />
-          <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
-            {appTitle}
-          </span>
+    <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-6 sm:px-6">
+        <Link to="/info" className="flex min-w-0 items-center gap-2.5 shrink-0">
+          <HudumaLogo alt="Huduma Hub" size="sm" />
+          <HudumaWordmark className="text-base sm:text-lg" />
         </Link>
 
-        {/* Zone 2: Clean Single-Line Text Navigation (About System always rightmost) */}
-        <nav className="hidden items-center gap-6 md:flex">
-          {!isFirstRunSetup && !user && (
-            <>
-              {renderModeLink('login', 'Sign In')}
-              {renderModeLink('citizen', 'Citizen Account')}
-              {renderModeLink('department', 'Department Registration')}
-            </>
-          )}
-          {activeTab === 'info' ? (
-            <span className="border-b-2 border-red-600 py-1 text-sm font-medium text-black whitespace-nowrap shrink-0">
-              About System
-            </span>
-          ) : (
-            <Link
-              to="/info"
-              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-            >
-              About System
-            </Link>
-          )}
-        </nav>
-
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
-          <PWAInstallButton />
-          {user ? (
-            <Button
-              size="sm"
-              onClick={() =>
-                void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-              }
-            >
-              <span>Open Workspace</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          ) : (
-            <Link to="/login" search={joinSlug ? {mode: 'login', join: joinSlug} : {mode: 'login'}}>
-              <Button size="sm">
-                <span>{isFirstRunSetup ? 'Start Setup' : 'Portal Sign In'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            </Link>
-          )}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="hidden sm:block">
+            <PWAInstallButton />
+          </div>
+          {renderPrimaryCta()}
         </div>
-      </div>
-
-      {/* Mobile Sub-Nav */}
-      <div className="flex items-center justify-between gap-5 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-        <div className="flex items-center gap-5">
-          {!isFirstRunSetup && !user && (
-            <>
-              {renderModeLink('login', 'Sign In', true)}
-              {renderModeLink('citizen', 'Citizen Account', true)}
-              {renderModeLink('department', 'Department', true)}
-            </>
-          )}
-        </div>
-        <Link
-          to="/info"
-          className={`text-xs font-semibold whitespace-nowrap ${
-            activeTab === 'info' ? 'text-red-600' : 'text-neutral-600'
-          }`}
-        >
-          About System
-        </Link>
       </div>
     </header>
   );
