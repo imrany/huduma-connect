@@ -11,6 +11,7 @@ import {
   KeyRound,
   Mail,
   Plus,
+  QrCode,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -107,7 +108,7 @@ export const LoginPage: React.FC = () => {
   const [officeLocation, setOfficeLocation] = useState('');
   const [counterNumber, setCounterNumber] = useState('');
   const [floorWing, setFloorWing] = useState('');
-  const [accentColor, setAccentColor] = useState('#059669');
+  const [accentColor, setAccentColor] = useState('#DC2626');
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
 
@@ -124,14 +125,32 @@ export const LoginPage: React.FC = () => {
   }, [searchParams?.mode]);
 
   useEffect(() => {
-    if (user && !submitting && !pendingRecoveryGate && !pendingCitizenOnboarding) {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+    if (!user || submitting || pendingRecoveryGate || pendingCitizenOnboarding) return;
+    const joinSlug = searchParams?.join?.trim();
+    if (joinSlug) {
+      if (user.role === 'citizen') {
+        void api
+          .joinDepartment(joinSlug)
+          .catch(() => {})
+          .finally(() => {
+            void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
+          });
+        return;
+      }
+      if (user.role === 'admin') {
+        void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
+        return;
+      }
     }
-  }, [user, submitting, pendingRecoveryGate, pendingCitizenOnboarding, navigate]);
+    void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+  }, [user, submitting, pendingRecoveryGate, pendingCitizenOnboarding, searchParams?.join, navigate]);
 
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const branding = bootstrap?.branding;
   const liveDepts = (bootstrap?.departments || []).filter((d) => !d.isGeneral);
+  const joinTargetDept = searchParams?.join
+    ? liveDepts.find((d) => d.slug === searchParams.join)
+    : undefined;
 
   const handleFilePreview = (
     file: File | undefined,
@@ -252,13 +271,17 @@ export const LoginPage: React.FC = () => {
           : await api.login({email, password});
 
       let targetSlug = 'general';
-      if (searchParams?.join && res.user.role === 'citizen') {
-        try {
-          setAuthToken(res.token);
-          await api.joinDepartment(searchParams.join);
+      if (searchParams?.join) {
+        if (res.user.role === 'citizen') {
+          try {
+            setAuthToken(res.token);
+            await api.joinDepartment(searchParams.join);
+            targetSlug = searchParams.join;
+          } catch {
+            targetSlug = 'general';
+          }
+        } else if (res.user.role === 'admin') {
           targetSlug = searchParams.join;
-        } catch {
-          targetSlug = 'general';
         }
       }
 
@@ -499,7 +522,7 @@ export const LoginPage: React.FC = () => {
                 className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
               />
             ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
                 <ShieldCheck className="h-4 w-4" />
               </div>
             )}
@@ -576,7 +599,7 @@ export const LoginPage: React.FC = () => {
                   setLoginMethod('password');
                   resetFeedback();
                 }}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0 md:hidden"
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0 md:hidden"
               >
                 Sign In
               </button>
@@ -755,7 +778,7 @@ export const LoginPage: React.FC = () => {
                                     {dept.officeLocation ? ` · ${dept.officeLocation}` : ''}
                                   </div>
                                 </div>
-                                <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                                <span className="text-[11px] font-semibold text-red-600 shrink-0">
                                   View desk &rarr;
                                 </span>
                               </Link>
@@ -811,14 +834,31 @@ export const LoginPage: React.FC = () => {
 
           {/* Right Form Column: Open, Clean, Card-Free */}
           <div className="lg:col-span-7 lg:border-l lg:border-neutral-200 lg:pl-12">
+            {searchParams?.join &&
+              !isFirstRunSetup &&
+              !pendingCitizenOnboarding &&
+              !pendingRecoveryGate && (
+                <div className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950">
+                  <QrCode className="h-4 w-4 shrink-0 text-red-600" />
+                  <span>
+                    Joining{' '}
+                    <span className="font-semibold text-black">
+                      {joinTargetDept
+                        ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
+                        : searchParams.join}
+                    </span>{' '}
+                    chat room. Sign in or create a citizen account below to open your inquiry.
+                  </span>
+                </div>
+              )}
             {error && (
               <div className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
                 {error}
               </div>
             )}
             {notice && (
-              <div className="mb-6 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
-                <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+              <div className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
+                <Check className="h-4 w-4 shrink-0 text-red-600" />
                 <span>{notice}</span>
               </div>
             )}
@@ -860,7 +900,7 @@ export const LoginPage: React.FC = () => {
                       value={deptPickerSearch}
                       onChange={(e) => setDeptPickerSearch(e.target.value)}
                       placeholder="Search Huduma departments, counters, or services..."
-                      className="w-full rounded-lg border border-neutral-300 bg-white py-2.5 pr-4 pl-10 text-sm text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-neutral-300 bg-white py-2.5 pr-4 pl-10 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -918,8 +958,8 @@ export const LoginPage: React.FC = () => {
                               onClick={() => handleToggleOnboardingDept(dept.id)}
                               className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
                                 selected
-                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                  : 'border border-neutral-300 bg-white text-black hover:border-emerald-600 hover:text-emerald-700'
+                                  ? 'bg-red-600 text-white hover:bg-red-700'
+                                  : 'border border-neutral-300 bg-white text-black hover:border-red-600 hover:text-red-600'
                               }`}
                             >
                               {selected ? (
@@ -958,7 +998,7 @@ export const LoginPage: React.FC = () => {
                       type="button"
                       disabled={submitting || !isOnline}
                       onClick={() => void handleCompleteCitizenOnboarding(false)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                     >
                       <span>
                         {submitting
@@ -981,7 +1021,7 @@ export const LoginPage: React.FC = () => {
                   className="space-y-6"
                 >
                   <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
                       <ShieldAlert className="h-5 w-5" />
                     </div>
                     <div>
@@ -1037,7 +1077,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleConfirmRecoveryGate}
-                      className="ml-auto inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                      className="ml-auto inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                     >
                       <span>I&apos;ve Saved My Codes — Enter Workspace</span>
                       <ArrowRight className="h-4 w-4" />
@@ -1116,7 +1156,7 @@ export const LoginPage: React.FC = () => {
                               value={appName}
                               onChange={(e) => setAppName(e.target.value)}
                               placeholder="e.g. Huduma Centre GPO Nairobi"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1130,7 +1170,7 @@ export const LoginPage: React.FC = () => {
                               value={centerLocation}
                               onChange={(e) => setCenterLocation(e.target.value)}
                               placeholder="e.g. Kenyatta Avenue, Nairobi"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1144,7 +1184,7 @@ export const LoginPage: React.FC = () => {
                               value={supportEmail}
                               onChange={(e) => setSupportEmail(e.target.value)}
                               placeholder="support@hudumacentre.go.ke"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1158,7 +1198,7 @@ export const LoginPage: React.FC = () => {
                               value={supportPhone}
                               onChange={(e) => setSupportPhone(e.target.value)}
                               placeholder="+254 700 000 000"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                         </div>
@@ -1167,7 +1207,7 @@ export const LoginPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={handleNextSetupStep}
-                            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                           >
                             <span>Continue to Emblem</span>
                             <ArrowRight className="h-4 w-4" />
@@ -1199,7 +1239,7 @@ export const LoginPage: React.FC = () => {
                           <label className="mb-1.5 block text-xs font-medium text-slate-700">
                             Centre Logo (optional, PNG/JPG/WEBP/SVG)
                           </label>
-                          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-4 transition hover:border-emerald-500">
+                          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-4 transition hover:border-red-500">
                             {appLogoPreview ? (
                               <img
                                 src={appLogoPreview}
@@ -1254,7 +1294,7 @@ export const LoginPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={handleNextSetupStep}
-                            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                           >
                             <span>Continue to Admin Account</span>
                             <ArrowRight className="h-4 w-4" />
@@ -1293,7 +1333,7 @@ export const LoginPage: React.FC = () => {
                               value={fullName}
                               onChange={(e) => setFullName(e.target.value)}
                               placeholder="Administrator Full Name"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1307,7 +1347,7 @@ export const LoginPage: React.FC = () => {
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
                               placeholder="admin@hudumacentre.go.ke"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1321,7 +1361,7 @@ export const LoginPage: React.FC = () => {
                               value={phone}
                               onChange={(e) => setPhone(e.target.value)}
                               placeholder="+254 712 345 678"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1335,7 +1375,7 @@ export const LoginPage: React.FC = () => {
                               value={nationalId}
                               onChange={(e) => setNationalId(e.target.value)}
                               placeholder="ID or Staff Number"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1350,7 +1390,7 @@ export const LoginPage: React.FC = () => {
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
                               placeholder="Minimum 6 characters"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1363,7 +1403,7 @@ export const LoginPage: React.FC = () => {
                               value={recoveryEmail}
                               onChange={(e) => setRecoveryEmail(e.target.value)}
                               placeholder="backup-admin@agency.go.ke"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1378,7 +1418,7 @@ export const LoginPage: React.FC = () => {
                                 value={adminPasscode}
                                 onChange={(e) => setAdminPasscode(e.target.value)}
                                 placeholder="Enter ADMIN_PASSCODE"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                               />
                             </div>
                           )}
@@ -1400,7 +1440,7 @@ export const LoginPage: React.FC = () => {
                           <button
                             type="submit"
                             disabled={submitting || !isOnline}
-                            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                           >
                             <span>
                               {submitting ? 'Launching Service Hub...' : 'Complete Setup & Launch'}
@@ -1442,7 +1482,7 @@ export const LoginPage: React.FC = () => {
                         }}
                         className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                           loginMethod === 'password'
-                            ? 'bg-emerald-600 text-white'
+                            ? 'bg-red-600 text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -1456,7 +1496,7 @@ export const LoginPage: React.FC = () => {
                         }}
                         className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                           loginMethod === 'passcode'
-                            ? 'bg-emerald-600 text-white'
+                            ? 'bg-red-600 text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
@@ -1517,7 +1557,7 @@ export const LoginPage: React.FC = () => {
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 placeholder="officer@agency.go.ke"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                               />
                             </div>
                             <button
@@ -1525,7 +1565,7 @@ export const LoginPage: React.FC = () => {
                               disabled={submitting || !isOnline}
                               className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
                             >
-                              <Mail className="h-3.5 w-3.5 text-emerald-600" />
+                              <Mail className="h-3.5 w-3.5 text-red-600" />
                               <span>
                                 {recoveryEmailSent ? 'Resend 6-Digit Code' : 'Send 6-Digit Reset Code'}
                               </span>
@@ -1546,7 +1586,7 @@ export const LoginPage: React.FC = () => {
                                 value={emailResetCode}
                                 onChange={(e) => setEmailResetCode(e.target.value)}
                                 placeholder="e.g. 482910"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                               />
                             </div>
                             <div>
@@ -1560,13 +1600,13 @@ export const LoginPage: React.FC = () => {
                                 value={newResetPassword}
                                 onChange={(e) => setNewResetPassword(e.target.value)}
                                 placeholder="Minimum 6 characters"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                               />
                             </div>
                             <button
                               type="submit"
                               disabled={submitting || !isOnline}
-                              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                             >
                               <span>{submitting ? 'Updating Password...' : 'Verify & Reset Password'}</span>
                               <ArrowRight className="h-4 w-4" />
@@ -1588,7 +1628,7 @@ export const LoginPage: React.FC = () => {
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
                               placeholder="admin@hudumacentre.go.ke"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                           <div>
@@ -1601,7 +1641,7 @@ export const LoginPage: React.FC = () => {
                               value={recoveryBackupCode}
                               onChange={(e) => setRecoveryBackupCode(e.target.value.toUpperCase())}
                               placeholder="HC-XXXX-XXXX"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-wider text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-wider text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                           <div>
@@ -1615,13 +1655,13 @@ export const LoginPage: React.FC = () => {
                               value={newResetPassword}
                               onChange={(e) => setNewResetPassword(e.target.value)}
                               placeholder="Minimum 6 characters"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                           <button
                             type="submit"
                             disabled={submitting || !isOnline}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                           >
                             <span>
                               {submitting ? 'Verifying Recovery Code...' : 'Reset Password with Code'}
@@ -1659,7 +1699,7 @@ export const LoginPage: React.FC = () => {
                               value={clientIdentifier}
                               onChange={(e) => setClientIdentifier(e.target.value)}
                               placeholder="e.g. 34567890 or +254712345678"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                           <div>
@@ -1674,7 +1714,7 @@ export const LoginPage: React.FC = () => {
                               value={loginPasscodeInput}
                               onChange={(e) => setLoginPasscodeInput(e.target.value)}
                               placeholder="Enter your 4–12 character passcode"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                         </>
@@ -1690,7 +1730,7 @@ export const LoginPage: React.FC = () => {
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
                               placeholder="name@example.com"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
 
@@ -1705,7 +1745,7 @@ export const LoginPage: React.FC = () => {
                                   setLoginMethod('forgot');
                                   resetFeedback();
                                 }}
-                                className="text-xs font-medium text-emerald-700 hover:underline"
+                                className="text-xs font-medium text-red-600 hover:underline"
                               >
                                 Forgot password?
                               </button>
@@ -1716,7 +1756,7 @@ export const LoginPage: React.FC = () => {
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
                               placeholder="Enter your password"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                         </>
@@ -1725,7 +1765,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={submitting || !isOnline}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                       >
                         <span>
                           {submitting
@@ -1745,7 +1785,7 @@ export const LoginPage: React.FC = () => {
                             setMode('citizen');
                             resetFeedback();
                           }}
-                          className="font-semibold text-emerald-700 hover:underline"
+                          className="font-semibold text-red-600 hover:underline"
                         >
                           Register as a Citizen
                         </button>{' '}
@@ -1756,7 +1796,7 @@ export const LoginPage: React.FC = () => {
                             setMode('department');
                             resetFeedback();
                           }}
-                          className="font-semibold text-emerald-700 hover:underline"
+                          className="font-semibold text-red-600 hover:underline"
                         >
                           Register a Department
                         </button>
@@ -1808,7 +1848,7 @@ export const LoginPage: React.FC = () => {
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Full Legal Name"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1822,7 +1862,7 @@ export const LoginPage: React.FC = () => {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="+254 7XX XXX XXX"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1836,7 +1876,7 @@ export const LoginPage: React.FC = () => {
                         value={nationalId}
                         onChange={(e) => setNationalId(e.target.value)}
                         placeholder="e.g. 34567890"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1850,7 +1890,7 @@ export const LoginPage: React.FC = () => {
                         value={location}
                         onChange={(e) => setLocation(e.target.value)}
                         placeholder="e.g. Westlands, Nairobi"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1864,7 +1904,7 @@ export const LoginPage: React.FC = () => {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="citizen@example.com"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1879,7 +1919,7 @@ export const LoginPage: React.FC = () => {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Minimum 6 characters"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                     </div>
 
@@ -1894,7 +1934,7 @@ export const LoginPage: React.FC = () => {
                         value={citizenPasscode}
                         onChange={(e) => setCitizenPasscode(e.target.value)}
                         placeholder="e.g. 2580 or custom quick PIN"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                       />
                       <p className="mt-1 text-[11px] text-slate-500">
                         Enables fast Client Passcode login using your phone number, National ID, or
@@ -1906,7 +1946,7 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={submitting || !isOnline}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                   >
                     <span>
                       {submitting ? 'Creating Citizen Account...' : 'Create Citizen Account'}
@@ -1968,7 +2008,7 @@ export const LoginPage: React.FC = () => {
                             value={deptName}
                             onChange={(e) => setDeptName(e.target.value)}
                             placeholder="e.g. Kenya Revenue Authority"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -1984,7 +2024,7 @@ export const LoginPage: React.FC = () => {
                               value={deptCode}
                               onChange={(e) => setDeptCode(e.target.value.toUpperCase())}
                               placeholder="KRA"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                             />
                           </div>
                           <div>
@@ -2010,7 +2050,7 @@ export const LoginPage: React.FC = () => {
                             value={deptDesc}
                             onChange={(e) => setDeptDesc(e.target.value)}
                             placeholder="Describe the citizen services handled in this room"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2024,7 +2064,7 @@ export const LoginPage: React.FC = () => {
                             value={companyEmail}
                             onChange={(e) => setCompanyEmail(e.target.value)}
                             placeholder="desk@agency.go.ke"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2038,7 +2078,7 @@ export const LoginPage: React.FC = () => {
                             value={companyPhone}
                             onChange={(e) => setCompanyPhone(e.target.value)}
                             placeholder="+254 20 000 000"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2052,7 +2092,7 @@ export const LoginPage: React.FC = () => {
                             value={registrationNumber}
                             onChange={(e) => setRegistrationNumber(e.target.value)}
                             placeholder="e.g. GOV-AG-402"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2066,7 +2106,7 @@ export const LoginPage: React.FC = () => {
                             value={officeLocation}
                             onChange={(e) => setOfficeLocation(e.target.value)}
                             placeholder="e.g. Huduma GPO Nairobi"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2079,7 +2119,7 @@ export const LoginPage: React.FC = () => {
                             value={counterNumber}
                             onChange={(e) => setCounterNumber(e.target.value)}
                             placeholder="e.g. Counter 14"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2092,7 +2132,7 @@ export const LoginPage: React.FC = () => {
                             value={floorWing}
                             onChange={(e) => setFloorWing(e.target.value)}
                             placeholder="e.g. Ground Floor, East Wing"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2100,7 +2140,7 @@ export const LoginPage: React.FC = () => {
                           <label className="mb-1.5 block text-xs font-medium text-slate-700">
                             Department / Company Logo (Required)
                           </label>
-                          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 transition hover:border-emerald-500">
+                          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 transition hover:border-red-500">
                             {deptLogoPreview ? (
                               <img
                                 src={deptLogoPreview}
@@ -2135,7 +2175,7 @@ export const LoginPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleNextDeptStep}
-                          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                         >
                           <span>Continue to Officer Account</span>
                           <ArrowRight className="h-4 w-4" />
@@ -2165,7 +2205,7 @@ export const LoginPage: React.FC = () => {
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
                             placeholder="Officer Full Name"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2179,7 +2219,7 @@ export const LoginPage: React.FC = () => {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="officer@agency.go.ke"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2193,7 +2233,7 @@ export const LoginPage: React.FC = () => {
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
                             placeholder="+254 7XX XXX XXX"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2207,7 +2247,7 @@ export const LoginPage: React.FC = () => {
                             value={nationalId}
                             onChange={(e) => setNationalId(e.target.value)}
                             placeholder="Staff or ID Number"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2222,7 +2262,7 @@ export const LoginPage: React.FC = () => {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="Minimum 6 characters"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
 
@@ -2235,7 +2275,7 @@ export const LoginPage: React.FC = () => {
                             value={recoveryEmail}
                             onChange={(e) => setRecoveryEmail(e.target.value)}
                             placeholder="backup-desk@agency.go.ke"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -2256,7 +2296,7 @@ export const LoginPage: React.FC = () => {
                         <button
                           type="submit"
                           disabled={submitting || !isOnline}
-                          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                         >
                           <span>
                             {submitting

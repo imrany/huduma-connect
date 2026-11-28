@@ -11,6 +11,7 @@ import {
   MapPin,
   MessageSquare,
   Phone,
+  QrCode,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -108,7 +109,7 @@ export const DepartmentPublicPage: React.FC = () => {
                 className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
               />
             ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
                 <ShieldCheck className="h-4 w-4" />
               </div>
             )}
@@ -155,7 +156,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     params: {channelId: isJoined ? dept?.slug || 'general' : 'general'},
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
               >
                 <span>Open Workspace</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -164,7 +165,7 @@ export const DepartmentPublicPage: React.FC = () => {
               <Link
                 to="/login"
                 search={{mode: 'login', join: slug}}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
               >
                 <span>Sign In</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -197,7 +198,7 @@ export const DepartmentPublicPage: React.FC = () => {
             </p>
             <Link
               to="/info"
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
             >
               <span>Return to Centre Directory</span>
             </Link>
@@ -262,8 +263,8 @@ export const DepartmentPublicPage: React.FC = () => {
                 </div>
 
                 {actionMsg && (
-                  <div className="mt-5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
-                    <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <div className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
+                    <Check className="h-4 w-4 shrink-0 text-red-600" />
                     <span>{actionMsg}</span>
                   </div>
                 )}
@@ -292,7 +293,7 @@ export const DepartmentPublicPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleJoinUs()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                       >
                         <span>Join Us — Start Personal Chat</span>
                         <ArrowRight className="h-4 w-4" />
@@ -302,7 +303,7 @@ export const DepartmentPublicPage: React.FC = () => {
                         <Link
                           to="/login"
                           search={{mode: 'login', join: dept.slug}}
-                          className="font-semibold text-emerald-700 hover:underline"
+                          className="font-semibold text-red-600 hover:underline"
                         >
                           sign in
                         </Link>{' '}
@@ -320,7 +321,7 @@ export const DepartmentPublicPage: React.FC = () => {
                               params: {channelId: dept.slug},
                             })
                           }
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                         >
                           <MessageSquare className="h-4 w-4" />
                           <span>Open Personal Chat</span>
@@ -339,31 +340,43 @@ export const DepartmentPublicPage: React.FC = () => {
                         type="button"
                         disabled={joining || !isOnline}
                         onClick={() => void handleJoinUs()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                       >
                         <span>{joining ? 'Adding to Your Chats...' : 'Join Us'}</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>
                     )
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigate({
-                          to: '/channels/$channelId',
-                          params: {
-                            channelId:
-                              user.role === 'admin' || user.departmentId === dept.id
-                                ? dept.slug
-                                : 'general',
-                          },
-                        })
-                      }
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-                    >
-                      <span>Go to Desk Workspace</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void navigate({
+                            to: '/channels/$channelId',
+                            params: {
+                              channelId:
+                                user.role === 'admin' || user.departmentId === dept.id
+                                  ? dept.slug
+                                  : 'general',
+                            },
+                          })
+                        }
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
+                      >
+                        <span>Go to Desk Workspace</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                      {(user.role === 'admin' || user.departmentId === dept.id) && (
+                        <Link
+                          to="/poster"
+                          search={{type: 'department', dept: dept.slug}}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-xs font-semibold text-black transition hover:border-red-600 hover:text-red-600"
+                        >
+                          <QrCode className="h-3.5 w-3.5 text-red-600" />
+                          <span>Request Counter QR Poster</span>
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -402,7 +415,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <div>
                       <dt className="text-xs text-neutral-500">Service Hours</dt>
                       <dd className="inline-flex items-center gap-1.5 font-medium text-black">
-                        <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                        <Clock className="h-3.5 w-3.5 text-red-600" />
                         <span>{dept.serviceHours}</span>
                       </dd>
                     </div>
@@ -436,7 +449,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <div>
                       <dt className="text-xs text-neutral-500">Official Email</dt>
                       <dd className="inline-flex items-center gap-1.5 font-medium text-black break-all">
-                        <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-red-600" />
                         <span>{dept.companyEmail}</span>
                       </dd>
                     </div>
@@ -445,7 +458,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <div>
                       <dt className="text-xs text-neutral-500">Desk Phone Line</dt>
                       <dd className="inline-flex items-center gap-1.5 font-medium text-black">
-                        <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <Phone className="h-3.5 w-3.5 shrink-0 text-red-600" />
                         <span>{dept.companyPhone}</span>
                       </dd>
                     </div>
@@ -470,7 +483,7 @@ export const DepartmentPublicPage: React.FC = () => {
                   </h2>
                   <Link
                     to="/info"
-                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                    className="text-xs font-semibold text-red-600 hover:underline"
                   >
                     View full directory &rarr;
                   </Link>

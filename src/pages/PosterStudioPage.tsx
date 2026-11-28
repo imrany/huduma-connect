@@ -1,0 +1,484 @@
+import {useQuery} from '@tanstack/react-query';
+import {useNavigate, useSearch} from '@tanstack/react-router';
+import {
+  ArrowLeft,
+  Building2,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Printer,
+  QrCode,
+  ShieldCheck,
+} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {OfflineBanner} from '../components/OfflineBanner.tsx';
+import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
+import {api} from '../lib/api.ts';
+import {downloadPosterPng, type PosterRenderData} from '../lib/posterCanvas.ts';
+
+type PosterTargetMode = 'centre' | 'department';
+
+export const PosterStudioPage: React.FC = () => {
+  const navigate = useNavigate();
+  const searchParams = useSearch({strict: false}) as {
+    type?: string;
+    dept?: string;
+  };
+  const {user} = useHuduma();
+
+  const {data: channelsData, isLoading} = useQuery({
+    queryKey: ['channels', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getChannels(),
+  });
+
+  const departments = useMemo(
+    () => (channelsData?.channels || []).filter((c) => !c.isGeneral),
+    [channelsData?.channels],
+  );
+  const branding = channelsData?.branding;
+
+  const isAdmin = user?.role === 'admin';
+  const isDeptOfficer = user?.role === 'department';
+
+  const [posterMode, setPosterMode] = useState<PosterTargetMode>('centre');
+  const [selectedDeptSlug, setSelectedDeptSlug] = useState<string>('');
+  const [customHeadline, setCustomHeadline] = useState('');
+  const [customBriefInfo, setCustomBriefInfo] = useState('');
+  const [customPlacementSubtitle, setCustomPlacementSubtitle] = useState('');
+  const [showContactFooter, setShowContactFooter] = useState(true);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [downloadingPng, setDownloadingPng] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      void navigate({to: '/login'});
+      return;
+    }
+    if (user.role === 'citizen') {
+      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+    }
+  }, [user, navigate]);
+
+  // Determine initial mode & department from role and URL search params
+  useEffect(() => {
+    if (!user) return;
+    if (isDeptOfficer) {
+      setPosterMode('department');
+      const own = departments.find((d) => d.id === user.departmentId) || departments[0];
+      if (own) setSelectedDeptSlug(own.slug);
+      return;
+    }
+
+    if (isAdmin) {
+      if (searchParams?.type === 'department' || searchParams?.dept) {
+        setPosterMode('department');
+        if (searchParams.dept && departments.some((d) => d.slug === searchParams.dept)) {
+          setSelectedDeptSlug(searchParams.dept);
+        } else if (departments.length > 0 && !selectedDeptSlug) {
+          setSelectedDeptSlug(departments[0].slug);
+        }
+      } else {
+        setPosterMode('centre');
+        if (departments.length > 0 && !selectedDeptSlug) {
+          setSelectedDeptSlug(departments[0].slug);
+        }
+      }
+    }
+  }, [user, isAdmin, isDeptOfficer, departments, searchParams?.type, searchParams?.dept, selectedDeptSlug]);
+
+  const activeDept = useMemo(() => {
+    if (isDeptOfficer) {
+      return departments.find((d) => d.id === user?.departmentId) || departments[0] || null;
+    }
+    return departments.find((d) => d.slug === selectedDeptSlug) || departments[0] || null;
+  }, [departments, isDeptOfficer, selectedDeptSlug, user?.departmentId]);
+
+  // Reset editable defaults when switching target mode or department
+  useEffect(() => {
+    if (posterMode === 'centre') {
+      const appTitle = branding?.appName || 'Huduma Centre';
+      setCustomHeadline('Join Our Digital Service Hub');
+      setCustomBriefInfo(
+        `Connect directly with ${appTitle} reception and agency counters from your phone. Ask questions in the public lobby, join specific department desks, and attach documents without waiting in line.`,
+      );
+      setCustomPlacementSubtitle(
+        branding?.centerLocation
+          ? `${branding.centerLocation} · Main Entrance`
+          : 'Main Entrance Reception',
+      );
+    } else if (activeDept) {
+      const counterStr = activeDept.counterNumber
+        ? `Counter ${activeDept.counterNumber.replace(/^counter\s+/i, '')}`
+        : 'Service Desk';
+      setCustomHeadline(`Chat Directly with ${activeDept.name}`);
+      setCustomBriefInfo(
+        activeDept.servicesOffered
+          ? `${activeDept.description} Services: ${activeDept.servicesOffered}`
+          : activeDept.description ||
+              `Scan to open a private 1-to-1 inquiry room with ${activeDept.name} officers.`,
+      );
+      setCustomPlacementSubtitle(
+        [
+          counterStr,
+          activeDept.floorWing,
+          activeDept.officeLocation || branding?.centerLocation,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      );
+    }
+  }, [posterMode, activeDept, branding?.appName, branding?.centerLocation]);
+
+  if (!user || user.role === 'citizen') return null;
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const centreName = branding?.appName || 'Huduma Centre';
+
+  const posterData: PosterRenderData =
+    posterMode === 'department' && activeDept
+      ? {
+          mode: 'department',
+          kicker: `${activeDept.shortCode} Service Counter · ${centreName}`,
+          title: activeDept.name,
+          subtitle: customPlacementSubtitle,
+          briefInfo:
+            customBriefInfo.trim() ||
+            activeDept.description ||
+            `Open a private 1-to-1 chat with ${activeDept.name}.`,
+          placementLabel: customHeadline.trim() || `Chat Directly with ${activeDept.name}`,
+          scanTargetUrl: `${origin}/login?mode=citizen&join=${encodeURIComponent(activeDept.slug)}`,
+          scanStepThree: `Join ${activeDept.shortCode} Chat Room`,
+          footerLeft: [
+            activeDept.serviceHours ? `Hours: ${activeDept.serviceHours}` : '',
+            activeDept.companyPhone || branding?.supportPhone || '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || centreName,
+          footerRight: activeDept.companyEmail || branding?.supportEmail || 'Private 1-to-1 Inquiry',
+          logoUrl: activeDept.logoUrl || branding?.logoUrl || null,
+          fallbackCode: activeDept.shortCode || 'DEPT',
+          accentColor: '#DC2626',
+        }
+      : {
+          mode: 'centre',
+          kicker: 'Huduma Centre Entrance · Digital Service Access',
+          title: centreName,
+          subtitle: customPlacementSubtitle,
+          briefInfo:
+            customBriefInfo.trim() ||
+            `Welcome to ${centreName}. Scan to register or sign in to the digital citizen service hub.`,
+          placementLabel: customHeadline.trim() || 'Join Our Digital Service Hub',
+          scanTargetUrl: `${origin}/login?mode=citizen`,
+          scanStepThree: `Join ${centreName}`,
+          footerLeft: [
+            branding?.centerLocation || '',
+            branding?.supportPhone || '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'Public Service Hub',
+          footerRight: branding?.supportEmail || 'Public Lobby & Department Desks',
+          logoUrl: branding?.logoUrl || null,
+          fallbackCode: 'HC',
+          accentColor: '#DC2626',
+        };
+
+  const handleCopyUrl = async () => {
+    await navigator.clipboard.writeText(posterData.scanTargetUrl);
+    setCopiedUrl(true);
+    window.setTimeout(() => setCopiedUrl(false), 2000);
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleDownloadPng = async () => {
+    setErrorMsg(null);
+    setDownloadingPng(true);
+    try {
+      const fileSlug =
+        posterMode === 'department' && activeDept
+          ? `huduma-${activeDept.slug}-counter-poster.png`
+          : 'huduma-centre-entrance-poster.png';
+      await downloadPosterPng(posterData, fileSlug);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to export poster image');
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-white text-black print:bg-white">
+      <div className="print:hidden">
+        <OfflineBanner />
+
+        <header className="border-b border-neutral-200 bg-white px-6 py-4">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-8">
+            <button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: isAdmin ? '/admin' : '/channels/$channelId',
+                  params: isAdmin ? undefined : {channelId: activeDept?.slug || 'general'},
+                })
+              }
+              className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>{isAdmin ? 'Back to Monitor' : 'Back to Room'}</span>
+            </button>
+
+            <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
+              Printable QR Poster Studio
+            </h1>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleDownloadPng()}
+                disabled={downloadingPng || (posterMode === 'department' && !activeDept)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black transition hover:border-black disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 text-red-600" />
+                <span>{downloadingPng ? 'Rendering...' : 'Download PNG'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                disabled={posterMode === 'department' && !activeDept}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print A4 Poster</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      </div>
+
+      <main className="mx-auto max-w-7xl px-6 py-8 print:max-w-none print:p-0">
+        {errorMsg && (
+          <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 print:hidden">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="grid gap-10 lg:grid-cols-12 print:block">
+          {/* Left Configuration Column */}
+          <aside className="space-y-6 lg:col-span-4 print:hidden">
+            <div className="rounded-2xl border border-neutral-200 bg-white p-6">
+              <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
+                <QrCode className="h-4 w-4 text-red-600" />
+                <h2 className="font-display text-base font-bold text-black">
+                  Poster Request & Details
+                </h2>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-neutral-600">
+                Generate a print-ready poster for Huduma Centre entrances or department counters.
+                Clients scan the QR code to join directly.
+              </p>
+
+              {/* Target Type Switcher (Admin only) */}
+              {isAdmin && (
+                <div className="mt-5">
+                  <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
+                    Poster Placement Type
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setPosterMode('centre')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                        posterMode === 'centre'
+                          ? 'bg-red-600 text-white'
+                          : 'text-neutral-700 hover:text-black'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>Entrance</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPosterMode('department')}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                        posterMode === 'department'
+                          ? 'bg-red-600 text-white'
+                          : 'text-neutral-700 hover:text-black'
+                      }`}
+                    >
+                      <Building2 className="h-3.5 w-3.5" />
+                      <span>Counter</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Department selector */}
+              {posterMode === 'department' && (
+                <div className="mt-4">
+                  <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
+                    Department Service Desk
+                  </label>
+                  {isAdmin ? (
+                    <select
+                      value={activeDept?.slug || ''}
+                      onChange={(e) => setSelectedDeptSlug(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                    >
+                      {departments.length === 0 ? (
+                        <option value="">No departments registered yet</option>
+                      ) : (
+                        departments.map((d) => (
+                          <option key={d.id} value={d.slug}>
+                            {d.name} ({d.shortCode})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  ) : (
+                    <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-medium text-black">
+                      {activeDept ? `${activeDept.name} (${activeDept.shortCode})` : 'Loading...'}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Editable Poster Content */}
+              <div className="mt-5 space-y-4 border-t border-neutral-200 pt-5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
+                    Poster Headline
+                  </label>
+                  <input
+                    type="text"
+                    value={customHeadline}
+                    onChange={(e) => setCustomHeadline(e.target.value)}
+                    placeholder="Scan to join our service desk"
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
+                    Placement / Counter Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    value={customPlacementSubtitle}
+                    onChange={(e) => setCustomPlacementSubtitle(e.target.value)}
+                    placeholder="e.g. Counter 14 · Ground Floor · Huduma GPO"
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
+                    Brief Info for Clients
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={customBriefInfo}
+                    onChange={(e) => setCustomBriefInfo(e.target.value)}
+                    placeholder="Brief instructions and services available..."
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-neutral-700">
+                  <input
+                    type="checkbox"
+                    checked={showContactFooter}
+                    onChange={(e) => setShowContactFooter(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                  />
+                  <span>Show service hours & contact strip at bottom</span>
+                </label>
+              </div>
+
+              {/* Scan Link Verification */}
+              <div className="mt-5 border-t border-neutral-200 pt-5">
+                <div className="text-xs font-semibold text-neutral-800">QR Code Destination</div>
+                <p className="mt-1 text-[11px] text-neutral-600">
+                  {posterMode === 'department'
+                    ? 'Clients scanning this code join your department chat room directly.'
+                    : `Clients scanning this code join ${centreName} on this platform.`}
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={posterData.scanTargetUrl}
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUrl()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-black hover:border-black"
+                  >
+                    {copiedUrl ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-red-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {posterMode === 'department' && activeDept && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({
+                        to: '/department-settings',
+                        search: {dept: activeDept.slug},
+                      })
+                    }
+                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Update {activeDept.shortCode} logo or counter info</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </aside>
+
+          {/* Right Live Printable Poster Preview */}
+          <section className="lg:col-span-8 print:w-full">
+            {isLoading ? (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-12 text-center text-sm text-neutral-500">
+                Loading centre and department poster assets...
+              </div>
+            ) : posterMode === 'department' && !activeDept ? (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-12 text-center">
+                <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
+                <h2 className="mt-3 font-display text-lg font-bold text-black">
+                  No Department Selected
+                </h2>
+                <p className="mt-1 text-xs text-neutral-600">
+                  Register at least one department desk to generate a counter QR poster, or switch
+                  to the Centre Entrance poster.
+                </p>
+              </div>
+            ) : (
+              <PosterPreviewCard
+                data={posterData}
+                showContactFooter={showContactFooter}
+              />
+            )}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+};

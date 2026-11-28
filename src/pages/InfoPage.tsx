@@ -46,7 +46,7 @@ export const InfoPage: React.FC = () => {
                 className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
               />
             ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
                 <ShieldCheck className="h-4 w-4" />
               </div>
             )}
@@ -96,7 +96,7 @@ export const InfoPage: React.FC = () => {
                 onClick={() =>
                   void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
               >
                 <span>Open Workspace</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -105,7 +105,7 @@ export const InfoPage: React.FC = () => {
               <Link
                 to="/login"
                 search={{mode: 'login'}}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
               >
                 <span>{isFirstRunSetup ? 'Start Setup' : 'Portal Sign In'}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -175,7 +175,7 @@ export const InfoPage: React.FC = () => {
                   onClick={() =>
                     void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
                   }
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                 >
                   <span>Return to Channels</span>
                   <ArrowRight className="h-4 w-4" />
@@ -185,7 +185,7 @@ export const InfoPage: React.FC = () => {
                   <Link
                     to="/login"
                     search={{mode: isFirstRunSetup ? 'login' : 'citizen'}}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                   >
                     <span>
                       {isFirstRunSetup ? 'Launch First-Time Setup' : 'Create Citizen Account'}
@@ -196,7 +196,7 @@ export const InfoPage: React.FC = () => {
                     <Link
                       to="/login"
                       search={{mode: 'department'}}
-                      className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+                      className="inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-5 py-3 text-sm font-semibold text-black transition hover:bg-neutral-50"
                     >
                       <span>Register a Department Desk</span>
                     </Link>
@@ -207,40 +207,40 @@ export const InfoPage: React.FC = () => {
           </div>
 
           {/* Live Telemetry Summary */}
-          <div className="lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-8">
-            <div className="text-xs font-semibold text-slate-900">Live Centre Activity</div>
+          <div className="lg:col-span-4 lg:border-l lg:border-neutral-200 lg:pl-8">
+            <div className="text-xs font-semibold text-black">Live Centre Activity</div>
             {isLoading ? (
-              <p className="mt-2 text-xs text-slate-500">Loading centre status...</p>
+              <p className="mt-2 text-xs text-neutral-500">Loading centre status...</p>
             ) : bootstrap?.hasAdmin ? (
               <div className="mt-4 grid grid-cols-3 gap-4">
                 <div>
-                  <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                  <div className="font-mono text-2xl font-bold text-black tabular-nums">
                     {bootstrap.stats.departmentCount}
                   </div>
-                  <div className="mt-0.5 text-xs text-slate-500">Departments</div>
+                  <div className="mt-0.5 text-xs text-neutral-500">Departments</div>
                 </div>
                 <div>
-                  <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                  <div className="font-mono text-2xl font-bold text-black tabular-nums">
                     {bootstrap.stats.citizenCount}
                   </div>
-                  <div className="mt-0.5 text-xs text-slate-500">Citizens</div>
+                  <div className="mt-0.5 text-xs text-neutral-500">Citizens</div>
                 </div>
                 <div>
-                  <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                  <div className="font-mono text-2xl font-bold text-black tabular-nums">
                     {bootstrap.stats.messageCount}
                   </div>
-                  <div className="mt-0.5 text-xs text-slate-500">Messages</div>
+                  <div className="mt-0.5 text-xs text-neutral-500">Messages</div>
                 </div>
               </div>
             ) : (
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              <p className="mt-2 text-xs leading-relaxed text-neutral-600">
                 Initial administrator setup has not been completed yet. Start setup to activate{' '}
-                <span className="font-semibold text-slate-900">#general</span> and agency rooms.
+                <span className="font-semibold text-black">#general</span> and agency rooms.
               </p>
             )}
             {branding?.centerLocation && (
-              <div className="mt-5 border-t border-slate-200 pt-4 text-xs text-slate-600">
-                <span className="font-semibold text-slate-900">Branch: </span>
+              <div className="mt-5 border-t border-neutral-200 pt-4 text-xs text-neutral-600">
+                <span className="font-semibold text-black">Branch: </span>
                 {branding.centerLocation}
                 {branding.supportPhone ? ` · ${branding.supportPhone}` : ''}
               </div>
@@ -330,7 +330,7 @@ export const InfoPage: React.FC = () => {
             Access Roles Across the Platform
           </h2>
           <div className="mt-6 grid gap-6 md:grid-cols-3">
-            <div className="border-t-2 border-emerald-600 pt-4">
+            <div className="border-t-2 border-neutral-300 pt-4">
               <div className="text-sm font-semibold text-black">Citizens & Clients</div>
               <p className="mt-1.5 text-sm leading-relaxed text-neutral-700">
                 Register with verified phone & ID, pick the Huduma departments to add to your
@@ -373,7 +373,7 @@ export const InfoPage: React.FC = () => {
               <Link
                 to="/login"
                 search={{mode: 'department'}}
-                className="text-sm font-semibold text-emerald-700 hover:underline"
+                className="text-sm font-semibold text-red-600 hover:underline"
               >
                 Register another department &rarr;
               </Link>
@@ -441,7 +441,7 @@ export const InfoPage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <span className="font-semibold text-emerald-700">
+                      <span className="font-semibold text-red-600">
                         Public Page &amp; Join Us &rarr;
                       </span>
                     </div>

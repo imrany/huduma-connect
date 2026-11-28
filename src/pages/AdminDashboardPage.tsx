@@ -24,6 +24,8 @@ import {
   Megaphone,
   MessageSquare,
   Plus,
+  Printer,
+  QrCode,
   Search,
   Trash2,
   UserPlus,
@@ -32,10 +34,11 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
+import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type AdminOverviewData, type UserRole} from '../lib/api.ts';
 
-type AdminTab = 'communications' | 'staff' | 'notifications';
+type AdminTab = 'communications' | 'staff' | 'notifications' | 'posters';
 
 type CommRow = AdminOverviewData['communications'][number];
 const commTableFeatures = tableFeatures({
@@ -140,7 +143,7 @@ export const AdminDashboardPage: React.FC = () => {
                   params: {channelId: info.row.original.channelSlug},
                 })
               }
-              className="text-left text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+              className="text-left text-xs font-semibold text-red-600 hover:underline whitespace-nowrap"
             >
               {info.row.original.isGeneral ? '#general' : info.getValue()}
             </button>
@@ -358,6 +361,17 @@ export const AdminDashboardPage: React.FC = () => {
             >
               Email & Broadcasts
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('posters')}
+              className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
+                tab === 'posters'
+                  ? 'border-red-600 text-black'
+                  : 'border-transparent text-neutral-600 hover:text-black'
+              }`}
+            >
+              QR Posters
+            </button>
           </nav>
 
           <button
@@ -373,7 +387,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-          {(['communications', 'staff', 'notifications'] as AdminTab[]).map((t) => (
+          {(['communications', 'staff', 'notifications', 'posters'] as AdminTab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -386,7 +400,9 @@ export const AdminDashboardPage: React.FC = () => {
                 ? 'Departments & Staff'
                 : t === 'notifications'
                   ? 'Email & Broadcasts'
-                  : 'Communications'}
+                  : t === 'posters'
+                    ? 'QR Posters'
+                    : 'Communications'}
             </button>
           ))}
         </div>
@@ -394,7 +410,7 @@ export const AdminDashboardPage: React.FC = () => {
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
         {feedback && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+          <div className="rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
             {feedback}
           </div>
         )}
@@ -438,28 +454,28 @@ export const AdminDashboardPage: React.FC = () => {
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
                 <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-emerald-600" />
-                  <h2 className="font-display text-base font-semibold text-slate-900">
+                  <MessageSquare className="h-4 w-4 text-red-600" />
+                  <h2 className="font-display text-base font-semibold text-black">
                     Live Communications Feed
                   </h2>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="search"
                       value={globalFilter}
                       onChange={(e) => setGlobalFilter(e.target.value)}
                       placeholder="Filter messages or senders..."
-                      className="rounded-lg border border-slate-200 bg-[#F8FAFC] py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                      className="rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none"
                     />
                   </div>
 
                   <select
                     value={channelFilter}
                     onChange={(e) => setChannelFilter(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-slate-700 focus:border-emerald-600 focus:outline-none"
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                   >
                     <option value="all">All Rooms</option>
                     {(data?.departments || []).map((d) => (
@@ -472,7 +488,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-slate-700 focus:border-emerald-600 focus:outline-none"
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                   >
                     <option value="all">All Statuses</option>
                     <option value="open">Open</option>
@@ -556,9 +572,9 @@ export const AdminDashboardPage: React.FC = () => {
                   onSubmit={(e) => void handleCreateStaff(e)}
                   className="rounded-2xl border border-slate-200 bg-white p-6"
                 >
-                  <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-                    <UserPlus className="h-4 w-4 text-emerald-600" />
-                    <h2 className="font-display text-base font-semibold text-slate-900">
+                  <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
+                    <UserPlus className="h-4 w-4 text-red-600" />
+                    <h2 className="font-display text-base font-semibold text-black">
                       Create Officer or Citizen Account
                     </h2>
                   </div>
@@ -570,7 +586,7 @@ export const AdminDashboardPage: React.FC = () => {
                       value={staffName}
                       onChange={(e) => setStaffName(e.target.value)}
                       placeholder="Full Name"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="email"
@@ -578,21 +594,21 @@ export const AdminDashboardPage: React.FC = () => {
                       value={staffEmail}
                       onChange={(e) => setStaffEmail(e.target.value)}
                       placeholder="Email Address"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="tel"
                       value={staffPhone}
                       onChange={(e) => setStaffPhone(e.target.value)}
                       placeholder="Phone Number"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="text"
                       value={staffNationalId}
                       onChange={(e) => setStaffNationalId(e.target.value)}
                       placeholder="ID / Staff Number"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="password"
@@ -601,12 +617,12 @@ export const AdminDashboardPage: React.FC = () => {
                       value={staffPassword}
                       onChange={(e) => setStaffPassword(e.target.value)}
                       placeholder="Password (min 6 chars)"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <select
                       value={staffRole}
                       onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                     >
                       <option value="department">Department Officer</option>
                       <option value="admin">Administrator</option>
@@ -621,7 +637,7 @@ export const AdminDashboardPage: React.FC = () => {
                       onChange={(e) =>
                         setStaffDeptId(e.target.value ? Number(e.target.value) : '')
                       }
-                      className="mt-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-emerald-600 focus:outline-none"
+                      className="mt-3 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-800 focus:border-red-600 focus:outline-none"
                     >
                       <option value="">Assign Department...</option>
                       {nonGeneralDepts.map((d) => (
@@ -634,7 +650,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                   <button
                     type="submit"
-                    className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="mt-4 flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Create Account</span>
@@ -644,11 +660,11 @@ export const AdminDashboardPage: React.FC = () => {
                 {/* Create Department Channel */}
                 <form
                   onSubmit={(e) => void handleCreateDepartment(e)}
-                  className="rounded-2xl border border-slate-200 bg-white p-6"
+                  className="rounded-2xl border border-neutral-200 bg-white p-6"
                 >
-                  <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-                    <Building2 className="h-4 w-4 text-emerald-600" />
-                    <h2 className="font-display text-base font-semibold text-slate-900">
+                  <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
+                    <Building2 className="h-4 w-4 text-red-600" />
+                    <h2 className="font-display text-base font-semibold text-black">
                       Add Department Room
                     </h2>
                   </div>
@@ -660,7 +676,7 @@ export const AdminDashboardPage: React.FC = () => {
                       value={deptName}
                       onChange={(e) => setDeptName(e.target.value)}
                       placeholder="Department Name"
-                      className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="sm:col-span-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="text"
@@ -669,28 +685,28 @@ export const AdminDashboardPage: React.FC = () => {
                       value={deptCode}
                       onChange={(e) => setDeptCode(e.target.value.toUpperCase())}
                       placeholder="Code (KRA)"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="email"
                       value={deptEmail}
                       onChange={(e) => setDeptEmail(e.target.value)}
                       placeholder="Official Email"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="tel"
                       value={deptPhone}
                       onChange={(e) => setDeptPhone(e.target.value)}
                       placeholder="Office Phone"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="text"
                       value={deptReg}
                       onChange={(e) => setDeptReg(e.target.value)}
                       placeholder="Agency Reg Code"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div className="mt-3 grid gap-3 sm:grid-cols-4">
@@ -700,26 +716,26 @@ export const AdminDashboardPage: React.FC = () => {
                       value={deptDesc}
                       onChange={(e) => setDeptDesc(e.target.value)}
                       placeholder="Service desk description..."
-                      className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="sm:col-span-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="text"
                       value={deptCounter}
                       onChange={(e) => setDeptCounter(e.target.value)}
                       placeholder="Counter #"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                     <input
                       type="text"
                       value={deptLoc}
                       onChange={(e) => setDeptLoc(e.target.value)}
                       placeholder="Branch / Location"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:border-emerald-500">
-                      <ImagePlus className="h-4 w-4 text-slate-400" />
+                    <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2 text-xs text-neutral-600 hover:border-red-500">
+                      <ImagePlus className="h-4 w-4 text-neutral-400" />
                       <span className="truncate">
                         {deptLogo ? deptLogo.name : 'Upload Department Logo (optional)'}
                       </span>
@@ -734,12 +750,12 @@ export const AdminDashboardPage: React.FC = () => {
                       type="color"
                       value={deptColor}
                       onChange={(e) => setDeptColor(e.target.value)}
-                      className="h-9 w-12 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                      className="h-9 w-12 cursor-pointer rounded-lg border border-neutral-300 bg-white p-1"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="mt-4 flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Add Service Room</span>
@@ -748,11 +764,11 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {/* Registered Department Desks Table */}
-              <div className="rounded-2xl border border-slate-200 bg-white">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div className="rounded-2xl border border-neutral-200 bg-white">
+                <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-5 py-4">
                   <div className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-emerald-600" />
-                    <h2 className="font-display text-base font-semibold text-slate-900">
+                    <Building2 className="h-4 w-4 text-red-600" />
+                    <h2 className="font-display text-base font-semibold text-black">
                       Registered Service Desks
                     </h2>
                   </div>
@@ -824,10 +840,23 @@ export const AdminDashboardPage: React.FC = () => {
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void navigate({
+                                      to: '/poster',
+                                      search: {type: 'department', dept: d.slug},
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-black hover:border-red-600 hover:text-red-600"
+                                >
+                                  <QrCode className="h-3 w-3" />
+                                  <span>Poster</span>
+                                </button>
                                 <Link
                                   to="/departments/$slug"
                                   params={{slug: d.slug}}
-                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:border-red-300"
+                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:border-black hover:text-black"
                                 >
                                   Public Page
                                 </Link>
@@ -839,7 +868,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       search: {dept: d.slug},
                                     })
                                   }
-                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50"
+                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:border-red-600 hover:bg-red-50"
                                 >
                                   Edit Desk
                                 </button>
@@ -854,10 +883,10 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {/* User & Citizen Directory Table */}
-              <div className="rounded-2xl border border-slate-200 bg-white">
-                <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
-                  <Users className="h-4 w-4 text-emerald-600" />
-                  <h2 className="font-display text-base font-semibold text-slate-900">
+              <div className="rounded-2xl border border-neutral-200 bg-white">
+                <div className="flex items-center gap-2 border-b border-neutral-200 px-5 py-4">
+                  <Users className="h-4 w-4 text-red-600" />
+                  <h2 className="font-display text-base font-semibold text-black">
                     Registered Users & Department Assignments
                   </h2>
                 </div>
@@ -962,13 +991,13 @@ export const AdminDashboardPage: React.FC = () => {
                 onSubmit={(e) => void handleBroadcast(e)}
                 className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-5"
               >
-                <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-                  <Megaphone className="h-4 w-4 text-emerald-600" />
-                  <h2 className="font-display text-base font-semibold text-slate-900">
+                <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
+                  <Megaphone className="h-4 w-4 text-red-600" />
+                  <h2 className="font-display text-base font-semibold text-black">
                     Broadcast Announcement
                   </h2>
                 </div>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-neutral-600">
                   Publishes to #general, triggers Web Push alerts, and optionally sends emails via
                   Nodemailer.
                 </p>
@@ -980,7 +1009,7 @@ export const AdminDashboardPage: React.FC = () => {
                     value={broadcastTitle}
                     onChange={(e) => setBroadcastTitle(e.target.value)}
                     placeholder="Announcement Title"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                   />
                   <textarea
                     rows={4}
@@ -988,14 +1017,14 @@ export const AdminDashboardPage: React.FC = () => {
                     value={broadcastBody}
                     onChange={(e) => setBroadcastBody(e.target.value)}
                     placeholder="Service update, branch hours, or official notice..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black focus:border-red-600 focus:outline-none"
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 text-xs text-neutral-700">
                     <input
                       type="checkbox"
                       checked={broadcastEmail}
                       onChange={(e) => setBroadcastEmail(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                      className="h-4 w-4 rounded border-neutral-300 accent-red-600"
                     />
                     <span>Also dispatch email blast via Nodemailer</span>
                   </label>
@@ -1003,39 +1032,39 @@ export const AdminDashboardPage: React.FC = () => {
 
                 <button
                   type="submit"
-                  className="mt-4 w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  className="mt-4 w-full rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Publish & Notify Users
                 </button>
               </form>
 
-              <div className="rounded-2xl border border-slate-200 bg-white lg:col-span-7">
-                <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
-                  <Mail className="h-4 w-4 text-emerald-600" />
-                  <h2 className="font-display text-base font-semibold text-slate-900">
+              <div className="rounded-2xl border border-neutral-200 bg-white lg:col-span-7">
+                <div className="flex items-center gap-2 border-b border-neutral-200 px-5 py-4">
+                  <Mail className="h-4 w-4 text-red-600" />
+                  <h2 className="font-display text-base font-semibold text-black">
                     Nodemailer Email Dispatch Log
                   </h2>
                 </div>
-                <div className="max-h-[420px] divide-y divide-slate-200/70 overflow-y-auto">
+                <div className="max-h-[420px] divide-y divide-neutral-200 overflow-y-auto">
                   {(data?.emailLogs || []).length === 0 ? (
-                    <div className="px-5 py-8 text-center text-xs text-slate-500">
+                    <div className="px-5 py-8 text-center text-xs text-neutral-500">
                       No emails dispatched yet.
                     </div>
                   ) : (
                     (data?.emailLogs || []).map((log) => (
                       <div key={log.id} className="px-5 py-3.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-semibold text-slate-900">
+                          <span className="truncate text-xs font-semibold text-black">
                             {log.subject}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
+                          <span className="font-mono text-[11px] text-neutral-400 tabular-nums whitespace-nowrap">
                             {new Date(log.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-neutral-500">
                           <span>To: {log.recipientEmail}</span>
                           <span>·</span>
                           <span className="font-medium text-emerald-700">{log.status}</span>
@@ -1046,7 +1075,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 href={log.previewUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-sky-700 hover:underline"
+                                className="inline-flex items-center gap-1 text-red-600 hover:underline"
                               >
                                 <span>Ethereal Preview</span>
                                 <ExternalLink className="h-3 w-3" />
@@ -1054,13 +1083,148 @@ export const AdminDashboardPage: React.FC = () => {
                             </>
                           )}
                         </div>
-                        <p className="mt-1 line-clamp-1 text-xs text-slate-600">
+                        <p className="mt-1 line-clamp-1 text-xs text-neutral-600">
                           {log.bodyPreview}
                         </p>
                       </div>
                     ))
                   )}
                 </div>
+              </div>
+            </motion.section>
+          )}
+
+          {tab === 'posters' && (
+            <motion.section
+              key="posters"
+              initial={{opacity: 0, y: 6}}
+              animate={{opacity: 1, y: 0}}
+              exit={{opacity: 0, y: -6}}
+              transition={{duration: 0.15}}
+              className="space-y-6"
+            >
+              {/* Huduma Centre Entrance Poster Card */}
+              <div className="grid gap-6 rounded-2xl border border-neutral-200 bg-white p-6 lg:grid-cols-12 lg:items-center">
+                <div className="space-y-3 lg:col-span-8">
+                  <div className="font-mono text-xs font-semibold text-red-600">
+                    MAIN ENTRANCE POSTER
+                  </div>
+                  <h2 className="font-display text-xl font-bold text-black">
+                    {data?.branding?.appName || 'Huduma Centre'} — Centre Access QR Poster
+                  </h2>
+                  <p className="max-w-2xl text-sm leading-relaxed text-neutral-600">
+                    Print and hang this poster at the main Huduma Centre entrance. Citizens scan the
+                    large QR code to join the digital service hub running at{' '}
+                    <span className="font-semibold text-black">
+                      {data?.branding?.centerLocation || 'this Huduma Centre'}
+                    </span>
+                    .
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigate({to: '/poster', search: {type: 'centre'}})
+                      }
+                      className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      <span>Customize & Print Entrance Poster</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-center justify-center rounded-xl border border-neutral-200 bg-neutral-50 p-4 lg:col-span-4">
+                  <QrCodeSvg
+                    value={`${window.location.origin}/login?mode=citizen`}
+                    size={140}
+                    className="h-32 w-32 rounded-lg bg-white p-2"
+                    ariaLabel="Huduma Centre entrance QR preview"
+                  />
+                  <span className="mt-2 font-mono text-[11px] text-neutral-600">
+                    Joins {data?.branding?.appName || 'Centre'} Lobby
+                  </span>
+                </div>
+              </div>
+
+              {/* Department Counter Posters */}
+              <div className="rounded-2xl border border-neutral-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-5 py-4">
+                  <div className="flex items-center gap-2">
+                    <QrCode className="h-4 w-4 text-red-600" />
+                    <h2 className="font-display text-base font-semibold text-black">
+                      Department Counter QR Posters
+                    </h2>
+                  </div>
+                  <span className="text-xs text-neutral-500">
+                    Each QR code joins citizens directly to that department&apos;s private chat room
+                  </span>
+                </div>
+
+                {nonGeneralDepts.length === 0 ? (
+                  <div className="px-5 py-8 text-center text-xs text-neutral-500">
+                    No department desks registered yet. Add a department under Departments &amp;
+                    Staff first.
+                  </div>
+                ) : (
+                  <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {nonGeneralDepts.map((dept) => (
+                      <div
+                        key={dept.id}
+                        className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-white p-4"
+                      >
+                        <div className="flex items-start gap-3">
+                          {dept.logoUrl ? (
+                            <img
+                              src={dept.logoUrl}
+                              alt={dept.name}
+                              className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">
+                              {dept.shortCode}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-bold text-black">
+                              {dept.name}
+                            </div>
+                            <div className="text-xs text-neutral-600">
+                              <span className="font-mono font-semibold text-red-600">
+                                {dept.shortCode}
+                              </span>
+                              {dept.counterNumber
+                                ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                                : ''}
+                            </div>
+                            <p className="mt-1.5 line-clamp-2 text-xs text-neutral-600">
+                              {dept.description}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3">
+                          <span className="font-mono text-[11px] text-neutral-500">
+                            /channels/{dept.slug}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void navigate({
+                                to: '/poster',
+                                search: {type: 'department', dept: dept.slug},
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                          >
+                            <QrCode className="h-3.5 w-3.5" />
+                            <span>Request Poster</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </motion.section>
           )}

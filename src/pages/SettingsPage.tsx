@@ -30,13 +30,13 @@ import {
 } from '../lib/pushClient.ts';
 
 const AVATAR_SWATCHES = [
-  '#059669',
+  '#DC2626',
+  '#0A0A0A',
   '#0284C7',
   '#D97706',
   '#DB2777',
   '#7C3AED',
   '#0D9488',
-  '#DC2626',
   '#4F46E5',
 ];
 
@@ -48,7 +48,7 @@ export const SettingsPage: React.FC = () => {
   const [phone, setPhone] = useState(user?.phone || '');
   const [nationalId, setNationalId] = useState(user?.nationalId || '');
   const [location, setLocation] = useState(user?.location || '');
-  const [avatarColor, setAvatarColor] = useState(user?.avatarColor || '#059669');
+  const [avatarColor, setAvatarColor] = useState(user?.avatarColor || '#DC2626');
   const [emailNotifications, setEmailNotifications] = useState(
     user?.emailNotifications ?? true,
   );
@@ -300,9 +300,9 @@ export const SettingsPage: React.FC = () => {
           <motion.div
             initial={{opacity: 0, y: -4}}
             animate={{opacity: 1, y: 0}}
-            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-black"
           >
-            <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+            <Check className="h-4 w-4 shrink-0 text-red-600" />
             <span>{statusMsg}</span>
           </motion.div>
         )}
@@ -337,7 +337,7 @@ export const SettingsPage: React.FC = () => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                 />
               </div>
 
@@ -349,7 +349,7 @@ export const SettingsPage: React.FC = () => {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                 />
               </div>
 
@@ -361,7 +361,7 @@ export const SettingsPage: React.FC = () => {
                   type="text"
                   value={nationalId}
                   onChange={(e) => setNationalId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                 />
               </div>
 
@@ -373,7 +373,7 @@ export const SettingsPage: React.FC = () => {
                   type="text"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                 />
               </div>
 
@@ -399,19 +399,19 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
               <input
                 type="checkbox"
                 checked={emailNotifications}
                 onChange={(e) => setEmailNotifications(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600 focus:ring-red-600"
               />
               <div>
-                <div className="flex items-center gap-2 text-sm font-medium text-slate-900">
-                  <Mail className="h-4 w-4 text-emerald-600" />
+                <div className="flex items-center gap-2 text-sm font-medium text-black">
+                  <Mail className="h-4 w-4 text-red-600" />
                   <span>Nodemailer Email Notifications</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-neutral-600">
                   Receive email updates when department officers reply to your inquiries or when
                   official notices are broadcast.
                 </p>
@@ -422,7 +422,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving || !isOnline}
-                className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                className="rounded-lg bg-red-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
               >
                 {saving ? 'Saving...' : 'Save Preferences'}
               </button>
@@ -430,19 +430,19 @@ export const SettingsPage: React.FC = () => {
           </form>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               {pushSubscribed ? (
-                <Bell className="h-5 w-5 text-emerald-600" />
+                <Bell className="h-5 w-5 text-red-600" />
               ) : (
-                <BellOff className="h-5 w-5 text-slate-400" />
+                <BellOff className="h-5 w-5 text-neutral-400" />
               )}
               <div>
-                <h2 className="font-display text-lg font-semibold text-slate-900">
+                <h2 className="font-display text-lg font-semibold text-black">
                   Web Push Notifications
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-neutral-500">
                   {pushSubscribed
                     ? 'Active on this browser — alerts arrive even when the tab is closed.'
                     : 'Not subscribed yet on this device.'}
@@ -456,9 +456,9 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   onClick={() => void handleTestPush()}
                   disabled={!isOnline}
-                  className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-neutral-50 disabled:opacity-50"
                 >
-                  <Send className="h-3.5 w-3.5" />
+                  <Send className="h-3.5 w-3.5 text-red-600" />
                   <span>Send Test Alert</span>
                 </button>
               )}
@@ -468,8 +468,8 @@ export const SettingsPage: React.FC = () => {
                 disabled={!isOnline}
                 className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${
                   pushSubscribed
-                    ? 'bg-slate-700 hover:bg-slate-800'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
+                    ? 'bg-neutral-900 hover:bg-black'
+                    : 'bg-red-600 hover:bg-red-700'
                 }`}
               >
                 {pushSubscribed ? 'Disable Push' : 'Enable Push Alerts'}
@@ -478,9 +478,9 @@ export const SettingsPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
-            <ShieldCheck className="h-5 w-5 text-emerald-600" />
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+          <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
+            <ShieldCheck className="h-5 w-5 text-red-600" />
             <div>
               <h2 className="font-display text-lg font-semibold text-slate-900">
                 Security & Account Recovery
@@ -511,7 +511,7 @@ export const SettingsPage: React.FC = () => {
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Enter current password"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -525,7 +525,7 @@ export const SettingsPage: React.FC = () => {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -569,7 +569,7 @@ export const SettingsPage: React.FC = () => {
                       value={recoveryEmail}
                       onChange={(e) => setRecoveryEmail(e.target.value)}
                       placeholder="backup@agency.go.ke"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -582,7 +582,7 @@ export const SettingsPage: React.FC = () => {
                       value={recoveryPassword}
                       onChange={(e) => setRecoveryPassword(e.target.value)}
                       placeholder="Required to save email or rotate codes"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
@@ -597,7 +597,7 @@ export const SettingsPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={securitySaving || !isOnline}
-                      className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                     >
                       Save Recovery Email
                     </button>
@@ -605,15 +605,15 @@ export const SettingsPage: React.FC = () => {
                 </form>
 
                 {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-                  <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-                    <div className="text-xs font-semibold text-emerald-900">
+                  <div className="space-y-3 rounded-xl border border-red-200 bg-red-50/70 p-4">
+                    <div className="text-xs font-semibold text-red-900">
                       New Single-Use Recovery Codes (shown once — previous codes are invalidated)
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {freshRecoveryCodes.map((code) => (
                         <div
                           key={code}
-                          className="rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider text-slate-900 tabular-nums"
+                          className="rounded-lg border border-red-200 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider text-black tabular-nums"
                         >
                           {code}
                         </div>
@@ -646,8 +646,8 @@ export const SettingsPage: React.FC = () => {
             {user.role === 'citizen' && (
               <div className="space-y-4 border-t border-slate-200 pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <KeyRound className="h-4 w-4 text-emerald-600" />
+                  <div className="flex items-center gap-2 text-sm font-semibold text-black">
+                    <KeyRound className="h-4 w-4 text-red-600" />
                     <span>Client Quick Login Passcode</span>
                   </div>
                   <span className="text-xs font-medium text-slate-600">
@@ -671,7 +671,7 @@ export const SettingsPage: React.FC = () => {
                       value={passcodeValue}
                       onChange={(e) => setPasscodeValue(e.target.value)}
                       placeholder="e.g. 2580"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -684,7 +684,7 @@ export const SettingsPage: React.FC = () => {
                       value={passcodePassword}
                       onChange={(e) => setPasscodePassword(e.target.value)}
                       placeholder="Enter account password"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
@@ -701,7 +701,7 @@ export const SettingsPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={securitySaving || !isOnline}
-                      className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                     >
                       {hasPasscode ? 'Update Passcode' : 'Enable Quick Passcode'}
                     </button>
@@ -712,17 +712,17 @@ export const SettingsPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Database className="h-5 w-5 text-sky-600" />
+              <Database className="h-5 w-5 text-red-600" />
               <div>
-                <h2 className="font-display text-lg font-semibold text-slate-900">
+                <h2 className="font-display text-lg font-semibold text-black">
                   Offline-First Sync & Cache
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-neutral-500">
                   Queued offline messages:{' '}
-                  <span className="font-mono text-slate-900 tabular-nums">{outboxCount}</span>
+                  <span className="font-mono text-black tabular-nums">{outboxCount}</span>
                 </p>
               </div>
             </div>
@@ -733,7 +733,7 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   onClick={() => void syncOutbox()}
                   disabled={isSyncingOutbox}
-                  className="flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                  className="flex items-center gap-2 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncingOutbox ? 'animate-spin' : ''}`} />
                   <span>Sync Queued Messages</span>

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   ImagePlus,
   MapPin,
+  QrCode,
   Save,
 } from 'lucide-react';
 import {motion} from 'motion/react';
@@ -80,7 +81,7 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [companyEmail, setCompanyEmail] = useState('');
   const [companyPhone, setCompanyPhone] = useState('');
   const [registrationNumber, setRegistrationNumber] = useState('');
-  const [accentColor, setAccentColor] = useState('#059669');
+  const [accentColor, setAccentColor] = useState('#DC2626');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
@@ -101,7 +102,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setCompanyEmail(dept.companyEmail || '');
     setCompanyPhone(dept.companyPhone || '');
     setRegistrationNumber(dept.registrationNumber || '');
-    setAccentColor(dept.accentColor || '#059669');
+    setAccentColor(dept.accentColor || '#DC2626');
     setLogoFile(null);
     setLogoPreview(dept.logoUrl || null);
   }, [dept]);
@@ -185,14 +186,24 @@ export const DepartmentSettingsPage: React.FC = () => {
 
           <div className="flex items-center gap-3 shrink-0">
             {selectedSlug && (
-              <Link
-                to="/departments/$slug"
-                params={{slug: selectedSlug}}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-red-600" />
-                <span>Public Page</span>
-              </Link>
+              <>
+                <Link
+                  to="/poster"
+                  search={{type: 'department', dept: selectedSlug}}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  <span>Request Poster</span>
+                </Link>
+                <Link
+                  to="/departments/$slug"
+                  params={{slug: selectedSlug}}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-red-600" />
+                  <span>Public Page</span>
+                </Link>
+              </>
             )}
             <PWAInstallButton />
           </div>
@@ -201,10 +212,10 @@ export const DepartmentSettingsPage: React.FC = () => {
 
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
         {user.role === 'admin' && editableDepartments.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5">
             <div>
-              <div className="text-xs font-semibold text-slate-900">Select Department Desk</div>
-              <p className="text-xs text-slate-500">
+              <div className="text-xs font-semibold text-black">Select Department Desk</div>
+              <p className="text-xs text-neutral-500">
                 Choose a department to configure its Huduma counter number and location.
               </p>
             </div>
@@ -215,7 +226,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                 setStatusMsg(null);
                 setErrorMsg(null);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 focus:border-emerald-600 focus:outline-none"
+              className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-medium text-black focus:border-red-600 focus:outline-none"
             >
               {editableDepartments.map((d) => (
                 <option key={d.id} value={d.slug}>
@@ -230,9 +241,9 @@ export const DepartmentSettingsPage: React.FC = () => {
           <motion.div
             initial={{opacity: 0, y: -4}}
             animate={{opacity: 1, y: 0}}
-            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+            className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm font-medium text-black"
           >
-            <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+            <Check className="h-4 w-4 shrink-0 text-red-600" />
             <span>{statusMsg}</span>
           </motion.div>
         )}
@@ -332,7 +343,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={counterNumber}
                       onChange={(e) => setCounterNumber(e.target.value)}
                       placeholder="e.g. Counter 14 or Desk B-03"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -345,7 +356,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={floorWing}
                       onChange={(e) => setFloorWing(e.target.value)}
                       placeholder="e.g. Ground Floor, East Wing"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -359,7 +370,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={officeLocation}
                       onChange={(e) => setOfficeLocation(e.target.value)}
                       placeholder="e.g. Huduma Centre GPO, Nairobi"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -372,7 +383,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={serviceHours}
                       onChange={(e) => setServiceHours(e.target.value)}
                       placeholder="e.g. Mon–Fri, 8:00 AM – 5:00 PM"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -394,7 +405,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -409,7 +420,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                         maxLength={6}
                         value={shortCode}
                         onChange={(e) => setShortCode(e.target.value.toUpperCase())}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -434,7 +445,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       required
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -447,7 +458,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={servicesOffered}
                       onChange={(e) => setServicesOffered(e.target.value)}
                       placeholder="List citizen services processed at this desk (e.g. PIN registration, renewals, clearances)"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -459,7 +470,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="email"
                       value={companyEmail}
                       onChange={(e) => setCompanyEmail(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -471,7 +482,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="tel"
                       value={companyPhone}
                       onChange={(e) => setCompanyPhone(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -483,7 +494,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="text"
                       value={registrationNumber}
                       onChange={(e) => setRegistrationNumber(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -491,7 +502,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                     <label className="mb-1.5 block text-xs font-medium text-slate-700">
                       Update Department Logo
                     </label>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] px-3.5 py-2 text-xs text-slate-600 transition hover:border-emerald-500">
+                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2 text-xs text-neutral-600 transition hover:border-red-500">
                       <ImagePlus className="h-4 w-4 shrink-0 text-slate-400" />
                       <span className="truncate">
                         {logoFile ? logoFile.name : 'Choose a new logo image'}
@@ -506,11 +517,11 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-6 flex justify-end border-t border-slate-100 pt-5">
+                <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5">
                   <button
                     type="submit"
                     disabled={saving || !isOnline}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
                   >
                     <Save className="h-4 w-4" />
                     <span>{saving ? 'Saving Desk Settings...' : 'Save Department Settings'}</span>

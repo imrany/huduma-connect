@@ -15,6 +15,7 @@ import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
+import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 
 const queryClient = new QueryClient({
@@ -100,6 +101,24 @@ const departmentSettingsRoute = createRoute({
   component: DepartmentSettingsPage,
 });
 
+const posterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/poster',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {type?: 'centre' | 'department'; dept?: string} => {
+    const out: {type?: 'centre' | 'department'; dept?: string} = {};
+    if (search.type === 'centre' || search.type === 'department') {
+      out.type = search.type;
+    }
+    if (typeof search.dept === 'string' && search.dept.trim()) {
+      out.dept = search.dept.trim();
+    }
+    return out;
+  },
+  component: PosterStudioPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -109,6 +128,7 @@ const routeTree = rootRoute.addChildren([
   adminRoute,
   settingsRoute,
   departmentSettingsRoute,
+  posterRoute,
 ]);
 
 const router = createRouter({

@@ -18,6 +18,7 @@ import {
   Mic,
   Paperclip,
   Plus,
+  QrCode,
   RotateCcw,
   Search,
   Send,
@@ -522,7 +523,7 @@ export const ChatWorkspacePage: React.FC = () => {
             void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
           }
           title={branding?.appName || 'General Lobby'}
-          className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-emerald-500"
+          className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:border-red-600"
         >
           {branding?.logoUrl ? (
             <img
@@ -531,7 +532,7 @@ export const ChatWorkspacePage: React.FC = () => {
               className="h-full w-full object-cover"
             />
           ) : (
-            <ShieldCheck className="h-5 w-5 text-emerald-700" />
+            <ShieldCheck className="h-5 w-5 text-red-600" />
           )}
         </button>
 
@@ -580,7 +581,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 setDiscoverQuery('');
                 setShowDiscoverDepts(true);
               }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white text-emerald-700 transition hover:border-emerald-600 hover:bg-emerald-50"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white text-red-600 transition hover:border-red-600 hover:bg-red-50"
             >
               <Plus className="h-5 w-5" />
             </button>
@@ -599,22 +600,48 @@ export const ChatWorkspacePage: React.FC = () => {
             </button>
           )}
           {(user.role === 'department' || user.role === 'admin') && (
-            <button
-              type="button"
-              title="Department Desk Settings"
-              onClick={() =>
-                void navigate({
-                  to: '/department-settings',
-                  search:
-                    activeChannel && !activeChannel.isGeneral
-                      ? {dept: activeChannel.slug}
-                      : undefined,
-                })
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-emerald-600 hover:text-emerald-700"
-            >
-              <Building2 className="h-4 w-4" />
-            </button>
+            <>
+              <button
+                type="button"
+                title="Request Printable QR Poster"
+                onClick={() =>
+                  void navigate({
+                    to: '/poster',
+                    search:
+                      user.role === 'department'
+                        ? {
+                            type: 'department',
+                            dept:
+                              activeChannel && !activeChannel.isGeneral
+                                ? activeChannel.slug
+                                : departmentChannels[0]?.slug,
+                          }
+                        : activeChannel && !activeChannel.isGeneral
+                          ? {type: 'department', dept: activeChannel.slug}
+                          : {type: 'centre'},
+                  })
+                }
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
+              >
+                <QrCode className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title="Department Desk Settings"
+                onClick={() =>
+                  void navigate({
+                    to: '/department-settings',
+                    search:
+                      activeChannel && !activeChannel.isGeneral
+                        ? {dept: activeChannel.slug}
+                        : undefined,
+                  })
+                }
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
+              >
+                <Building2 className="h-4 w-4" />
+              </button>
+            </>
           )}
           <PWAInstallButton compact />
           <button
@@ -658,7 +685,7 @@ export const ChatWorkspacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => void navigate({to: '/admin'})}
-              className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
+              className="rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700 whitespace-nowrap shrink-0"
             >
               Monitor
             </button>
@@ -712,7 +739,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     setDiscoverQuery('');
                     setShowDiscoverDepts(true);
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add</span>
@@ -736,7 +763,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       setDiscoverQuery('');
                       setShowDiscoverDepts(true);
                     }}
-                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Browse Departments</span>
@@ -797,7 +824,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       setDiscoverQuery('');
                       setShowDiscoverDepts(true);
                     }}
-                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:border-emerald-600 hover:bg-emerald-50"
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-600 hover:bg-red-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Add More Departments</span>
@@ -851,7 +878,7 @@ export const ChatWorkspacePage: React.FC = () => {
               }
               className={`rounded-lg p-2 transition ${
                 pushActive
-                  ? 'text-emerald-700 hover:bg-neutral-100'
+                  ? 'text-red-600 hover:bg-neutral-100'
                   : 'text-neutral-600 hover:bg-neutral-100 hover:text-red-600'
               }`}
             >
@@ -964,6 +991,25 @@ export const ChatWorkspacePage: React.FC = () => {
                 </Link>
               )}
 
+              {(user.role === 'admin' ||
+                (user.role === 'department' &&
+                  activeChannel &&
+                  !activeChannel.isGeneral &&
+                  user.departmentId === activeChannel.id)) && (
+                <Link
+                  to="/poster"
+                  search={
+                    activeChannel && !activeChannel.isGeneral
+                      ? {type: 'department', dept: activeChannel.slug}
+                      : {type: 'centre'}
+                  }
+                  className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-red-600 hover:text-red-600 md:inline-flex whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-red-600" />
+                  <span>QR Poster</span>
+                </Link>
+              )}
+
               {!activeChannel?.isGeneral &&
                 activeChannel &&
                 (user.role === 'admin' ||
@@ -976,9 +1022,9 @@ export const ChatWorkspacePage: React.FC = () => {
                         search: {dept: activeChannel.slug},
                       })
                     }
-                    className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-emerald-600 hover:text-emerald-700 md:inline-flex whitespace-nowrap shrink-0"
+                    className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-red-600 hover:text-red-600 md:inline-flex whitespace-nowrap shrink-0"
                   >
-                    <Building2 className="h-3.5 w-3.5 text-emerald-600" />
+                    <Building2 className="h-3.5 w-3.5 text-red-600" />
                     <span>Desk Settings</span>
                   </button>
                 )}
@@ -990,12 +1036,12 @@ export const ChatWorkspacePage: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search messages..."
-                  className="w-44 rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none md:w-52"
+                  className="w-44 rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none md:w-52"
                 />
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-neutral-700 whitespace-nowrap">
-                <Users className="h-3.5 w-3.5 text-emerald-600" />
+                <Users className="h-3.5 w-3.5 text-red-600" />
                 <span className="font-mono font-semibold tabular-nums">
                   {onlineUserIds.length || (wsConnected ? 1 : 0)}
                 </span>
@@ -1027,7 +1073,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       value={clientListSearch}
                       onChange={(e) => setClientListSearch(e.target.value)}
                       placeholder="Filter client name, phone, ID..."
-                      className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                      className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
@@ -1042,7 +1088,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             ? statusTab === 'open'
                               ? 'bg-red-600 text-white'
                               : statusTab === 'resolved'
-                                ? 'bg-emerald-600 text-white'
+                                ? 'bg-neutral-800 text-white'
                                 : 'bg-black text-white'
                             : 'text-neutral-600 hover:text-black'
                         }`}
@@ -1181,7 +1227,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
                       selectedInquiry.status === 'resolved'
                         ? 'border border-neutral-300 bg-white text-black hover:bg-neutral-100'
-                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-black text-white hover:bg-neutral-800'
                     }`}
                   >
                     {selectedInquiry.status === 'resolved' ? (
@@ -1275,7 +1321,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           )}
                           {activeChannel.serviceHours && (
                             <span className="inline-flex items-center gap-1.5">
-                              <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                              <Clock className="h-3.5 w-3.5 text-red-600" />
                               <span>{activeChannel.serviceHours}</span>
                             </span>
                           )}
@@ -1375,14 +1421,14 @@ export const ChatWorkspacePage: React.FC = () => {
                           download={msg.attachmentName || 'document'}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-2 inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-slate-800 transition hover:border-emerald-400"
+                          className="mt-2 inline-flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black transition hover:border-red-400"
                         >
-                          <FileText className="h-5 w-5 shrink-0 text-emerald-600" />
+                          <FileText className="h-5 w-5 shrink-0 text-red-600" />
                           <div className="min-w-0">
                             <div className="truncate font-medium">
                               {msg.attachmentName || 'Document'}
                             </div>
-                            <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                            <div className="font-mono text-[11px] text-neutral-500 tabular-nums">
                               {formatBytes(msg.attachmentSize)} · Click to open
                             </div>
                           </div>
@@ -1407,8 +1453,8 @@ export const ChatWorkspacePage: React.FC = () => {
                                 onClick={() => void handleToggleReaction(msg.id, rx.emoji)}
                                 className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition ${
                                   reacted
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                    ? 'border-red-300 bg-red-50 text-red-700'
+                                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
                                 }`}
                               >
                                 <span>{rx.emoji}</span>
@@ -1452,7 +1498,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setSelectedCitizenId(msg.citizenId)}
-                              className="rounded px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50"
+                              className="rounded px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50"
                             >
                               Reply
                             </button>
@@ -1550,23 +1596,23 @@ export const ChatWorkspacePage: React.FC = () => {
             {attachedFile && (
               <div className="mb-2 flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs text-slate-700">
                 <div className="flex items-center gap-2 truncate">
-                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-red-600" />
                   <span className="truncate font-medium">{attachedFile.name}</span>
-                  <span className="font-mono text-slate-500 tabular-nums">
+                  <span className="font-mono text-neutral-500 tabular-nums">
                     ({formatBytes(attachedFile.size)})
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setAttachedFile(null)}
-                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                  className="rounded p-1 text-neutral-500 hover:bg-neutral-200 hover:text-black"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}
 
-            <div className="relative flex items-end gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2 focus-within:border-emerald-500 focus-within:bg-white">
+            <div className="relative flex items-end gap-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-2 focus-within:border-red-600 focus-within:bg-white">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1583,7 +1629,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 title="Attach image, PDF, audio, or document"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-200/70 hover:text-emerald-700"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-500 transition hover:bg-neutral-200/70 hover:text-red-600"
               >
                 <Paperclip className="h-5 w-5" />
               </button>
@@ -1595,7 +1641,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 transition ${
                   recording
                     ? 'bg-red-100 text-red-700'
-                    : 'text-slate-500 hover:bg-slate-200/70 hover:text-emerald-700'
+                    : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-red-600'
                 }`}
               >
                 {recording ? (
@@ -1661,7 +1707,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 }
                 onClick={() => void handleSendMessage()}
                 title="Send message"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white transition hover:bg-emerald-700 disabled:opacity-40"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white transition hover:bg-red-700 disabled:opacity-40"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -1726,7 +1772,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     value={discoverQuery}
                     onChange={(e) => setDiscoverQuery(e.target.value)}
                     placeholder="Search departments by name, code, counter, or service..."
-                    className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-4 pl-9 text-sm text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                    className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-4 pl-9 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1798,12 +1844,12 @@ export const ChatWorkspacePage: React.FC = () => {
                         className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap disabled:opacity-50 ${
                           dept.isJoined
                             ? 'border border-neutral-300 bg-white text-black hover:border-red-400 hover:text-red-600'
-                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            : 'bg-red-600 text-white hover:bg-red-700'
                         }`}
                       >
                         {dept.isJoined ? (
                           <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <Check className="h-3.5 w-3.5 text-red-600" />
                             <span>Added</span>
                           </>
                         ) : (
