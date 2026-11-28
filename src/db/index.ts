@@ -1,0 +1,180 @@
+import Database from 'better-sqlite3';
+import {eq} from 'drizzle-orm';
+import {drizzle} from 'drizzle-orm/better-sqlite3';
+import path from 'path';
+import * as schema from './schema.ts';
+
+const dbPath = path.resolve(process.cwd(), 'huduma.db');
+const sqlite = new Database(dbPath);
+sqlite.pragma('journal_mode = WAL');
+sqlite.pragma('foreign_keys = ON');
+
+export const db = drizzle(sqlite, {schema});
+
+function ensureColumn(table: string, column: string, definition: string) {
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{name: string}>;
+  if (!cols.some((c) => c.name === column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+export function initDatabase() {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      short_code TEXT NOT NULL,
+      description TEXT NOT NULL,
+      company_email TEXT,
+      company_phone TEXT,
+      registration_number TEXT,
+      office_location TEXT,
+      counter_number TEXT NOT NULL DEFAULT '',
+      floor_wing TEXT NOT NULL DEFAULT '',
+      service_hours TEXT NOT NULL DEFAULT '',
+      services_offered TEXT NOT NULL DEFAULT '',
+      logo_url TEXT,
+      icon_name TEXT NOT NULL DEFAULT 'building',
+      accent_color TEXT NOT NULL DEFAULT '#059669',
+      is_general INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      phone TEXT NOT NULL DEFAULT '',
+      national_id TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      recovery_email TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      passcode_hash TEXT,
+      role TEXT NOT NULL DEFAULT 'citizen',
+      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      avatar_color TEXT NOT NULL DEFAULT '#059669',
+      email_notifications INTEGER NOT NULL DEFAULT 1,
+      push_notifications INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      content TEXT NOT NULL DEFAULT '',
+      attachment_url TEXT,
+      attachment_name TEXT,
+      attachment_type TEXT,
+      attachment_size INTEGER,
+      client_temp_id TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS messages_sender_temp_idx
+      ON messages(sender_id, client_temp_id)
+      WHERE client_temp_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS reactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS reactions_unique_idx
+      ON reactions(message_id, user_id, emoji);
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipient_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      body_preview TEXT NOT NULL,
+      status TEXT NOT NULL,
+      preview_url TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  // Safe migrations for existing columns
+  ensureColumn('departments', 'company_email', 'TEXT');
+  ensureColumn('departments', 'company_phone', 'TEXT');
+  ensureColumn('departments', 'registration_number', 'TEXT');
+  ensureColumn('departments', 'office_location', 'TEXT');
+  ensureColumn('departments', 'counter_number', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('departments', 'floor_wing', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('departments', 'service_hours', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('departments', 'services_offered', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('departments', 'logo_url', 'TEXT');
+
+  ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'national_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'location', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'passcode_hash', 'TEXT');
+}
+
+export function getDepartmentBySlug(slug: string) {
+  return db
+    .select()
+    .from(schema.departments)
+    .where(eq(schema.departments.slug, slug))
+    .get();
+}
+
+export function getAppConfigMap(): Record<string, string> {
+  const rows = db.select().from(schema.appConfig).all();
+  const map: Record<string, string> = {};
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return map;
+}
+
+export function setAppConfigValue(key: string, value: string) {
+  const existing = db
+    .select()
+    .from(schema.appConfig)
+    .where(eq(schema.appConfig.key, key))
+    .get();
+  if (existing) {
+    db.update(schema.appConfig).set({value}).where(eq(schema.appConfig.key, key)).run();
+  } else {
+    db.insert(schema.appConfig).values({key, value}).run();
+  }
+}

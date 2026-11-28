@@ -1,0 +1,388 @@
+import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
+
+export type UserRole = 'citizen' | 'department' | 'admin';
+
+export interface UserProfile {
+  id: number;
+  name: string;
+  email: string;
+  recoveryEmail?: string;
+  hasPasscode?: boolean;
+  phone: string;
+  nationalId: string;
+  location: string;
+  role: UserRole;
+  departmentId: number | null;
+  avatarColor: string;
+  emailNotifications: boolean;
+  pushNotifications: boolean;
+  createdAt?: string;
+}
+
+export interface AppBranding {
+  appName: string;
+  centerLocation: string;
+  supportEmail: string;
+  supportPhone: string;
+  logoUrl: string | null;
+}
+
+export interface BootstrapStatus {
+  hasAdmin: boolean;
+  adminPasscodeRequired: boolean;
+  branding: AppBranding;
+  departments: CachedChannel[];
+  stats: {
+    departmentCount: number;
+    citizenCount: number;
+    messageCount: number;
+  };
+}
+
+export interface InquirySummary {
+  citizenId: number;
+  citizenName: string;
+  citizenEmail: string;
+  citizenPhone: string;
+  citizenNationalId: string;
+  citizenLocation: string;
+  avatarColor: string;
+  lastMessage: string;
+  lastMessageAt: string;
+  messageCount: number;
+  status: 'open' | 'resolved';
+}
+
+export interface AdminOverviewData {
+  branding: AppBranding;
+  kpis: {
+    totalMessages: number;
+    openInquiries: number;
+    resolvedInquiries: number;
+    totalUsers: number;
+    totalDepartments: number;
+    emailsSent: number;
+    pushSubscribers: number;
+    onlineNow: number;
+  };
+  communications: Array<{
+    id: number;
+    channelId: number;
+    channelSlug: string;
+    channelName: string;
+    channelCode: string;
+    isGeneral: boolean;
+    senderId: number;
+    senderName: string;
+    senderRole: string;
+    citizenId: number | null;
+    citizenName: string | null;
+    citizenPhone: string | null;
+    content: string;
+    attachmentName: string | null;
+    attachmentType: string | null;
+    attachmentUrl: string | null;
+    status: 'open' | 'resolved';
+    createdAt: string;
+  }>;
+  users: UserProfile[];
+  departments: CachedChannel[];
+  emailLogs: Array<{
+    id: number;
+    recipientEmail: string;
+    subject: string;
+    bodyPreview: string;
+    status: string;
+    previewUrl: string | null;
+    createdAt: string;
+  }>;
+}
+
+let inMemoryToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return inMemoryToken;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (inMemoryToken) {
+    headers.set('Authorization', `Bearer ${inMemoryToken}`);
+  }
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(path, {
+    ...init,
+    headers,
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {error?: string} & T;
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
+
+  claimAdmin: (form: FormData) =>
+    apiFetch<{
+      token: string;
+      user: UserProfile;
+      branding: AppBranding;
+      recoveryCodes?: string[];
+    }>('/api/auth/claim-admin', {
+      method: 'POST',
+      body: form,
+    }),
+
+  registerCitizen: (body: {
+    name: string;
+    email: string;
+    phone: string;
+    nationalId: string;
+    location: string;
+    password: string;
+    passcode?: string;
+  }) =>
+    apiFetch<{token: string; user: UserProfile}>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  registerDepartment: (form: FormData) =>
+    apiFetch<{
+      token: string;
+      user: UserProfile;
+      department: CachedChannel;
+      recoveryCodes?: string[];
+    }>('/api/auth/register-department', {
+      method: 'POST',
+      body: form,
+    }),
+
+  login: (body: {email: string; password: string}) =>
+    apiFetch<{token: string; user: UserProfile}>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  loginWithPasscode: (body: {identifier: string; passcode: string}) =>
+    apiFetch<{token: string; user: UserProfile}>('/api/auth/login-passcode', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  requestPasswordResetEmail: (body: {email: string}) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/forgot-password/email', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resetPasswordWithEmailCode: (body: {
+    email: string;
+    resetCode: string;
+    newPassword: string;
+  }) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/reset-password/email', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resetPasswordWithRecoveryCode: (body: {
+    email: string;
+    recoveryCode: string;
+    newPassword: string;
+  }) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/reset-password/recovery-code', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  me: () => apiFetch<{user: UserProfile}>('/api/auth/me'),
+
+  getSecurityStatus: () =>
+    apiFetch<{recoveryEmail: string; remainingRecoveryCodes: number; hasPasscode: boolean}>(
+      '/api/auth/security',
+    ),
+
+  updateRecoveryEmail: (body: {recoveryEmail: string; currentPassword: string}) =>
+    apiFetch<{user: UserProfile; recoveryEmail: string}>('/api/auth/security/recovery-email', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  regenerateRecoveryCodes: (body: {currentPassword: string}) =>
+    apiFetch<{recoveryCodes: string[]; remainingRecoveryCodes: number}>(
+      '/api/auth/security/recovery-codes',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  changePassword: (body: {currentPassword: string; newPassword: string}) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/security/change-password', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateClientPasscode: (body: {currentPassword: string; passcode: string}) =>
+    apiFetch<{user: UserProfile; hasPasscode: boolean}>('/api/auth/security/passcode', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  updatePreferences: (body: {
+    name?: string;
+    phone?: string;
+    nationalId?: string;
+    location?: string;
+    emailNotifications?: boolean;
+    pushNotifications?: boolean;
+    avatarColor?: string;
+  }) =>
+    apiFetch<{user: UserProfile}>('/api/auth/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  getChannels: () =>
+    apiFetch<{
+      channels: CachedChannel[];
+      branding: AppBranding;
+      onlineUserIds: number[];
+    }>('/api/channels'),
+
+  getDepartmentSettings: (slug: string) =>
+    apiFetch<{department: CachedChannel}>(`/api/departments/${slug}/settings`),
+
+  updateDepartmentSettings: (slug: string, form: FormData) =>
+    apiFetch<{department: CachedChannel}>(`/api/departments/${slug}/settings`, {
+      method: 'PATCH',
+      body: form,
+    }),
+
+  getInquiries: (slug: string) =>
+    apiFetch<{inquiries: InquirySummary[]}>(`/api/channels/${slug}/inquiries`),
+
+  getMessages: (slug: string, citizenId?: number | null) => {
+    const q = citizenId ? `?citizenId=${citizenId}` : '';
+    return apiFetch<{channel: CachedChannel; messages: ChatMessage[]}>(
+      `/api/channels/${slug}/messages${q}`,
+    );
+  },
+
+  sendMessage: (params: {
+    slug: string;
+    content: string;
+    citizenId?: number | null;
+    clientTempId?: string;
+    file?: Blob;
+    fileName?: string;
+  }) => {
+    const form = new FormData();
+    form.append('content', params.content);
+    if (params.citizenId) form.append('citizenId', String(params.citizenId));
+    if (params.clientTempId) form.append('clientTempId', params.clientTempId);
+    if (params.file) {
+      form.append('attachment', params.file, params.fileName || 'attachment');
+    }
+    return apiFetch<{message: ChatMessage; deduplicated?: boolean}>(
+      `/api/channels/${params.slug}/messages`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  toggleReaction: (messageId: number, emoji: string) =>
+    apiFetch<{messageId: number; reactions: ChatReaction[]}>(
+      `/api/messages/${messageId}/reactions`,
+      {
+        method: 'POST',
+        body: JSON.stringify({emoji}),
+      },
+    ),
+
+  updateInquiryStatus: (slug: string, citizenId: number, status: 'open' | 'resolved') =>
+    apiFetch<{ok: boolean; status: 'open' | 'resolved'}>(
+      `/api/channels/${slug}/inquiries/${citizenId}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({status}),
+      },
+    ),
+
+  getVapidPublicKey: () =>
+    apiFetch<{publicKey: string}>('/api/push/vapid-public-key'),
+
+  subscribePush: (sub: PushSubscriptionJSON) =>
+    apiFetch<{ok: boolean}>('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(sub),
+    }),
+
+  unsubscribePush: (endpoint: string) =>
+    apiFetch<{ok: boolean}>('/api/push/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({endpoint}),
+    }),
+
+  testPush: () =>
+    apiFetch<{sent: number}>('/api/push/test', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  getAdminOverview: () => apiFetch<AdminOverviewData>('/api/admin/overview'),
+
+  createDepartment: (form: FormData) =>
+    apiFetch<{department: CachedChannel}>('/api/admin/departments', {
+      method: 'POST',
+      body: form,
+    }),
+
+  createUser: (body: {
+    name: string;
+    email: string;
+    phone?: string;
+    nationalId?: string;
+    location?: string;
+    password: string;
+    role: UserRole;
+    departmentId?: number | null;
+  }) =>
+    apiFetch<{user: UserProfile}>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateUserRole: (userId: number, body: {role: UserRole; departmentId?: number | null}) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteMessage: (messageId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/messages/${messageId}`, {
+      method: 'DELETE',
+    }),
+
+  broadcastAnnouncement: (body: {title: string; content: string; sendEmail: boolean}) =>
+    apiFetch<{message: ChatMessage; pushSent: number; emailsQueued: number}>(
+      '/api/admin/broadcast',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+};

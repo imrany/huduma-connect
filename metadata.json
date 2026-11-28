@@ -1,0 +1,6 @@
+{
+  "name": "Huduma Connect",
+  "description": "Discord-inspired real-time digital citizen service hub for Huduma Centre with department inquiry rooms, offline-first PWA support, multimedia sharing, Web Push notifications, and admin communications monitoring.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

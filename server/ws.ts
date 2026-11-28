@@ -1,0 +1,288 @@
+import type {Server as HttpServer} from 'http';
+import {WebSocket, WebSocketServer} from 'ws';
+import {loadUserById, verifyAccessToken, type AuthUser} from './auth.ts';
+
+export interface HydratedMessage {
+  id: number;
+  channelId: number;
+  channelSlug?: string;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  senderAvatarColor: string;
+  citizenId: number | null;
+  citizenName?: string | null;
+  content: string;
+  attachmentUrl: string | null;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentSize: number | null;
+  clientTempId: string | null;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  reactions: Array<{
+    emoji: string;
+    count: number;
+    userIds: number[];
+  }>;
+}
+
+interface ClientConnection {
+  ws: WebSocket;
+  user: AuthUser;
+}
+
+const clients = new Set<ClientConnection>();
+
+export function getOnlineUserIds(): number[] {
+  const ids = new Set<number>();
+  for (const c of clients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      ids.add(c.user.id);
+    }
+  }
+  return Array.from(ids);
+}
+
+function broadcastPresence() {
+  const onlineIds = getOnlineUserIds();
+  const payload = JSON.stringify({type: 'presence:update', onlineUserIds: onlineIds});
+  for (const c of clients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function canUserReceiveChannelMessage(
+  user: AuthUser,
+  channelIsGeneral: boolean,
+  channelId: number,
+  citizenId: number | null,
+): boolean {
+  if (channelIsGeneral) {
+    return true;
+  }
+  if (user.role === 'admin') {
+    return true;
+  }
+  if (user.role === 'department') {
+    return user.departmentId === channelId;
+  }
+  if (user.role === 'citizen') {
+    return citizenId === user.id;
+  }
+  return false;
+}
+
+export function broadcastNewMessage(
+  message: HydratedMessage,
+  channelIsGeneral: boolean,
+) {
+  const payload = JSON.stringify({type: 'message:created', message});
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      canUserReceiveChannelMessage(
+        c.user,
+        channelIsGeneral,
+        message.channelId,
+        message.citizenId,
+      )
+    ) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastReactionUpdate(params: {
+  messageId: number;
+  channelId: number;
+  channelIsGeneral: boolean;
+  citizenId: number | null;
+  reactions: HydratedMessage['reactions'];
+}) {
+  const payload = JSON.stringify({
+    type: 'reaction:updated',
+    messageId: params.messageId,
+    channelId: params.channelId,
+    reactions: params.reactions,
+  });
+
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      canUserReceiveChannelMessage(
+        c.user,
+        params.channelIsGeneral,
+        params.channelId,
+        params.citizenId,
+      )
+    ) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastInquiryStatus(params: {
+  channelId: number;
+  citizenId: number;
+  status: 'open' | 'resolved';
+}) {
+  const payload = JSON.stringify({
+    type: 'inquiry:status',
+    channelId: params.channelId,
+    citizenId: params.citizenId,
+    status: params.status,
+  });
+
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      canUserReceiveChannelMessage(c.user, false, params.channelId, params.citizenId)
+    ) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastMessageDeleted(params: {
+  messageId: number;
+  channelId: number;
+  channelIsGeneral: boolean;
+  citizenId: number | null;
+}) {
+  const payload = JSON.stringify({
+    type: 'message:deleted',
+    messageId: params.messageId,
+    channelId: params.channelId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      canUserReceiveChannelMessage(
+        c.user,
+        params.channelIsGeneral,
+        params.channelId,
+        params.citizenId,
+      )
+    ) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastDepartmentUpdated(departmentId: number) {
+  const payload = JSON.stringify({
+    type: 'department:updated',
+    departmentId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+function canUserEmitTyping(
+  user: AuthUser,
+  channelIsGeneral: boolean,
+  channelId: number,
+): boolean {
+  if (channelIsGeneral) return true;
+  if (user.role === 'admin' || user.role === 'citizen') return true;
+  if (user.role === 'department') return user.departmentId === channelId;
+  return false;
+}
+
+export function attachWebSocketServer(httpServer: HttpServer) {
+  const wss = new WebSocketServer({server: httpServer, path: '/ws'});
+
+  wss.on('connection', (ws, req) => {
+    const reqUrl = new URL(req.url || '/ws', 'http://localhost');
+    const token = reqUrl.searchParams.get('token') || '';
+    const payload = verifyAccessToken(token);
+
+    if (!payload) {
+      ws.close(4001, 'Unauthorized');
+      return;
+    }
+
+    const user = loadUserById(payload.uid);
+    if (!user) {
+      ws.close(4001, 'Account not found');
+      return;
+    }
+
+    const clientConn: ClientConnection = {ws, user};
+    clients.add(clientConn);
+    broadcastPresence();
+
+    ws.on('message', (raw) => {
+      try {
+        const data = JSON.parse(raw.toString()) as {
+          type?: string;
+          channelId?: number;
+          channelIsGeneral?: boolean;
+          citizenId?: number | null;
+        };
+
+        if (
+          (data.type === 'typing:start' || data.type === 'typing:stop') &&
+          typeof data.channelId === 'number'
+        ) {
+          const isGeneral = Boolean(data.channelIsGeneral);
+          if (!canUserEmitTyping(user, isGeneral, data.channelId)) {
+            return;
+          }
+          const targetCitizenId =
+            isGeneral
+              ? null
+              : user.role === 'citizen'
+                ? user.id
+                : data.citizenId ?? null;
+
+          const typingPayload = JSON.stringify({
+            type: data.type,
+            channelId: data.channelId,
+            userId: user.id,
+            userName: user.name,
+            userRole: user.role,
+            citizenId: targetCitizenId,
+          });
+          for (const c of clients) {
+            if (c.ws.readyState !== WebSocket.OPEN || c.user.id === user.id) continue;
+            if (
+              canUserReceiveChannelMessage(
+                c.user,
+                isGeneral,
+                data.channelId,
+                targetCitizenId,
+              )
+            ) {
+              c.ws.send(typingPayload);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed client frames
+      }
+    });
+
+    ws.on('close', () => {
+      clients.delete(clientConn);
+      const stopPayload = JSON.stringify({
+        type: 'typing:stop',
+        userId: user.id,
+      });
+      for (const c of clients) {
+        if (c.ws.readyState === WebSocket.OPEN) {
+          c.ws.send(stopPayload);
+        }
+      }
+      broadcastPresence();
+    });
+  });
+
+  return wss;
+}

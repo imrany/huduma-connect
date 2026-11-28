@@ -1,0 +1,372 @@
+import {useQueryClient} from '@tanstack/react-query';
+import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import {api, getAuthToken, setAuthToken, type UserProfile, type UserRole} from '../lib/api.ts';
+import {
+  getOutboxMessages,
+  removeOutboxMessage,
+  type ChatMessage,
+  type ChatReaction,
+} from '../lib/offlineDb.ts';
+import {useOnlineStatus} from '../lib/useOnlineStatus.ts';
+
+export interface TypingUser {
+  userId: number;
+  userName: string;
+  userRole: UserRole;
+  channelId: number;
+  citizenId: number | null;
+  expiresAt: number;
+}
+
+interface HudumaContextValue {
+  user: UserProfile | null;
+  isOnline: boolean;
+  wsConnected: boolean;
+  onlineUserIds: number[];
+  typingUsers: TypingUser[];
+  outboxCount: number;
+  isSyncingOutbox: boolean;
+  signInWithSession: (token: string, profile: UserProfile) => void;
+  refreshUser: () => Promise<void>;
+  logout: () => void;
+  sendTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
+  stopTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
+  syncOutbox: () => Promise<void>;
+  refreshOutboxCount: () => Promise<void>;
+}
+
+const HudumaContext = createContext<HudumaContextValue | null>(null);
+
+export function HudumaProvider({children}: {children: React.ReactNode}) {
+  const queryClient = useQueryClient();
+  const isOnline = useOnlineStatus();
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
+  const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
+  const [outboxCount, setOutboxCount] = useState(0);
+  const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
+  const lastTypingSentRef = useRef<number>(0);
+
+  const refreshOutboxCount = useCallback(async () => {
+    if (!user) {
+      setOutboxCount(0);
+      return;
+    }
+    const items = await getOutboxMessages(user.id);
+    setOutboxCount(items.length);
+  }, [user]);
+
+  const syncOutbox = useCallback(async () => {
+    if (!user || !isOnline || isSyncingOutbox) return;
+    const items = await getOutboxMessages(user.id);
+    if (items.length === 0) {
+      setOutboxCount(0);
+      return;
+    }
+    setIsSyncingOutbox(true);
+    try {
+      for (const item of items) {
+        try {
+          await api.sendMessage({
+            slug: item.channelSlug,
+            content: item.content,
+            citizenId: item.citizenId,
+            clientTempId: item.clientTempId,
+            file: item.fileBlob,
+            fileName: item.fileName,
+          });
+          await removeOutboxMessage(item.clientTempId);
+        } catch {
+          // Stop flushing if network drops mid-sync
+          break;
+        }
+      }
+      await refreshOutboxCount();
+      await queryClient.invalidateQueries({queryKey: ['messages']});
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+    } finally {
+      setIsSyncingOutbox(false);
+    }
+  }, [user, isOnline, isSyncingOutbox, refreshOutboxCount, queryClient]);
+
+  useEffect(() => {
+    void refreshOutboxCount();
+  }, [refreshOutboxCount]);
+
+  useEffect(() => {
+    if (isOnline && user) {
+      void syncOutbox();
+    }
+  }, [isOnline, user, syncOutbox]);
+
+  // Clean expired typing indicators every 1s
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setTypingUsers((prev) => prev.filter((t) => t.expiresAt > now));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // WebSocket Lifecycle
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!user || !token || !isOnline) {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setWsConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer: number | undefined;
+
+    const connect = () => {
+      if (cancelled) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (!cancelled) setWsConnected(true);
+      };
+
+      ws.onclose = () => {
+        if (!cancelled) {
+          setWsConnected(false);
+          reconnectTimer = window.setTimeout(connect, 2500);
+        }
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data as string) as {
+            type: string;
+            message?: ChatMessage;
+            messageId?: number;
+            channelId?: number;
+            reactions?: ChatReaction[];
+            onlineUserIds?: number[];
+            userId?: number;
+            userName?: string;
+            userRole?: UserRole;
+            citizenId?: number | null;
+            status?: 'open' | 'resolved';
+          };
+
+          if (payload.type === 'presence:update' && payload.onlineUserIds) {
+            setOnlineUserIds(payload.onlineUserIds);
+          } else if (payload.type === 'message:created' && payload.message) {
+            const incoming = payload.message;
+            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+              {queryKey: ['messages']},
+              (old) => {
+                if (!old) return old;
+                const firstChannelId =
+                  (old.channel as {id?: number} | undefined)?.id ?? incoming.channelId;
+                if (firstChannelId !== incoming.channelId) return old;
+                const exists = old.messages.some(
+                  (m) =>
+                    m.id === incoming.id ||
+                    (incoming.clientTempId && m.clientTempId === incoming.clientTempId),
+                );
+                if (exists) {
+                  return {
+                    ...old,
+                    messages: old.messages.map((m) =>
+                      incoming.clientTempId && m.clientTempId === incoming.clientTempId
+                        ? incoming
+                        : m,
+                    ),
+                  };
+                }
+                return {
+                  ...old,
+                  messages: [...old.messages, incoming],
+                };
+              },
+            );
+            void queryClient.invalidateQueries({queryKey: ['channels']});
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+          } else if (
+            payload.type === 'reaction:updated' &&
+            typeof payload.messageId === 'number' &&
+            payload.reactions
+          ) {
+            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+              {queryKey: ['messages']},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.map((m) =>
+                    m.id === payload.messageId
+                      ? {...m, reactions: payload.reactions!}
+                      : m,
+                  ),
+                };
+              },
+            );
+          } else if (
+            payload.type === 'message:deleted' &&
+            typeof payload.messageId === 'number'
+          ) {
+            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+              {queryKey: ['messages']},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.filter((m) => m.id !== payload.messageId),
+                };
+              },
+            );
+          } else if (payload.type === 'inquiry:status') {
+            void queryClient.invalidateQueries({queryKey: ['messages']});
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+            void queryClient.invalidateQueries({queryKey: ['channels']});
+          } else if (
+            payload.type === 'typing:start' &&
+            typeof payload.userId === 'number' &&
+            typeof payload.channelId === 'number'
+          ) {
+            setTypingUsers((prev) => {
+              const filtered = prev.filter(
+                (t) => !(t.userId === payload.userId && t.channelId === payload.channelId),
+              );
+              return [
+                ...filtered,
+                {
+                  userId: payload.userId!,
+                  userName: payload.userName || 'Someone',
+                  userRole: payload.userRole || 'citizen',
+                  channelId: payload.channelId!,
+                  citizenId: payload.citizenId ?? null,
+                  expiresAt: Date.now() + 4000,
+                },
+              ];
+            });
+          } else if (payload.type === 'typing:stop' && typeof payload.userId === 'number') {
+            setTypingUsers((prev) =>
+              prev.filter(
+                (t) =>
+                  !(
+                    t.userId === payload.userId &&
+                    (typeof payload.channelId !== 'number' || t.channelId === payload.channelId)
+                  ),
+              ),
+            );
+          } else if (payload.type === 'department:updated') {
+            void queryClient.invalidateQueries({queryKey: ['channels']});
+            void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+            void queryClient.invalidateQueries({queryKey: ['department-settings']});
+          }
+        } catch {
+          // ignore invalid frame
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setWsConnected(false);
+    };
+  }, [user, isOnline, queryClient]);
+
+  const signInWithSession = useCallback((token: string, profile: UserProfile) => {
+    setAuthToken(token);
+    setUser(profile);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const res = await api.me();
+    setUser(res.user);
+  }, []);
+
+  const logout = useCallback(() => {
+    setAuthToken(null);
+    setUser(null);
+    setOnlineUserIds([]);
+    setTypingUsers([]);
+    queryClient.clear();
+  }, [queryClient]);
+
+  const sendTyping = useCallback(
+    (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => {
+      const now = Date.now();
+      if (now - lastTypingSentRef.current < 1200) return;
+      lastTypingSentRef.current = now;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: 'typing:start',
+            channelId,
+            channelIsGeneral,
+            citizenId,
+          }),
+        );
+      }
+    },
+    [],
+  );
+
+  const stopTyping = useCallback(
+    (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => {
+      lastTypingSentRef.current = 0;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: 'typing:stop',
+            channelId,
+            channelIsGeneral,
+            citizenId,
+          }),
+        );
+      }
+    },
+    [],
+  );
+
+  return (
+    <HudumaContext.Provider
+      value={{
+        user,
+        isOnline,
+        wsConnected,
+        onlineUserIds,
+        typingUsers,
+        outboxCount,
+        isSyncingOutbox,
+        signInWithSession,
+        refreshUser,
+        logout,
+        sendTyping,
+        stopTyping,
+        syncOutbox,
+        refreshOutboxCount,
+      }}
+    >
+      {children}
+    </HudumaContext.Provider>
+  );
+}
+
+export function useHuduma() {
+  const ctx = useContext(HudumaContext);
+  if (!ctx) {
+    throw new Error('useHuduma must be used inside HudumaProvider');
+  }
+  return ctx;
+}

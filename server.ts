@@ -1,0 +1,2537 @@
+import crypto from 'crypto';
+import dotenv from 'dotenv';
+import {and, desc, eq, inArray, isNull, or, sql} from 'drizzle-orm';
+import express, {type NextFunction, type Request, type Response} from 'express';
+import fs from 'fs';
+import http from 'http';
+import multer from 'multer';
+import path from 'path';
+import {createServer as createViteServer} from 'vite';
+import {
+  createAccessToken,
+  generateRecoveryCodesForUser,
+  hashPassword,
+  hashResetToken,
+  requireAdmin,
+  requireAuth,
+  signUploadFilename,
+  verifyAndConsumeRecoveryCode,
+  verifyPassword,
+  verifyUploadSignature,
+  type AuthenticatedRequest,
+} from './server/auth.ts';
+import {initWebPush, sendEmailNotification, sendPushToUsers} from './server/notifications.ts';
+import {
+  attachWebSocketServer,
+  broadcastDepartmentUpdated,
+  broadcastInquiryStatus,
+  broadcastMessageDeleted,
+  broadcastNewMessage,
+  broadcastReactionUpdate,
+  canUserReceiveChannelMessage,
+  getOnlineUserIds,
+  type HydratedMessage,
+} from './server/ws.ts';
+import {
+  db,
+  getAppConfigMap,
+  getDepartmentBySlug,
+  initDatabase,
+  setAppConfigValue,
+} from './src/db/index.ts';
+import {
+  departments,
+  emailLogs,
+  messages,
+  passwordResetTokens,
+  pushSubscriptions,
+  reactions,
+  recoveryCodes,
+  users,
+  type AttachmentKind,
+  type UserRole,
+} from './src/db/schema.ts';
+
+dotenv.config();
+
+const PORT = 3000;
+const uploadsDir = path.resolve(process.cwd(), 'uploads');
+const logosDir = path.resolve(uploadsDir, 'logos');
+fs.mkdirSync(uploadsDir, {recursive: true});
+fs.mkdirSync(logosDir, {recursive: true});
+
+initDatabase();
+initWebPush();
+
+const AVATAR_COLORS = [
+  '#059669',
+  '#0284C7',
+  '#D97706',
+  '#DB2777',
+  '#7C3AED',
+  '#0D9488',
+  '#EA580C',
+  '#4F46E5',
+];
+
+function pickAvatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.webm',
+  '.m4a',
+  '.pdf',
+  '.txt',
+  '.doc',
+  '.docx',
+  '.csv',
+]);
+
+const ALLOWED_LOGO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg']);
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadsDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
+      cb(null, `${crypto.randomUUID()}${safeExt}`);
+    },
+  }),
+  limits: {
+    fileSize: 15 * 1024 * 1024,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = file.mimetype.toLowerCase();
+    if (
+      mime.startsWith('image/') ||
+      mime.startsWith('audio/') ||
+      mime === 'application/pdf' ||
+      mime === 'text/plain' ||
+      mime === 'text/csv' ||
+      mime.includes('wordprocessingml') ||
+      mime === 'application/msword' ||
+      ALLOWED_EXTENSIONS.has(ext)
+    ) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported file format. Upload images, audio, PDF, or documents.'));
+    }
+  },
+});
+
+const logoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, logosDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = ALLOWED_LOGO_EXTENSIONS.has(ext) ? ext : '.png';
+      cb(null, `${crypto.randomUUID()}${safeExt}`);
+    },
+  }),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = file.mimetype.toLowerCase();
+    if (mime.startsWith('image/') && ALLOWED_LOGO_EXTENSIONS.has(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Logo must be a PNG, JPG, WEBP, or SVG image under 5MB.'));
+    }
+  },
+});
+
+function inferAttachmentKind(mimetype: string, originalname: string): AttachmentKind {
+  const mime = mimetype.toLowerCase();
+  const ext = path.extname(originalname).toLowerCase();
+  if (mime.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.gif', '.webp'].includes(ext)) {
+    return 'image';
+  }
+  if (mime.startsWith('audio/') || ['.mp3', '.wav', '.ogg', '.webm', '.m4a'].includes(ext)) {
+    return 'audio';
+  }
+  return 'document';
+}
+
+function serializeUser(row: typeof users.$inferSelect) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    recoveryEmail: row.recoveryEmail || '',
+    hasPasscode: Boolean(row.passcodeHash),
+    phone: row.phone,
+    nationalId: row.nationalId,
+    location: row.location,
+    role: row.role,
+    departmentId: row.departmentId,
+    avatarColor: row.avatarColor,
+    emailNotifications: row.emailNotifications,
+    pushNotifications: row.pushNotifications,
+    createdAt: row.createdAt,
+  };
+}
+
+function hydrateMessages(
+  rows: Array<typeof messages.$inferSelect>,
+  channelSlug?: string,
+): HydratedMessage[] {
+  if (rows.length === 0) return [];
+
+  const userIds = new Set<number>();
+  const messageIds: number[] = [];
+  for (const r of rows) {
+    userIds.add(r.senderId);
+    if (r.citizenId) userIds.add(r.citizenId);
+    messageIds.push(r.id);
+  }
+
+  const userRows = db
+    .select({
+      id: users.id,
+      name: users.name,
+      role: users.role,
+      avatarColor: users.avatarColor,
+    })
+    .from(users)
+    .where(inArray(users.id, Array.from(userIds)))
+    .all();
+  const userMap = new Map(userRows.map((u) => [u.id, u]));
+
+  const reactionRows = db
+    .select()
+    .from(reactions)
+    .where(inArray(reactions.messageId, messageIds))
+    .all();
+
+  const reactionMap = new Map<
+    number,
+    Map<string, {emoji: string; count: number; userIds: number[]}>
+  >();
+
+  for (const rx of reactionRows) {
+    let byEmoji = reactionMap.get(rx.messageId);
+    if (!byEmoji) {
+      byEmoji = new Map();
+      reactionMap.set(rx.messageId, byEmoji);
+    }
+    let entry = byEmoji.get(rx.emoji);
+    if (!entry) {
+      entry = {emoji: rx.emoji, count: 0, userIds: []};
+      byEmoji.set(rx.emoji, entry);
+    }
+    entry.count += 1;
+    entry.userIds.push(rx.userId);
+  }
+
+  return rows.map((r) => {
+    const sender = userMap.get(r.senderId);
+    const citizen = r.citizenId ? userMap.get(r.citizenId) : undefined;
+    const msgReactions = reactionMap.get(r.id);
+    return {
+      id: r.id,
+      channelId: r.channelId,
+      channelSlug,
+      senderId: r.senderId,
+      senderName: sender?.name || 'Unknown User',
+      senderRole: sender?.role || 'citizen',
+      senderAvatarColor: sender?.avatarColor || '#059669',
+      citizenId: r.citizenId,
+      citizenName: citizen?.name || null,
+      content: r.content,
+      attachmentUrl: r.attachmentUrl,
+      attachmentName: r.attachmentName,
+      attachmentType: r.attachmentType,
+      attachmentSize: r.attachmentSize,
+      clientTempId: r.clientTempId,
+      status: r.status,
+      createdAt: r.createdAt,
+      reactions: msgReactions ? Array.from(msgReactions.values()) : [],
+    };
+  });
+}
+
+function getReactionsForMessage(messageId: number): HydratedMessage['reactions'] {
+  const rows = db.select().from(reactions).where(eq(reactions.messageId, messageId)).all();
+  const byEmoji = new Map<string, {emoji: string; count: number; userIds: number[]}>();
+  for (const rx of rows) {
+    let entry = byEmoji.get(rx.emoji);
+    if (!entry) {
+      entry = {emoji: rx.emoji, count: 0, userIds: []};
+      byEmoji.set(rx.emoji, entry);
+    }
+    entry.count += 1;
+    entry.userIds.push(rx.userId);
+  }
+  return Array.from(byEmoji.values());
+}
+
+function getBrandingPayload() {
+  const cfg = getAppConfigMap();
+  return {
+    appName: cfg.app_name || 'Huduma Centre',
+    centerLocation: cfg.center_location || '',
+    supportEmail: cfg.support_email || '',
+    supportPhone: cfg.support_phone || '',
+    logoUrl: cfg.app_logo_url || null,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({limit: '2mb'}));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ok: true, service: 'huduma-connect'});
+  });
+
+  // Public strictly-confined logo serving
+  app.get('/api/logos/:filename', (req: Request, res: Response) => {
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename) {
+      res.status(404).json({error: 'Logo not found'});
+      return;
+    }
+    const resolvedPath = path.resolve(logosDir, filename);
+    if (!resolvedPath.startsWith(logosDir + path.sep)) {
+      res.status(403).json({error: 'Access denied'});
+      return;
+    }
+    if (!fs.existsSync(resolvedPath)) {
+      res.status(404).json({error: 'Logo not found'});
+      return;
+    }
+    res.sendFile(resolvedPath);
+  });
+
+  // Bootstrap status & live app branding from SQLite
+  app.get('/api/auth/bootstrap-status', (_req, res) => {
+    const adminRow = db
+      .select({count: sql<number>`count(*)`})
+      .from(users)
+      .where(eq(users.role, 'admin'))
+      .get();
+
+    const deptRows = db.select().from(departments).all();
+    const citizenRow = db
+      .select({count: sql<number>`count(*)`})
+      .from(users)
+      .where(eq(users.role, 'citizen'))
+      .get();
+    const messageRow = db
+      .select({count: sql<number>`count(*)`})
+      .from(messages)
+      .get();
+
+    res.json({
+      hasAdmin: (adminRow?.count || 0) > 0,
+      adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      branding: getBrandingPayload(),
+      departments: deptRows,
+      stats: {
+        departmentCount: deptRows.filter((d) => !d.isGeneral).length,
+        citizenCount: citizenRow?.count || 0,
+        messageCount: messageRow?.count || 0,
+      },
+    });
+  });
+
+  // First-run initial setup: configure app branding + #general + administrator account
+  app.post(
+    '/api/auth/claim-admin',
+    logoUpload.single('logo'),
+    async (req: Request, res: Response) => {
+      try {
+        const body = req.body as {
+          appName?: string;
+          centerLocation?: string;
+          supportEmail?: string;
+          supportPhone?: string;
+          name?: string;
+          email?: string;
+          recoveryEmail?: string;
+          phone?: string;
+          nationalId?: string;
+          password?: string;
+          passcode?: string;
+        };
+
+        const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
+        const adminCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(users)
+            .where(eq(users.role, 'admin'))
+            .get()?.count || 0;
+
+        if (configuredPasscode) {
+          if (!body.passcode || body.passcode !== configuredPasscode) {
+            res.status(403).json({error: 'Invalid administrator setup passcode'});
+            return;
+          }
+        } else if (adminCount > 0) {
+          res.status(409).json({
+            error: 'Initial setup has already been completed. Please sign in.',
+          });
+          return;
+        }
+
+        const cleanAppName = (body.appName || '').trim();
+        const cleanLocation = (body.centerLocation || '').trim();
+        const cleanSupportEmail = (body.supportEmail || '').trim().toLowerCase();
+        const cleanSupportPhone = (body.supportPhone || '').trim();
+        const cleanName = (body.name || '').trim();
+        const cleanEmail = (body.email || '').trim().toLowerCase();
+        const cleanRecoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || cleanEmail;
+        const cleanPhone = (body.phone || '').trim();
+        const cleanNationalId = (body.nationalId || '').trim();
+        const password = body.password || '';
+
+        if (!cleanAppName || !cleanLocation) {
+          res.status(400).json({
+            error: 'Provide the Huduma Centre / Application Name and branch location.',
+          });
+          return;
+        }
+
+        if (
+          !cleanName ||
+          !cleanEmail.includes('@') ||
+          !cleanRecoveryEmail.includes('@') ||
+          !cleanPhone ||
+          !cleanNationalId ||
+          password.length < 6
+        ) {
+          res.status(400).json({
+            error:
+              'Administrator full name, email, valid recovery email, phone number, ID number, and password (min 6 characters) are required.',
+          });
+          return;
+        }
+
+        const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
+        if (existing) {
+          res.status(409).json({error: 'An account with this email already exists.'});
+          return;
+        }
+
+        const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : '';
+        setAppConfigValue('app_name', cleanAppName);
+        setAppConfigValue('center_location', cleanLocation);
+        setAppConfigValue('support_email', cleanSupportEmail || cleanEmail);
+        setAppConfigValue('support_phone', cleanSupportPhone || cleanPhone);
+        if (logoUrl) {
+          setAppConfigValue('app_logo_url', logoUrl);
+        }
+
+        const now = new Date().toISOString();
+        // Ensure #general public reception room exists
+        const existingGeneral = getDepartmentBySlug('general');
+        if (!existingGeneral) {
+          db.insert(departments)
+            .values({
+              slug: 'general',
+              name: 'General Lobby',
+              shortCode: 'GEN',
+              description: `Public reception chat room for ${cleanAppName}.`,
+              companyEmail: cleanSupportEmail || cleanEmail,
+              companyPhone: cleanSupportPhone || cleanPhone,
+              officeLocation: cleanLocation,
+              logoUrl: logoUrl || null,
+              iconName: 'hash',
+              accentColor: '#059669',
+              isGeneral: true,
+              createdAt: now,
+            })
+            .run();
+        }
+
+        const passwordHash = await hashPassword(password);
+        const inserted = db
+          .insert(users)
+          .values({
+            name: cleanName,
+            email: cleanEmail,
+            recoveryEmail: cleanRecoveryEmail,
+            phone: cleanPhone,
+            nationalId: cleanNationalId,
+            location: cleanLocation,
+            passwordHash,
+            role: 'admin',
+            departmentId: null,
+            avatarColor: '#059669',
+            emailNotifications: true,
+            pushNotifications: true,
+            createdAt: now,
+          })
+          .returning()
+          .get();
+
+        const generatedRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
+        const token = createAccessToken(inserted.id);
+        res.status(201).json({
+          token,
+          user: serializeUser(inserted),
+          branding: getBrandingPayload(),
+          recoveryCodes: generatedRecoveryCodes,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to complete initial setup',
+        });
+      }
+    },
+  );
+
+  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, optional Quick Passcode)
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    try {
+      const {name, email, phone, nationalId, location, password, passcode} = req.body as {
+        name?: string;
+        email?: string;
+        phone?: string;
+        nationalId?: string;
+        location?: string;
+        password?: string;
+        passcode?: string;
+      };
+
+      const cleanName = (name || '').trim();
+      const cleanEmail = (email || '').trim().toLowerCase();
+      const cleanPhone = (phone || '').trim();
+      const cleanNationalId = (nationalId || '').trim();
+      const cleanLocation = (location || '').trim();
+      const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
+
+      if (
+        !cleanName ||
+        !cleanEmail.includes('@') ||
+        !cleanPhone ||
+        !cleanNationalId ||
+        !cleanLocation ||
+        !password ||
+        password.length < 6
+      ) {
+        res.status(400).json({
+          error:
+            'Full name, email, phone number, National ID/Passport, location, and password (min 6 characters) are required.',
+        });
+        return;
+      }
+
+      if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
+        res.status(400).json({
+          error: 'Quick login passcode must be between 4 and 12 characters or digits.',
+        });
+        return;
+      }
+
+      const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
+      if (existing) {
+        res.status(409).json({error: 'An account with this email already exists.'});
+        return;
+      }
+
+      const passwordHash = await hashPassword(password);
+      const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
+      const now = new Date().toISOString();
+      const inserted = db
+        .insert(users)
+        .values({
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          nationalId: cleanNationalId,
+          location: cleanLocation,
+          passwordHash,
+          passcodeHash,
+          role: 'citizen',
+          departmentId: null,
+          avatarColor: pickAvatarColor(cleanEmail),
+          emailNotifications: true,
+          pushNotifications: true,
+          createdAt: now,
+        })
+        .returning()
+        .get();
+
+      const token = createAccessToken(inserted.id);
+      const branding = getBrandingPayload();
+
+      void sendEmailNotification({
+        to: inserted.email,
+        subject: `Welcome to ${branding.appName}`,
+        text: `Hello ${inserted.name}, your citizen account is active on ${branding.appName}.`,
+        html: `<p>Hello <strong>${inserted.name}</strong>,</p><p>Your citizen account is now active on <strong>${branding.appName}</strong>. Join #general or select any registered department room to begin a private inquiry.</p>`,
+      });
+
+      res.status(201).json({
+        token,
+        user: serializeUser(inserted),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Registration failed',
+      });
+    }
+  });
+
+  // Department Registration (requires Company/Department details, Logo upload, and Officer details)
+  app.post(
+    '/api/auth/register-department',
+    logoUpload.single('logo'),
+    async (req: Request, res: Response) => {
+      try {
+        const body = req.body as {
+          departmentName?: string;
+          shortCode?: string;
+          description?: string;
+          companyEmail?: string;
+          companyPhone?: string;
+          registrationNumber?: string;
+          officeLocation?: string;
+          counterNumber?: string;
+          floorWing?: string;
+          serviceHours?: string;
+          servicesOffered?: string;
+          accentColor?: string;
+          name?: string;
+          email?: string;
+          recoveryEmail?: string;
+          phone?: string;
+          nationalId?: string;
+          password?: string;
+        };
+
+        const deptName = (body.departmentName || '').trim();
+        const shortCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
+        const description = (body.description || '').trim();
+        const companyEmail = (body.companyEmail || '').trim().toLowerCase();
+        const companyPhone = (body.companyPhone || '').trim();
+        const registrationNumber = (body.registrationNumber || '').trim();
+        const officeLocation = (body.officeLocation || '').trim();
+        const counterNumber = (body.counterNumber || '').trim();
+        const floorWing = (body.floorWing || '').trim();
+        const serviceHours = (body.serviceHours || '').trim();
+        const servicesOffered = (body.servicesOffered || '').trim();
+        const accentColor =
+          body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
+            ? body.accentColor
+            : '#059669';
+
+        const officerName = (body.name || '').trim();
+        const officerEmail = (body.email || '').trim().toLowerCase();
+        const recoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || officerEmail;
+        const officerPhone = (body.phone || '').trim();
+        const officerNationalId = (body.nationalId || '').trim();
+        const password = body.password || '';
+
+        if (!req.file) {
+          res.status(400).json({error: 'Department / company logo image is required.'});
+          return;
+        }
+
+        if (
+          !deptName ||
+          !shortCode ||
+          !description ||
+          !companyEmail.includes('@') ||
+          !companyPhone ||
+          !registrationNumber ||
+          !officeLocation
+        ) {
+          res.status(400).json({
+            error:
+              'All department details (name, short code, description, official email, phone, registration code, and office location) are required.',
+          });
+          return;
+        }
+
+        if (
+          !officerName ||
+          !officerEmail.includes('@') ||
+          !recoveryEmail.includes('@') ||
+          !officerPhone ||
+          !officerNationalId ||
+          password.length < 6
+        ) {
+          res.status(400).json({
+            error:
+              'Officer full name, login email, valid recovery email, phone, ID number, and password (min 6 characters) are required.',
+          });
+          return;
+        }
+
+        const existingUser = db
+          .select()
+          .from(users)
+          .where(eq(users.email, officerEmail))
+          .get();
+        if (existingUser) {
+          res.status(409).json({error: 'An account with this officer email already exists.'});
+          return;
+        }
+
+        const baseSlug = deptName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
+        if (!baseSlug || baseSlug === 'general') {
+          res.status(400).json({error: 'Choose a valid, unique department name.'});
+          return;
+        }
+        const existingDept = getDepartmentBySlug(baseSlug);
+        if (existingDept) {
+          res.status(409).json({
+            error: 'A department with this name already exists. Contact an administrator.',
+          });
+          return;
+        }
+
+        const now = new Date().toISOString();
+        const logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+
+        // Ensure #general exists if somehow missing
+        if (!getDepartmentBySlug('general')) {
+          db.insert(departments)
+            .values({
+              slug: 'general',
+              name: 'General Lobby',
+              shortCode: 'GEN',
+              description: 'Public reception chat room for all users.',
+              iconName: 'hash',
+              accentColor: '#059669',
+              isGeneral: true,
+              createdAt: now,
+            })
+            .run();
+        }
+
+        const createdDept = db
+          .insert(departments)
+          .values({
+            slug: baseSlug,
+            name: deptName,
+            shortCode,
+            description,
+            companyEmail,
+            companyPhone,
+            registrationNumber,
+            officeLocation,
+            counterNumber,
+            floorWing,
+            serviceHours,
+            servicesOffered,
+            logoUrl,
+            iconName: 'building',
+            accentColor,
+            isGeneral: false,
+            createdAt: now,
+          })
+          .returning()
+          .get();
+
+        const passwordHash = await hashPassword(password);
+        const createdOfficer = db
+          .insert(users)
+          .values({
+            name: officerName,
+            email: officerEmail,
+            recoveryEmail,
+            phone: officerPhone,
+            nationalId: officerNationalId,
+            location: officeLocation,
+            passwordHash,
+            role: 'department',
+            departmentId: createdDept.id,
+            avatarColor: accentColor,
+            emailNotifications: true,
+            pushNotifications: true,
+            createdAt: now,
+          })
+          .returning()
+          .get();
+
+        const generatedRecoveryCodes = await generateRecoveryCodesForUser(createdOfficer.id, 6);
+        const token = createAccessToken(createdOfficer.id);
+
+        void sendEmailNotification({
+          to: createdOfficer.email,
+          subject: `Department Desk Activated: ${createdDept.name}`,
+          text: `Hello ${createdOfficer.name}, your department room for ${createdDept.name} (${createdDept.shortCode}) is now live.`,
+          html: `<p>Hello <strong>${createdOfficer.name}</strong>,</p><p>Your department desk <strong>${createdDept.name} (${createdDept.shortCode})</strong> is now live. You have access to <strong>#general</strong> and your private department room.</p>`,
+        });
+
+        res.status(201).json({
+          token,
+          user: serializeUser(createdOfficer),
+          department: createdDept,
+          recoveryCodes: generatedRecoveryCodes,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Department registration failed',
+        });
+      }
+    },
+  );
+
+  // Login (Password)
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    try {
+      const {email, password} = req.body as {email?: string; password?: string};
+      const cleanEmail = (email || '').trim().toLowerCase();
+      if (!cleanEmail || !password) {
+        res.status(400).json({error: 'Email and password are required.'});
+        return;
+      }
+
+      const userRow = db.select().from(users).where(eq(users.email, cleanEmail)).get();
+      if (!userRow) {
+        res.status(401).json({error: 'Invalid email or password.'});
+        return;
+      }
+
+      const valid = await verifyPassword(password, userRow.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Invalid email or password.'});
+        return;
+      }
+
+      const token = createAccessToken(userRow.id);
+      res.json({
+        token,
+        user: serializeUser(userRow),
+      });
+    } catch (err) {
+      res.status(500).json({error: err instanceof Error ? err.message : 'Login failed'});
+    }
+  });
+
+  // Citizen / Client Quick Passcode Login (Email, Phone, or National ID + Passcode)
+  app.post('/api/auth/login-passcode', async (req: Request, res: Response) => {
+    try {
+      const {identifier, passcode} = req.body as {identifier?: string; passcode?: string};
+      const rawIdentifier = (identifier || '').trim();
+      const cleanLower = rawIdentifier.toLowerCase();
+      const rawPasscode = (passcode || '').trim();
+
+      if (!rawIdentifier || !rawPasscode) {
+        res.status(400).json({
+          error: 'Enter your email, phone number, or National ID along with your passcode.',
+        });
+        return;
+      }
+
+      const userRow = db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.role, 'citizen'),
+            or(
+              eq(users.email, cleanLower),
+              eq(users.phone, rawIdentifier),
+              eq(users.nationalId, rawIdentifier),
+            ),
+          ),
+        )
+        .get();
+
+      if (!userRow || !userRow.passcodeHash) {
+        res.status(401).json({
+          error: 'Invalid client identifier or quick login passcode is not configured.',
+        });
+        return;
+      }
+
+      const valid = await verifyPassword(rawPasscode, userRow.passcodeHash);
+      if (!valid) {
+        res.status(401).json({error: 'Invalid client identifier or quick login passcode.'});
+        return;
+      }
+
+      const token = createAccessToken(userRow.id);
+      res.json({
+        token,
+        user: serializeUser(userRow),
+      });
+    } catch (err) {
+      res.status(500).json({error: err instanceof Error ? err.message : 'Passcode login failed'});
+    }
+  });
+
+  // Forgot Password Step 1: Request 6-digit recovery email code (Admin & Department accounts)
+  app.post('/api/auth/forgot-password/email', async (req: Request, res: Response) => {
+    try {
+      const {email} = req.body as {email?: string};
+      const cleanEmail = (email || '').trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        res.status(400).json({error: 'Enter a valid account or recovery email address.'});
+        return;
+      }
+
+      const userRow = db
+        .select()
+        .from(users)
+        .where(
+          and(
+            or(eq(users.role, 'admin'), eq(users.role, 'department')),
+            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
+          ),
+        )
+        .get();
+
+      if (userRow) {
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+        const resetCode = String(crypto.randomInt(100000, 999999));
+
+        db.update(passwordResetTokens)
+          .set({usedAt: now.toISOString()})
+          .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt)))
+          .run();
+
+        db.insert(passwordResetTokens)
+          .values({
+            userId: userRow.id,
+            tokenHash: hashResetToken(resetCode),
+            expiresAt,
+            usedAt: null,
+            createdAt: now.toISOString(),
+          })
+          .run();
+
+        const targetEmail = userRow.recoveryEmail || userRow.email;
+        const branding = getBrandingPayload();
+        void sendEmailNotification({
+          to: targetEmail,
+          subject: `${branding.appName}: Password Reset Code`,
+          text: `Hello ${userRow.name}, your password reset code is ${resetCode}. It expires in 15 minutes.`,
+          html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>Use the following 6-digit verification code to reset your ${userRow.role} password on <strong>${branding.appName}</strong>:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${resetCode}</p><p>This code expires in 15 minutes. If you did not request this, secure your account using your recovery codes immediately.</p>`,
+        });
+      }
+
+      res.json({
+        ok: true,
+        message:
+          'If a matching administrator or department account exists, a 6-digit reset code has been dispatched to its recovery email.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to process password reset request',
+      });
+    }
+  });
+
+  // Forgot Password Step 2A: Reset Password using 6-digit Recovery Email code (Admin & Department)
+  app.post('/api/auth/reset-password/email', async (req: Request, res: Response) => {
+    try {
+      const {email, resetCode, newPassword} = req.body as {
+        email?: string;
+        resetCode?: string;
+        newPassword?: string;
+      };
+      const cleanEmail = (email || '').trim().toLowerCase();
+      const cleanCode = (resetCode || '').trim();
+      const nextPassword = newPassword || '';
+
+      if (!cleanEmail || !cleanCode || nextPassword.length < 6) {
+        res.status(400).json({
+          error: 'Account email, 6-digit reset code, and a new password (min 6 characters) are required.',
+        });
+        return;
+      }
+
+      const userRow = db
+        .select()
+        .from(users)
+        .where(
+          and(
+            or(eq(users.role, 'admin'), eq(users.role, 'department')),
+            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
+          ),
+        )
+        .get();
+
+      if (!userRow) {
+        res.status(400).json({error: 'Invalid or expired password reset code.'});
+        return;
+      }
+
+      const digest = hashResetToken(cleanCode);
+      const tokenRow = db
+        .select()
+        .from(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.userId, userRow.id),
+            eq(passwordResetTokens.tokenHash, digest),
+            isNull(passwordResetTokens.usedAt),
+          ),
+        )
+        .get();
+
+      if (!tokenRow || new Date(tokenRow.expiresAt).getTime() < Date.now()) {
+        res.status(400).json({error: 'Invalid or expired password reset code.'});
+        return;
+      }
+
+      const nextHash = await hashPassword(nextPassword);
+      const nowIso = new Date().toISOString();
+      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)).run();
+      db.update(passwordResetTokens)
+        .set({usedAt: nowIso})
+        .where(eq(passwordResetTokens.id, tokenRow.id))
+        .run();
+
+      const branding = getBrandingPayload();
+      void sendEmailNotification({
+        to: userRow.recoveryEmail || userRow.email,
+        subject: `${branding.appName}: Password Changed`,
+        text: `Your ${userRow.role} account password was reset via recovery email verification.`,
+        html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>Your ${userRow.role} password on <strong>${branding.appName}</strong> was just reset using recovery email verification.</p>`,
+      });
+
+      res.json({ok: true, message: 'Password updated. You can now sign in with your new password.'});
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Password reset failed',
+      });
+    }
+  });
+
+  // Forgot Password Step 2B: Reset Password using Single-Use Recovery Code (Admin & Department)
+  app.post('/api/auth/reset-password/recovery-code', async (req: Request, res: Response) => {
+    try {
+      const {email, recoveryCode, newPassword} = req.body as {
+        email?: string;
+        recoveryCode?: string;
+        newPassword?: string;
+      };
+      const cleanEmail = (email || '').trim().toLowerCase();
+      const cleanRecoveryCode = (recoveryCode || '').trim().toUpperCase();
+      const nextPassword = newPassword || '';
+
+      if (!cleanEmail || !cleanRecoveryCode || nextPassword.length < 6) {
+        res.status(400).json({
+          error:
+            'Account email, recovery code, and a new password (min 6 characters) are required.',
+        });
+        return;
+      }
+
+      const userRow = db
+        .select()
+        .from(users)
+        .where(
+          and(
+            or(eq(users.role, 'admin'), eq(users.role, 'department')),
+            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
+          ),
+        )
+        .get();
+
+      if (!userRow) {
+        res.status(401).json({error: 'Invalid email or recovery code.'});
+        return;
+      }
+
+      const consumed = await verifyAndConsumeRecoveryCode(userRow.id, cleanRecoveryCode);
+      if (!consumed) {
+        res.status(401).json({error: 'Invalid or already used recovery code.'});
+        return;
+      }
+
+      const nextHash = await hashPassword(nextPassword);
+      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)).run();
+
+      const branding = getBrandingPayload();
+      void sendEmailNotification({
+        to: userRow.recoveryEmail || userRow.email,
+        subject: `${branding.appName}: Security Alert — Recovery Code Used`,
+        text: `A single-use recovery code was used to reset the password for ${userRow.email}.`,
+        html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>A single-use recovery code was just used to reset your password on <strong>${branding.appName}</strong>. Consider rotating recovery codes in Settings if you have few remaining.</p>`,
+      });
+
+      res.json({
+        ok: true,
+        message: 'Recovery code verified and password reset. You can now sign in.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Recovery code reset failed',
+      });
+    }
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.json({user: req.user});
+  });
+
+  // Security & Account Recovery Status (authenticated)
+  app.get('/api/auth/security', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const remainingRecoveryCodes =
+      user.role === 'admin' || user.role === 'department'
+        ? db
+            .select({count: sql<number>`count(*)`})
+            .from(recoveryCodes)
+            .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
+            .get()?.count || 0
+        : 0;
+
+    res.json({
+      recoveryEmail: user.recoveryEmail,
+      remainingRecoveryCodes,
+      hasPasscode: user.hasPasscode,
+    });
+  });
+
+  // Update Recovery Email (Admin & Department)
+  app.patch(
+    '/api/auth/security/recovery-email',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role !== 'admin' && user.role !== 'department') {
+        res.status(403).json({
+          error: 'Recovery email management is available for administrator and department accounts.',
+        });
+        return;
+      }
+      const {recoveryEmail, currentPassword} = req.body as {
+        recoveryEmail?: string;
+        currentPassword?: string;
+      };
+      const cleanRecovery = (recoveryEmail || '').trim().toLowerCase();
+      if (!cleanRecovery.includes('@') || !currentPassword) {
+        res.status(400).json({
+          error: 'Valid recovery email and your current password are required.',
+        });
+        return;
+      }
+
+      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+
+      db.update(users).set({recoveryEmail: cleanRecovery}).where(eq(users.id, user.id)).run();
+      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      res.json({user: serializeUser(updated), recoveryEmail: cleanRecovery});
+    },
+  );
+
+  // Regenerate Single-Use Recovery Codes (Admin & Department)
+  app.post(
+    '/api/auth/security/recovery-codes',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role !== 'admin' && user.role !== 'department') {
+        res.status(403).json({
+          error: 'Recovery codes are available for administrator and department accounts.',
+        });
+        return;
+      }
+      const {currentPassword} = req.body as {currentPassword?: string};
+      if (!currentPassword) {
+        res.status(400).json({error: 'Enter your current password to rotate recovery codes.'});
+        return;
+      }
+
+      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+
+      const freshCodes = await generateRecoveryCodesForUser(user.id, 6);
+      const branding = getBrandingPayload();
+      void sendEmailNotification({
+        to: row.recoveryEmail || row.email,
+        subject: `${branding.appName}: Recovery Codes Rotated`,
+        text: `New account recovery codes were generated for ${row.email}. Any previous codes have been invalidated.`,
+        html: `<p>Hello <strong>${row.name}</strong>,</p><p>New account recovery codes were just generated for your account on <strong>${branding.appName}</strong>. Any previously issued recovery codes are now invalid.</p>`,
+      });
+
+      res.json({recoveryCodes: freshCodes, remainingRecoveryCodes: freshCodes.length});
+    },
+  );
+
+  // Change Password (All authenticated accounts)
+  app.post(
+    '/api/auth/security/change-password',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {currentPassword, newPassword} = req.body as {
+        currentPassword?: string;
+        newPassword?: string;
+      };
+      if (!currentPassword || !newPassword || newPassword.length < 6) {
+        res.status(400).json({
+          error: 'Current password and a new password (min 6 characters) are required.',
+        });
+        return;
+      }
+
+      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+
+      const nextHash = await hashPassword(newPassword);
+      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, user.id)).run();
+      res.json({ok: true, message: 'Password updated successfully.'});
+    },
+  );
+
+  // Set, Update, or Clear Client Quick Login Passcode
+  app.patch(
+    '/api/auth/security/passcode',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {currentPassword, passcode} = req.body as {
+        currentPassword?: string;
+        passcode?: string;
+      };
+      if (!currentPassword) {
+        res.status(400).json({error: 'Enter your current password to update passcode settings.'});
+        return;
+      }
+
+      const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
+      if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
+        res.status(400).json({
+          error: 'Quick login passcode must be between 4 and 12 characters or digits.',
+        });
+        return;
+      }
+
+      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+
+      const nextPasscodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
+      db.update(users).set({passcodeHash: nextPasscodeHash}).where(eq(users.id, user.id)).run();
+      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      res.json({user: serializeUser(updated), hasPasscode: Boolean(updated.passcodeHash)});
+    },
+  );
+
+  app.patch(
+    '/api/auth/preferences',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {
+        name,
+        phone,
+        nationalId,
+        location,
+        emailNotifications,
+        pushNotifications,
+        avatarColor,
+      } = req.body as {
+        name?: string;
+        phone?: string;
+        nationalId?: string;
+        location?: string;
+        emailNotifications?: boolean;
+        pushNotifications?: boolean;
+        avatarColor?: string;
+      };
+
+      const updates: Partial<typeof users.$inferInsert> = {};
+      if (typeof name === 'string' && name.trim().length > 0) {
+        updates.name = name.trim().slice(0, 80);
+      }
+      if (typeof phone === 'string' && phone.trim().length > 0) {
+        updates.phone = phone.trim().slice(0, 40);
+      }
+      if (typeof nationalId === 'string' && nationalId.trim().length > 0) {
+        updates.nationalId = nationalId.trim().slice(0, 40);
+      }
+      if (typeof location === 'string' && location.trim().length > 0) {
+        updates.location = location.trim().slice(0, 80);
+      }
+      if (typeof emailNotifications === 'boolean') {
+        updates.emailNotifications = emailNotifications;
+      }
+      if (typeof pushNotifications === 'boolean') {
+        updates.pushNotifications = pushNotifications;
+      }
+      if (typeof avatarColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(avatarColor)) {
+        updates.avatarColor = avatarColor;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        db.update(users).set(updates).where(eq(users.id, user.id)).run();
+      }
+
+      const refreshed = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      res.json({user: serializeUser(refreshed)});
+    },
+  );
+
+  // Channels visible to current user
+  app.get('/api/channels', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const allDepts = db.select().from(departments).all();
+
+    // Every department officer sees #general and ONLY their own department room
+    const visibleDepts =
+      user.role === 'department'
+        ? allDepts.filter((d) => d.isGeneral || d.id === user.departmentId)
+        : allDepts;
+
+    const enriched = visibleDepts.map((dept) => {
+      let messageCount = 0;
+      let openInquiries = 0;
+
+      if (dept.isGeneral) {
+        messageCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(messages)
+            .where(eq(messages.channelId, dept.id))
+            .get()?.count || 0;
+      } else if (user.role === 'citizen') {
+        messageCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(messages)
+            .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
+            .get()?.count || 0;
+      } else {
+        messageCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(messages)
+            .where(eq(messages.channelId, dept.id))
+            .get()?.count || 0;
+        const openThreads = db
+          .select({citizenId: messages.citizenId})
+          .from(messages)
+          .where(and(eq(messages.channelId, dept.id), eq(messages.status, 'open')))
+          .all();
+        openInquiries = new Set(openThreads.map((t) => t.citizenId).filter(Boolean)).size;
+      }
+
+      return {
+        ...dept,
+        messageCount,
+        openInquiries,
+      };
+    });
+
+    res.json({
+      channels: enriched,
+      branding: getBrandingPayload(),
+      onlineUserIds: getOnlineUserIds(),
+    });
+  });
+
+  // Department Settings: Fetch assigned department details (department officer or admin)
+  app.get(
+    '/api/departments/:slug/settings',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+
+      if (
+        user.role === 'citizen' ||
+        (user.role === 'department' && user.departmentId !== dept.id)
+      ) {
+        res.status(403).json({
+          error: 'Only assigned department officers or administrators can view department settings.',
+        });
+        return;
+      }
+
+      res.json({department: dept});
+    },
+  );
+
+  // Department Settings: Update counter number, location, hours, services, contact & logo
+  app.patch(
+    '/api/departments/:slug/settings',
+    requireAuth,
+    logoUpload.single('logo'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+
+      if (
+        user.role === 'citizen' ||
+        (user.role === 'department' && user.departmentId !== dept.id)
+      ) {
+        res.status(403).json({
+          error: 'Only assigned department officers or administrators can update this department.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        name?: string;
+        shortCode?: string;
+        description?: string;
+        companyEmail?: string;
+        companyPhone?: string;
+        registrationNumber?: string;
+        officeLocation?: string;
+        counterNumber?: string;
+        floorWing?: string;
+        serviceHours?: string;
+        servicesOffered?: string;
+        accentColor?: string;
+      };
+
+      const updates: Partial<typeof departments.$inferInsert> = {};
+      if (typeof body.name === 'string' && body.name.trim()) {
+        updates.name = body.name.trim().slice(0, 100);
+      }
+      if (typeof body.shortCode === 'string' && body.shortCode.trim()) {
+        updates.shortCode = body.shortCode.trim().toUpperCase().slice(0, 6);
+      }
+      if (typeof body.description === 'string' && body.description.trim()) {
+        updates.description = body.description.trim().slice(0, 300);
+      }
+      if (typeof body.companyEmail === 'string') {
+        const clean = body.companyEmail.trim().toLowerCase();
+        if (clean && !clean.includes('@')) {
+          res.status(400).json({error: 'Enter a valid official department email address.'});
+          return;
+        }
+        updates.companyEmail = clean || null;
+      }
+      if (typeof body.companyPhone === 'string') {
+        updates.companyPhone = body.companyPhone.trim().slice(0, 40) || null;
+      }
+      if (typeof body.registrationNumber === 'string') {
+        updates.registrationNumber = body.registrationNumber.trim().slice(0, 60) || null;
+      }
+      if (typeof body.officeLocation === 'string') {
+        updates.officeLocation = body.officeLocation.trim().slice(0, 120) || null;
+      }
+      if (typeof body.counterNumber === 'string') {
+        updates.counterNumber = body.counterNumber.trim().slice(0, 40);
+      }
+      if (typeof body.floorWing === 'string') {
+        updates.floorWing = body.floorWing.trim().slice(0, 80);
+      }
+      if (typeof body.serviceHours === 'string') {
+        updates.serviceHours = body.serviceHours.trim().slice(0, 100);
+      }
+      if (typeof body.servicesOffered === 'string') {
+        updates.servicesOffered = body.servicesOffered.trim().slice(0, 400);
+      }
+      if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
+        updates.accentColor = body.accentColor;
+      }
+      if (req.file) {
+        updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        db.update(departments).set(updates).where(eq(departments.id, dept.id)).run();
+        broadcastDepartmentUpdated(dept.id);
+      }
+
+      const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
+      res.json({department: updated});
+    },
+  );
+
+  // Inquiries summary inside a department channel (includes citizen phone & national ID for verification)
+  app.get(
+    '/api/channels/:slug/inquiries',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+      if (dept.isGeneral) {
+        res.json({inquiries: []});
+        return;
+      }
+      if (user.role === 'citizen') {
+        res.status(403).json({error: 'Access denied'});
+        return;
+      }
+      if (user.role === 'department' && user.departmentId !== dept.id) {
+        res.status(403).json({error: 'You can only view inquiries in your assigned department'});
+        return;
+      }
+
+      const channelMsgs = db
+        .select()
+        .from(messages)
+        .where(eq(messages.channelId, dept.id))
+        .orderBy(desc(messages.id))
+        .all();
+
+      const citizenMap = new Map<
+        number,
+        {
+          citizenId: number;
+          lastMessage: string;
+          lastMessageAt: string;
+          messageCount: number;
+          status: 'open' | 'resolved';
+        }
+      >();
+
+      for (const m of channelMsgs) {
+        if (!m.citizenId) continue;
+        const existing = citizenMap.get(m.citizenId);
+        if (!existing) {
+          citizenMap.set(m.citizenId, {
+            citizenId: m.citizenId,
+            lastMessage: m.content || m.attachmentName || 'Attachment',
+            lastMessageAt: m.createdAt,
+            messageCount: 1,
+            status: m.status,
+          });
+        } else {
+          existing.messageCount += 1;
+        }
+      }
+
+      const citizenIds = Array.from(citizenMap.keys());
+      if (citizenIds.length === 0) {
+        res.json({inquiries: []});
+        return;
+      }
+
+      const citizenUsers = db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          nationalId: users.nationalId,
+          location: users.location,
+          avatarColor: users.avatarColor,
+        })
+        .from(users)
+        .where(inArray(users.id, citizenIds))
+        .all();
+      const profileMap = new Map(citizenUsers.map((u) => [u.id, u]));
+
+      const inquiries = Array.from(citizenMap.values()).map((item) => {
+        const profile = profileMap.get(item.citizenId);
+        return {
+          ...item,
+          citizenName: profile?.name || 'Citizen',
+          citizenEmail: profile?.email || '',
+          citizenPhone: profile?.phone || '',
+          citizenNationalId: profile?.nationalId || '',
+          citizenLocation: profile?.location || '',
+          avatarColor: profile?.avatarColor || '#0284C7',
+        };
+      });
+
+      res.json({inquiries});
+    },
+  );
+
+  // Get messages in a channel
+  app.get(
+    '/api/channels/:slug/messages',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+
+      if (
+        !dept.isGeneral &&
+        user.role === 'department' &&
+        user.departmentId !== dept.id
+      ) {
+        res.status(403).json({
+          error: 'Department staff can only access #general and their own department room.',
+        });
+        return;
+      }
+
+      const requestedCitizenId = req.query.citizenId
+        ? Number(req.query.citizenId)
+        : null;
+
+      let rows: Array<typeof messages.$inferSelect> = [];
+      if (dept.isGeneral) {
+        rows = db
+          .select()
+          .from(messages)
+          .where(eq(messages.channelId, dept.id))
+          .orderBy(messages.id)
+          .all();
+      } else if (user.role === 'citizen') {
+        rows = db
+          .select()
+          .from(messages)
+          .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
+          .orderBy(messages.id)
+          .all();
+      } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
+        rows = db
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.channelId, dept.id),
+              eq(messages.citizenId, requestedCitizenId),
+            ),
+          )
+          .orderBy(messages.id)
+          .all();
+      } else {
+        rows = db
+          .select()
+          .from(messages)
+          .where(eq(messages.channelId, dept.id))
+          .orderBy(messages.id)
+          .all();
+      }
+
+      res.json({
+        channel: dept,
+        messages: hydrateMessages(rows, dept.slug),
+      });
+    },
+  );
+
+  // Post a message
+  app.post(
+    '/api/channels/:slug/messages',
+    requireAuth,
+    upload.single('attachment'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        const dept = getDepartmentBySlug(String(req.params.slug));
+        if (!dept) {
+          res.status(404).json({error: 'Channel not found'});
+          return;
+        }
+
+        if (
+          !dept.isGeneral &&
+          user.role === 'department' &&
+          user.departmentId !== dept.id
+        ) {
+          res.status(403).json({
+            error: 'Department officers can only post in #general or their own department room.',
+          });
+          return;
+        }
+
+        const content = typeof req.body.content === 'string' ? req.body.content.trim() : '';
+        const clientTempId =
+          typeof req.body.clientTempId === 'string' && req.body.clientTempId.trim()
+            ? req.body.clientTempId.trim()
+            : null;
+        const file = req.file;
+
+        if (!content && !file) {
+          res.status(400).json({error: 'Message text or attachment is required.'});
+          return;
+        }
+
+        if (clientTempId) {
+          const existing = db
+            .select()
+            .from(messages)
+            .where(
+              and(
+                eq(messages.senderId, user.id),
+                eq(messages.clientTempId, clientTempId),
+              ),
+            )
+            .get();
+          if (existing) {
+            const [hydrated] = hydrateMessages([existing], dept.slug);
+            res.status(200).json({message: hydrated, deduplicated: true});
+            return;
+          }
+        }
+
+        let targetCitizenId: number | null = null;
+        if (!dept.isGeneral) {
+          if (user.role === 'citizen') {
+            targetCitizenId = user.id;
+          } else {
+            const rawCitizenId = Number(req.body.citizenId);
+            if (!Number.isFinite(rawCitizenId) || rawCitizenId <= 0) {
+              res.status(400).json({
+                error: 'Select a citizen inquiry thread to reply in a private department room.',
+              });
+              return;
+            }
+            const targetCitizen = db
+              .select()
+              .from(users)
+              .where(eq(users.id, rawCitizenId))
+              .get();
+            if (!targetCitizen) {
+              res.status(404).json({error: 'Selected citizen was not found.'});
+              return;
+            }
+            targetCitizenId = targetCitizen.id;
+          }
+        }
+
+        const attachmentUrl = file ? signUploadFilename(file.filename) : null;
+        const attachmentName = file ? file.originalname : null;
+        const attachmentType = file
+          ? inferAttachmentKind(file.mimetype, file.originalname)
+          : null;
+        const attachmentSize = file ? file.size : null;
+
+        const now = new Date().toISOString();
+        const inserted = db
+          .insert(messages)
+          .values({
+            channelId: dept.id,
+            senderId: user.id,
+            citizenId: targetCitizenId,
+            content,
+            attachmentUrl,
+            attachmentName,
+            attachmentType,
+            attachmentSize,
+            clientTempId,
+            status: 'open',
+            createdAt: now,
+          })
+          .returning()
+          .get();
+
+        if (!dept.isGeneral && targetCitizenId && user.role === 'citizen') {
+          db.update(messages)
+            .set({status: 'open'})
+            .where(
+              and(
+                eq(messages.channelId, dept.id),
+                eq(messages.citizenId, targetCitizenId),
+              ),
+            )
+            .run();
+        }
+
+        const [hydrated] = hydrateMessages([inserted], dept.slug);
+        broadcastNewMessage(hydrated, dept.isGeneral);
+
+        void (async () => {
+          const previewText = content || `Sent attachment: ${attachmentName}`;
+          if (dept.isGeneral) {
+            const allUsers = db
+              .select({id: users.id})
+              .from(users)
+              .all()
+              .map((u) => u.id)
+              .filter((id) => id !== user.id);
+            await sendPushToUsers(allUsers, {
+              title: `#general — ${user.name}`,
+              body: previewText.slice(0, 120),
+              url: `/channels/${dept.slug}`,
+              channelSlug: dept.slug,
+            });
+          } else if (user.role === 'citizen') {
+            const deptStaff = db
+              .select({
+                id: users.id,
+                email: users.email,
+                name: users.name,
+                emailNotifications: users.emailNotifications,
+              })
+              .from(users)
+              .where(eq(users.departmentId, dept.id))
+              .all();
+
+            const admins = db
+              .select({
+                id: users.id,
+                email: users.email,
+                name: users.name,
+                emailNotifications: users.emailNotifications,
+              })
+              .from(users)
+              .where(eq(users.role, 'admin'))
+              .all();
+
+            const recipients = deptStaff.length > 0 ? deptStaff : admins;
+            const recipientIds = recipients.map((r) => r.id).filter((id) => id !== user.id);
+
+            await sendPushToUsers(recipientIds, {
+              title: `New Inquiry · ${dept.name}`,
+              body: `${user.name}: ${previewText.slice(0, 100)}`,
+              url: `/channels/${dept.slug}`,
+              channelSlug: dept.slug,
+            });
+
+            for (const staff of recipients) {
+              if (staff.emailNotifications) {
+                await sendEmailNotification({
+                  to: staff.email,
+                  subject: `[${dept.shortCode}] New Citizen Inquiry from ${user.name}`,
+                  text: `Hello ${staff.name},\n\n${user.name} (${user.phone} · ID ${user.nationalId}) submitted an inquiry in ${dept.name}:\n"${previewText}"`,
+                  html: `<p>Hello <strong>${staff.name}</strong>,</p><p><strong>${user.name}</strong> (Phone: ${user.phone}, ID: ${user.nationalId}) submitted a private inquiry in <strong>${dept.name}</strong>:</p><blockquote>${previewText}</blockquote>`,
+                });
+              }
+            }
+          } else if (targetCitizenId) {
+            const citizen = db
+              .select()
+              .from(users)
+              .where(eq(users.id, targetCitizenId))
+              .get();
+            if (citizen) {
+              await sendPushToUsers([citizen.id], {
+                title: `${dept.name} Officer Replied`,
+                body: `${user.name}: ${previewText.slice(0, 100)}`,
+                url: `/channels/${dept.slug}`,
+                channelSlug: dept.slug,
+              });
+              if (citizen.emailNotifications) {
+                await sendEmailNotification({
+                  to: citizen.email,
+                  subject: `[${dept.shortCode}] Reply from ${dept.name}`,
+                  text: `Hello ${citizen.name},\n\n${user.name} from ${dept.name} replied to your inquiry:\n"${previewText}"`,
+                  html: `<p>Hello <strong>${citizen.name}</strong>,</p><p><strong>${user.name}</strong> (${dept.name}) replied to your inquiry:</p><blockquote>${previewText}</blockquote>`,
+                });
+              }
+            }
+          }
+        })();
+
+        res.status(201).json({message: hydrated});
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to send message',
+        });
+      }
+    },
+  );
+
+  // Signed attachment download with strict confinement
+  app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+    const filename = path.basename(String(req.params.filename || ''));
+    const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
+    const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
+
+    if (!filename || !verifyUploadSignature(filename, exp, sig)) {
+      res.status(403).json({error: 'Invalid or expired attachment link'});
+      return;
+    }
+
+    const resolvedPath = path.resolve(uploadsDir, filename);
+    if (!resolvedPath.startsWith(uploadsDir + path.sep)) {
+      res.status(403).json({error: 'Access denied'});
+      return;
+    }
+
+    if (!fs.existsSync(resolvedPath)) {
+      res.status(404).json({error: 'Attachment not found'});
+      return;
+    }
+
+    res.sendFile(resolvedPath);
+  });
+
+  // Reactions
+  app.post(
+    '/api/messages/:id/reactions',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const messageId = Number(req.params.id);
+      const emoji = typeof req.body.emoji === 'string' ? req.body.emoji.trim() : '';
+
+      if (!Number.isFinite(messageId) || !emoji || emoji.length > 16) {
+        res.status(400).json({error: 'Invalid reaction payload'});
+        return;
+      }
+
+      const msg = db.select().from(messages).where(eq(messages.id, messageId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+
+      if (!canUserReceiveChannelMessage(user, dept.isGeneral, dept.id, msg.citizenId)) {
+        res.status(403).json({error: 'You do not have access to this message'});
+        return;
+      }
+
+      const existing = db
+        .select()
+        .from(reactions)
+        .where(
+          and(
+            eq(reactions.messageId, messageId),
+            eq(reactions.userId, user.id),
+            eq(reactions.emoji, emoji),
+          ),
+        )
+        .get();
+
+      if (existing) {
+        db.delete(reactions).where(eq(reactions.id, existing.id)).run();
+      } else {
+        db.insert(reactions)
+          .values({
+            messageId,
+            userId: user.id,
+            emoji,
+            createdAt: new Date().toISOString(),
+          })
+          .run();
+      }
+
+      const updatedReactions = getReactionsForMessage(messageId);
+      broadcastReactionUpdate({
+        messageId,
+        channelId: dept.id,
+        channelIsGeneral: dept.isGeneral,
+        citizenId: msg.citizenId,
+        reactions: updatedReactions,
+      });
+
+      res.json({messageId, reactions: updatedReactions});
+    },
+  );
+
+  // Inquiry status update
+  app.patch(
+    '/api/channels/:slug/inquiries/:citizenId/status',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      const status = req.body.status === 'resolved' ? 'resolved' : 'open';
+
+      if (!dept || dept.isGeneral || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid department inquiry parameters'});
+        return;
+      }
+
+      if (
+        user.role === 'citizen' ||
+        (user.role === 'department' && user.departmentId !== dept.id)
+      ) {
+        res.status(403).json({error: 'Only assigned department officers or admins can update status'});
+        return;
+      }
+
+      db.update(messages)
+        .set({status})
+        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId)))
+        .run();
+
+      broadcastInquiryStatus({
+        channelId: dept.id,
+        citizenId,
+        status,
+      });
+
+      if (status === 'resolved') {
+        const citizen = db.select().from(users).where(eq(users.id, citizenId)).get();
+        if (citizen && citizen.emailNotifications) {
+          void sendEmailNotification({
+            to: citizen.email,
+            subject: `[${dept.shortCode}] Your Inquiry Has Been Marked Resolved`,
+            text: `Hello ${citizen.name}, your inquiry with ${dept.name} was marked as resolved by ${user.name}.`,
+            html: `<p>Hello <strong>${citizen.name}</strong>,</p><p>Your inquiry with <strong>${dept.name}</strong> has been marked <strong>Resolved</strong> by ${user.name}.</p>`,
+          });
+        }
+      }
+
+      res.json({ok: true, status});
+    },
+  );
+
+  // Web Push endpoints
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    const publicKey = initWebPush();
+    res.json({publicKey});
+  });
+
+  app.post(
+    '/api/push/subscribe',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const sub = req.body as {
+        endpoint?: string;
+        keys?: {p256dh?: string; auth?: string};
+      };
+      if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
+        res.status(400).json({error: 'Invalid push subscription object'});
+        return;
+      }
+
+      const existing = db
+        .select()
+        .from(pushSubscriptions)
+        .where(eq(pushSubscriptions.endpoint, sub.endpoint))
+        .get();
+
+      if (existing) {
+        db.update(pushSubscriptions)
+          .set({
+            userId: user.id,
+            p256dh: sub.keys.p256dh,
+            auth: sub.keys.auth,
+          })
+          .where(eq(pushSubscriptions.id, existing.id))
+          .run();
+      } else {
+        db.insert(pushSubscriptions)
+          .values({
+            userId: user.id,
+            endpoint: sub.endpoint,
+            p256dh: sub.keys.p256dh,
+            auth: sub.keys.auth,
+            createdAt: new Date().toISOString(),
+          })
+          .run();
+      }
+
+      db.update(users)
+        .set({pushNotifications: true})
+        .where(eq(users.id, user.id))
+        .run();
+
+      res.json({ok: true});
+    },
+  );
+
+  app.post(
+    '/api/push/unsubscribe',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const endpoint = typeof req.body.endpoint === 'string' ? req.body.endpoint : '';
+      if (endpoint) {
+        db.delete(pushSubscriptions)
+          .where(
+            and(
+              eq(pushSubscriptions.endpoint, endpoint),
+              eq(pushSubscriptions.userId, user.id),
+            ),
+          )
+          .run();
+      }
+      res.json({ok: true});
+    },
+  );
+
+  app.post('/api/push/test', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const branding = getBrandingPayload();
+    const sent = await sendPushToUsers([req.user!.id], {
+      title: `${branding.appName} Alerts Active`,
+      body: 'Real-time service desk notifications are active for your account.',
+      url: '/channels/general',
+      channelSlug: 'general',
+    });
+    res.json({sent});
+  });
+
+  // Admin Overview
+  app.get(
+    '/api/admin/overview',
+    requireAuth,
+    requireAdmin,
+    (_req: AuthenticatedRequest, res: Response) => {
+      const allDepts = db.select().from(departments).all();
+      const deptMap = new Map(allDepts.map((d) => [d.id, d]));
+
+      const allUsers = db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          nationalId: users.nationalId,
+          location: users.location,
+          role: users.role,
+          departmentId: users.departmentId,
+          avatarColor: users.avatarColor,
+          emailNotifications: users.emailNotifications,
+          pushNotifications: users.pushNotifications,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .orderBy(desc(users.id))
+        .all();
+      const userMap = new Map(allUsers.map((u) => [u.id, u]));
+
+      const allMessages = db
+        .select()
+        .from(messages)
+        .orderBy(desc(messages.id))
+        .limit(250)
+        .all();
+
+      const totalMessagesCount =
+        db.select({count: sql<number>`count(*)`}).from(messages).get()?.count || 0;
+
+      const openInquiriesSet = new Set<string>();
+      const resolvedInquiriesSet = new Set<string>();
+      for (const m of allMessages) {
+        if (!m.citizenId) continue;
+        const key = `${m.channelId}:${m.citizenId}`;
+        if (m.status === 'resolved') {
+          resolvedInquiriesSet.add(key);
+        } else {
+          openInquiriesSet.add(key);
+        }
+      }
+
+      const pushSubsCount =
+        db.select({count: sql<number>`count(*)`}).from(pushSubscriptions).get()?.count || 0;
+
+      const recentEmails = db
+        .select()
+        .from(emailLogs)
+        .orderBy(desc(emailLogs.id))
+        .limit(50)
+        .all();
+
+      const emailsSentCount =
+        db.select({count: sql<number>`count(*)`}).from(emailLogs).get()?.count || 0;
+
+      const communications = allMessages.map((m) => {
+        const dept = deptMap.get(m.channelId);
+        const sender = userMap.get(m.senderId);
+        const citizen = m.citizenId ? userMap.get(m.citizenId) : null;
+        return {
+          id: m.id,
+          channelId: m.channelId,
+          channelSlug: dept?.slug || 'general',
+          channelName: dept?.name || 'Unknown',
+          channelCode: dept?.shortCode || 'GEN',
+          isGeneral: dept?.isGeneral || false,
+          senderId: m.senderId,
+          senderName: sender?.name || 'Unknown',
+          senderRole: sender?.role || 'citizen',
+          citizenId: m.citizenId,
+          citizenName: citizen?.name || null,
+          citizenPhone: citizen?.phone || null,
+          content: m.content,
+          attachmentName: m.attachmentName,
+          attachmentType: m.attachmentType,
+          attachmentUrl: m.attachmentUrl,
+          status: m.status,
+          createdAt: m.createdAt,
+        };
+      });
+
+      res.json({
+        branding: getBrandingPayload(),
+        kpis: {
+          totalMessages: totalMessagesCount,
+          openInquiries: openInquiriesSet.size,
+          resolvedInquiries: resolvedInquiriesSet.size,
+          totalUsers: allUsers.length,
+          totalDepartments: allDepts.filter((d) => !d.isGeneral).length,
+          emailsSent: emailsSentCount,
+          pushSubscribers: pushSubsCount,
+          onlineNow: getOnlineUserIds().length,
+        },
+        communications,
+        users: allUsers,
+        departments: allDepts,
+        emailLogs: recentEmails,
+      });
+    },
+  );
+
+  // Admin: Create department channel (with optional logo upload)
+  app.post(
+    '/api/admin/departments',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('logo'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as {
+        name?: string;
+        shortCode?: string;
+        description?: string;
+        companyEmail?: string;
+        companyPhone?: string;
+        registrationNumber?: string;
+        officeLocation?: string;
+        counterNumber?: string;
+        floorWing?: string;
+        serviceHours?: string;
+        servicesOffered?: string;
+        accentColor?: string;
+      };
+
+      const cleanName = (body.name || '').trim();
+      const cleanCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
+      const cleanDesc = (body.description || '').trim();
+      if (!cleanName || !cleanCode || !cleanDesc) {
+        res.status(400).json({error: 'Department name, short code, and description are required.'});
+        return;
+      }
+
+      const slug = cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+      const existing = getDepartmentBySlug(slug);
+      if (existing) {
+        res.status(409).json({error: 'A department channel with this slug already exists.'});
+        return;
+      }
+
+      const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
+
+      const created = db
+        .insert(departments)
+        .values({
+          slug,
+          name: cleanName,
+          shortCode: cleanCode,
+          description: cleanDesc,
+          companyEmail: (body.companyEmail || '').trim().toLowerCase() || null,
+          companyPhone: (body.companyPhone || '').trim() || null,
+          registrationNumber: (body.registrationNumber || '').trim() || null,
+          officeLocation: (body.officeLocation || '').trim() || null,
+          counterNumber: (body.counterNumber || '').trim(),
+          floorWing: (body.floorWing || '').trim(),
+          serviceHours: (body.serviceHours || '').trim(),
+          servicesOffered: (body.servicesOffered || '').trim(),
+          logoUrl,
+          iconName: 'building',
+          accentColor:
+            body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
+              ? body.accentColor
+              : '#059669',
+          isGeneral: false,
+          createdAt: new Date().toISOString(),
+        })
+        .returning()
+        .get();
+
+      broadcastDepartmentUpdated(created.id);
+      res.status(201).json({department: created});
+    },
+  );
+
+  // Admin: Create user / department officer
+  app.post(
+    '/api/admin/users',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const {name, email, phone, nationalId, location, password, role, departmentId} =
+          req.body as {
+            name?: string;
+            email?: string;
+            phone?: string;
+            nationalId?: string;
+            location?: string;
+            password?: string;
+            role?: UserRole;
+            departmentId?: number | null;
+          };
+
+        const cleanName = (name || '').trim();
+        const cleanEmail = (email || '').trim().toLowerCase();
+        const cleanPhone = (phone || '').trim();
+        const cleanNationalId = (nationalId || '').trim();
+        const cleanLocation = (location || '').trim();
+        const validRole: UserRole =
+          role === 'admin' || role === 'department' || role === 'citizen'
+            ? role
+            : 'citizen';
+
+        if (!cleanName || !cleanEmail.includes('@') || !password || password.length < 6) {
+          res.status(400).json({error: 'Valid name, email, and password (min 6 chars) required.'});
+          return;
+        }
+
+        if (validRole === 'department' && !departmentId) {
+          res.status(400).json({error: 'Department officers must be assigned to a department.'});
+          return;
+        }
+
+        const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
+        if (existing) {
+          res.status(409).json({error: 'Account email already exists.'});
+          return;
+        }
+
+        const passwordHash = await hashPassword(password);
+        const created = db
+          .insert(users)
+          .values({
+            name: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone,
+            nationalId: cleanNationalId,
+            location: cleanLocation,
+            passwordHash,
+            role: validRole,
+            departmentId: validRole === 'department' ? departmentId || null : null,
+            avatarColor: pickAvatarColor(cleanEmail),
+            emailNotifications: true,
+            pushNotifications: true,
+            createdAt: new Date().toISOString(),
+          })
+          .returning()
+          .get();
+
+        const branding = getBrandingPayload();
+        void sendEmailNotification({
+          to: created.email,
+          subject: `Your ${branding.appName} Account Credentials`,
+          text: `Hello ${created.name}, an administrator created your ${validRole} account on ${branding.appName}.`,
+          html: `<p>Hello <strong>${created.name}</strong>,</p><p>An administrator created your <strong>${validRole}</strong> account on ${branding.appName}.</p>`,
+        });
+
+        res.status(201).json({user: serializeUser(created)});
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to create user',
+        });
+      }
+    },
+  );
+
+  // Admin: Update user role / assigned department
+  app.patch(
+    '/api/admin/users/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const targetId = Number(req.params.id);
+      if (!Number.isFinite(targetId)) {
+        res.status(400).json({error: 'Invalid user ID'});
+        return;
+      }
+
+      const {role, departmentId} = req.body as {
+        role?: UserRole;
+        departmentId?: number | null;
+      };
+
+      const target = db.select().from(users).where(eq(users.id, targetId)).get();
+      if (!target) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+
+      const nextRole: UserRole =
+        role === 'admin' || role === 'department' || role === 'citizen'
+          ? role
+          : target.role;
+
+      if (nextRole === 'department' && !departmentId) {
+        res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
+        return;
+      }
+
+      db.update(users)
+        .set({
+          role: nextRole,
+          departmentId: nextRole === 'department' ? departmentId || null : null,
+        })
+        .where(eq(users.id, targetId))
+        .run();
+
+      res.json({ok: true});
+    },
+  );
+
+  // Admin: Delete message
+  app.delete(
+    '/api/admin/messages/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const msgId = Number(req.params.id);
+      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      db.delete(messages).where(eq(messages.id, msgId)).run();
+      if (dept) {
+        broadcastMessageDeleted({
+          messageId: msg.id,
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+        });
+      }
+      res.json({ok: true});
+    },
+  );
+
+  // Admin: Broadcast Announcement to #general + Web Push + Email
+  app.post(
+    '/api/admin/broadcast',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {title, content, sendEmail} = req.body as {
+        title?: string;
+        content?: string;
+        sendEmail?: boolean;
+      };
+
+      const branding = getBrandingPayload();
+      const cleanTitle = (title || '').trim() || `${branding.appName} Announcement`;
+      const cleanContent = (content || '').trim();
+      if (!cleanContent) {
+        res.status(400).json({error: 'Announcement message is required.'});
+        return;
+      }
+
+      const general = getDepartmentBySlug('general');
+      if (!general) {
+        res.status(404).json({error: 'General channel missing'});
+        return;
+      }
+
+      const inserted = db
+        .insert(messages)
+        .values({
+          channelId: general.id,
+          senderId: user.id,
+          citizenId: null,
+          content: `${cleanTitle}\n${cleanContent}`,
+          status: 'open',
+          createdAt: new Date().toISOString(),
+        })
+        .returning()
+        .get();
+
+      const [hydrated] = hydrateMessages([inserted], general.slug);
+      broadcastNewMessage(hydrated, true);
+
+      const allUsers = db.select().from(users).all();
+      const pushSent = await sendPushToUsers(
+        allUsers.map((u) => u.id),
+        {
+          title: cleanTitle,
+          body: cleanContent.slice(0, 120),
+          url: '/channels/general',
+          channelSlug: 'general',
+        },
+      );
+
+      let emailsQueued = 0;
+      if (sendEmail) {
+        for (const recipient of allUsers) {
+          if (recipient.emailNotifications) {
+            emailsQueued += 1;
+            void sendEmailNotification({
+              to: recipient.email,
+              subject: `[${branding.appName}] ${cleanTitle}`,
+              text: cleanContent,
+              html: `<h3>${cleanTitle}</h3><p>${cleanContent}</p>`,
+            });
+          }
+        }
+      }
+
+      res.status(201).json({
+        message: hydrated,
+        pushSent,
+        emailsQueued,
+      });
+    },
+  );
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Server error';
+    res.status(400).json({error: message});
+  });
+
+  const httpServer = http.createServer(app);
+  attachWebSocketServer(httpServer);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Huduma Connect server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Huduma Connect server:', err);
+  process.exit(1);
+});

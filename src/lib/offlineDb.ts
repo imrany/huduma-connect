@@ -1,0 +1,151 @@
+import {openDB, type IDBPDatabase} from 'idb';
+
+export interface CachedChannel {
+  id: number;
+  slug: string;
+  name: string;
+  shortCode: string;
+  description: string;
+  companyEmail?: string | null;
+  companyPhone?: string | null;
+  registrationNumber?: string | null;
+  officeLocation?: string | null;
+  counterNumber?: string;
+  floorWing?: string;
+  serviceHours?: string;
+  servicesOffered?: string;
+  logoUrl?: string | null;
+  iconName: string;
+  accentColor: string;
+  isGeneral: boolean;
+  messageCount: number;
+  openInquiries: number;
+}
+
+export interface ChatReaction {
+  emoji: string;
+  count: number;
+  userIds: number[];
+}
+
+export interface ChatMessage {
+  id: number;
+  channelId: number;
+  channelSlug?: string;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  senderAvatarColor: string;
+  citizenId: number | null;
+  citizenName?: string | null;
+  content: string;
+  attachmentUrl: string | null;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentSize: number | null;
+  clientTempId: string | null;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  reactions: ChatReaction[];
+  pendingOffline?: boolean;
+}
+
+export interface OutboxItem {
+  clientTempId: string;
+  channelSlug: string;
+  channelId: number;
+  citizenId: number | null;
+  content: string;
+  fileBlob?: Blob;
+  fileName?: string;
+  fileType?: string;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  senderAvatarColor: string;
+  createdAt: string;
+}
+
+const DB_NAME = 'huduma-offline-db';
+const DB_VERSION = 1;
+
+let dbPromise: Promise<IDBPDatabase> | null = null;
+
+function getOfflineDb() {
+  if (!dbPromise) {
+    dbPromise = openDB(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('channels')) {
+          db.createObjectStore('channels', {keyPath: 'key'});
+        }
+        if (!db.objectStoreNames.contains('messages')) {
+          db.createObjectStore('messages', {keyPath: 'key'});
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          db.createObjectStore('outbox', {keyPath: 'clientTempId'});
+        }
+      },
+    });
+  }
+  return dbPromise;
+}
+
+export async function cacheChannels(userId: number, channels: CachedChannel[]) {
+  const db = await getOfflineDb();
+  await db.put('channels', {key: `user:${userId}`, channels, updatedAt: Date.now()});
+}
+
+export async function getCachedChannels(userId: number): Promise<CachedChannel[]> {
+  const db = await getOfflineDb();
+  const row = (await db.get('channels', `user:${userId}`)) as
+    | {channels: CachedChannel[]}
+    | undefined;
+  return row?.channels || [];
+}
+
+export async function cacheChannelMessages(
+  userId: number,
+  slug: string,
+  citizenId: number | null,
+  msgs: ChatMessage[],
+) {
+  const db = await getOfflineDb();
+  const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
+  await db.put('messages', {key, messages: msgs.slice(-150), updatedAt: Date.now()});
+}
+
+export async function getCachedChannelMessages(
+  userId: number,
+  slug: string,
+  citizenId: number | null,
+): Promise<ChatMessage[]> {
+  const db = await getOfflineDb();
+  const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
+  const row = (await db.get('messages', key)) as {messages: ChatMessage[]} | undefined;
+  return row?.messages || [];
+}
+
+export async function enqueueOutboxMessage(item: OutboxItem) {
+  const db = await getOfflineDb();
+  await db.put('outbox', item);
+}
+
+export async function getOutboxMessages(senderId?: number): Promise<OutboxItem[]> {
+  const db = await getOfflineDb();
+  const all = (await db.getAll('outbox')) as OutboxItem[];
+  const sorted = all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return typeof senderId === 'number'
+    ? sorted.filter((i) => i.senderId === senderId)
+    : sorted;
+}
+
+export async function removeOutboxMessage(clientTempId: string) {
+  const db = await getOfflineDb();
+  await db.delete('outbox', clientTempId);
+}
+
+export async function clearAllOfflineCache() {
+  const db = await getOfflineDb();
+  await db.clear('channels');
+  await db.clear('messages');
+}

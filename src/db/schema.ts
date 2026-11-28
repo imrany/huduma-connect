@@ -1,0 +1,146 @@
+import {integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
+
+export type UserRole = 'citizen' | 'department' | 'admin';
+export type AttachmentKind = 'image' | 'audio' | 'document';
+export type InquiryStatus = 'open' | 'resolved';
+
+export const departments = sqliteTable('departments', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  shortCode: text('short_code').notNull(),
+  description: text('description').notNull(),
+  companyEmail: text('company_email'),
+  companyPhone: text('company_phone'),
+  registrationNumber: text('registration_number'),
+  officeLocation: text('office_location'),
+  counterNumber: text('counter_number').notNull().default(''),
+  floorWing: text('floor_wing').notNull().default(''),
+  serviceHours: text('service_hours').notNull().default(''),
+  servicesOffered: text('services_offered').notNull().default(''),
+  logoUrl: text('logo_url'),
+  iconName: text('icon_name').notNull().default('building'),
+  accentColor: text('accent_color').notNull().default('#059669'),
+  isGeneral: integer('is_general', {mode: 'boolean'}).notNull().default(false),
+  createdAt: text('created_at').notNull(),
+});
+
+export const users = sqliteTable('users', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  phone: text('phone').notNull().default(''),
+  nationalId: text('national_id').notNull().default(''),
+  location: text('location').notNull().default(''),
+  recoveryEmail: text('recovery_email').notNull().default(''),
+  passwordHash: text('password_hash').notNull(),
+  passcodeHash: text('passcode_hash'),
+  role: text('role').$type<UserRole>().notNull().default('citizen'),
+  departmentId: integer('department_id').references(() => departments.id, {
+    onDelete: 'set null',
+  }),
+  avatarColor: text('avatar_color').notNull().default('#059669'),
+  emailNotifications: integer('email_notifications', {mode: 'boolean'})
+    .notNull()
+    .default(true),
+  pushNotifications: integer('push_notifications', {mode: 'boolean'})
+    .notNull()
+    .default(true),
+  createdAt: text('created_at').notNull(),
+});
+
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    channelId: integer('channel_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    senderId: integer('sender_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    citizenId: integer('citizen_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    content: text('content').notNull().default(''),
+    attachmentUrl: text('attachment_url'),
+    attachmentName: text('attachment_name'),
+    attachmentType: text('attachment_type').$type<AttachmentKind>(),
+    attachmentSize: integer('attachment_size'),
+    clientTempId: text('client_temp_id'),
+    status: text('status').$type<InquiryStatus>().notNull().default('open'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('messages_sender_temp_idx').on(table.senderId, table.clientTempId),
+  ],
+);
+
+export const reactions = sqliteTable(
+  'reactions',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    messageId: integer('message_id')
+      .notNull()
+      .references(() => messages.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    emoji: text('emoji').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('reactions_unique_idx').on(
+      table.messageId,
+      table.userId,
+      table.emoji,
+    ),
+  ],
+);
+
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const emailLogs = sqliteTable('email_logs', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  recipientEmail: text('recipient_email').notNull(),
+  subject: text('subject').notNull(),
+  bodyPreview: text('body_preview').notNull(),
+  status: text('status').notNull(),
+  previewUrl: text('preview_url'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const appConfig = sqliteTable('app_config', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
+export const recoveryCodes = sqliteTable('recovery_codes', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  codeHash: text('code_hash').notNull(),
+  usedAt: text('used_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const passwordResetTokens = sqliteTable('password_reset_tokens', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  usedAt: text('used_at'),
+  createdAt: text('created_at').notNull(),
+});
