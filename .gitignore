@@ -9,3 +9,5 @@ coverage/
 huduma.db*
 uploads/
 .env
+ 
+bun.lock
