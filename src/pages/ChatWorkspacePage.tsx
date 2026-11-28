@@ -1,18 +1,23 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate, useParams} from '@tanstack/react-router';
+import {Link, useNavigate, useParams} from '@tanstack/react-router';
 import {
+  ArrowLeft,
   Bell,
   Building2,
+  Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   Hash,
   Lock,
   LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Mic,
   Paperclip,
+  Plus,
   RotateCcw,
   Search,
   Send,
@@ -32,7 +37,8 @@ import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
-import {api, type AppBranding} from '../lib/api.ts';
+import {api, type AppBranding, type AvailableDepartment} from '../lib/api.ts';
+import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   cacheChannelMessages,
   cacheChannels,
@@ -82,6 +88,11 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
+  const [clientListSearch, setClientListSearch] = useState('');
+  const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [showDiscoverDepts, setShowDiscoverDepts] = useState(false);
+  const [discoverQuery, setDiscoverQuery] = useState('');
+  const [togglingDeptSlug, setTogglingDeptSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
@@ -113,6 +124,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     setSelectedCitizenId(null);
+    setClientListSearch('');
     setSearchQuery('');
     setSendError(null);
     setMobileDrawerOpen(false);
@@ -125,6 +137,7 @@ export const ChatWorkspacePage: React.FC = () => {
       if (!user) {
         return {
           channels: [] as CachedChannel[],
+          availableDepartments: [] as AvailableDepartment[],
           branding: undefined as AppBranding | undefined,
           onlineUserIds: [] as number[],
         };
@@ -136,7 +149,12 @@ export const ChatWorkspacePage: React.FC = () => {
       } catch (err) {
         const cached = await getCachedChannels(user.id);
         if (cached.length > 0) {
-          return {channels: cached, branding: undefined, onlineUserIds: []};
+          return {
+            channels: cached,
+            availableDepartments: [] as AvailableDepartment[],
+            branding: undefined,
+            onlineUserIds: [],
+          };
         }
         throw err;
       }
@@ -144,6 +162,7 @@ export const ChatWorkspacePage: React.FC = () => {
   });
 
   const channels = channelsData?.channels || [];
+  const availableDepartments = channelsData?.availableDepartments || [];
   const branding = channelsData?.branding;
   const activeChannel = useMemo(
     () => channels.find((c) => c.slug === routeSlug) || channels[0] || null,
@@ -168,9 +187,25 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const inquiries = inquiriesData?.inquiries || [];
 
+  const filteredInquiries = useMemo(() => {
+    const q = clientListSearch.trim().toLowerCase();
+    return inquiries.filter((inq) => {
+      if (clientStatusFilter !== 'all' && inq.status !== clientStatusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        inq.citizenName.toLowerCase().includes(q) ||
+        inq.citizenPhone.toLowerCase().includes(q) ||
+        inq.citizenNationalId.toLowerCase().includes(q) ||
+        inq.lastMessage.toLowerCase().includes(q)
+      );
+    });
+  }, [inquiries, clientListSearch, clientStatusFilter]);
+
   const {data: messagesData, isLoading: loadingMessages} = useQuery({
     queryKey: ['messages', activeChannel?.slug, selectedCitizenId, user?.id],
-    enabled: Boolean(user && activeChannel),
+    enabled: Boolean(user && activeChannel && (!canManageInquiries || selectedCitizenId !== null)),
     queryFn: async () => {
       if (!user || !activeChannel) {
         return {channel: activeChannel, messages: [] as ChatMessage[]};
@@ -451,12 +486,36 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
+  const handleToggleDepartmentMembership = async (dept: AvailableDepartment) => {
+    if (!isOnline) return;
+    setTogglingDeptSlug(dept.slug);
+    try {
+      if (dept.isJoined) {
+        await api.leaveDepartment(dept.slug);
+      } else {
+        await api.joinDepartment(dept.slug);
+        fireCelebrationConfetti();
+      }
+      await queryClient.invalidateQueries({queryKey: ['channels']});
+      if (!dept.isJoined) {
+        setShowDiscoverDepts(false);
+        void navigate({to: '/channels/$channelId', params: {channelId: dept.slug}});
+      } else if (routeSlug === dept.slug) {
+        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Unable to update department list');
+    } finally {
+      setTogglingDeptSlug(null);
+    }
+  };
+
   const selectedInquiry = inquiries.find((i) => i.citizenId === selectedCitizenId);
 
   const sidebarContent = (
-    <div className="flex h-full bg-[#F8FAFC]">
+    <div className="flex h-full bg-white">
       {/* Discord-Inspired Server / Department Rail */}
-      <div className="flex w-[68px] shrink-0 flex-col items-center border-r border-slate-200 bg-[#F1F5F9] py-3">
+      <div className="flex w-[68px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3">
         <button
           type="button"
           onClick={() =>
@@ -491,8 +550,8 @@ export const ChatWorkspacePage: React.FC = () => {
                 }
                 className={`relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border text-[11px] font-bold transition ${
                   isActive
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                    ? 'border-red-600 bg-white text-black ring-1 ring-red-600'
+                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:text-black'
                 }`}
               >
                 {ch.logoUrl && !ch.isGeneral ? (
@@ -505,22 +564,36 @@ export const ChatWorkspacePage: React.FC = () => {
                   ch.shortCode
                 )}
                 {ch.openInquiries > 0 && user.role !== 'citizen' && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white">
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                     {ch.openInquiries}
                   </span>
                 )}
               </button>
             );
           })}
+
+          {user.role === 'citizen' && (
+            <button
+              type="button"
+              title="Browse & Add Huduma Departments"
+              onClick={() => {
+                setDiscoverQuery('');
+                setShowDiscoverDepts(true);
+              }}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white text-emerald-700 transition hover:border-emerald-600 hover:bg-emerald-50"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          )}
         </div>
 
-        <div className="mt-2 flex flex-col items-center gap-2 border-t border-slate-200 pt-3">
+        <div className="mt-2 flex flex-col items-center gap-2 border-t border-neutral-200 pt-3">
           {user.role === 'admin' && (
             <button
               type="button"
               title="Admin Communications Monitor"
               onClick={() => void navigate({to: '/admin'})}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100"
             >
               <Shield className="h-4 w-4" />
             </button>
@@ -538,7 +611,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       : undefined,
                 })
               }
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-emerald-600 hover:text-emerald-700"
             >
               <Building2 className="h-4 w-4" />
             </button>
@@ -548,7 +621,7 @@ export const ChatWorkspacePage: React.FC = () => {
             type="button"
             title="Account & Notification Settings"
             onClick={() => void navigate({to: '/settings'})}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:bg-neutral-100"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -559,7 +632,7 @@ export const ChatWorkspacePage: React.FC = () => {
               logout();
               void navigate({to: '/login'});
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -567,13 +640,13 @@ export const ChatWorkspacePage: React.FC = () => {
       </div>
 
       {/* Channel List Sidebar */}
-      <div className="flex w-64 flex-1 flex-col border-r border-slate-200 bg-[#F8FAFC]">
-        <div className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4">
+      <div className="flex w-64 flex-1 flex-col border-r border-neutral-200 bg-neutral-50">
+        <div className="flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-4">
           <div className="min-w-0">
-            <div className="truncate font-display text-sm font-bold text-slate-900">
+            <div className="truncate font-display text-sm font-bold text-black">
               {branding?.appName || 'Huduma Centre'}
             </div>
-            <div className="truncate text-[11px] text-slate-500">
+            <div className="truncate text-[11px] font-medium text-red-600">
               {user.role === 'admin'
                 ? 'Administrator'
                 : user.role === 'department'
@@ -585,7 +658,7 @@ export const ChatWorkspacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => void navigate({to: '/admin'})}
-              className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+              className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
             >
               Monitor
             </button>
@@ -595,7 +668,7 @@ export const ChatWorkspacePage: React.FC = () => {
         <div className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
           {generalChannel && (
             <div>
-              <div className="mb-1.5 px-2 text-[11px] font-semibold text-slate-500">
+              <div className="mb-1.5 px-2 text-[11px] font-semibold text-neutral-500">
                 Public Reception
               </div>
               <button
@@ -608,15 +681,15 @@ export const ChatWorkspacePage: React.FC = () => {
                 }
                 className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
                   activeChannel?.slug === generalChannel.slug
-                    ? 'bg-white font-semibold text-slate-900 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                    ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
+                    : 'text-neutral-700 hover:bg-neutral-200/60 hover:text-black'
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <Hash className="h-4 w-4 shrink-0 text-red-600" />
                   <span className="truncate">general</span>
                 </span>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
                   {generalChannel.messageCount}
                 </span>
               </button>
@@ -624,21 +697,54 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] font-semibold text-slate-500">
+            <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] font-semibold text-neutral-500">
               <span>
-                {user.role === 'department'
-                  ? 'Assigned Department'
-                  : 'Department Rooms'}
+                {user.role === 'citizen'
+                  ? 'Personal Dept Chats'
+                  : user.role === 'department'
+                    ? 'My Client Inbox'
+                    : 'Department Rooms'}
               </span>
-              <Lock className="h-3 w-3 text-slate-400" />
+              {user.role === 'citizen' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscoverQuery('');
+                    setShowDiscoverDepts(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add</span>
+                </button>
+              ) : (
+                <Lock className="h-3 w-3 text-red-600" />
+              )}
             </div>
 
             {departmentChannels.length === 0 ? (
-              <p className="px-2 text-xs text-slate-500">
-                No department rooms registered yet.
-              </p>
+              <div className="px-2">
+                <p className="text-xs leading-relaxed text-neutral-600">
+                  {user.role === 'citizen'
+                    ? 'No departments added to your personal chats yet.'
+                    : 'No department rooms registered yet.'}
+                </p>
+                {user.role === 'citizen' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscoverQuery('');
+                      setShowDiscoverDepts(true);
+                    }}
+                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Browse Departments</span>
+                  </button>
+                )}
+              </div>
             ) : (
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {departmentChannels.map((ch) => {
                   const isActive = activeChannel?.slug === ch.slug;
                   return (
@@ -653,8 +759,8 @@ export const ChatWorkspacePage: React.FC = () => {
                       }
                       className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
                         isActive
-                          ? 'bg-white font-semibold text-slate-900 shadow-xs ring-1 ring-slate-200'
-                          : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                          ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
+                          : 'text-neutral-700 hover:bg-neutral-200/60 hover:text-black'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -662,40 +768,54 @@ export const ChatWorkspacePage: React.FC = () => {
                           <img
                             src={ch.logoUrl}
                             alt={ch.name}
-                            className="h-5 w-5 rounded border border-slate-200 object-cover shrink-0"
+                            className="h-5 w-5 rounded border border-neutral-200 object-cover shrink-0"
                           />
                         ) : (
-                          <span style={{color: ch.accentColor}} className="shrink-0">
+                          <span className="shrink-0 text-red-600">
                             <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
                           </span>
                         )}
                         <span className="truncate">{ch.name}</span>
                       </span>
                       {user.role !== 'citizen' && ch.openInquiries > 0 ? (
-                        <span className="ml-2 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+                        <span className="ml-2 font-mono text-[11px] font-bold text-red-600 tabular-nums">
                           {ch.openInquiries}
                         </span>
                       ) : ch.messageCount > 0 ? (
-                        <span className="ml-2 font-mono text-[11px] text-slate-400 tabular-nums">
+                        <span className="ml-2 font-mono text-[11px] text-neutral-500 tabular-nums">
                           {ch.messageCount}
                         </span>
                       ) : null}
                     </button>
                   );
                 })}
+
+                {user.role === 'citizen' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscoverQuery('');
+                      setShowDiscoverDepts(true);
+                    }}
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:border-emerald-600 hover:bg-emerald-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add More Departments</span>
+                  </button>
+                )}
               </div>
             )}
 
             {user.role === 'department' && (
-              <p className="mt-3 px-2 text-[11px] leading-relaxed text-slate-500">
-                Your view is scoped to General Lobby and your department desk.
+              <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-600">
+                Scoped to #general and your personal client inquiry inbox.
               </p>
             )}
           </div>
         </div>
 
         {/* User Footer Dock */}
-        <div className="border-t border-slate-200 bg-white p-3">
+        <div className="border-t border-neutral-200 bg-white p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <div
@@ -705,13 +825,11 @@ export const ChatWorkspacePage: React.FC = () => {
                 {user.name.slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-slate-900">
-                  {user.name}
-                </div>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <div className="truncate text-xs font-semibold text-black">{user.name}</div>
+                <div className="flex items-center gap-1.5 text-[11px] text-neutral-600">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      wsConnected ? 'bg-emerald-600' : 'bg-slate-400'
+                      wsConnected ? 'bg-emerald-600' : 'bg-red-600'
                     }`}
                   />
                   <span className="truncate">
@@ -733,8 +851,8 @@ export const ChatWorkspacePage: React.FC = () => {
               }
               className={`rounded-lg p-2 transition ${
                 pushActive
-                  ? 'text-emerald-700 hover:bg-slate-100'
-                  : 'text-slate-500 hover:bg-slate-100 hover:text-amber-600'
+                  ? 'text-emerald-700 hover:bg-neutral-100'
+                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-red-600'
               }`}
             >
               <Bell className="h-4 w-4" />
@@ -746,7 +864,7 @@ export const ChatWorkspacePage: React.FC = () => {
   );
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-white text-black">
       <OfflineBanner />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -762,7 +880,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 animate={{opacity: 1}}
                 exit={{opacity: 0}}
                 onClick={() => setMobileDrawerOpen(false)}
-                className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
+                className="fixed inset-0 bg-black/40 backdrop-blur-xs"
               />
               <motion.aside
                 initial={{x: -320}}
@@ -779,12 +897,12 @@ export const ChatWorkspacePage: React.FC = () => {
 
         {/* Main Chat Viewport */}
         <main className="flex min-w-0 flex-1 flex-col bg-white">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-neutral-200 bg-white px-4">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-black hover:bg-neutral-100 lg:hidden"
                 aria-label="Open channels"
               >
                 <Menu className="h-5 w-5" />
@@ -796,21 +914,23 @@ export const ChatWorkspacePage: React.FC = () => {
                     <img
                       src={activeChannel.logoUrl}
                       alt={activeChannel.name}
-                      className="h-7 w-7 rounded-md border border-slate-200 object-cover shrink-0"
+                      className="h-7 w-7 rounded-md border border-neutral-200 object-cover shrink-0"
                     />
                   ) : (
-                    <span style={{color: activeChannel.accentColor}} className="shrink-0">
+                    <span className="shrink-0 text-red-600">
                       <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
                     </span>
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h1 className="truncate font-display text-sm font-bold text-slate-900 sm:text-base">
+                      <h1 className="truncate font-display text-sm font-bold text-black sm:text-base">
                         {activeChannel.name}
                       </h1>
                       {!activeChannel.isGeneral && (
-                        <span className="hidden text-xs text-slate-500 sm:inline">
-                          · Private Desk
+                        <span className="hidden text-xs text-neutral-600 sm:inline">
+                          <span className="font-semibold text-red-600">
+                            · {user.role === 'citizen' ? 'Personal Chat' : 'Client Inbox'}
+                          </span>
                           {activeChannel.counterNumber
                             ? ` · Counter ${activeChannel.counterNumber.replace(/^counter\s+/i, '')}`
                             : ''}
@@ -821,8 +941,10 @@ export const ChatWorkspacePage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="hidden truncate text-xs text-slate-500 md:block">
-                      {activeChannel.description}
+                    <p className="hidden truncate text-xs text-neutral-600 md:block">
+                      {user.role === 'citizen' && !activeChannel.isGeneral
+                        ? `Private 1-to-1 personal inquiry between you and ${activeChannel.name} officers.`
+                        : activeChannel.description}
                       {activeChannel.serviceHours ? ` · Hours: ${activeChannel.serviceHours}` : ''}
                     </p>
                   </div>
@@ -831,6 +953,17 @@ export const ChatWorkspacePage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
+              {!activeChannel?.isGeneral && activeChannel && (
+                <Link
+                  to="/departments/$slug"
+                  params={{slug: activeChannel.slug}}
+                  className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-black md:inline-flex whitespace-nowrap shrink-0"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-red-600" />
+                  <span>Desk Info</span>
+                </Link>
+              )}
+
               {!activeChannel?.isGeneral &&
                 activeChannel &&
                 (user.role === 'admin' ||
@@ -843,7 +976,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         search: {dept: activeChannel.slug},
                       })
                     }
-                    className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 md:inline-flex whitespace-nowrap shrink-0"
+                    className="hidden items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-black transition hover:border-emerald-600 hover:text-emerald-700 md:inline-flex whitespace-nowrap shrink-0"
                   >
                     <Building2 className="h-3.5 w-3.5 text-emerald-600" />
                     <span>Desk Settings</span>
@@ -851,19 +984,19 @@ export const ChatWorkspacePage: React.FC = () => {
                 )}
 
               <div className="relative hidden sm:block">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search messages..."
-                  className="w-44 rounded-lg border border-slate-200 bg-[#F8FAFC] py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none md:w-52"
+                  className="w-44 rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none md:w-52"
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
+              <div className="flex items-center gap-1.5 text-xs text-neutral-700 whitespace-nowrap">
                 <Users className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="font-mono tabular-nums">
+                <span className="font-mono font-semibold tabular-nums">
                   {onlineUserIds.length || (wsConnected ? 1 : 0)}
                 </span>
                 <span className="hidden md:inline">online</span>
@@ -871,47 +1004,173 @@ export const ChatWorkspacePage: React.FC = () => {
             </div>
           </header>
 
-          {/* Inquiry Thread Switcher for Department Officers / Admins */}
-          {canManageInquiries && activeChannel && (
-            <div className="border-b border-slate-200 bg-[#F8FAFC] px-4 py-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCitizenId(null)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition whitespace-nowrap ${
-                      selectedCitizenId === null
-                        ? 'bg-emerald-600 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    All Inquiries ({inquiries.length})
-                  </button>
-                  {inquiries.map((inq) => {
-                    const citizenTyping = typingCitizenIds.has(inq.citizenId);
-                    return (
+          {/* Split Body: For Department/Admin in dept rooms, show Client Chats Inbox + Personal Conversation */}
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {canManageInquiries && activeChannel && (
+              <aside
+                className={`${
+                  selectedCitizenId !== null ? 'hidden md:flex' : 'flex'
+                } w-full shrink-0 flex-col border-r border-neutral-200 bg-white md:w-80`}
+              >
+                <div className="space-y-3 border-b border-neutral-200 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-black">Client Chats Inbox</span>
+                    <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                      {inquiries.length} {inquiries.length === 1 ? 'client' : 'clients'}
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                    <input
+                      type="search"
+                      value={clientListSearch}
+                      onChange={(e) => setClientListSearch(e.target.value)}
+                      placeholder="Filter client name, phone, ID..."
+                      className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-1">
+                    {(['all', 'open', 'resolved'] as const).map((statusTab) => (
                       <button
-                        key={inq.citizenId}
+                        key={statusTab}
                         type="button"
-                        onClick={() => setSelectedCitizenId(inq.citizenId)}
-                        className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition whitespace-nowrap ${
-                          selectedCitizenId === inq.citizenId
-                            ? 'bg-emerald-600 text-white'
-                            : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        onClick={() => setClientStatusFilter(statusTab)}
+                        className={`rounded-md py-1 text-[11px] font-semibold capitalize transition ${
+                          clientStatusFilter === statusTab
+                            ? statusTab === 'open'
+                              ? 'bg-red-600 text-white'
+                              : statusTab === 'resolved'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-black text-white'
+                            : 'text-neutral-600 hover:text-black'
                         }`}
                       >
-                        <span>{inq.citizenName}</span>
-                        <span className="opacity-80">
-                          {citizenTyping
-                            ? '· typing...'
-                            : `· ${inq.status === 'resolved' ? 'Resolved' : 'Open'}`}
-                        </span>
+                        {statusTab}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
 
-                {selectedInquiry && (
+                <div className="flex-1 divide-y divide-neutral-200 overflow-y-auto">
+                  {filteredInquiries.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-neutral-500">
+                      {inquiries.length === 0
+                        ? 'No client chats received for this department yet.'
+                        : 'No client conversations match your filter.'}
+                    </div>
+                  ) : (
+                    filteredInquiries.map((inq) => {
+                      const isSelected = selectedCitizenId === inq.citizenId;
+                      const citizenTyping = typingCitizenIds.has(inq.citizenId);
+                      return (
+                        <button
+                          key={inq.citizenId}
+                          type="button"
+                          onClick={() => setSelectedCitizenId(inq.citizenId)}
+                          className={`flex w-full items-start gap-3 px-3.5 py-3 text-left transition ${
+                            isSelected
+                              ? 'border-l-2 border-red-600 bg-neutral-100'
+                              : 'bg-white hover:bg-neutral-50'
+                          }`}
+                        >
+                          <div
+                            style={{backgroundColor: inq.avatarColor}}
+                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                          >
+                            {inq.citizenName.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-bold text-black">
+                                {inq.citizenName}
+                              </span>
+                              <span className="font-mono text-[10px] text-neutral-500 tabular-nums shrink-0">
+                                {formatTime(inq.lastMessageAt)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-2 text-[11px]">
+                              <span
+                                className={`font-semibold ${
+                                  citizenTyping
+                                    ? 'text-red-600'
+                                    : inq.status === 'resolved'
+                                      ? 'text-emerald-700'
+                                      : 'text-red-600'
+                                }`}
+                              >
+                                {citizenTyping
+                                  ? 'typing...'
+                                  : inq.status === 'resolved'
+                                    ? 'Resolved'
+                                    : 'Open'}
+                              </span>
+                              <span className="text-neutral-300" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="truncate font-mono text-neutral-600 tabular-nums">
+                                {inq.citizenPhone || inq.citizenNationalId}
+                              </span>
+                            </div>
+                            <p className="mt-1 line-clamp-1 text-xs text-neutral-600">
+                              {inq.lastMessage}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </aside>
+            )}
+
+            <div
+              className={`${
+                canManageInquiries && selectedCitizenId === null ? 'hidden md:flex' : 'flex'
+              } min-w-0 flex-1 flex-col bg-white`}
+            >
+              {/* Active Personal Client Header Bar (Department/Admin side) */}
+              {canManageInquiries && selectedInquiry && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCitizenId(null)}
+                      className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-semibold text-black hover:bg-neutral-100 md:hidden"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>All Chats</span>
+                    </button>
+                    <div
+                      style={{backgroundColor: selectedInquiry.avatarColor}}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                    >
+                      {selectedInquiry.citizenName.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                        <span className="font-bold text-black">{selectedInquiry.citizenName}</span>
+                        <span
+                          className={`font-semibold ${
+                            selectedInquiry.status === 'resolved'
+                              ? 'text-emerald-700'
+                              : 'text-red-600'
+                          }`}
+                        >
+                          · {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open Inquiry'}
+                        </span>
+                      </div>
+                      <div className="truncate text-[11px] text-neutral-600">
+                        {selectedInquiry.citizenPhone && `Phone: ${selectedInquiry.citizenPhone}`}
+                        {selectedInquiry.citizenNationalId &&
+                          ` · ID: ${selectedInquiry.citizenNationalId}`}
+                        {selectedInquiry.citizenLocation &&
+                          ` · ${selectedInquiry.citizenLocation}`}
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() =>
@@ -919,9 +1178,9 @@ export const ChatWorkspacePage: React.FC = () => {
                         selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
                       )
                     }
-                    className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
                       selectedInquiry.status === 'resolved'
-                        ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        ? 'border border-neutral-300 bg-white text-black hover:bg-neutral-100'
                         : 'bg-emerald-600 text-white hover:bg-emerald-700'
                     }`}
                   >
@@ -937,101 +1196,92 @@ export const ChatWorkspacePage: React.FC = () => {
                       </>
                     )}
                   </button>
-                )}
-              </div>
-
-              {selectedInquiry && (
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                  <span className="font-semibold text-slate-900">
-                    {selectedInquiry.citizenName}
-                  </span>
-                  {selectedInquiry.citizenPhone && (
-                    <span>Phone: {selectedInquiry.citizenPhone}</span>
-                  )}
-                  {selectedInquiry.citizenNationalId && (
-                    <span>· ID: {selectedInquiry.citizenNationalId}</span>
-                  )}
-                  {selectedInquiry.citizenLocation && (
-                    <span>· {selectedInquiry.citizenLocation}</span>
-                  )}
-                  {selectedInquiry.citizenEmail && (
-                    <span>· {selectedInquiry.citizenEmail}</span>
-                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {/* Message Feed */}
-          <div className="flex-1 space-y-1 overflow-y-auto px-4 py-5 sm:px-6">
-            {loadingMessages ? (
-              <div className="space-y-4 py-4">
-                {[1, 2, 3].map((n) => (
-                  <div key={n} className="flex animate-pulse gap-3">
-                    <div className="h-10 w-10 rounded-full bg-slate-200" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3.5 w-40 rounded bg-slate-200" />
-                      <div className="h-4 w-3/4 rounded bg-slate-100" />
+              {/* Message Feed */}
+              <div className="flex-1 space-y-1 overflow-y-auto px-4 py-5 sm:px-6">
+                {canManageInquiries && selectedCitizenId === null ? (
+                  <div className="flex h-full flex-col items-center justify-center py-12 text-center">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-neutral-200 bg-neutral-50 text-red-600">
+                      <MessageSquare className="h-7 w-7" />
                     </div>
+                    <h2 className="mt-4 font-display text-lg font-bold text-black">
+                      Select a Client Chat
+                    </h2>
+                    <p className="mt-1.5 max-w-sm text-sm text-neutral-600">
+                      Choose any citizen conversation from the Client Chats Inbox on the left to
+                      view their private inquiry and reply personally.
+                    </p>
                   </div>
-                ))}
-              </div>
-            ) : filteredMessages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center py-12 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-[#F8FAFC] text-emerald-600">
-                  {activeChannel?.logoUrl && !activeChannel.isGeneral ? (
-                    <img
-                      src={activeChannel.logoUrl}
-                      alt={activeChannel.name}
-                      className="h-full w-full rounded-2xl object-cover"
-                    />
-                  ) : activeChannel ? (
-                    <DepartmentIcon name={activeChannel.iconName} className="h-7 w-7" />
-                  ) : (
-                    <Hash className="h-7 w-7" />
-                  )}
-                </div>
-                <h2 className="mt-4 font-display text-lg font-bold text-slate-900">
-                  {activeChannel?.isGeneral
-                    ? 'General Lobby'
-                    : `Private Desk: ${activeChannel?.name}`}
-                </h2>
-                <p className="mt-1.5 max-w-md text-sm text-slate-500">
-                  {activeChannel?.isGeneral
-                    ? 'Messages posted in #general are visible to all registered citizens, department officers, and administrators.'
-                    : user.role === 'citizen'
-                      ? 'Your messages here are private between you and this department. Attach documents, images, or voice notes anytime.'
-                      : 'No citizen inquiries in this room yet.'}
-                </p>
-                {activeChannel &&
-                  !activeChannel.isGeneral &&
-                  (activeChannel.counterNumber ||
-                    activeChannel.officeLocation ||
-                    activeChannel.serviceHours) && (
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
-                      {(activeChannel.counterNumber || activeChannel.officeLocation) && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>
-                            {activeChannel.counterNumber
-                              ? `Counter ${activeChannel.counterNumber.replace(/^counter\s+/i, '')}`
-                              : ''}
-                            {activeChannel.floorWing ? ` · ${activeChannel.floorWing}` : ''}
-                            {activeChannel.officeLocation
-                              ? ` · ${activeChannel.officeLocation}`
-                              : ''}
-                          </span>
-                        </span>
-                      )}
-                      {activeChannel.serviceHours && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>{activeChannel.serviceHours}</span>
-                        </span>
+                ) : loadingMessages ? (
+                  <div className="space-y-4 py-4">
+                    {[1, 2, 3].map((n) => (
+                      <div key={n} className="flex animate-pulse gap-3">
+                        <div className="h-10 w-10 rounded-full bg-neutral-200" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3.5 w-40 rounded bg-neutral-200" />
+                          <div className="h-4 w-3/4 rounded bg-neutral-100" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredMessages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center py-12 text-center">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-neutral-200 bg-neutral-50 text-red-600">
+                      {activeChannel?.logoUrl && !activeChannel.isGeneral ? (
+                        <img
+                          src={activeChannel.logoUrl}
+                          alt={activeChannel.name}
+                          className="h-full w-full rounded-2xl object-cover"
+                        />
+                      ) : activeChannel ? (
+                        <DepartmentIcon name={activeChannel.iconName} className="h-7 w-7" />
+                      ) : (
+                        <Hash className="h-7 w-7" />
                       )}
                     </div>
-                  )}
-              </div>
+                    <h2 className="mt-4 font-display text-lg font-bold text-black">
+                      {activeChannel?.isGeneral
+                        ? 'General Lobby'
+                        : `Personal Inquiry: ${activeChannel?.name}`}
+                    </h2>
+                    <p className="mt-1.5 max-w-md text-sm text-neutral-600">
+                      {activeChannel?.isGeneral
+                        ? 'Messages posted in #general are visible to all registered citizens, department officers, and administrators.'
+                        : user.role === 'citizen'
+                          ? 'Your chat here is strictly personal between you and this department. Attach documents, images, or voice notes anytime.'
+                          : 'No messages in this conversation yet.'}
+                    </p>
+                    {activeChannel &&
+                      !activeChannel.isGeneral &&
+                      (activeChannel.counterNumber ||
+                        activeChannel.officeLocation ||
+                        activeChannel.serviceHours) && (
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-neutral-700">
+                          {(activeChannel.counterNumber || activeChannel.officeLocation) && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="h-3.5 w-3.5 text-red-600" />
+                              <span>
+                                {activeChannel.counterNumber
+                                  ? `Counter ${activeChannel.counterNumber.replace(/^counter\s+/i, '')}`
+                                  : ''}
+                                {activeChannel.floorWing ? ` · ${activeChannel.floorWing}` : ''}
+                                {activeChannel.officeLocation
+                                  ? ` · ${activeChannel.officeLocation}`
+                                  : ''}
+                              </span>
+                            </span>
+                          )}
+                          {activeChannel.serviceHours && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>{activeChannel.serviceHours}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                  </div>
             ) : (
               filteredMessages.map((msg) => {
                 const isOwn = msg.senderId === user.id;
@@ -1041,7 +1291,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     initial={{opacity: 0, y: 6}}
                     animate={{opacity: 1, y: 0}}
                     transition={{duration: 0.16}}
-                    className="group relative flex gap-3.5 rounded-xl px-2.5 py-2 transition hover:bg-slate-50"
+                    className="group relative flex gap-3.5 rounded-xl px-2.5 py-2 transition hover:bg-neutral-50"
                   >
                     <div
                       style={{backgroundColor: msg.senderAvatarColor}}
@@ -1052,22 +1302,28 @@ export const ChatWorkspacePage: React.FC = () => {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-sm font-semibold text-slate-900">
+                        <span className="text-sm font-semibold text-black">
                           {msg.senderName}
                         </span>
-                        <span className="text-xs text-slate-500">
+                        <span
+                          className={`text-xs font-medium ${
+                            msg.senderRole === 'department' || msg.senderRole === 'admin'
+                              ? 'text-red-600'
+                              : 'text-neutral-600'
+                          }`}
+                        >
                           {roleLabel(msg.senderRole)}
                         </span>
                         {msg.citizenName && !activeChannel?.isGeneral && user.role !== 'citizen' && (
-                          <span className="text-xs font-medium text-emerald-700">
-                            · Inquiry: {msg.citizenName}
+                          <span className="text-xs font-medium text-neutral-600">
+                            · {msg.citizenName}
                           </span>
                         )}
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
                           {formatTime(msg.createdAt)}
                         </span>
                         {msg.pendingOffline && (
-                          <span className="text-xs font-medium text-amber-700">
+                          <span className="text-xs font-medium text-red-600">
                             · Queued offline
                           </span>
                         )}
@@ -1079,7 +1335,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
 
                       {msg.content && (
-                        <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-black">
                           {msg.content}
                         </p>
                       )}
@@ -1241,7 +1497,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   animate={{opacity: 1, y: 0}}
                   exit={{opacity: 0, y: -3}}
                   transition={{duration: 0.14}}
-                  className="flex items-center gap-2 text-xs text-slate-600"
+                  className="flex items-center gap-2 text-xs text-red-600 font-medium"
                 >
                   <span className="inline-flex items-center gap-0.5" aria-hidden="true">
                     {[0, 1, 2].map((dot) => (
@@ -1253,7 +1509,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           repeat: Infinity,
                           delay: dot * 0.16,
                         }}
-                        className="h-1.5 w-1.5 rounded-full bg-emerald-600"
+                        className="h-1.5 w-1.5 rounded-full bg-red-600"
                       />
                     ))}
                   </span>
@@ -1377,25 +1633,32 @@ export const ChatWorkspacePage: React.FC = () => {
                 placeholder={
                   activeChannel?.isGeneral
                     ? 'Message #general...'
-                    : canManageInquiries && !selectedCitizenId
-                      ? 'Select a citizen inquiry above to reply privately...'
-                      : `Message ${activeChannel?.name || 'department'} privately...`
+                    : canManageInquiries && selectedInquiry
+                      ? `Reply personally to ${selectedInquiry.citizenName}...`
+                      : canManageInquiries && !selectedCitizenId
+                        ? 'Select a client conversation on the left to reply personally...'
+                        : `Message ${activeChannel?.name || 'department'} personally...`
                 }
-                className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none"
+                disabled={Boolean(canManageInquiries && !selectedCitizenId)}
+                className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-sm text-black placeholder-neutral-400 focus:outline-none disabled:opacity-50"
               />
 
               <button
                 type="button"
                 onClick={() => setShowComposerEmoji((v) => !v)}
                 title="Insert emoji"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-200/70 hover:text-amber-600"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-600 transition hover:bg-neutral-200/70 hover:text-black"
               >
                 <Smile className="h-5 w-5" />
               </button>
 
               <button
                 type="button"
-                disabled={sending || (!draft.trim() && !attachedFile)}
+                disabled={
+                  sending ||
+                  (!draft.trim() && !attachedFile) ||
+                  Boolean(canManageInquiries && !selectedCitizenId)
+                }
                 onClick={() => void handleSendMessage()}
                 title="Send message"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white transition hover:bg-emerald-700 disabled:opacity-40"
@@ -1415,8 +1678,153 @@ export const ChatWorkspacePage: React.FC = () => {
               </AnimatePresence>
             </div>
           </div>
+            </div>
+          </div>
         </main>
       </div>
+
+      {/* Discover & Add Huduma Departments Modal (Citizens) */}
+      <AnimatePresence>
+        {showDiscoverDepts && (
+          <motion.div
+            initial={{opacity: 0}}
+            animate={{opacity: 1}}
+            exit={{opacity: 0}}
+            onClick={() => setShowDiscoverDepts(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          >
+            <motion.div
+              initial={{scale: 0.97, opacity: 0}}
+              animate={{scale: 1, opacity: 1}}
+              exit={{scale: 0.97, opacity: 0}}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-black">
+                    Huduma Service Departments
+                  </h2>
+                  <p className="text-xs text-neutral-600">
+                    Add departments to start private personal chats or view their public desk page.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDiscoverDepts(false)}
+                  className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-black"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="border-b border-neutral-200 px-6 py-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                  <input
+                    type="search"
+                    value={discoverQuery}
+                    onChange={(e) => setDiscoverQuery(e.target.value)}
+                    placeholder="Search departments by name, code, counter, or service..."
+                    className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-4 pl-9 text-sm text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 divide-y divide-neutral-200 overflow-y-auto">
+                {availableDepartments
+                  .filter((d) => {
+                    const q = discoverQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      d.name.toLowerCase().includes(q) ||
+                      d.shortCode.toLowerCase().includes(q) ||
+                      d.description.toLowerCase().includes(q) ||
+                      (d.officeLocation && d.officeLocation.toLowerCase().includes(q))
+                    );
+                  })
+                  .map((dept) => (
+                    <div
+                      key={dept.id}
+                      className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition hover:bg-neutral-50"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {dept.logoUrl ? (
+                          <img
+                            src={dept.logoUrl}
+                            alt={dept.name}
+                            className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                            <Building2 className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-sm font-bold text-black">
+                              {dept.name}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-red-600">
+                              {dept.shortCode}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">
+                            {dept.description}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-neutral-500">
+                            {dept.counterNumber && (
+                              <span>
+                                Counter {dept.counterNumber.replace(/^counter\s+/i, '')}
+                              </span>
+                            )}
+                            {dept.officeLocation && <span>{dept.officeLocation}</span>}
+                            <Link
+                              to="/departments/$slug"
+                              params={{slug: dept.slug}}
+                              onClick={() => setShowDiscoverDepts(false)}
+                              className="font-semibold text-red-600 hover:underline"
+                            >
+                              Public Desk Page &rarr;
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={togglingDeptSlug === dept.slug || !isOnline}
+                        onClick={() => void handleToggleDepartmentMembership(dept)}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap disabled:opacity-50 ${
+                          dept.isJoined
+                            ? 'border border-neutral-300 bg-white text-black hover:border-red-400 hover:text-red-600'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        }`}
+                      >
+                        {dept.isJoined ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Added</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Add to Chats</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                {availableDepartments.length === 0 && (
+                  <div className="p-8 text-center text-xs text-neutral-600">
+                    No department desks have been registered at this Huduma Centre yet.
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Lightbox Modal for Image Attachments */}
       <AnimatePresence>
@@ -1426,20 +1834,20 @@ export const ChatWorkspacePage: React.FC = () => {
             animate={{opacity: 1}}
             exit={{opacity: 0}}
             onClick={() => setLightboxImage(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl"
+              className="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-2xl border border-neutral-200 bg-white p-3 shadow-2xl"
             >
               <div className="mb-2 flex items-center justify-between px-2">
-                <span className="truncate text-xs font-medium text-slate-700">
+                <span className="truncate text-xs font-medium text-black">
                   {lightboxImage.name}
                 </span>
                 <button
                   type="button"
                   onClick={() => setLightboxImage(null)}
-                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 hover:text-black"
                 >
                   <X className="h-4 w-4" />
                 </button>

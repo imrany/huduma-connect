@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate} from '@tanstack/react-router';
+import {Link, useNavigate} from '@tanstack/react-router';
 import {
   columnFilteringFeature,
   createColumnHelper,
@@ -179,11 +179,11 @@ export const AdminDashboardPage: React.FC = () => {
           header: 'Status',
           cell: (info) =>
             info.row.original.isGeneral ? (
-              <span className="text-xs text-slate-500">Public</span>
+              <span className="text-xs text-neutral-500">Public</span>
             ) : (
               <span
-                className={`text-xs font-medium ${
-                  info.getValue() === 'resolved' ? 'text-emerald-700' : 'text-amber-700'
+                className={`text-xs font-semibold ${
+                  info.getValue() === 'resolved' ? 'text-emerald-700' : 'text-red-600'
                 }`}
               >
                 {info.getValue() === 'resolved' ? 'Resolved' : 'Open Inquiry'}
@@ -312,14 +312,14 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
       {/* Clean 3-Zone Top Bar */}
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-4">
           <div className="flex items-center gap-4 shrink-0">
-            <span className="font-display text-base font-bold text-slate-900 whitespace-nowrap">
+            <span className="font-display text-base font-bold text-black whitespace-nowrap">
               {data?.branding?.appName || 'Administrator Monitor'}
             </span>
           </div>
@@ -330,8 +330,8 @@ export const AdminDashboardPage: React.FC = () => {
               onClick={() => setTab('communications')}
               className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                 tab === 'communications'
-                  ? 'border-emerald-600 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'border-red-600 text-black'
+                  : 'border-transparent text-neutral-600 hover:text-black'
               }`}
             >
               Communications
@@ -341,8 +341,8 @@ export const AdminDashboardPage: React.FC = () => {
               onClick={() => setTab('staff')}
               className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                 tab === 'staff'
-                  ? 'border-emerald-600 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'border-red-600 text-black'
+                  : 'border-transparent text-neutral-600 hover:text-black'
               }`}
             >
               Departments & Staff
@@ -352,8 +352,8 @@ export const AdminDashboardPage: React.FC = () => {
               onClick={() => setTab('notifications')}
               className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                 tab === 'notifications'
-                  ? 'border-emerald-600 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'border-red-600 text-black'
+                  : 'border-transparent text-neutral-600 hover:text-black'
               }`}
             >
               Email & Broadcasts
@@ -365,21 +365,21 @@ export const AdminDashboardPage: React.FC = () => {
             onClick={() =>
               void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
             }
-            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black transition hover:bg-neutral-50 whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Chat</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-slate-100 px-6 py-2.5 md:hidden">
+        <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
           {(['communications', 'staff', 'notifications'] as AdminTab[]).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
               className={`text-xs font-semibold capitalize whitespace-nowrap ${
-                tab === t ? 'text-emerald-700' : 'text-slate-500'
+                tab === t ? 'text-red-600' : 'text-neutral-600'
               }`}
             >
               {t === 'staff'
@@ -739,7 +739,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <button
                     type="submit"
-                    className="mt-4 flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    className="mt-4 flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Add Service Room</span>
@@ -823,18 +823,27 @@ export const AdminDashboardPage: React.FC = () => {
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void navigate({
-                                    to: '/department-settings',
-                                    search: {dept: d.slug},
-                                  })
-                                }
-                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50"
-                              >
-                                Edit Desk
-                              </button>
+                              <div className="inline-flex items-center gap-2">
+                                <Link
+                                  to="/departments/$slug"
+                                  params={{slug: d.slug}}
+                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:border-red-300"
+                                >
+                                  Public Page
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void navigate({
+                                      to: '/department-settings',
+                                      search: {dept: d.slug},
+                                    })
+                                  }
+                                  className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50"
+                                >
+                                  Edit Desk
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))

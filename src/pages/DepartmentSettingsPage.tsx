@@ -1,10 +1,11 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate, useSearch} from '@tanstack/react-router';
+import {Link, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Building2,
   Check,
   Clock,
+  ExternalLink,
   ImagePlus,
   MapPin,
   Save,
@@ -159,10 +160,10 @@ export const DepartmentSettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
-      <header className="border-b border-slate-200 bg-white px-6 py-4">
+      <header className="border-b border-neutral-200 bg-white px-6 py-4">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-8">
           <button
             type="button"
@@ -172,17 +173,27 @@ export const DepartmentSettingsPage: React.FC = () => {
                 params: {channelId: selectedSlug || 'general'},
               })
             }
-            className="flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-slate-900 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Room</span>
           </button>
 
-          <h1 className="font-display text-base font-bold text-slate-900 whitespace-nowrap shrink-0">
+          <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
             Department Desk Settings
           </h1>
 
           <div className="flex items-center gap-3 shrink-0">
+            {selectedSlug && (
+              <Link
+                to="/departments/$slug"
+                params={{slug: selectedSlug}}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-red-600" />
+                <span>Public Page</span>
+              </Link>
+            )}
             <PWAInstallButton />
           </div>
         </div>
@@ -270,15 +281,15 @@ export const DepartmentSettingsPage: React.FC = () => {
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-lg font-bold text-slate-900">
+                      <h2 className="font-display text-lg font-bold text-black">
                         {name || 'Department Name'}
                       </h2>
-                      <span className="text-xs font-semibold text-slate-500">
+                      <span className="font-mono text-xs font-semibold text-red-600">
                         · {shortCode || 'CODE'}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600">
+                      <span className="inline-flex items-center gap-1 font-medium text-red-600">
                         <MapPin className="h-3.5 w-3.5" />
                         <span>
                           {counterNumber ? `Counter ${counterNumber.replace(/^counter\s+/i, '')}` : 'Counter not set'}

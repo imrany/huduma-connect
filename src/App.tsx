@@ -11,6 +11,7 @@ import {MotionConfig} from 'motion/react';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
+import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
@@ -50,11 +51,15 @@ const loginRoute = createRoute({
   path: '/login',
   validateSearch: (
     search: Record<string, unknown>,
-  ): {mode?: 'login' | 'citizen' | 'department'} => {
+  ): {mode?: 'login' | 'citizen' | 'department'; join?: string} => {
+    const out: {mode?: 'login' | 'citizen' | 'department'; join?: string} = {};
     if (search.mode === 'citizen' || search.mode === 'department' || search.mode === 'login') {
-      return {mode: search.mode};
+      out.mode = search.mode;
     }
-    return {};
+    if (typeof search.join === 'string' && search.join.trim()) {
+      out.join = search.join.trim();
+    }
+    return out;
   },
   component: LoginPage,
 });
@@ -63,6 +68,12 @@ const infoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/info',
   component: InfoPage,
+});
+
+const departmentPublicRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/departments/$slug',
+  component: DepartmentPublicPage,
 });
 
 const channelRoute = createRoute({
@@ -93,6 +104,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   infoRoute,
+  departmentPublicRoute,
   channelRoute,
   adminRoute,
   settingsRoute,

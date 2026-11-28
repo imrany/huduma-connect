@@ -12,9 +12,11 @@ import {
   generateRecoveryCodesForUser,
   hashPassword,
   hashResetToken,
+  loadUserById,
   requireAdmin,
   requireAuth,
   signUploadFilename,
+  verifyAccessToken,
   verifyAndConsumeRecoveryCode,
   verifyPassword,
   verifyUploadSignature,
@@ -47,6 +49,7 @@ import {
   pushSubscriptions,
   reactions,
   recoveryCodes,
+  userDepartments,
   users,
   type AttachmentKind,
   type UserRole,
@@ -1301,16 +1304,115 @@ async function startServer() {
     },
   );
 
-  // Channels visible to current user
+  // Public Department Profile Page Data (no auth required; checks optional token for isJoined)
+  app.get('/api/public/departments/:slug', (req: Request, res: Response) => {
+    const dept = getDepartmentBySlug(String(req.params.slug));
+    if (!dept || dept.isGeneral) {
+      res.status(404).json({error: 'Department not found'});
+      return;
+    }
+
+    const joinedCount =
+      db
+        .select({count: sql<number>`count(*)`})
+        .from(userDepartments)
+        .where(eq(userDepartments.departmentId, dept.id))
+        .get()?.count || 0;
+
+    let isJoined = false;
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const payload = verifyAccessToken(header.slice('Bearer '.length).trim());
+      if (payload) {
+        const viewer = loadUserById(payload.uid);
+        if (viewer) {
+          const link = db
+            .select()
+            .from(userDepartments)
+            .where(
+              and(
+                eq(userDepartments.userId, viewer.id),
+                eq(userDepartments.departmentId, dept.id),
+              ),
+            )
+            .get();
+          isJoined = Boolean(link);
+        }
+      }
+    }
+
+    const otherDepartments = db
+      .select()
+      .from(departments)
+      .all()
+      .filter((d) => !d.isGeneral && d.id !== dept.id)
+      .map((d) => ({
+        id: d.id,
+        slug: d.slug,
+        name: d.name,
+        shortCode: d.shortCode,
+        logoUrl: d.logoUrl,
+        counterNumber: d.counterNumber,
+        officeLocation: d.officeLocation,
+      }));
+
+    res.json({
+      department: {
+        id: dept.id,
+        slug: dept.slug,
+        name: dept.name,
+        shortCode: dept.shortCode,
+        description: dept.description,
+        companyEmail: dept.companyEmail,
+        companyPhone: dept.companyPhone,
+        registrationNumber: dept.registrationNumber,
+        officeLocation: dept.officeLocation,
+        counterNumber: dept.counterNumber,
+        floorWing: dept.floorWing,
+        serviceHours: dept.serviceHours,
+        servicesOffered: dept.servicesOffered,
+        logoUrl: dept.logoUrl,
+        accentColor: dept.accentColor,
+      },
+      joinedCount,
+      isJoined,
+      otherDepartments,
+      branding: getBrandingPayload(),
+    });
+  });
+
+  // Channels visible to current user (citizens see #general + joined departments)
   app.get('/api/channels', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const allDepts = db.select().from(departments).all();
 
-    // Every department officer sees #general and ONLY their own department room
+    let joinedDeptIds = new Set<number>();
+    if (user.role === 'citizen') {
+      const subRows = db
+        .select({departmentId: userDepartments.departmentId})
+        .from(userDepartments)
+        .where(eq(userDepartments.userId, user.id))
+        .all();
+      joinedDeptIds = new Set(subRows.map((r) => r.departmentId));
+
+      // Also keep any department where the citizen already has conversation messages
+      const msgDepts = db
+        .select({channelId: messages.channelId})
+        .from(messages)
+        .where(eq(messages.citizenId, user.id))
+        .all();
+      for (const m of msgDepts) {
+        joinedDeptIds.add(m.channelId);
+      }
+    }
+
+    // Department officers see #general + ONLY their own room; citizens see #general + joined departments
     const visibleDepts =
       user.role === 'department'
         ? allDepts.filter((d) => d.isGeneral || d.id === user.departmentId)
-        : allDepts;
+        : user.role === 'citizen'
+          ? allDepts.filter((d) => d.isGeneral || joinedDeptIds.has(d.id))
+          : allDepts;
 
     const enriched = visibleDepts.map((dept) => {
       let messageCount = 0;
@@ -1352,12 +1454,124 @@ async function startServer() {
       };
     });
 
+    const availableDepartments =
+      user.role === 'citizen'
+        ? allDepts
+            .filter((d) => !d.isGeneral)
+            .map((d) => ({
+              ...d,
+              isJoined: joinedDeptIds.has(d.id),
+            }))
+        : [];
+
     res.json({
       channels: enriched,
+      availableDepartments,
       branding: getBrandingPayload(),
       onlineUserIds: getOnlineUserIds(),
     });
   });
+
+  // Bulk save citizen department subscriptions (onboarding & discover picker)
+  app.post(
+    '/api/channels/subscriptions',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role !== 'citizen') {
+        res.status(403).json({
+          error: 'Department subscriptions apply to citizen accounts.',
+        });
+        return;
+      }
+      const {departmentIds, replace} = req.body as {
+        departmentIds?: number[];
+        replace?: boolean;
+      };
+      const requestedIds = Array.isArray(departmentIds)
+        ? departmentIds.filter((id) => Number.isFinite(Number(id))).map((id) => Number(id))
+        : [];
+
+      const validDepts =
+        requestedIds.length > 0
+          ? db
+              .select({id: departments.id})
+              .from(departments)
+              .where(and(inArray(departments.id, requestedIds), eq(departments.isGeneral, false)))
+              .all()
+          : [];
+
+      const now = new Date().toISOString();
+      if (replace) {
+        db.delete(userDepartments).where(eq(userDepartments.userId, user.id)).run();
+      }
+      for (const d of validDepts) {
+        db.insert(userDepartments)
+          .values({
+            userId: user.id,
+            departmentId: d.id,
+            createdAt: now,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+
+      res.json({ok: true, subscribedDepartmentIds: validDepts.map((d) => d.id)});
+    },
+  );
+
+  // Join a department (adds department to citizen's personal chats)
+  app.post(
+    '/api/departments/:slug/join',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      if (user.role !== 'citizen') {
+        res.status(403).json({
+          error: 'Only citizen accounts join department chats.',
+        });
+        return;
+      }
+
+      db.insert(userDepartments)
+        .values({
+          userId: user.id,
+          departmentId: dept.id,
+          createdAt: new Date().toISOString(),
+        })
+        .onConflictDoNothing()
+        .run();
+
+      res.json({ok: true, joined: true, department: dept});
+    },
+  );
+
+  // Leave / remove a department from citizen sidebar list
+  app.delete(
+    '/api/departments/:slug/join',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+
+      db.delete(userDepartments)
+        .where(
+          and(eq(userDepartments.userId, user.id), eq(userDepartments.departmentId, dept.id)),
+        )
+        .run();
+
+      res.json({ok: true, joined: false});
+    },
+  );
 
   // Department Settings: Fetch assigned department details (department officer or admin)
   app.get(
@@ -1752,6 +1966,15 @@ async function startServer() {
           .get();
 
         if (!dept.isGeneral && targetCitizenId && user.role === 'citizen') {
+          db.insert(userDepartments)
+            .values({
+              userId: user.id,
+              departmentId: dept.id,
+              createdAt: now,
+            })
+            .onConflictDoNothing()
+            .run();
+
           db.update(messages)
             .set({status: 'open'})
             .where(

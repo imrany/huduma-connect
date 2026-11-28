@@ -10,6 +10,8 @@ import {
   ImagePlus,
   KeyRound,
   Mail,
+  Plus,
+  Search,
   ShieldAlert,
   ShieldCheck,
   WifiOff,
@@ -18,7 +20,7 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useState} from 'react';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
-import {api, type UserProfile} from '../lib/api.ts';
+import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 
 type AuthMode = 'login' | 'citizen' | 'department';
@@ -27,7 +29,7 @@ type RecoveryMethod = 'email' | 'code';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const searchParams = useSearch({strict: false}) as {mode?: string};
+  const searchParams = useSearch({strict: false}) as {mode?: string; join?: string};
   const {user, isOnline, signInWithSession} = useHuduma();
 
   const {data: bootstrap, isLoading: loadingBootstrap} = useQuery({
@@ -87,6 +89,14 @@ export const LoginPage: React.FC = () => {
   } | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
+  // Post-signup X/Twitter-style department onboarding for newly registered citizens
+  const [pendingCitizenOnboarding, setPendingCitizenOnboarding] = useState<{
+    token: string;
+    user: UserProfile;
+  } | null>(null);
+  const [selectedOnboardingDeptIds, setSelectedOnboardingDeptIds] = useState<number[]>([]);
+  const [deptPickerSearch, setDeptPickerSearch] = useState('');
+
   // Department company details
   const [deptName, setDeptName] = useState('');
   const [deptCode, setDeptCode] = useState('');
@@ -114,10 +124,10 @@ export const LoginPage: React.FC = () => {
   }, [searchParams?.mode]);
 
   useEffect(() => {
-    if (user && !submitting && !pendingRecoveryGate) {
+    if (user && !submitting && !pendingRecoveryGate && !pendingCitizenOnboarding) {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
-  }, [user, submitting, pendingRecoveryGate, navigate]);
+  }, [user, submitting, pendingRecoveryGate, pendingCitizenOnboarding, navigate]);
 
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const branding = bootstrap?.branding;
@@ -233,18 +243,27 @@ export const LoginPage: React.FC = () => {
     resetFeedback();
     setSubmitting(true);
     try {
-      if (loginMethod === 'passcode') {
-        const res = await api.loginWithPasscode({
-          identifier: clientIdentifier,
-          passcode: loginPasscodeInput,
-        });
-        signInWithSession(res.token, res.user);
-        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-      } else {
-        const res = await api.login({email, password});
-        signInWithSession(res.token, res.user);
-        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+      const res =
+        loginMethod === 'passcode'
+          ? await api.loginWithPasscode({
+              identifier: clientIdentifier,
+              passcode: loginPasscodeInput,
+            })
+          : await api.login({email, password});
+
+      let targetSlug = 'general';
+      if (searchParams?.join && res.user.role === 'citizen') {
+        try {
+          setAuthToken(res.token);
+          await api.joinDepartment(searchParams.join);
+          targetSlug = searchParams.join;
+        } catch {
+          targetSlug = 'general';
+        }
       }
+
+      signInWithSession(res.token, res.user);
+      void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
@@ -313,13 +332,57 @@ export const LoginPage: React.FC = () => {
         passcode: citizenPasscode.trim() || undefined,
       });
       fireCelebrationConfetti();
+
+      if (liveDepts.length > 0) {
+        const preselected = searchParams?.join
+          ? liveDepts.filter((d) => d.slug === searchParams.join).map((d) => d.id)
+          : [];
+        setSelectedOnboardingDeptIds(preselected);
+        setDeptPickerSearch('');
+        setPendingCitizenOnboarding({token: res.token, user: res.user});
+        setSubmitting(false);
+        return;
+      }
+
       signInWithSession(res.token, res.user);
       window.setTimeout(() => {
         setSubmitting(false);
         void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-      }, 500);
+      }, 450);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Citizen registration failed');
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleOnboardingDept = (deptId: number) => {
+    setSelectedOnboardingDeptIds((prev) =>
+      prev.includes(deptId) ? prev.filter((id) => id !== deptId) : [...prev, deptId],
+    );
+  };
+
+  const handleCompleteCitizenOnboarding = async (skip = false) => {
+    if (!pendingCitizenOnboarding) return;
+    resetFeedback();
+    setSubmitting(true);
+    const {token, user: createdUser} = pendingCitizenOnboarding;
+    try {
+      setAuthToken(token);
+      const chosenIds = skip ? [] : selectedOnboardingDeptIds;
+      if (chosenIds.length > 0) {
+        await api.saveDepartmentSubscriptions(chosenIds, true);
+      }
+      const firstSlug =
+        chosenIds.length > 0
+          ? liveDepts.find((d) => d.id === chosenIds[0])?.slug || 'general'
+          : 'general';
+
+      setPendingCitizenOnboarding(null);
+      signInWithSession(token, createdUser);
+      void navigate({to: '/channels/$channelId', params: {channelId: firstSlug}});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save selected departments');
+    } finally {
       setSubmitting(false);
     }
   };
@@ -411,10 +474,21 @@ export const LoginPage: React.FC = () => {
     void navigate({to: '/channels/$channelId', params: {channelId: targetChannel}});
   };
 
+  const onboardingFilteredDepts = liveDepts.filter((d) => {
+    const q = deptPickerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.shortCode.toLowerCase().includes(q) ||
+      d.description.toLowerCase().includes(q) ||
+      (d.officeLocation && d.officeLocation.toLowerCase().includes(q))
+    );
+  });
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen bg-white text-black">
       {/* Clean 3-Zone Top Navigation Bar */}
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
           {/* Zone 1: Single-line Brand Title */}
           <div className="flex items-center gap-3 shrink-0">
@@ -422,14 +496,14 @@ export const LoginPage: React.FC = () => {
               <img
                 src={branding.logoUrl}
                 alt={branding.appName}
-                className="h-8 w-8 rounded-lg border border-slate-200 object-cover"
+                className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
               />
             ) : (
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
                 <ShieldCheck className="h-4 w-4" />
               </div>
             )}
-            <span className="font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
               {branding?.appName || 'Huduma Connect'}
             </span>
           </div>
@@ -438,11 +512,11 @@ export const LoginPage: React.FC = () => {
           <nav className="hidden items-center gap-6 md:flex">
             <Link
               to="/info"
-              className="border-b-2 border-transparent py-1 text-sm font-medium text-slate-500 transition hover:text-slate-900 whitespace-nowrap shrink-0"
+              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
             >
               About System
             </Link>
-            {!isFirstRunSetup && (
+            {!isFirstRunSetup && !pendingCitizenOnboarding && (
               <>
                 <button
                   type="button"
@@ -453,8 +527,8 @@ export const LoginPage: React.FC = () => {
                   }}
                   className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'login'
-                      ? 'border-emerald-600 text-slate-900'
-                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                      ? 'border-red-600 text-black'
+                      : 'border-transparent text-neutral-600 hover:text-black'
                   }`}
                 >
                   Sign In
@@ -467,8 +541,8 @@ export const LoginPage: React.FC = () => {
                   }}
                   className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'citizen'
-                      ? 'border-emerald-600 text-slate-900'
-                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                      ? 'border-red-600 text-black'
+                      : 'border-transparent text-neutral-600 hover:text-black'
                   }`}
                 >
                   Citizen Account
@@ -481,8 +555,8 @@ export const LoginPage: React.FC = () => {
                   }}
                   className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'department'
-                      ? 'border-emerald-600 text-slate-900'
-                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                      ? 'border-red-600 text-black'
+                      : 'border-transparent text-neutral-600 hover:text-black'
                   }`}
                 >
                   Department Registration
@@ -494,7 +568,7 @@ export const LoginPage: React.FC = () => {
           {/* Zone 3: Single Primary Action */}
           <div className="flex items-center gap-3 shrink-0">
             <PWAInstallButton />
-            {!isFirstRunSetup && mode !== 'login' && (
+            {!isFirstRunSetup && !pendingCitizenOnboarding && mode !== 'login' && (
               <button
                 type="button"
                 onClick={() => {
@@ -502,7 +576,7 @@ export const LoginPage: React.FC = () => {
                   setLoginMethod('password');
                   resetFeedback();
                 }}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 whitespace-nowrap shrink-0 md:hidden"
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 whitespace-nowrap shrink-0 md:hidden"
               >
                 Sign In
               </button>
@@ -511,11 +585,11 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Mobile sub-nav */}
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-slate-100 px-6 py-2.5 md:hidden">
-          <Link to="/info" className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+        <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
+          <Link to="/info" className="text-xs font-semibold text-neutral-600 whitespace-nowrap">
             About System
           </Link>
-          {!isFirstRunSetup && (
+          {!isFirstRunSetup && !pendingCitizenOnboarding && (
             <>
               <button
                 type="button"
@@ -525,7 +599,7 @@ export const LoginPage: React.FC = () => {
                   resetFeedback();
                 }}
                 className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'login' ? 'text-emerald-700' : 'text-slate-500'
+                  mode === 'login' ? 'text-red-600' : 'text-neutral-600'
                 }`}
               >
                 Sign In
@@ -537,7 +611,7 @@ export const LoginPage: React.FC = () => {
                   resetFeedback();
                 }}
                 className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'citizen' ? 'text-emerald-700' : 'text-slate-500'
+                  mode === 'citizen' ? 'text-red-600' : 'text-neutral-600'
                 }`}
               >
                 Citizen Account
@@ -549,7 +623,7 @@ export const LoginPage: React.FC = () => {
                   resetFeedback();
                 }}
                 className={`text-xs font-semibold whitespace-nowrap ${
-                  mode === 'department' ? 'text-emerald-700' : 'text-slate-500'
+                  mode === 'department' ? 'text-red-600' : 'text-neutral-600'
                 }`}
               >
                 Department Registration
@@ -560,9 +634,9 @@ export const LoginPage: React.FC = () => {
       </header>
 
       {!isOnline && (
-        <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-xs font-medium text-amber-900">
+        <div className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
           <div className="mx-auto flex max-w-6xl items-center gap-2">
-            <WifiOff className="h-4 w-4 shrink-0" />
+            <WifiOff className="h-4 w-4 shrink-0 text-red-600" />
             <span>You are offline. Reconnect to authenticate or complete registration.</span>
           </div>
         </div>
@@ -574,56 +648,56 @@ export const LoginPage: React.FC = () => {
           {/* Left Context Column: Real API Data Only */}
           <div className="lg:col-span-5">
             <h1
-              className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl"
+              className="font-display text-3xl font-bold tracking-tight text-black sm:text-4xl"
               style={{textWrap: 'balance'}}
             >
               {isFirstRunSetup
                 ? 'Set up your Huduma service hub.'
                 : branding?.appName || 'Huduma Connect'}
             </h1>
-            <p className="mt-3 text-base leading-relaxed text-slate-600">
+            <p className="mt-3 text-base leading-relaxed text-neutral-700">
               {isFirstRunSetup
                 ? 'Configure your centre identity and create the primary administrator account to launch the public lobby and department inquiry rooms.'
-                : 'Connect in the public reception channel or open private inquiry rooms directly with registered service departments.'}
+                : 'Connect in the public reception channel or add only the Huduma departments you need for private 1-to-1 personal inquiries.'}
             </p>
 
             {/* Real-time API Metrics & Branding Info */}
             {!loadingBootstrap && bootstrap && (
-              <div className="mt-8 space-y-6 border-t border-slate-200 pt-6">
+              <div className="mt-8 space-y-6 border-t border-neutral-200 pt-6">
                 {bootstrap.hasAdmin && (
                   <>
                     <div className="grid grid-cols-3 gap-4">
                       <div>
-                        <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
                           {bootstrap.stats.departmentCount}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">Departments</div>
+                        <div className="mt-0.5 text-xs text-neutral-600">Departments</div>
                       </div>
                       <div>
-                        <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
                           {bootstrap.stats.citizenCount}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">Citizens</div>
+                        <div className="mt-0.5 text-xs text-neutral-600">Citizens</div>
                       </div>
                       <div>
-                        <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                        <div className="font-mono text-2xl font-bold text-black tabular-nums">
                           {bootstrap.stats.messageCount}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">Messages</div>
+                        <div className="mt-0.5 text-xs text-neutral-600">Messages</div>
                       </div>
                     </div>
 
                     {(branding?.centerLocation || branding?.supportEmail || branding?.supportPhone) && (
-                      <div className="space-y-1 border-t border-slate-200 pt-5 text-xs text-slate-600">
+                      <div className="space-y-1 border-t border-neutral-200 pt-5 text-xs text-neutral-700">
                         {branding.centerLocation && (
                           <div>
-                            <span className="font-medium text-slate-900">Branch: </span>
+                            <span className="font-semibold text-black">Branch: </span>
                             {branding.centerLocation}
                           </div>
                         )}
                         {branding.supportEmail && (
                           <div>
-                            <span className="font-medium text-slate-900">Support: </span>
+                            <span className="font-semibold text-black">Support: </span>
                             {branding.supportEmail}
                             {branding.supportPhone ? ` · ${branding.supportPhone}` : ''}
                           </div>
@@ -631,42 +705,60 @@ export const LoginPage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Live Registered Departments Directory */}
-                    <div className="border-t border-slate-200 pt-5">
-                      <div className="text-xs font-semibold text-slate-900">
-                        Registered Service Desks
+                    {/* Live Registered Departments Directory with Public Page links */}
+                    <div className="border-t border-neutral-200 pt-5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-black">
+                          Registered Service Desks
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-red-600 tabular-nums">
+                          {liveDepts.length} live
+                        </span>
                       </div>
                       {liveDepts.length === 0 ? (
-                        <p className="mt-2 text-xs text-slate-500">
+                        <p className="mt-2 text-xs text-neutral-600">
                           No departments registered yet. Departments can register their desk using
                           the Department Registration tab.
                         </p>
                       ) : (
-                        <ul className="mt-3 divide-y divide-slate-200">
+                        <ul className="mt-3 divide-y divide-neutral-200">
                           {liveDepts.map((dept) => (
-                            <li key={dept.id} className="flex items-center gap-3 py-2.5">
-                              {dept.logoUrl ? (
-                                <img
-                                  src={dept.logoUrl}
-                                  alt={dept.name}
-                                  className="h-8 w-8 rounded-lg border border-slate-200 object-cover shrink-0"
-                                />
-                              ) : (
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600">
-                                  <Building2 className="h-4 w-4" />
+                            <li key={dept.id}>
+                              <Link
+                                to="/departments/$slug"
+                                params={{slug: dept.slug}}
+                                className="group flex items-center gap-3 py-2.5 transition hover:bg-neutral-50"
+                              >
+                                {dept.logoUrl ? (
+                                  <img
+                                    src={dept.logoUrl}
+                                    alt={dept.name}
+                                    className="h-8 w-8 rounded-lg border border-neutral-200 object-cover shrink-0"
+                                  />
+                                ) : (
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black">
+                                    <Building2 className="h-4 w-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-sm font-medium text-black group-hover:underline">
+                                    {dept.name}
+                                  </div>
+                                  <div className="truncate text-xs text-neutral-600">
+                                    <span className="font-mono font-semibold text-red-600">
+                                      {dept.shortCode}
+                                    </span>
+                                    {dept.counterNumber
+                                      ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                                      : ''}
+                                    {dept.floorWing ? ` · ${dept.floorWing}` : ''}
+                                    {dept.officeLocation ? ` · ${dept.officeLocation}` : ''}
+                                  </div>
                                 </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate text-sm font-medium text-slate-900">
-                                  {dept.name}
-                                </div>
-                                <div className="truncate text-xs text-slate-500">
-                                  {dept.shortCode}
-                                  {dept.counterNumber ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}` : ''}
-                                  {dept.floorWing ? ` · ${dept.floorWing}` : ''}
-                                  {dept.officeLocation ? ` · ${dept.officeLocation}` : ''}
-                                </div>
-                              </div>
+                                <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                                  View desk &rarr;
+                                </span>
+                              </Link>
                             </li>
                           ))}
                         </ul>
@@ -676,8 +768,8 @@ export const LoginPage: React.FC = () => {
                 )}
 
                 {isFirstRunSetup && (
-                  <div className="space-y-3 text-xs leading-relaxed text-slate-600">
-                    <div className="font-semibold text-slate-900">Guided Setup Steps</div>
+                  <div className="space-y-3 text-xs leading-relaxed text-neutral-700">
+                    <div className="font-semibold text-black">Guided Setup Steps</div>
                     {[
                       {step: 1 as const, label: 'Centre Identity & Contacts'},
                       {step: 2 as const, label: 'Official Emblem & Preview'},
@@ -690,19 +782,19 @@ export const LoginPage: React.FC = () => {
                           key={item.step}
                           className={`flex items-center gap-3 ${
                             active
-                              ? 'font-semibold text-slate-900'
+                              ? 'font-semibold text-black'
                               : done
-                                ? 'text-emerald-700'
-                                : 'text-slate-500'
+                                ? 'text-red-600'
+                                : 'text-neutral-500'
                           }`}
                         >
                           <span
                             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums ${
                               done
-                                ? 'bg-emerald-600 text-white'
+                                ? 'bg-red-600 text-white'
                                 : active
-                                  ? 'border-2 border-emerald-600 text-emerald-700'
-                                  : 'border border-slate-300 text-slate-400'
+                                  ? 'border-2 border-red-600 text-red-600'
+                                  : 'border border-neutral-300 text-neutral-400'
                             }`}
                           >
                             {done ? <Check className="h-3.5 w-3.5" /> : item.step}
@@ -718,9 +810,9 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {/* Right Form Column: Open, Clean, Card-Free */}
-          <div className="lg:col-span-7 lg:border-l lg:border-slate-200 lg:pl-12">
+          <div className="lg:col-span-7 lg:border-l lg:border-neutral-200 lg:pl-12">
             {error && (
-              <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+              <div className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
                 {error}
               </div>
             )}
@@ -732,7 +824,154 @@ export const LoginPage: React.FC = () => {
             )}
 
             <AnimatePresence mode="wait">
-              {pendingRecoveryGate ? (
+              {pendingCitizenOnboarding ? (
+                <motion.div
+                  key="citizen-dept-onboarding"
+                  initial={{opacity: 0, y: 8}}
+                  animate={{opacity: 1, y: 0}}
+                  exit={{opacity: 0, y: -8}}
+                  transition={{duration: 0.16}}
+                  className="space-y-6"
+                >
+                  <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+                    <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                      Step 2 of 2
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="h-2 w-4 rounded-full bg-red-200" />
+                      <span className="h-2 w-8 rounded-full bg-red-600" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <h2 className="font-display text-2xl font-bold text-black">
+                      Choose Huduma Departments to Add to Your Chats
+                    </h2>
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Pick the government departments you want to chat with personally. You can
+                      add or remove departments anytime from your workspace.
+                    </p>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                    <input
+                      type="search"
+                      value={deptPickerSearch}
+                      onChange={(e) => setDeptPickerSearch(e.target.value)}
+                      placeholder="Search Huduma departments, counters, or services..."
+                      className="w-full rounded-lg border border-neutral-300 bg-white py-2.5 pr-4 pl-10 text-sm text-black placeholder-neutral-400 focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="max-h-[360px] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white">
+                    {onboardingFilteredDepts.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-neutral-600">
+                        No departments match &ldquo;{deptPickerSearch}&rdquo;.
+                      </div>
+                    ) : (
+                      onboardingFilteredDepts.map((dept) => {
+                        const selected = selectedOnboardingDeptIds.includes(dept.id);
+                        return (
+                          <div
+                            key={dept.id}
+                            className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50"
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              {dept.logoUrl ? (
+                                <img
+                                  src={dept.logoUrl}
+                                  alt={dept.name}
+                                  className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                                  <Building2 className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-display text-sm font-bold text-black">
+                                    {dept.name}
+                                  </span>
+                                  <span className="font-mono text-[11px] font-semibold text-red-600">
+                                    {dept.shortCode}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">
+                                  {dept.description}
+                                </p>
+                                {(dept.counterNumber || dept.officeLocation) && (
+                                  <div className="mt-1 text-[11px] text-neutral-500">
+                                    {dept.counterNumber
+                                      ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                                      : ''}
+                                    {dept.counterNumber && dept.officeLocation ? ' · ' : ''}
+                                    {dept.officeLocation || ''}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOnboardingDept(dept.id)}
+                              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
+                                selected
+                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                  : 'border border-neutral-300 bg-white text-black hover:border-emerald-600 hover:text-emerald-700'
+                              }`}
+                            >
+                              {selected ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Added</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="h-3.5 w-3.5" />
+                                  <span>Add</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
+                    <div className="flex items-center gap-4">
+                      <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                        {selectedOnboardingDeptIds.length} selected
+                      </span>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleCompleteCitizenOnboarding(true)}
+                        className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline disabled:opacity-50"
+                      >
+                        Skip for now
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={submitting || !isOnline}
+                      onClick={() => void handleCompleteCitizenOnboarding(false)}
+                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <span>
+                        {submitting
+                          ? 'Opening Chats...'
+                          : selectedOnboardingDeptIds.length > 0
+                            ? `Continue to Chats (${selectedOnboardingDeptIds.length})`
+                            : 'Continue to #general Lobby'}
+                      </span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </motion.div>
+              ) : pendingRecoveryGate ? (
                 <motion.div
                   key="recovery-codes-gate"
                   initial={{opacity: 0, y: 6}}
@@ -816,9 +1055,9 @@ export const LoginPage: React.FC = () => {
                   className="space-y-7"
                 >
                   {/* Stepper Header */}
-                  <div className="border-b border-slate-200 pb-4">
+                  <div className="border-b border-neutral-200 pb-4">
                     <div className="flex items-center justify-between gap-4">
-                      <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                      <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
                         Step {setupStep} of 3
                       </span>
                       <div className="flex items-center gap-1.5">
@@ -835,10 +1074,10 @@ export const LoginPage: React.FC = () => {
                             aria-label={`Setup step ${step}`}
                             className={`h-2 rounded-full transition-all ${
                               step === setupStep
-                                ? 'w-8 bg-emerald-600'
+                                ? 'w-8 bg-red-600'
                                 : step < setupStep
-                                  ? 'w-4 bg-emerald-300 cursor-pointer'
-                                  : 'w-4 bg-slate-200 cursor-default'
+                                  ? 'w-4 bg-red-200 cursor-pointer'
+                                  : 'w-4 bg-neutral-200 cursor-default'
                             }`}
                           />
                         ))}
@@ -857,8 +1096,8 @@ export const LoginPage: React.FC = () => {
                         className="space-y-5"
                       >
                         <div>
-                          <h2 className="font-display text-2xl font-bold text-slate-900">
-                            01. Centre Identity & Location
+                          <h2 className="font-display text-2xl font-bold text-black">
+                            <span className="text-red-600">01.</span> Centre Identity & Location
                           </h2>
                           <p className="mt-1 text-sm text-slate-500">
                             Enter the official Huduma Centre branch details displayed across the
@@ -947,8 +1186,8 @@ export const LoginPage: React.FC = () => {
                         className="space-y-5"
                       >
                         <div>
-                          <h2 className="font-display text-2xl font-bold text-slate-900">
-                            02. Centre Emblem & Preview
+                          <h2 className="font-display text-2xl font-bold text-black">
+                            <span className="text-red-600">02.</span> Centre Emblem & Preview
                           </h2>
                           <p className="mt-1 text-sm text-slate-500">
                             Upload an official logo or emblem for the top bar and server rail. You
@@ -1034,8 +1273,8 @@ export const LoginPage: React.FC = () => {
                         className="space-y-5"
                       >
                         <div>
-                          <h2 className="font-display text-2xl font-bold text-slate-900">
-                            03. Primary Administrator Account
+                          <h2 className="font-display text-2xl font-bold text-black">
+                            <span className="text-red-600">03.</span> Primary Administrator Account
                           </h2>
                           <p className="mt-1 text-sm text-slate-500">
                             Create your primary administrator login to launch the hub and manage
@@ -1536,13 +1775,25 @@ export const LoginPage: React.FC = () => {
                   onSubmit={(e) => void handleCitizenRegister(e)}
                   className="space-y-5"
                 >
+                  {liveDepts.length > 0 && (
+                    <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+                      <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                        Step 1 of 2
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="h-2 w-8 rounded-full bg-red-600" />
+                        <span className="h-2 w-4 rounded-full bg-neutral-200" />
+                      </div>
+                    </div>
+                  )}
+
                   <div>
-                    <h2 className="font-display text-2xl font-bold text-slate-900">
+                    <h2 className="font-display text-2xl font-bold text-black">
                       Citizen / Client Registration
                     </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Provide your verified details and optionally set a quick passcode for faster
-                      sign-ins.
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Provide your verified details and optionally set a quick passcode. Next, you
+                      will pick the Huduma departments to add to your chats.
                     </p>
                   </div>
 
@@ -1673,8 +1924,8 @@ export const LoginPage: React.FC = () => {
                   onSubmit={(e) => void handleDepartmentRegister(e)}
                   className="space-y-6"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                    <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                  <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+                    <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
                       Step {deptStep} of 2
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -1683,10 +1934,10 @@ export const LoginPage: React.FC = () => {
                           key={s}
                           className={`h-2 rounded-full transition-all ${
                             s === deptStep
-                              ? 'w-8 bg-emerald-600'
+                              ? 'w-8 bg-red-600'
                               : s < deptStep
-                                ? 'w-4 bg-emerald-300'
-                                : 'w-4 bg-slate-200'
+                                ? 'w-4 bg-red-200'
+                                : 'w-4 bg-neutral-200'
                           }`}
                         />
                       ))}
@@ -1696,10 +1947,11 @@ export const LoginPage: React.FC = () => {
                   {deptStep === 1 ? (
                     <div className="space-y-5">
                       <div>
-                        <h2 className="font-display text-2xl font-bold text-slate-900">
-                          01. Department Details & Huduma Counter
+                        <h2 className="font-display text-2xl font-bold text-black">
+                          <span className="text-red-600">01.</span> Department Details & Huduma
+                          Counter
                         </h2>
-                        <p className="mt-1 text-sm text-slate-500">
+                        <p className="mt-1 text-sm text-neutral-600">
                           Provide your agency identity, counter number, physical branch location,
                           and official logo.
                         </p>
@@ -1893,12 +2145,12 @@ export const LoginPage: React.FC = () => {
                   ) : (
                     <div className="space-y-5">
                       <div>
-                        <h2 className="font-display text-2xl font-bold text-slate-900">
-                          02. Department Officer Credentials
+                        <h2 className="font-display text-2xl font-bold text-black">
+                          <span className="text-red-600">02.</span> Department Officer Credentials
                         </h2>
-                        <p className="mt-1 text-sm text-slate-500">
+                        <p className="mt-1 text-sm text-neutral-600">
                           Create the primary officer login for {deptName} ({deptCode}). You will
-                          manage #general and your private desk room.
+                          manage #general and all personal client chats for your desk.
                         </p>
                       </div>
 

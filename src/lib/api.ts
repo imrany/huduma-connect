@@ -1,5 +1,7 @@
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 
+export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
+
 export type UserRole = 'citizen' | 'department' | 'admin';
 
 export interface UserProfile {
@@ -254,12 +256,69 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  getPublicDepartment: (slug: string) =>
+    apiFetch<{
+      department: {
+        id: number;
+        slug: string;
+        name: string;
+        shortCode: string;
+        description: string;
+        companyEmail: string | null;
+        companyPhone: string | null;
+        registrationNumber: string | null;
+        officeLocation: string | null;
+        counterNumber: string;
+        floorWing: string;
+        serviceHours: string;
+        servicesOffered: string;
+        logoUrl: string | null;
+        accentColor: string;
+      };
+      joinedCount: number;
+      isJoined: boolean;
+      otherDepartments: Array<{
+        id: number;
+        slug: string;
+        name: string;
+        shortCode: string;
+        logoUrl: string | null;
+        counterNumber: string;
+        officeLocation: string | null;
+      }>;
+      branding: AppBranding;
+    }>(`/api/public/departments/${slug}`),
+
   getChannels: () =>
     apiFetch<{
       channels: CachedChannel[];
+      availableDepartments?: AvailableDepartment[];
       branding: AppBranding;
       onlineUserIds: number[];
     }>('/api/channels'),
+
+  saveDepartmentSubscriptions: (departmentIds: number[], replace = false) =>
+    apiFetch<{ok: boolean; subscribedDepartmentIds: number[]}>(
+      '/api/channels/subscriptions',
+      {
+        method: 'POST',
+        body: JSON.stringify({departmentIds, replace}),
+      },
+    ),
+
+  joinDepartment: (slug: string) =>
+    apiFetch<{ok: boolean; joined: boolean; department: CachedChannel}>(
+      `/api/departments/${slug}/join`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
+
+  leaveDepartment: (slug: string) =>
+    apiFetch<{ok: boolean; joined: boolean}>(`/api/departments/${slug}/join`, {
+      method: 'DELETE',
+    }),
 
   getDepartmentSettings: (slug: string) =>
     apiFetch<{department: CachedChannel}>(`/api/departments/${slug}/settings`),

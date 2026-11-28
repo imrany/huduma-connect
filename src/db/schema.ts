@@ -144,3 +144,20 @@ export const passwordResetTokens = sqliteTable('password_reset_tokens', {
   usedAt: text('used_at'),
   createdAt: text('created_at').notNull(),
 });
+
+export const userDepartments = sqliteTable(
+  'user_departments',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    departmentId: integer('department_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_departments_unique_idx').on(table.userId, table.departmentId),
+  ],
+);

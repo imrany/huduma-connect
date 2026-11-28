@@ -272,21 +272,21 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
-      <header className="border-b border-slate-200 bg-white px-6 py-4">
+      <header className="border-b border-neutral-200 bg-white px-6 py-4">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-8">
           <button
             type="button"
             onClick={() =>
               void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
             }
-            className="flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-slate-900 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Channels</span>
           </button>
-          <h1 className="font-display text-base font-bold text-slate-900 whitespace-nowrap shrink-0">
+          <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
             Account & Notifications
           </h1>
           <div className="shrink-0">
@@ -313,15 +313,15 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
-            <User className="h-5 w-5 text-emerald-600" />
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+          <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
+            <User className="h-5 w-5 text-red-600" />
             <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900">
+              <h2 className="font-display text-lg font-semibold text-black">
                 Identity & Email Alerts
               </h2>
-              <p className="text-xs text-slate-500">
-                {user.email} · Role: {user.role}
+              <p className="text-xs text-neutral-600">
+                {user.email} · Role: <span className="font-semibold text-red-600">{user.role}</span>
               </p>
             </div>
           </div>
@@ -544,11 +544,11 @@ export const SettingsPage: React.FC = () => {
             {(user.role === 'admin' || user.role === 'department') && (
               <div className="space-y-5 border-t border-slate-200 pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <KeyRound className="h-4 w-4 text-emerald-600" />
+                  <div className="flex items-center gap-2 text-sm font-semibold text-black">
+                    <KeyRound className="h-4 w-4 text-red-600" />
                     <span>Recovery Email & Backup Codes</span>
                   </div>
-                  <span className="font-mono text-xs text-slate-600 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
                     {remainingCodes !== null
                       ? `${remainingCodes} unused recovery code${remainingCodes === 1 ? '' : 's'} remaining`
                       : ''}
