@@ -38,6 +38,7 @@ export function initDatabase() {
       icon_name TEXT NOT NULL DEFAULT 'building',
       accent_color TEXT NOT NULL DEFAULT '#059669',
       is_general INTEGER NOT NULL DEFAULT 0,
+      is_blocked INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -56,6 +57,7 @@ export function initDatabase() {
       avatar_color TEXT NOT NULL DEFAULT '#059669',
       email_notifications INTEGER NOT NULL DEFAULT 1,
       push_notifications INTEGER NOT NULL DEFAULT 1,
+      is_blocked INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -63,7 +65,9 @@ export function initDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
       sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      reply_to_message_id INTEGER,
       content TEXT NOT NULL DEFAULT '',
       attachment_url TEXT,
       attachment_name TEXT,
@@ -77,6 +81,21 @@ export function initDatabase() {
     CREATE UNIQUE INDEX IF NOT EXISTS messages_sender_temp_idx
       ON messages(sender_id, client_temp_id)
       WHERE client_temp_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS media_assets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      media_kind TEXT NOT NULL,
+      storage_filename TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS reactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,12 +170,17 @@ export function initDatabase() {
   ensureColumn('departments', 'service_hours', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('departments', 'services_offered', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('departments', 'logo_url', 'TEXT');
+  ensureColumn('departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
 
   ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'national_id', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'location', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'passcode_hash', 'TEXT');
+  ensureColumn('users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+
+  ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  ensureColumn('messages', 'reply_to_message_id', 'INTEGER');
 }
 
 export function getDepartmentBySlug(slug: string) {

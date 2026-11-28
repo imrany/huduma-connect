@@ -73,6 +73,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             slug: item.channelSlug,
             content: item.content,
             citizenId: item.citizenId,
+            recipientId: item.recipientId,
+            replyToMessageId: item.replyToMessageId,
             clientTempId: item.clientTempId,
             file: item.fileBlob,
             fileName: item.fileName,
@@ -136,7 +138,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         if (!cancelled) setWsConnected(true);
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
+        if (ev.code === 4003) {
+          cancelled = true;
+          setAuthToken(null);
+          setUser(null);
+          setOnlineUserIds([]);
+          setTypingUsers([]);
+          queryClient.clear();
+          setWsConnected(false);
+          return;
+        }
         if (!cancelled) {
           setWsConnected(false);
           reconnectTimer = window.setTimeout(connect, 2500);
@@ -212,6 +224,20 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 };
               },
             );
+          } else if (payload.type === 'message:updated' && payload.message) {
+            const updated = payload.message;
+            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+              {queryKey: ['messages']},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.map((m) =>
+                    m.id === updated.id ? updated : m,
+                  ),
+                };
+              },
+            );
           } else if (
             payload.type === 'message:deleted' &&
             typeof payload.messageId === 'number'
@@ -265,6 +291,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['channels']});
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['department-settings']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           }
         } catch {
           // ignore invalid frame

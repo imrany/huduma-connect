@@ -14,15 +14,24 @@ import {
   QrCode,
   Search,
   ShieldAlert,
-  ShieldCheck,
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useState} from 'react';
+import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
+import {
+  bannerReveal,
+  FAST_TRANSITION,
+  SPRING_SNAPPY,
+  staggerContainer,
+  staggerItem,
+} from '../lib/motion.ts';
 
 type AuthMode = 'login' | 'citizen' | 'department';
 type LoginMethod = 'password' | 'passcode' | 'forgot';
@@ -137,7 +146,7 @@ export const LoginPage: React.FC = () => {
           });
         return;
       }
-      if (user.role === 'admin') {
+      if (user.role === 'admin' || user.role === 'manager') {
         void navigate({to: '/channels/$channelId', params: {channelId: joinSlug}});
         return;
       }
@@ -280,7 +289,7 @@ export const LoginPage: React.FC = () => {
           } catch {
             targetSlug = 'general';
           }
-        } else if (res.user.role === 'admin') {
+        } else if (res.user.role === 'admin' || res.user.role === 'manager') {
           targetSlug = searchParams.join;
         }
       }
@@ -472,7 +481,7 @@ export const LoginPage: React.FC = () => {
   const handleDownloadRecoveryCodes = () => {
     if (!pendingRecoveryGate) return;
     const text = [
-      `${branding?.appName || 'Huduma Connect'} — Account Recovery Codes`,
+      `${branding?.appName || 'Huduma Hub'} — Account Recovery Codes`,
       `Account: ${pendingRecoveryGate.user.email} (${pendingRecoveryGate.user.role})`,
       `Recovery Email: ${pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}`,
       `Generated: ${new Date().toISOString()}`,
@@ -514,31 +523,19 @@ export const LoginPage: React.FC = () => {
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
           {/* Zone 1: Single-line Brand Title */}
-          <div className="flex items-center gap-3 shrink-0">
-            {branding?.logoUrl ? (
-              <img
-                src={branding.logoUrl}
-                alt={branding.appName}
-                className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
-              />
-            ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            )}
+          <Link to="/info" className="flex items-center gap-3 shrink-0">
+            <HudumaLogo
+              logoUrl={branding?.logoUrl}
+              alt={branding?.appName || 'Huduma Hub'}
+              size="sm"
+            />
             <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
-              {branding?.appName || 'Huduma Connect'}
+              {branding?.appName || 'Huduma Hub'}
             </span>
-          </div>
+          </Link>
 
           {/* Zone 2: Clean Single-Line Text Navigation */}
           <nav className="hidden items-center gap-6 md:flex">
-            <Link
-              to="/info"
-              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-            >
-              About System
-            </Link>
             {!isFirstRunSetup && !pendingCitizenOnboarding && (
               <>
                 <button
@@ -548,13 +545,20 @@ export const LoginPage: React.FC = () => {
                     setLoginMethod('password');
                     resetFeedback();
                   }}
-                  className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
+                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'login'
-                      ? 'border-red-600 text-black'
-                      : 'border-transparent text-neutral-600 hover:text-black'
+                      ? 'text-black'
+                      : 'text-neutral-600 hover:text-black'
                   }`}
                 >
-                  Sign In
+                  <span>Sign In</span>
+                  {mode === 'login' && (
+                    <motion.span
+                      layoutId="login-nav-underline"
+                      transition={SPRING_SNAPPY}
+                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -562,13 +566,20 @@ export const LoginPage: React.FC = () => {
                     setMode('citizen');
                     resetFeedback();
                   }}
-                  className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
+                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'citizen'
-                      ? 'border-red-600 text-black'
-                      : 'border-transparent text-neutral-600 hover:text-black'
+                      ? 'text-black'
+                      : 'text-neutral-600 hover:text-black'
                   }`}
                 >
-                  Citizen Account
+                  <span>Citizen Account</span>
+                  {mode === 'citizen' && (
+                    <motion.span
+                      layoutId="login-nav-underline"
+                      transition={SPRING_SNAPPY}
+                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -576,42 +587,52 @@ export const LoginPage: React.FC = () => {
                     setMode('department');
                     resetFeedback();
                   }}
-                  className={`border-b-2 py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
+                  className={`relative py-1 text-sm font-medium transition whitespace-nowrap shrink-0 ${
                     mode === 'department'
-                      ? 'border-red-600 text-black'
-                      : 'border-transparent text-neutral-600 hover:text-black'
+                      ? 'text-black'
+                      : 'text-neutral-600 hover:text-black'
                   }`}
                 >
-                  Department Registration
+                  <span>Department Registration</span>
+                  {mode === 'department' && (
+                    <motion.span
+                      layoutId="login-nav-underline"
+                      transition={SPRING_SNAPPY}
+                      className="absolute right-0 -bottom-0.5 left-0 h-0.5 bg-red-600"
+                    />
+                  )}
                 </button>
               </>
             )}
+            <Link
+              to="/info"
+              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
+            >
+              About System
+            </Link>
           </nav>
 
           {/* Zone 3: Single Primary Action */}
           <div className="flex items-center gap-3 shrink-0">
             <PWAInstallButton />
             {!isFirstRunSetup && !pendingCitizenOnboarding && mode !== 'login' && (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                className="md:hidden"
                 onClick={() => {
                   setMode('login');
                   setLoginMethod('password');
                   resetFeedback();
                 }}
-                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0 md:hidden"
               >
                 Sign In
-              </button>
+              </Button>
             )}
           </div>
         </div>
 
         {/* Mobile sub-nav */}
         <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-          <Link to="/info" className="text-xs font-semibold text-neutral-600 whitespace-nowrap">
-            About System
-          </Link>
           {!isFirstRunSetup && !pendingCitizenOnboarding && (
             <>
               <button
@@ -653,6 +674,9 @@ export const LoginPage: React.FC = () => {
               </button>
             </>
           )}
+          <Link to="/info" className="text-xs font-semibold text-neutral-600 whitespace-nowrap">
+            About System
+          </Link>
         </div>
       </header>
 
@@ -676,7 +700,7 @@ export const LoginPage: React.FC = () => {
             >
               {isFirstRunSetup
                 ? 'Set up your Huduma service hub.'
-                : branding?.appName || 'Huduma Connect'}
+                : branding?.appName || 'Huduma Hub'}
             </h1>
             <p className="mt-3 text-base leading-relaxed text-neutral-700">
               {isFirstRunSetup
@@ -744,9 +768,14 @@ export const LoginPage: React.FC = () => {
                           the Department Registration tab.
                         </p>
                       ) : (
-                        <ul className="mt-3 divide-y divide-neutral-200">
+                        <motion.ul
+                          variants={staggerContainer}
+                          initial="hidden"
+                          animate="visible"
+                          className="mt-3 divide-y divide-neutral-200"
+                        >
                           {liveDepts.map((dept) => (
-                            <li key={dept.id}>
+                            <motion.li key={dept.id} variants={staggerItem}>
                               <Link
                                 to="/departments/$slug"
                                 params={{slug: dept.slug}}
@@ -778,13 +807,13 @@ export const LoginPage: React.FC = () => {
                                     {dept.officeLocation ? ` · ${dept.officeLocation}` : ''}
                                   </div>
                                 </div>
-                                <span className="text-[11px] font-semibold text-red-600 shrink-0">
+                                <span className="text-[11px] font-semibold text-red-600 transition-transform group-hover:translate-x-0.5 shrink-0">
                                   View desk &rarr;
                                 </span>
                               </Link>
-                            </li>
+                            </motion.li>
                           ))}
-                        </ul>
+                        </motion.ul>
                       )}
                     </div>
                   </>
@@ -834,34 +863,48 @@ export const LoginPage: React.FC = () => {
 
           {/* Right Form Column: Open, Clean, Card-Free */}
           <div className="lg:col-span-7 lg:border-l lg:border-neutral-200 lg:pl-12">
-            {searchParams?.join &&
-              !isFirstRunSetup &&
-              !pendingCitizenOnboarding &&
-              !pendingRecoveryGate && (
-                <div className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950">
-                  <QrCode className="h-4 w-4 shrink-0 text-red-600" />
-                  <span>
-                    Joining{' '}
-                    <span className="font-semibold text-black">
-                      {joinTargetDept
-                        ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
-                        : searchParams.join}
-                    </span>{' '}
-                    chat room. Sign in or create a citizen account below to open your inquiry.
-                  </span>
-                </div>
+            <AnimatePresence>
+              {searchParams?.join &&
+                !isFirstRunSetup &&
+                !pendingCitizenOnboarding &&
+                !pendingRecoveryGate && (
+                  <motion.div
+                    key="join-banner"
+                    {...bannerReveal}
+                    className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950"
+                  >
+                    <QrCode className="h-4 w-4 shrink-0 text-red-600" />
+                    <span>
+                      Joining{' '}
+                      <span className="font-semibold text-black">
+                        {joinTargetDept
+                          ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
+                          : searchParams.join}
+                      </span>{' '}
+                      chat room. Sign in or create a citizen account below to open your inquiry.
+                    </span>
+                  </motion.div>
+                )}
+              {error && (
+                <motion.div
+                  key="error-banner"
+                  {...bannerReveal}
+                  className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+                >
+                  {error}
+                </motion.div>
               )}
-            {error && (
-              <div className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
-                {error}
-              </div>
-            )}
-            {notice && (
-              <div className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
-                <Check className="h-4 w-4 shrink-0 text-red-600" />
-                <span>{notice}</span>
-              </div>
-            )}
+              {notice && (
+                <motion.div
+                  key="notice-banner"
+                  {...bannerReveal}
+                  className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
+                >
+                  <Check className="h-4 w-4 shrink-0 text-red-600" />
+                  <span>{notice}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <AnimatePresence mode="wait">
               {pendingCitizenOnboarding ? (
@@ -895,12 +938,12 @@ export const LoginPage: React.FC = () => {
 
                   <div className="relative">
                     <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                    <input
+                    <Input
                       type="search"
                       value={deptPickerSearch}
                       onChange={(e) => setDeptPickerSearch(e.target.value)}
                       placeholder="Search Huduma departments, counters, or services..."
-                      className="w-full rounded-lg border border-neutral-300 bg-white py-2.5 pr-4 pl-10 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none"
+                      className="pl-10"
                     />
                   </div>
 
@@ -1480,13 +1523,20 @@ export const LoginPage: React.FC = () => {
                           setLoginMethod('password');
                           resetFeedback();
                         }}
-                        className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                        className={`relative rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                           loginMethod === 'password'
-                            ? 'bg-red-600 text-white'
+                            ? 'text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        Email & Password
+                        {loginMethod === 'password' && (
+                          <motion.span
+                            layoutId="login-method-pill"
+                            transition={SPRING_SNAPPY}
+                            className="absolute inset-0 rounded-md bg-red-600"
+                          />
+                        )}
+                        <span className="relative z-10">Email & Password</span>
                       </button>
                       <button
                         type="button"
@@ -1494,14 +1544,21 @@ export const LoginPage: React.FC = () => {
                           setLoginMethod('passcode');
                           resetFeedback();
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                        className={`relative inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                           loginMethod === 'passcode'
-                            ? 'bg-red-600 text-white'
+                            ? 'text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        <KeyRound className="h-3.5 w-3.5" />
-                        <span>Client Passcode</span>
+                        {loginMethod === 'passcode' && (
+                          <motion.span
+                            layoutId="login-method-pill"
+                            transition={SPRING_SNAPPY}
+                            className="absolute inset-0 rounded-md bg-red-600"
+                          />
+                        )}
+                        <KeyRound className="relative z-10 h-3.5 w-3.5" />
+                        <span className="relative z-10">Client Passcode</span>
                       </button>
                     </div>
                   )}
@@ -1515,14 +1572,21 @@ export const LoginPage: React.FC = () => {
                             setRecoveryMethod('email');
                             resetFeedback();
                           }}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                          className={`relative inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                             recoveryMethod === 'email'
-                              ? 'bg-slate-900 text-white'
+                              ? 'text-white'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <Mail className="h-3.5 w-3.5" />
-                          <span>Recovery Email</span>
+                          {recoveryMethod === 'email' && (
+                            <motion.span
+                              layoutId="recovery-method-pill"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-md bg-slate-900"
+                            />
+                          )}
+                          <Mail className="relative z-10 h-3.5 w-3.5" />
+                          <span className="relative z-10">Recovery Email</span>
                         </button>
                         <button
                           type="button"
@@ -1530,14 +1594,21 @@ export const LoginPage: React.FC = () => {
                             setRecoveryMethod('code');
                             resetFeedback();
                           }}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                          className={`relative inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                             recoveryMethod === 'code'
-                              ? 'bg-slate-900 text-white'
+                              ? 'text-white'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          <span>Recovery Code</span>
+                          {recoveryMethod === 'code' && (
+                            <motion.span
+                              layoutId="recovery-method-pill"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-md bg-slate-900"
+                            />
+                          )}
+                          <KeyRound className="relative z-10 h-3.5 w-3.5" />
+                          <span className="relative z-10">Recovery Code</span>
                         </button>
                       </div>
 
@@ -1762,8 +1833,11 @@ export const LoginPage: React.FC = () => {
                         </>
                       )}
 
-                      <button
+                      <motion.button
                         type="submit"
+                        whileHover={{y: -1}}
+                        whileTap={{scale: 0.98}}
+                        transition={FAST_TRANSITION}
                         disabled={submitting || !isOnline}
                         className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                       >
@@ -1775,7 +1849,7 @@ export const LoginPage: React.FC = () => {
                               : 'Sign In'}
                         </span>
                         <ArrowRight className="h-4 w-4" />
-                      </button>
+                      </motion.button>
 
                       <div className="border-t border-slate-200 pt-4 text-xs text-slate-600">
                         New here?{' '}
@@ -1943,8 +2017,11 @@ export const LoginPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <button
+                  <motion.button
                     type="submit"
+                    whileHover={{y: -1}}
+                    whileTap={{scale: 0.98}}
+                    transition={FAST_TRANSITION}
                     disabled={submitting || !isOnline}
                     className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                   >
@@ -1952,7 +2029,7 @@ export const LoginPage: React.FC = () => {
                       {submitting ? 'Creating Citizen Account...' : 'Create Citizen Account'}
                     </span>
                     <ArrowRight className="h-4 w-4" />
-                  </button>
+                  </motion.button>
                 </motion.form>
               ) : (
                 <motion.form

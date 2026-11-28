@@ -1,6 +1,9 @@
-import {Building2, ShieldCheck} from 'lucide-react';
+import {Building2} from 'lucide-react';
+import {motion} from 'motion/react';
 import React from 'react';
+import {FAST_TRANSITION} from '../lib/motion.ts';
 import type {PosterRenderData} from '../lib/posterCanvas.ts';
+import {HudumaLogo} from './HudumaLogo.tsx';
 import {QrCodeSvg} from './QrCodeSvg.tsx';
 
 interface PosterPreviewCardProps {
@@ -15,8 +18,12 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
   const accent = data.accentColor || '#DC2626';
 
   return (
-    <article
-      className="poster-print-sheet mx-auto flex w-full max-w-[680px] flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-xs print:max-w-none print:rounded-none print:border-0 print:shadow-none"
+    <motion.article
+      key={`${data.mode}-${data.title}`}
+      initial={{opacity: 0, scale: 0.985}}
+      animate={{opacity: 1, scale: 1}}
+      transition={FAST_TRANSITION}
+      className="poster-print-sheet mx-auto flex w-full max-w-[680px] flex-col justify-between overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-xs print:max-w-none print:transform-none print:rounded-none print:border-0 print:opacity-100 print:shadow-none"
       style={{aspectRatio: '1600 / 2260'}}
     >
       <div>
@@ -33,16 +40,14 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
                 referrerPolicy="no-referrer"
                 className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover sm:h-24 sm:w-24"
               />
+            ) : data.mode === 'centre' ? (
+              <HudumaLogo alt={data.title} size="xl" />
             ) : (
               <div
                 style={{backgroundColor: accent}}
                 className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-white sm:h-24 sm:w-24"
               >
-                {data.mode === 'centre' ? (
-                  <ShieldCheck className="h-10 w-10" />
-                ) : (
-                  <Building2 className="h-10 w-10" />
-                )}
+                <Building2 className="h-10 w-10" />
               </div>
             )}
 
@@ -151,6 +156,6 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
           </div>
         </footer>
       )}
-    </article>
+    </motion.article>
   );
 };

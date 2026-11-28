@@ -13,10 +13,12 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
 
   if (isInstallable) {
     return (
-      <button
+      <motion.button
         type="button"
+        whileHover={{y: -1}}
+        whileTap={{scale: 0.97}}
         onClick={() => void install()}
-        title="Install Huduma Connect App"
+        title="Install Huduma Hub App"
         className={
           compact
             ? 'flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100'
@@ -25,15 +27,17 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
       >
         <Download className="h-4 w-4 shrink-0" />
         {!compact && <span>Install App</span>}
-      </button>
+      </motion.button>
     );
   }
 
   if (isIOS) {
     return (
       <>
-        <button
+        <motion.button
           type="button"
+          whileHover={{y: -1}}
+          whileTap={{scale: 0.97}}
           onClick={() => setShowIOSGuide(true)}
           title="Install on iPhone or iPad"
           className={
@@ -44,7 +48,7 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
         >
           <Share2 className="h-4 w-4 shrink-0" />
           {!compact && <span>Install App</span>}
-        </button>
+        </motion.button>
 
         <AnimatePresence>
           {showIOSGuide && (

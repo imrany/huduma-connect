@@ -25,6 +25,7 @@ export interface AuthUser {
   avatarColor: string;
   emailNotifications: boolean;
   pushNotifications: boolean;
+  isBlocked: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -225,6 +226,7 @@ export function loadUserById(userId: number): AuthUser | null {
     avatarColor: row.avatarColor,
     emailNotifications: row.emailNotifications,
     pushNotifications: row.pushNotifications,
+    isBlocked: Boolean(row.isBlocked),
   };
 }
 
@@ -245,6 +247,10 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     res.status(401).json({error: 'Account not found'});
     return;
   }
+  if (user.isBlocked) {
+    res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
+    return;
+  }
   req.user = user;
   next();
 }
@@ -255,7 +261,23 @@ export function requireAdmin(req: AuthenticatedRequest, res: Response, next: Nex
     return;
   }
   if (req.user.role !== 'admin') {
-    res.status(403).json({error: 'Administrator access required'});
+    res.status(403).json({error: 'Primary administrator access required'});
+    return;
+  }
+  next();
+}
+
+export function requireMonitorAccess(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  if (!req.user) {
+    res.status(401).json({error: 'Authentication required'});
+    return;
+  }
+  if (req.user.role !== 'admin' && req.user.role !== 'manager') {
+    res.status(403).json({error: 'Administrator or manager monitoring access required'});
     return;
   }
   next();

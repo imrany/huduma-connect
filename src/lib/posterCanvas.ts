@@ -87,18 +87,18 @@ export async function downloadPosterPng(
     throw new Error('Unable to initialize canvas export');
   }
 
-  const accent = data.accentColor || '#DC2626';
+  const accent = data.accentColor || '#059669';
 
   // Crisp white paper surface
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
 
-  // Top civic red stripe
+  // Top civic emerald stripe
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, width, 28);
 
   // Subtle outer frame
-  ctx.strokeStyle = '#E5E5E5';
+  ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 4;
   ctx.strokeRect(48, 72, width - 96, height - 120);
 
@@ -108,12 +108,17 @@ export async function downloadPosterPng(
 
   // Logo + Header row
   const logoSize = 152;
-  const logoImg = data.logoUrl ? await loadImage(data.logoUrl) : null;
+  const resolvedLogoSrc =
+    data.logoUrl || (data.mode === 'centre' ? '/assets/aistudio/favicon_0_f18c4a3b.png' : null);
+  const logoImg = resolvedLogoSrc ? await loadImage(resolvedLogoSrc) : null;
   if (logoImg) {
     ctx.save();
     drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);
     ctx.clip();
-    ctx.drawImage(logoImg, padX, y, logoSize, logoSize);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(padX, y, logoSize, logoSize);
+    const pad = data.logoUrl ? 0 : 14;
+    ctx.drawImage(logoImg, padX + pad, y + pad, logoSize - pad * 2, logoSize - pad * 2);
     ctx.restore();
     ctx.strokeStyle = '#E5E5E5';
     ctx.lineWidth = 3;
@@ -198,11 +203,11 @@ export async function downloadPosterPng(
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
-  ctx.strokeStyle = '#E5E5E5';
+  ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 3;
   ctx.strokeRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
 
-  // Red corner registration brackets
+  // Accent corner registration brackets
   const bracket = 56;
   ctx.strokeStyle = accent;
   ctx.lineWidth = 10;

@@ -9,14 +9,16 @@ import {
   Lock,
   MapPin,
   MessageSquare,
-  ShieldCheck,
   Wifi,
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React from 'react';
-import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {SiteHeader} from '../components/SiteHeader.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Card} from '../components/ui/card.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
+import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 
 export const InfoPage: React.FC = () => {
   const navigate = useNavigate();
@@ -34,116 +36,11 @@ export const InfoPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black">
-      {/* 3-Zone Top Navigation Bar */}
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
-          {/* Zone 1: Brand Title */}
-          <Link to="/info" className="flex items-center gap-3 shrink-0">
-            {branding?.logoUrl ? (
-              <img
-                src={branding.logoUrl}
-                alt={branding.appName}
-                className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
-              />
-            ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            )}
-            <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
-              {branding?.appName || 'Huduma Connect'}
-            </span>
-          </Link>
-
-          {/* Zone 2: Clean Single-Line Text Navigation */}
-          <nav className="hidden items-center gap-6 md:flex">
-            <span className="border-b-2 border-red-600 py-1 text-sm font-medium text-black whitespace-nowrap shrink-0">
-              About System
-            </span>
-            {!isFirstRunSetup && (
-              <>
-                <Link
-                  to="/login"
-                  search={{mode: 'login'}}
-                  className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/login"
-                  search={{mode: 'citizen'}}
-                  className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-                >
-                  Citizen Account
-                </Link>
-                <Link
-                  to="/login"
-                  search={{mode: 'department'}}
-                  className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-                >
-                  Department Registration
-                </Link>
-              </>
-            )}
-          </nav>
-
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center gap-3 shrink-0">
-            <PWAInstallButton />
-            {user ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
-              >
-                <span>Open Workspace</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <Link
-                to="/login"
-                search={{mode: 'login'}}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
-              >
-                <span>{isFirstRunSetup ? 'Start Setup' : 'Portal Sign In'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile sub-nav */}
-        {!isFirstRunSetup && (
-          <div className="flex items-center gap-6 overflow-x-auto border-t border-neutral-100 px-6 py-2.5 md:hidden">
-            <span className="text-xs font-semibold text-red-600 whitespace-nowrap">
-              About System
-            </span>
-            <Link
-              to="/login"
-              search={{mode: 'login'}}
-              className="text-xs font-semibold text-neutral-600 whitespace-nowrap"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/login"
-              search={{mode: 'citizen'}}
-              className="text-xs font-semibold text-neutral-600 whitespace-nowrap"
-            >
-              Citizen Account
-            </Link>
-            <Link
-              to="/login"
-              search={{mode: 'department'}}
-              className="text-xs font-semibold text-neutral-600 whitespace-nowrap"
-            >
-              Department Registration
-            </Link>
-          </div>
-        )}
-      </header>
+      <SiteHeader
+        branding={branding}
+        activeTab="info"
+        isFirstRunSetup={isFirstRunSetup}
+      />
 
       <main className="mx-auto max-w-6xl px-6 py-12 lg:py-16">
         {/* Hero */}
@@ -164,41 +61,42 @@ export const InfoPage: React.FC = () => {
               One structured workspace for every Huduma Centre service inquiry.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700">
-              {branding?.appName || 'Huduma Connect'} replaces crowded reception queues, lost ticket
+              {branding?.appName || 'Huduma Hub'} replaces crowded reception queues, lost ticket
               slips, and guesswork across agency counters with real-time Discord-inspired service
               rooms—combining a shared public lobby with personal, private department chats.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-4">
               {user ? (
-                <button
-                  type="button"
+                <Button
+                  size="lg"
                   onClick={() =>
                     void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
                   }
-                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                 >
                   <span>Return to Channels</span>
                   <ArrowRight className="h-4 w-4" />
-                </button>
+                </Button>
               ) : (
                 <>
                   <Link
                     to="/login"
                     search={{mode: isFirstRunSetup ? 'login' : 'citizen'}}
-                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                   >
-                    <span>
-                      {isFirstRunSetup ? 'Launch First-Time Setup' : 'Create Citizen Account'}
-                    </span>
-                    <ArrowRight className="h-4 w-4" />
+                    <Button size="lg">
+                      <span>
+                        {isFirstRunSetup ? 'Launch First-Time Setup' : 'Create Citizen Account'}
+                      </span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
                   </Link>
                   {!isFirstRunSetup && (
                     <Link
                       to="/login"
                       search={{mode: 'department'}}
-                      className="inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-5 py-3 text-sm font-semibold text-black transition hover:bg-neutral-50"
                     >
-                      <span>Register a Department Desk</span>
+                      <Button variant="outline" size="lg">
+                        <span>Register a Department Desk</span>
+                      </Button>
                     </Link>
                   )}
                 </>
@@ -252,17 +150,27 @@ export const InfoPage: React.FC = () => {
         <section className="border-b border-neutral-200 py-12">
           <div className="max-w-2xl">
             <h2 className="font-display text-2xl font-bold tracking-tight text-black">
-              What Huduma Connect does and what it solves
+              What Huduma Hub does and what it solves
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-700">
               Citizens visiting a multi-agency service centre often queue at the wrong counter, lack
-              document checklists before arrival, or lose track of follow-ups. Huduma Connect
+              document checklists before arrival, or lose track of follow-ups. Huduma Hub
               organizes every service into clear channels with instant status feedback.
             </p>
           </div>
 
-          <div className="mt-8 grid gap-6 md:grid-cols-2">
-            <div className="rounded-xl border border-neutral-200 bg-white p-6">
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="mt-8 grid gap-6 md:grid-cols-2"
+          >
+            <motion.div
+              variants={staggerItem}
+              whileHover={{y: -2}}
+              transition={FAST_TRANSITION}
+              className="rounded-xl border border-neutral-200 bg-white p-6"
+            >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-red-600">01</span>
                 <Hash className="h-4 w-4 text-red-600" />
@@ -275,9 +183,14 @@ export const InfoPage: React.FC = () => {
                 reception room for general guidance, branch advisories, document checklists, and
                 broadcast notices.
               </p>
-            </div>
+            </motion.div>
 
-            <div className="rounded-xl border border-neutral-200 bg-white p-6">
+            <motion.div
+              variants={staggerItem}
+              whileHover={{y: -2}}
+              transition={FAST_TRANSITION}
+              className="rounded-xl border border-neutral-200 bg-white p-6"
+            >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-red-600">02</span>
                 <Lock className="h-4 w-4 text-red-600" />
@@ -290,9 +203,14 @@ export const InfoPage: React.FC = () => {
                 desk pages and converse 1-to-1 personally with each department, while department
                 officers manage all their incoming client chats in one inbox.
               </p>
-            </div>
+            </motion.div>
 
-            <div className="rounded-xl border border-neutral-200 bg-white p-6">
+            <motion.div
+              variants={staggerItem}
+              whileHover={{y: -2}}
+              transition={FAST_TRANSITION}
+              className="rounded-xl border border-neutral-200 bg-white p-6"
+            >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-red-600">03</span>
                 <Wifi className="h-4 w-4 text-red-600" />
@@ -305,9 +223,14 @@ export const InfoPage: React.FC = () => {
                 outbox. Citizens on slow or interrupted mobile networks can draft messages, attach
                 documents or voice notes, and sync automatically on reconnection.
               </p>
-            </div>
+            </motion.div>
 
-            <div className="rounded-xl border border-neutral-200 bg-white p-6">
+            <motion.div
+              variants={staggerItem}
+              whileHover={{y: -2}}
+              transition={FAST_TRANSITION}
+              className="rounded-xl border border-neutral-200 bg-white p-6"
+            >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-red-600">04</span>
                 <KeyRound className="h-4 w-4 text-red-600" />
@@ -320,8 +243,8 @@ export const InfoPage: React.FC = () => {
                 login passcode for faster repeat visits. Administrators and department desks receive
                 recovery email verification and single-use backup recovery codes.
               </p>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         </section>
 
         {/* Role Matrix */}
@@ -329,32 +252,37 @@ export const InfoPage: React.FC = () => {
           <h2 className="font-display text-2xl font-bold tracking-tight text-black">
             Access Roles Across the Platform
           </h2>
-          <div className="mt-6 grid gap-6 md:grid-cols-3">
-            <div className="border-t-2 border-neutral-300 pt-4">
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="mt-6 grid gap-6 md:grid-cols-3"
+          >
+            <motion.div variants={staggerItem} className="border-t-2 border-neutral-300 pt-4">
               <div className="text-sm font-semibold text-black">Citizens & Clients</div>
               <p className="mt-1.5 text-sm leading-relaxed text-neutral-700">
                 Register with verified phone & ID, pick the Huduma departments to add to your
                 chats, converse 1-to-1 personally with officers, attach documents or voice notes,
                 and sign in fast with password or quick passcode.
               </p>
-            </div>
-            <div className="border-t-2 border-red-600 pt-4">
+            </motion.div>
+            <motion.div variants={staggerItem} className="border-t-2 border-red-600 pt-4">
               <div className="text-sm font-semibold text-black">Department Service Desks</div>
               <p className="mt-1.5 text-sm leading-relaxed text-neutral-700">
                 Create an agency room with official logo, counter number, wing, service hours, and a
                 shareable public Join Us page. View all client chats in one inbox and reply
                 personally.
               </p>
-            </div>
-            <div className="border-t-2 border-black pt-4">
+            </motion.div>
+            <motion.div variants={staggerItem} className="border-t-2 border-black pt-4">
               <div className="text-sm font-semibold text-black">Centre Administrators</div>
               <p className="mt-1.5 text-sm leading-relaxed text-neutral-700">
                 Configure branch branding during initial setup, monitor all communications across
                 channels in real time, review Nodemailer & push delivery logs, manage users, and
                 broadcast urgent advisories.
               </p>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         </section>
 
         {/* Live Registered Service Desks */}
@@ -383,11 +311,11 @@ export const InfoPage: React.FC = () => {
           {isLoading ? (
             <div className="mt-6 text-sm text-neutral-500">Loading registered desks...</div>
           ) : liveDepts.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600">
+            <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">
               {isFirstRunSetup
                 ? 'Complete the first-time administrator setup to initialize the centre and begin registering government department desks.'
                 : 'No specialized department desks have been registered yet. Agency officers can register their counter from the Department Registration screen.'}
-            </div>
+            </Card>
           ) : (
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {liveDepts.map((dept) => (

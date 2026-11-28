@@ -11,11 +11,17 @@ import {
   QrCode,
   ShieldCheck,
 } from 'lucide-react';
+import {motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Card} from '../components/ui/card.tsx';
+import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
+import {SPRING_SNAPPY} from '../lib/motion.ts';
 import {downloadPosterPng, type PosterRenderData} from '../lib/posterCanvas.ts';
 
 type PosterTargetMode = 'centre' | 'department';
@@ -56,6 +62,10 @@ export const PosterStudioPage: React.FC = () => {
   useEffect(() => {
     if (!user) {
       void navigate({to: '/login'});
+      return;
+    }
+    if (user.role === 'manager') {
+      void navigate({to: '/admin'});
       return;
     }
     if (user.role === 'citizen') {
@@ -133,7 +143,7 @@ export const PosterStudioPage: React.FC = () => {
     }
   }, [posterMode, activeDept, branding?.appName, branding?.centerLocation]);
 
-  if (!user || user.role === 'citizen') return null;
+  if (!user || user.role === 'citizen' || user.role === 'manager') return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const centreName = branding?.appName || 'Huduma Centre';
@@ -219,43 +229,45 @@ export const PosterStudioPage: React.FC = () => {
 
         <header className="border-b border-neutral-200 bg-white px-6 py-4">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-8">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() =>
                 void navigate({
                   to: isAdmin ? '/admin' : '/channels/$channelId',
                   params: isAdmin ? undefined : {channelId: activeDept?.slug || 'general'},
                 })
               }
-              className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>{isAdmin ? 'Back to Monitor' : 'Back to Room'}</span>
-            </button>
-
-            <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
-              Printable QR Poster Studio
-            </h1>
+            </Button>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
+              <HudumaLogo logoUrl={branding?.logoUrl} size="xs" />
+              <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
+                Printable QR Poster Studio
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => void handleDownloadPng()}
                 disabled={downloadingPng || (posterMode === 'department' && !activeDept)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black transition hover:border-black disabled:opacity-50 whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5 text-red-600" />
                 <span>{downloadingPng ? 'Rendering...' : 'Download PNG'}</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="sm"
                 onClick={handlePrint}
                 disabled={posterMode === 'department' && !activeDept}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
               >
                 <Printer className="h-3.5 w-3.5" />
                 <span>Print A4 Poster</span>
-              </button>
+              </Button>
             </div>
           </div>
         </header>
@@ -271,7 +283,7 @@ export const PosterStudioPage: React.FC = () => {
         <div className="grid gap-10 lg:grid-cols-12 print:block">
           {/* Left Configuration Column */}
           <aside className="space-y-6 lg:col-span-4 print:hidden">
-            <div className="rounded-2xl border border-neutral-200 bg-white p-6">
+            <Card className="p-6">
               <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
                 <QrCode className="h-4 w-4 text-red-600" />
                 <h2 className="font-display text-base font-bold text-black">
@@ -293,26 +305,40 @@ export const PosterStudioPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setPosterMode('centre')}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                      className={`relative inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
                         posterMode === 'centre'
-                          ? 'bg-red-600 text-white'
+                          ? 'text-white'
                           : 'text-neutral-700 hover:text-black'
                       }`}
                     >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>Entrance</span>
+                      {posterMode === 'centre' && (
+                        <motion.span
+                          layoutId="poster-mode-pill"
+                          transition={SPRING_SNAPPY}
+                          className="absolute inset-0 rounded-md bg-red-600"
+                        />
+                      )}
+                      <ShieldCheck className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">Entrance</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setPosterMode('department')}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                      className={`relative inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
                         posterMode === 'department'
-                          ? 'bg-red-600 text-white'
+                          ? 'text-white'
                           : 'text-neutral-700 hover:text-black'
                       }`}
                     >
-                      <Building2 className="h-3.5 w-3.5" />
-                      <span>Counter</span>
+                      {posterMode === 'department' && (
+                        <motion.span
+                          layoutId="poster-mode-pill"
+                          transition={SPRING_SNAPPY}
+                          className="absolute inset-0 rounded-md bg-red-600"
+                        />
+                      )}
+                      <Building2 className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">Counter</span>
                     </button>
                   </div>
                 </div>
@@ -325,10 +351,10 @@ export const PosterStudioPage: React.FC = () => {
                     Department Service Desk
                   </label>
                   {isAdmin ? (
-                    <select
+                    <Select
                       value={activeDept?.slug || ''}
                       onChange={(e) => setSelectedDeptSlug(e.target.value)}
-                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                      className="py-2"
                     >
                       {departments.length === 0 ? (
                         <option value="">No departments registered yet</option>
@@ -339,7 +365,7 @@ export const PosterStudioPage: React.FC = () => {
                           </option>
                         ))
                       )}
-                    </select>
+                    </Select>
                   ) : (
                     <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-medium text-black">
                       {activeDept ? `${activeDept.name} (${activeDept.shortCode})` : 'Loading...'}
@@ -354,12 +380,12 @@ export const PosterStudioPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
                     Poster Headline
                   </label>
-                  <input
+                  <Input
                     type="text"
                     value={customHeadline}
                     onChange={(e) => setCustomHeadline(e.target.value)}
                     placeholder="Scan to join our service desk"
-                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                    className="py-2"
                   />
                 </div>
 
@@ -367,12 +393,12 @@ export const PosterStudioPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
                     Placement / Counter Subtitle
                   </label>
-                  <input
+                  <Input
                     type="text"
                     value={customPlacementSubtitle}
                     onChange={(e) => setCustomPlacementSubtitle(e.target.value)}
                     placeholder="e.g. Counter 14 · Ground Floor · Huduma GPO"
-                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                    className="py-2"
                   />
                 </div>
 
@@ -380,12 +406,12 @@ export const PosterStudioPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
                     Brief Info for Clients
                   </label>
-                  <textarea
+                  <Textarea
                     rows={4}
                     value={customBriefInfo}
                     onChange={(e) => setCustomBriefInfo(e.target.value)}
                     placeholder="Brief instructions and services available..."
-                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-black focus:border-red-600 focus:outline-none"
+                    className="py-2"
                   />
                 </div>
 
@@ -409,16 +435,16 @@ export const PosterStudioPage: React.FC = () => {
                     : `Clients scanning this code join ${centreName} on this platform.`}
                 </p>
                 <div className="mt-2.5 flex items-center gap-2">
-                  <input
+                  <Input
                     type="text"
                     readOnly
                     value={posterData.scanTargetUrl}
-                    className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-700"
+                    className="min-w-0 flex-1 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-700"
                   />
-                  <button
-                    type="button"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => void handleCopyUrl()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-black hover:border-black"
                   >
                     {copiedUrl ? (
                       <>
@@ -431,7 +457,7 @@ export const PosterStudioPage: React.FC = () => {
                         <span>Copy</span>
                       </>
                     )}
-                  </button>
+                  </Button>
                 </div>
 
                 {posterMode === 'department' && activeDept && (
@@ -450,17 +476,17 @@ export const PosterStudioPage: React.FC = () => {
                   </button>
                 )}
               </div>
-            </div>
+            </Card>
           </aside>
 
           {/* Right Live Printable Poster Preview */}
           <section className="lg:col-span-8 print:w-full">
             {isLoading ? (
-              <div className="rounded-2xl border border-neutral-200 bg-white p-12 text-center text-sm text-neutral-500">
+              <Card className="p-12 text-center text-sm text-neutral-500">
                 Loading centre and department poster assets...
-              </div>
+              </Card>
             ) : posterMode === 'department' && !activeDept ? (
-              <div className="rounded-2xl border border-neutral-200 bg-white p-12 text-center">
+              <Card className="p-12 text-center">
                 <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
                 <h2 className="mt-3 font-display text-lg font-bold text-black">
                   No Department Selected
@@ -469,7 +495,7 @@ export const PosterStudioPage: React.FC = () => {
                   Register at least one department desk to generate a counter QR poster, or switch
                   to the Centre Entrance poster.
                 </p>
-              </div>
+              </Card>
             ) : (
               <PosterPreviewCard
                 data={posterData}

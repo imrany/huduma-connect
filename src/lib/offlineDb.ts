@@ -18,14 +18,26 @@ export interface CachedChannel {
   iconName: string;
   accentColor: string;
   isGeneral: boolean;
+  isBlocked?: boolean;
   messageCount: number;
   openInquiries: number;
+  clientCount?: number;
 }
 
 export interface ChatReaction {
   emoji: string;
   count: number;
   userIds: number[];
+}
+
+export interface ReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  content: string;
+  attachmentName: string | null;
+  attachmentType: string | null;
 }
 
 export interface ChatMessage {
@@ -36,8 +48,11 @@ export interface ChatMessage {
   senderName: string;
   senderRole: string;
   senderAvatarColor: string;
+  recipientId?: number | null;
   citizenId: number | null;
   citizenName?: string | null;
+  replyToMessageId?: number | null;
+  replyTo?: ReplyPreview | null;
   content: string;
   attachmentUrl: string | null;
   attachmentName: string | null;
@@ -55,6 +70,9 @@ export interface OutboxItem {
   channelSlug: string;
   channelId: number;
   citizenId: number | null;
+  recipientId?: number | null;
+  replyToMessageId?: number | null;
+  replyToPreview?: ReplyPreview | null;
   content: string;
   fileBlob?: Blob;
   fileName?: string;

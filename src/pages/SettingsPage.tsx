@@ -16,12 +16,18 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import {motion} from 'motion/react';
+import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useState} from 'react';
+import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {UserAvatar} from '../components/ui/avatar.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Card} from '../components/ui/card.tsx';
+import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
+import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {clearAllOfflineCache} from '../lib/offlineDb.ts';
 import {
   isPushSubscribed,
@@ -95,6 +101,16 @@ export const SettingsPage: React.FC = () => {
   }, [user, navigate]);
 
   if (!user) return null;
+
+  const isReadOnlyManager = user.role === 'manager';
+  const roleLabel =
+    user.role === 'admin'
+      ? 'Primary Administrator'
+      : user.role === 'manager'
+        ? 'Manager (Read-Only Monitor)'
+        : user.role === 'department'
+          ? 'Department Officer'
+          : 'Citizen';
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,7 +245,7 @@ export const SettingsPage: React.FC = () => {
   const handleDownloadRecoveryCodes = () => {
     if (!freshRecoveryCodes) return;
     const text = [
-      `Huduma Connect — Account Recovery Codes`,
+      `Huduma Hub — Account Recovery Codes`,
       `Account: ${user.email} (${user.role})`,
       `Recovery Email: ${recoveryEmail || user.email}`,
       `Generated: ${new Date().toISOString()}`,
@@ -276,161 +292,181 @@ export const SettingsPage: React.FC = () => {
       <OfflineBanner />
       <header className="border-b border-neutral-200 bg-white px-6 py-4">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-8">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() =>
               void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
             }
-            className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Channels</span>
-          </button>
-          <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
-            Account & Notifications
-          </h1>
+          </Button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <HudumaLogo size="xs" />
+            <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
+              Account & Notifications
+            </h1>
+          </div>
           <div className="shrink-0">
             <PWAInstallButton />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-        {statusMsg && (
-          <motion.div
-            initial={{opacity: 0, y: -4}}
-            animate={{opacity: 1, y: 0}}
-            className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-black"
-          >
-            <Check className="h-4 w-4 shrink-0 text-red-600" />
-            <span>{statusMsg}</span>
-          </motion.div>
-        )}
+      <motion.main
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="mx-auto max-w-4xl space-y-6 px-6 py-8"
+      >
+        <AnimatePresence>
+          {statusMsg && (
+            <motion.div
+              key="settings-status"
+              {...bannerReveal}
+              className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-black"
+            >
+              <Check className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{statusMsg}</span>
+            </motion.div>
+          )}
 
-        {errorMsg && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {errorMsg}
-          </div>
-        )}
+          {errorMsg && (
+            <motion.div
+              key="settings-error"
+              {...bannerReveal}
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              {errorMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
-          <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
-            <User className="h-5 w-5 text-red-600" />
-            <div>
-              <h2 className="font-display text-lg font-semibold text-black">
-                Identity & Email Alerts
-              </h2>
-              <p className="text-xs text-neutral-600">
-                {user.email} · Role: <span className="font-semibold text-red-600">{user.role}</span>
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-5">
-            <div className="grid gap-5 sm:grid-cols-2">
+        <motion.section variants={staggerItem}>
+          <Card className="p-6">
+            <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
+              <UserAvatar name={name || user.name} color={avatarColor} size="md" />
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  National ID / Staff Number
-                </label>
-                <input
-                  type="text"
-                  value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  County / Location
-                </label>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Avatar Color
-                </label>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {AVATAR_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch}
-                      type="button"
-                      onClick={() => setAvatarColor(swatch)}
-                      style={{backgroundColor: swatch}}
-                      className={`h-8 w-8 rounded-full transition ${
-                        avatarColor === swatch
-                          ? 'ring-2 ring-slate-900 ring-offset-2 ring-offset-white'
-                          : 'opacity-75 hover:opacity-100'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-              <input
-                type="checkbox"
-                checked={emailNotifications}
-                onChange={(e) => setEmailNotifications(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600 focus:ring-red-600"
-              />
-              <div>
-                <div className="flex items-center gap-2 text-sm font-medium text-black">
-                  <Mail className="h-4 w-4 text-red-600" />
-                  <span>Nodemailer Email Notifications</span>
-                </div>
-                <p className="mt-1 text-xs text-neutral-600">
-                  Receive email updates when department officers reply to your inquiries or when
-                  official notices are broadcast.
+                <h2 className="font-display text-lg font-semibold text-black">
+                  Identity & Email Alerts
+                </h2>
+                <p className="text-xs text-neutral-600">
+                  {user.email} · Role: <span className="font-semibold text-red-600">{roleLabel}</span>
                 </p>
               </div>
-            </label>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving || !isOnline}
-                className="rounded-lg bg-red-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-              >
-                {saving ? 'Saving...' : 'Save Preferences'}
-              </button>
             </div>
-          </form>
-        </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+            {isReadOnlyManager && (
+              <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-700">
+                Manager accounts are strictly read-only monitoring accounts. Contact the primary
+                Centre Administrator if your account details or password need updating.
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-5">
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    Full Name
+                  </label>
+                  <Input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    Phone Number
+                  </label>
+                  <Input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    National ID / Staff Number
+                  </label>
+                  <Input
+                    type="text"
+                    value={nationalId}
+                    onChange={(e) => setNationalId(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    County / Location
+                  </label>
+                  <Input
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    Avatar Color
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {AVATAR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => setAvatarColor(swatch)}
+                        style={{backgroundColor: swatch}}
+                        className={`h-8 w-8 rounded-full transition ${
+                          avatarColor === swatch
+                            ? 'ring-2 ring-black ring-offset-2 ring-offset-white'
+                            : 'opacity-75 hover:opacity-100'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+                <input
+                  type="checkbox"
+                  checked={emailNotifications}
+                  onChange={(e) => setEmailNotifications(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600 focus:ring-red-600"
+                />
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-medium text-black">
+                    <Mail className="h-4 w-4 text-red-600" />
+                    <span>Nodemailer Email Notifications</span>
+                  </div>
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Receive email updates when department officers reply to your inquiries or when
+                    official notices are broadcast.
+                  </p>
+                </div>
+              </label>
+
+              {!isReadOnlyManager && (
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={saving || !isOnline}>
+                    {saving ? 'Saving...' : 'Save Preferences'}
+                  </Button>
+                </div>
+              )}
+            </form>
+          </Card>
+        </motion.section>
+
+        <motion.section
+          variants={staggerItem}
+          className="rounded-2xl border border-neutral-200 bg-white p-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               {pushSubscribed ? (
@@ -452,33 +488,32 @@ export const SettingsPage: React.FC = () => {
 
             <div className="flex items-center gap-3">
               {pushSubscribed && (
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => void handleTestPush()}
                   disabled={!isOnline}
-                  className="flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-neutral-50 disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5 text-red-600" />
                   <span>Send Test Alert</span>
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
+              <Button
+                variant={pushSubscribed ? 'secondary' : 'primary'}
+                size="sm"
                 onClick={() => void handleTogglePush()}
                 disabled={!isOnline}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${
-                  pushSubscribed
-                    ? 'bg-neutral-900 hover:bg-black'
-                    : 'bg-red-600 hover:bg-red-700'
-                }`}
               >
                 {pushSubscribed ? 'Disable Push' : 'Enable Push Alerts'}
-              </button>
+              </Button>
             </div>
           </div>
-        </section>
+        </motion.section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <motion.section
+          variants={staggerItem}
+          className="rounded-2xl border border-neutral-200 bg-white p-6"
+        >
           <div className="flex items-center gap-3 border-b border-neutral-200 pb-4">
             <ShieldCheck className="h-5 w-5 text-red-600" />
             <div>
@@ -532,7 +567,7 @@ export const SettingsPage: React.FC = () => {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={securitySaving || !isOnline}
+                  disabled={isReadOnlyManager || securitySaving || !isOnline}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
                 >
                   Update Password
@@ -710,9 +745,12 @@ export const SettingsPage: React.FC = () => {
               </div>
             )}
           </div>
-        </section>
+        </motion.section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <motion.section
+          variants={staggerItem}
+          className="rounded-2xl border border-neutral-200 bg-white p-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <Database className="h-5 w-5 text-red-600" />
@@ -729,28 +767,27 @@ export const SettingsPage: React.FC = () => {
 
             <div className="flex items-center gap-3">
               {outboxCount > 0 && isOnline && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   onClick={() => void syncOutbox()}
                   disabled={isSyncingOutbox}
-                  className="flex items-center gap-2 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncingOutbox ? 'animate-spin' : ''}`} />
                   <span>Sync Queued Messages</span>
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => void handleClearOfflineCache()}
-                className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Clear Local Cache</span>
-              </button>
+              </Button>
             </div>
           </div>
-        </section>
-      </main>
+        </motion.section>
+      </motion.main>
     </div>
   );
 };

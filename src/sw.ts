@@ -89,10 +89,10 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data.json() as {title?: string; body?: string; url?: string};
   } catch {
-    data = {title: 'Huduma Connect', body: event.data.text()};
+    data = {title: 'Huduma Hub', body: event.data.text()};
   }
 
-  const title = data.title || 'Huduma Connect';
+  const title = data.title || 'Huduma Hub';
   const options: NotificationOptions = {
     body: data.body || 'New message in your Huduma Centre channel.',
     icon: '/pwa-192x192.png',

@@ -2,6 +2,16 @@ import type {Server as HttpServer} from 'http';
 import {WebSocket, WebSocketServer} from 'ws';
 import {loadUserById, verifyAccessToken, type AuthUser} from './auth.ts';
 
+export interface ReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  content: string;
+  attachmentName: string | null;
+  attachmentType: string | null;
+}
+
 export interface HydratedMessage {
   id: number;
   channelId: number;
@@ -10,8 +20,11 @@ export interface HydratedMessage {
   senderName: string;
   senderRole: string;
   senderAvatarColor: string;
+  recipientId: number | null;
   citizenId: number | null;
   citizenName?: string | null;
+  replyToMessageId: number | null;
+  replyTo?: ReplyPreview | null;
   content: string;
   attachmentUrl: string | null;
   attachmentName: string | null;
@@ -60,10 +73,13 @@ export function canUserReceiveChannelMessage(
   channelId: number,
   citizenId: number | null,
 ): boolean {
+  if (user.isBlocked) {
+    return false;
+  }
   if (channelIsGeneral) {
     return true;
   }
-  if (user.role === 'admin') {
+  if (user.role === 'admin' || user.role === 'manager') {
     return true;
   }
   if (user.role === 'department') {
@@ -146,6 +162,26 @@ export function broadcastInquiryStatus(params: {
   }
 }
 
+export function broadcastMessageUpdated(
+  message: HydratedMessage,
+  channelIsGeneral: boolean,
+) {
+  const payload = JSON.stringify({type: 'message:updated', message});
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      canUserReceiveChannelMessage(
+        c.user,
+        channelIsGeneral,
+        message.channelId,
+        message.citizenId,
+      )
+    ) {
+      c.ws.send(payload);
+    }
+  }
+}
+
 export function broadcastMessageDeleted(params: {
   messageId: number;
   channelId: number;
@@ -184,11 +220,30 @@ export function broadcastDepartmentUpdated(departmentId: number) {
   }
 }
 
+export function disconnectUserSockets(userId: number, reason = 'Account blocked') {
+  let removed = false;
+  for (const c of Array.from(clients)) {
+    if (c.user.id === userId) {
+      clients.delete(c);
+      try {
+        c.ws.close(4003, reason);
+      } catch {
+        // ignore close error
+      }
+      removed = true;
+    }
+  }
+  if (removed) {
+    broadcastPresence();
+  }
+}
+
 function canUserEmitTyping(
   user: AuthUser,
   channelIsGeneral: boolean,
   channelId: number,
 ): boolean {
+  if (user.isBlocked || user.role === 'manager') return false;
   if (channelIsGeneral) return true;
   if (user.role === 'admin' || user.role === 'citizen') return true;
   if (user.role === 'department') return user.departmentId === channelId;
@@ -211,6 +266,10 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     const user = loadUserById(payload.uid);
     if (!user) {
       ws.close(4001, 'Account not found');
+      return;
+    }
+    if (user.isBlocked) {
+      ws.close(4003, 'Account blocked');
       return;
     }
 

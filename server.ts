@@ -15,6 +15,7 @@ import {
   loadUserById,
   requireAdmin,
   requireAuth,
+  requireMonitorAccess,
   signUploadFilename,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
@@ -28,11 +29,14 @@ import {
   broadcastDepartmentUpdated,
   broadcastInquiryStatus,
   broadcastMessageDeleted,
+  broadcastMessageUpdated,
   broadcastNewMessage,
   broadcastReactionUpdate,
   canUserReceiveChannelMessage,
+  disconnectUserSockets,
   getOnlineUserIds,
   type HydratedMessage,
+  type ReplyPreview,
 } from './server/ws.ts';
 import {
   db,
@@ -44,6 +48,7 @@ import {
 import {
   departments,
   emailLogs,
+  mediaAssets,
   messages,
   passwordResetTokens,
   pushSubscriptions,
@@ -96,6 +101,13 @@ const ALLOWED_EXTENSIONS = new Set([
   '.ogg',
   '.webm',
   '.m4a',
+  '.aac',
+  '.mp4',
+  '.mov',
+  '.m4v',
+  '.mkv',
+  '.avi',
+  '.3gp',
   '.pdf',
   '.txt',
   '.doc',
@@ -115,13 +127,14 @@ const upload = multer({
     },
   }),
   limits: {
-    fileSize: 15 * 1024 * 1024,
+    fileSize: 50 * 1024 * 1024,
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     const mime = file.mimetype.toLowerCase();
     if (
       mime.startsWith('image/') ||
+      mime.startsWith('video/') ||
       mime.startsWith('audio/') ||
       mime === 'application/pdf' ||
       mime === 'text/plain' ||
@@ -132,7 +145,11 @@ const upload = multer({
     ) {
       cb(null, true);
     } else {
-      cb(new Error('Unsupported file format. Upload images, audio, PDF, or documents.'));
+      cb(
+        new Error(
+          'Unsupported file format. Upload photos, videos, voice notes, PDF, or documents.',
+        ),
+      );
     }
   },
 });
@@ -166,7 +183,16 @@ function inferAttachmentKind(mimetype: string, originalname: string): Attachment
   if (mime.startsWith('image/') || ['.jpg', '.jpeg', '.png', '.gif', '.webp'].includes(ext)) {
     return 'image';
   }
-  if (mime.startsWith('audio/') || ['.mp3', '.wav', '.ogg', '.webm', '.m4a'].includes(ext)) {
+  if (
+    mime.startsWith('video/') ||
+    ['.mp4', '.mov', '.m4v', '.mkv', '.avi', '.3gp'].includes(ext)
+  ) {
+    return 'video';
+  }
+  if (
+    mime.startsWith('audio/') ||
+    ['.mp3', '.wav', '.ogg', '.webm', '.m4a', '.aac'].includes(ext)
+  ) {
     return 'audio';
   }
   return 'document';
@@ -187,8 +213,35 @@ function serializeUser(row: typeof users.$inferSelect) {
     avatarColor: row.avatarColor,
     emailNotifications: row.emailNotifications,
     pushNotifications: row.pushNotifications,
+    isBlocked: Boolean(row.isBlocked),
     createdAt: row.createdAt,
   };
+}
+
+function unlinkMediaForMessage(messageId: number): number {
+  const assets = db
+    .select()
+    .from(mediaAssets)
+    .where(eq(mediaAssets.messageId, messageId))
+    .all();
+
+  let unlinked = 0;
+  for (const asset of assets) {
+    const safeName = path.basename(asset.storageFilename || '');
+    if (safeName) {
+      const resolvedPath = path.resolve(uploadsDir, safeName);
+      if (resolvedPath.startsWith(uploadsDir + path.sep) && fs.existsSync(resolvedPath)) {
+        try {
+          fs.unlinkSync(resolvedPath);
+          unlinked += 1;
+        } catch {
+          // ignore filesystem error
+        }
+      }
+    }
+  }
+  db.delete(mediaAssets).where(eq(mediaAssets.messageId, messageId)).run();
+  return unlinked;
 }
 
 function hydrateMessages(
@@ -199,11 +252,28 @@ function hydrateMessages(
 
   const userIds = new Set<number>();
   const messageIds: number[] = [];
+  const replyIds = new Set<number>();
+
   for (const r of rows) {
     userIds.add(r.senderId);
     if (r.citizenId) userIds.add(r.citizenId);
+    if (r.recipientId) userIds.add(r.recipientId);
+    if (r.replyToMessageId) replyIds.add(r.replyToMessageId);
     messageIds.push(r.id);
   }
+
+  const parentRows =
+    replyIds.size > 0
+      ? db
+          .select()
+          .from(messages)
+          .where(inArray(messages.id, Array.from(replyIds)))
+          .all()
+      : [];
+  for (const pr of parentRows) {
+    userIds.add(pr.senderId);
+  }
+  const parentMap = new Map(parentRows.map((p) => [p.id, p]));
 
   const userRows = db
     .select({
@@ -247,6 +317,21 @@ function hydrateMessages(
     const sender = userMap.get(r.senderId);
     const citizen = r.citizenId ? userMap.get(r.citizenId) : undefined;
     const msgReactions = reactionMap.get(r.id);
+    const parent = r.replyToMessageId ? parentMap.get(r.replyToMessageId) : undefined;
+    const parentSender = parent ? userMap.get(parent.senderId) : undefined;
+
+    const replyTo: ReplyPreview | null = parent
+      ? {
+          id: parent.id,
+          senderId: parent.senderId,
+          senderName: parentSender?.name || 'Unknown User',
+          senderRole: parentSender?.role || 'citizen',
+          content: parent.content,
+          attachmentName: parent.attachmentName,
+          attachmentType: parent.attachmentType,
+        }
+      : null;
+
     return {
       id: r.id,
       channelId: r.channelId,
@@ -255,8 +340,11 @@ function hydrateMessages(
       senderName: sender?.name || 'Unknown User',
       senderRole: sender?.role || 'citizen',
       senderAvatarColor: sender?.avatarColor || '#059669',
+      recipientId: r.recipientId ?? null,
       citizenId: r.citizenId,
       citizenName: citizen?.name || null,
+      replyToMessageId: r.replyToMessageId ?? null,
+      replyTo,
       content: r.content,
       attachmentUrl: r.attachmentUrl,
       attachmentName: r.attachmentName,
@@ -288,7 +376,7 @@ function getReactionsForMessage(messageId: number): HydratedMessage['reactions']
 function getBrandingPayload() {
   const cfg = getAppConfigMap();
   return {
-    appName: cfg.app_name || 'Huduma Centre',
+    appName: cfg.app_name || 'Huduma Hub',
     centerLocation: cfg.center_location || '',
     supportEmail: cfg.support_email || '',
     supportPhone: cfg.support_phone || '',
@@ -331,11 +419,11 @@ async function startServer() {
       .where(eq(users.role, 'admin'))
       .get();
 
-    const deptRows = db.select().from(departments).all();
+    const deptRows = db.select().from(departments).all().filter((d) => !d.isBlocked);
     const citizenRow = db
       .select({count: sql<number>`count(*)`})
       .from(users)
-      .where(eq(users.role, 'citizen'))
+      .where(and(eq(users.role, 'citizen'), eq(users.isBlocked, false)))
       .get();
     const messageRow = db
       .select({count: sql<number>`count(*)`})
@@ -817,6 +905,13 @@ async function startServer() {
         return;
       }
 
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+
       const token = createAccessToken(userRow.id);
       res.json({
         token,
@@ -870,6 +965,13 @@ async function startServer() {
         return;
       }
 
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+
       const token = createAccessToken(userRow.id);
       res.json({
         token,
@@ -901,7 +1003,7 @@ async function startServer() {
         )
         .get();
 
-      if (userRow) {
+      if (userRow && !userRow.isBlocked) {
         const now = new Date();
         const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
         const resetCode = String(crypto.randomInt(100000, 999999));
@@ -973,7 +1075,7 @@ async function startServer() {
         )
         .get();
 
-      if (!userRow) {
+      if (!userRow || userRow.isBlocked) {
         res.status(400).json({error: 'Invalid or expired password reset code.'});
         return;
       }
@@ -1051,7 +1153,7 @@ async function startServer() {
         )
         .get();
 
-      if (!userRow) {
+      if (!userRow || userRow.isBlocked) {
         res.status(401).json({error: 'Invalid email or recovery code.'});
         return;
       }
@@ -1182,12 +1284,18 @@ async function startServer() {
     },
   );
 
-  // Change Password (All authenticated accounts)
+  // Change Password (All non-readonly accounts)
   app.post(
     '/api/auth/security/change-password',
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot modify security settings.',
+        });
+        return;
+      }
       const {currentPassword, newPassword} = req.body as {
         currentPassword?: string;
         newPassword?: string;
@@ -1218,6 +1326,10 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role !== 'citizen') {
+        res.status(403).json({error: 'Quick login passcode is for citizen accounts only.'});
+        return;
+      }
       const {currentPassword, passcode} = req.body as {
         currentPassword?: string;
         passcode?: string;
@@ -1254,6 +1366,12 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot modify profile or preference settings.',
+        });
+        return;
+      }
       const {
         name,
         phone,
@@ -1345,7 +1463,7 @@ async function startServer() {
       .select()
       .from(departments)
       .all()
-      .filter((d) => !d.isGeneral && d.id !== dept.id)
+      .filter((d) => !d.isGeneral && !d.isBlocked && d.id !== dept.id)
       .map((d) => ({
         id: d.id,
         slug: d.slug,
@@ -1373,6 +1491,7 @@ async function startServer() {
         servicesOffered: dept.servicesOffered,
         logoUrl: dept.logoUrl,
         accentColor: dept.accentColor,
+        isBlocked: Boolean(dept.isBlocked),
       },
       joinedCount,
       isJoined,
@@ -1406,7 +1525,7 @@ async function startServer() {
       }
     }
 
-    // Department officers see #general + ONLY their own room; citizens see #general + joined departments
+    // Department officers see #general + ONLY their own room; citizens see #general + joined departments; admin & manager see #general + all departments
     const visibleDepts =
       user.role === 'department'
         ? allDepts.filter((d) => d.isGeneral || d.id === user.departmentId)
@@ -1417,6 +1536,7 @@ async function startServer() {
     const enriched = visibleDepts.map((dept) => {
       let messageCount = 0;
       let openInquiries = 0;
+      let clientCount = 0;
 
       if (dept.isGeneral) {
         messageCount =
@@ -1439,27 +1559,46 @@ async function startServer() {
             .from(messages)
             .where(eq(messages.channelId, dept.id))
             .get()?.count || 0;
-        const openThreads = db
-          .select({citizenId: messages.citizenId})
+        const deptMsgs = db
+          .select({citizenId: messages.citizenId, status: messages.status})
           .from(messages)
-          .where(and(eq(messages.channelId, dept.id), eq(messages.status, 'open')))
+          .where(eq(messages.channelId, dept.id))
           .all();
-        openInquiries = new Set(openThreads.map((t) => t.citizenId).filter(Boolean)).size;
+        const joinedClients = db
+          .select({userId: userDepartments.userId})
+          .from(userDepartments)
+          .where(eq(userDepartments.departmentId, dept.id))
+          .all();
+        const openThreads = new Set<number>();
+        const allClientIds = new Set<number>(joinedClients.map((j) => j.userId));
+        for (const m of deptMsgs) {
+          if (m.citizenId) {
+            allClientIds.add(m.citizenId);
+            if (m.status === 'open') {
+              openThreads.add(m.citizenId);
+            }
+          }
+        }
+        openInquiries = openThreads.size;
+        clientCount = allClientIds.size;
       }
 
       return {
         ...dept,
+        isBlocked: Boolean(dept.isBlocked),
         messageCount,
         openInquiries,
+        clientCount,
       };
     });
 
     const availableDepartments =
       user.role === 'citizen'
         ? allDepts
-            .filter((d) => !d.isGeneral)
+            .filter((d) => !d.isGeneral && !d.isBlocked)
             .map((d) => ({
               ...d,
+              isBlocked: false,
               isJoined: joinedDeptIds.has(d.id),
             }))
         : [];
@@ -1497,7 +1636,13 @@ async function startServer() {
           ? db
               .select({id: departments.id})
               .from(departments)
-              .where(and(inArray(departments.id, requestedIds), eq(departments.isGeneral, false)))
+              .where(
+                and(
+                  inArray(departments.id, requestedIds),
+                  eq(departments.isGeneral, false),
+                  eq(departments.isBlocked, false),
+                ),
+              )
               .all()
           : [];
 
@@ -1537,6 +1682,12 @@ async function startServer() {
         });
         return;
       }
+      if (dept.isBlocked) {
+        res.status(403).json({
+          error: 'This department room is currently blocked by the centre administrator.',
+        });
+        return;
+      }
 
       db.insert(userDepartments)
         .values({
@@ -1557,6 +1708,10 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role !== 'citizen') {
+        res.status(403).json({error: 'Only citizen accounts manage department memberships.'});
+        return;
+      }
       const dept = getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
@@ -1573,7 +1728,7 @@ async function startServer() {
     },
   );
 
-  // Department Settings: Fetch assigned department details (department officer or admin)
+  // Department Settings: Fetch assigned department details (department officer or primary admin)
   app.get(
     '/api/departments/:slug/settings',
     requireAuth,
@@ -1587,10 +1742,11 @@ async function startServer() {
 
       if (
         user.role === 'citizen' ||
+        user.role === 'manager' ||
         (user.role === 'department' && user.departmentId !== dept.id)
       ) {
         res.status(403).json({
-          error: 'Only assigned department officers or administrators can view department settings.',
+          error: 'Only assigned department officers or primary administrators can view desk settings.',
         });
         return;
       }
@@ -1614,10 +1770,17 @@ async function startServer() {
 
       if (
         user.role === 'citizen' ||
+        user.role === 'manager' ||
         (user.role === 'department' && user.departmentId !== dept.id)
       ) {
         res.status(403).json({
-          error: 'Only assigned department officers or administrators can update this department.',
+          error: 'Only assigned department officers or primary administrators can update this department.',
+        });
+        return;
+      }
+      if (dept.isBlocked && user.role !== 'admin') {
+        res.status(403).json({
+          error: 'This department desk is currently blocked by the centre administrator.',
         });
         return;
       }
@@ -1751,6 +1914,28 @@ async function startServer() {
         }
       }
 
+      // Also include joined clients who have not sent a message yet so Admin/Manager sees all clients
+      const joinedRows = db
+        .select({
+          userId: userDepartments.userId,
+          createdAt: userDepartments.createdAt,
+        })
+        .from(userDepartments)
+        .where(eq(userDepartments.departmentId, dept.id))
+        .all();
+
+      for (const jr of joinedRows) {
+        if (!citizenMap.has(jr.userId)) {
+          citizenMap.set(jr.userId, {
+            citizenId: jr.userId,
+            lastMessage: 'Joined service desk (no messages yet)',
+            lastMessageAt: jr.createdAt,
+            messageCount: 0,
+            status: 'open',
+          });
+        }
+      }
+
       const citizenIds = Array.from(citizenMap.keys());
       if (citizenIds.length === 0) {
         res.json({inquiries: []});
@@ -1766,6 +1951,7 @@ async function startServer() {
           nationalId: users.nationalId,
           location: users.location,
           avatarColor: users.avatarColor,
+          isBlocked: users.isBlocked,
         })
         .from(users)
         .where(inArray(users.id, citizenIds))
@@ -1782,10 +1968,141 @@ async function startServer() {
           citizenNationalId: profile?.nationalId || '',
           citizenLocation: profile?.location || '',
           avatarColor: profile?.avatarColor || '#0284C7',
+          citizenBlocked: Boolean(profile?.isBlocked),
         };
       });
 
       res.json({inquiries});
+    },
+  );
+
+  // List participants in a chatroom for @ mentions (strictly privacy-scoped)
+  app.get(
+    '/api/channels/:slug/participants',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+
+      if (
+        !dept.isGeneral &&
+        user.role === 'department' &&
+        user.departmentId !== dept.id
+      ) {
+        res.status(403).json({
+          error: 'Department staff can only view participants in #general and their own room.',
+        });
+        return;
+      }
+
+      const onlineSet = new Set(getOnlineUserIds());
+      const requestedCitizenId = req.query.citizenId ? Number(req.query.citizenId) : null;
+
+      let participantRows: Array<{
+        id: number;
+        name: string;
+        role: UserRole;
+        avatarColor: string;
+        departmentId: number | null;
+      }> = [];
+
+      if (dept.isGeneral) {
+        participantRows = db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            departmentId: users.departmentId,
+          })
+          .from(users)
+          .where(eq(users.isBlocked, false))
+          .all();
+      } else {
+        const staffAndAdmins = db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            departmentId: users.departmentId,
+          })
+          .from(users)
+          .where(
+            and(
+              eq(users.isBlocked, false),
+              or(
+                eq(users.role, 'admin'),
+                and(eq(users.role, 'department'), eq(users.departmentId, dept.id)),
+              ),
+            ),
+          )
+          .all();
+
+        let citizenIdsToInclude: number[] = [];
+        if (user.role === 'citizen') {
+          citizenIdsToInclude = [user.id];
+        } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
+          citizenIdsToInclude = [requestedCitizenId];
+        } else {
+          const joined = db
+            .select({userId: userDepartments.userId})
+            .from(userDepartments)
+            .where(eq(userDepartments.departmentId, dept.id))
+            .all()
+            .map((r) => r.userId);
+          const messaged = db
+            .select({citizenId: messages.citizenId})
+            .from(messages)
+            .where(eq(messages.channelId, dept.id))
+            .all()
+            .map((r) => r.citizenId)
+            .filter((id): id is number => typeof id === 'number');
+          citizenIdsToInclude = Array.from(new Set([...joined, ...messaged]));
+        }
+
+        const citizenRows =
+          citizenIdsToInclude.length > 0
+            ? db
+                .select({
+                  id: users.id,
+                  name: users.name,
+                  role: users.role,
+                  avatarColor: users.avatarColor,
+                  departmentId: users.departmentId,
+                })
+                .from(users)
+                .where(
+                  and(eq(users.isBlocked, false), inArray(users.id, citizenIdsToInclude)),
+                )
+                .all()
+            : [];
+
+        const dedup = new Map<number, (typeof staffAndAdmins)[number]>();
+        for (const p of [...staffAndAdmins, ...citizenRows]) {
+          dedup.set(p.id, p);
+        }
+        participantRows = Array.from(dedup.values());
+      }
+
+      const participants = participantRows
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          role: p.role,
+          avatarColor: p.avatarColor,
+          isOnline: onlineSet.has(p.id),
+        }))
+        .sort((a, b) => {
+          if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+
+      res.json({participants});
     },
   );
 
@@ -1859,7 +2176,7 @@ async function startServer() {
     },
   );
 
-  // Post a message
+  // Post a message (supports text, replyToMessageId, recipientId, photo/video/voice-note/document)
   app.post(
     '/api/channels/:slug/messages',
     requireAuth,
@@ -1870,6 +2187,20 @@ async function startServer() {
         const dept = getDepartmentBySlug(String(req.params.slug));
         if (!dept) {
           res.status(404).json({error: 'Channel not found'});
+          return;
+        }
+
+        if (user.role === 'manager') {
+          res.status(403).json({
+            error: 'Read-only manager accounts are strictly for monitoring and cannot send messages.',
+          });
+          return;
+        }
+
+        if (!dept.isGeneral && dept.isBlocked) {
+          res.status(403).json({
+            error: 'This department room is currently blocked by the centre administrator.',
+          });
           return;
         }
 
@@ -1939,6 +2270,74 @@ async function startServer() {
           }
         }
 
+        // Validate optional replyToMessageId within channel & thread scope
+        let validReplyToMessageId: number | null = null;
+        let replyParentSenderId: number | null = null;
+        if (req.body.replyToMessageId !== undefined && req.body.replyToMessageId !== '') {
+          const rawReplyId = Number(req.body.replyToMessageId);
+          if (Number.isFinite(rawReplyId) && rawReplyId > 0) {
+            const parentMsg = db
+              .select()
+              .from(messages)
+              .where(eq(messages.id, rawReplyId))
+              .get();
+            if (
+              parentMsg &&
+              parentMsg.channelId === dept.id &&
+              (dept.isGeneral || parentMsg.citizenId === targetCitizenId)
+            ) {
+              validReplyToMessageId = parentMsg.id;
+              replyParentSenderId = parentMsg.senderId;
+            }
+          }
+        }
+
+        // Resolve linked recipientId for message & media_assets
+        let resolvedRecipientId: number | null = null;
+        if (req.body.recipientId !== undefined && req.body.recipientId !== '') {
+          const rawRecipientId = Number(req.body.recipientId);
+          if (Number.isFinite(rawRecipientId) && rawRecipientId > 0) {
+            const recUser = db
+              .select({id: users.id})
+              .from(users)
+              .where(eq(users.id, rawRecipientId))
+              .get();
+            if (recUser) {
+              resolvedRecipientId = recUser.id;
+            }
+          }
+        }
+
+        if (!resolvedRecipientId && replyParentSenderId && replyParentSenderId !== user.id) {
+          resolvedRecipientId = replyParentSenderId;
+        }
+
+        if (!resolvedRecipientId && !dept.isGeneral) {
+          if (user.role === 'citizen') {
+            const primaryStaff = db
+              .select({id: users.id})
+              .from(users)
+              .where(
+                and(
+                  eq(users.role, 'department'),
+                  eq(users.departmentId, dept.id),
+                  eq(users.isBlocked, false),
+                ),
+              )
+              .get();
+            const fallbackAdmin = !primaryStaff
+              ? db
+                  .select({id: users.id})
+                  .from(users)
+                  .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+                  .get()
+              : null;
+            resolvedRecipientId = primaryStaff?.id ?? fallbackAdmin?.id ?? null;
+          } else if (targetCitizenId) {
+            resolvedRecipientId = targetCitizenId;
+          }
+        }
+
         const attachmentUrl = file ? signUploadFilename(file.filename) : null;
         const attachmentName = file ? file.originalname : null;
         const attachmentType = file
@@ -1952,7 +2351,9 @@ async function startServer() {
           .values({
             channelId: dept.id,
             senderId: user.id,
+            recipientId: resolvedRecipientId,
             citizenId: targetCitizenId,
+            replyToMessageId: validReplyToMessageId,
             content,
             attachmentUrl,
             attachmentName,
@@ -1964,6 +2365,24 @@ async function startServer() {
           })
           .returning()
           .get();
+
+        if (file && attachmentType) {
+          db.insert(mediaAssets)
+            .values({
+              messageId: inserted.id,
+              channelId: dept.id,
+              senderId: user.id,
+              recipientId: resolvedRecipientId,
+              citizenId: targetCitizenId,
+              mediaKind: attachmentType,
+              storageFilename: file.filename,
+              originalName: file.originalname,
+              mimeType: file.mimetype || 'application/octet-stream',
+              sizeBytes: file.size,
+              createdAt: now,
+            })
+            .run();
+        }
 
         if (!dept.isGeneral && targetCitizenId && user.role === 'citizen') {
           db.insert(userDepartments)
@@ -1995,6 +2414,7 @@ async function startServer() {
             const allUsers = db
               .select({id: users.id})
               .from(users)
+              .where(eq(users.isBlocked, false))
               .all()
               .map((u) => u.id)
               .filter((id) => id !== user.id);
@@ -2013,7 +2433,7 @@ async function startServer() {
                 emailNotifications: users.emailNotifications,
               })
               .from(users)
-              .where(eq(users.departmentId, dept.id))
+              .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)))
               .all();
 
             const admins = db
@@ -2024,7 +2444,7 @@ async function startServer() {
                 emailNotifications: users.emailNotifications,
               })
               .from(users)
-              .where(eq(users.role, 'admin'))
+              .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
               .all();
 
             const recipients = deptStaff.length > 0 ? deptStaff : admins;
@@ -2053,7 +2473,7 @@ async function startServer() {
               .from(users)
               .where(eq(users.id, targetCitizenId))
               .get();
-            if (citizen) {
+            if (citizen && !citizen.isBlocked) {
               await sendPushToUsers([citizen.id], {
                 title: `${dept.name} Officer Replied`,
                 body: `${user.name}: ${previewText.slice(0, 100)}`,
@@ -2112,6 +2532,12 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot react to messages.',
+        });
+        return;
+      }
       const messageId = Number(req.params.id);
       const emoji = typeof req.body.emoji === 'string' ? req.body.emoji.trim() : '';
 
@@ -2129,6 +2555,10 @@ async function startServer() {
       const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
       if (!dept) {
         res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+      if (!dept.isGeneral && dept.isBlocked) {
+        res.status(403).json({error: 'This department room is currently blocked.'});
         return;
       }
 
@@ -2175,6 +2605,122 @@ async function startServer() {
     },
   );
 
+  // Sender-only multimedia deletion (removes physical file + media_assets record)
+  app.delete(
+    '/api/messages/:id/media',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot delete messages or media.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId)) {
+        res.status(400).json({error: 'Invalid message ID'});
+        return;
+      }
+
+      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+
+      if (msg.senderId !== user.id) {
+        res.status(403).json({
+          error: 'Only the original sender can delete uploaded media.',
+        });
+        return;
+      }
+
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      unlinkMediaForMessage(msg.id);
+
+      if (msg.content.trim().length > 0) {
+        const updated = db
+          .update(messages)
+          .set({
+            attachmentUrl: null,
+            attachmentName: null,
+            attachmentType: null,
+            attachmentSize: null,
+          })
+          .where(eq(messages.id, msg.id))
+          .returning()
+          .get();
+
+        const [hydrated] = hydrateMessages([updated], dept?.slug);
+        if (dept && hydrated) {
+          broadcastMessageUpdated(hydrated, dept.isGeneral);
+        }
+        res.json({ok: true, deletedMessage: false, message: hydrated});
+        return;
+      }
+
+      db.delete(messages).where(eq(messages.id, msg.id)).run();
+      if (dept) {
+        broadcastMessageDeleted({
+          messageId: msg.id,
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+        });
+      }
+      res.json({ok: true, deletedMessage: true});
+    },
+  );
+
+  // Sender-only message deletion (also unlinks any attached media)
+  app.delete(
+    '/api/messages/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot delete messages.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId)) {
+        res.status(400).json({error: 'Invalid message ID'});
+        return;
+      }
+
+      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+
+      if (msg.senderId !== user.id) {
+        res.status(403).json({
+          error: 'Only the sender of a message can delete it and its media.',
+        });
+        return;
+      }
+
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      unlinkMediaForMessage(msg.id);
+      db.delete(messages).where(eq(messages.id, msg.id)).run();
+      if (dept) {
+        broadcastMessageDeleted({
+          messageId: msg.id,
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+        });
+      }
+      res.json({ok: true});
+    },
+  );
+
   // Inquiry status update
   app.patch(
     '/api/channels/:slug/inquiries/:citizenId/status',
@@ -2192,9 +2738,12 @@ async function startServer() {
 
       if (
         user.role === 'citizen' ||
+        user.role === 'manager' ||
         (user.role === 'department' && user.departmentId !== dept.id)
       ) {
-        res.status(403).json({error: 'Only assigned department officers or admins can update status'});
+        res.status(403).json({
+          error: 'Only assigned department officers or the primary administrator can update inquiry status.',
+        });
         return;
       }
 
@@ -2211,7 +2760,7 @@ async function startServer() {
 
       if (status === 'resolved') {
         const citizen = db.select().from(users).where(eq(users.id, citizenId)).get();
-        if (citizen && citizen.emailNotifications) {
+        if (citizen && !citizen.isBlocked && citizen.emailNotifications) {
           void sendEmailNotification({
             to: citizen.email,
             subject: `[${dept.shortCode}] Your Inquiry Has Been Marked Resolved`,
@@ -2312,11 +2861,11 @@ async function startServer() {
     res.json({sent});
   });
 
-  // Admin Overview
+  // Admin & Read-Only Manager Overview
   app.get(
     '/api/admin/overview',
     requireAuth,
-    requireAdmin,
+    requireMonitorAccess,
     (_req: AuthenticatedRequest, res: Response) => {
       const allDepts = db.select().from(departments).all();
       const deptMap = new Map(allDepts.map((d) => [d.id, d]));
@@ -2334,6 +2883,7 @@ async function startServer() {
           avatarColor: users.avatarColor,
           emailNotifications: users.emailNotifications,
           pushNotifications: users.pushNotifications,
+          isBlocked: users.isBlocked,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -2348,20 +2898,68 @@ async function startServer() {
         .limit(250)
         .all();
 
-      const totalMessagesCount =
-        db.select({count: sql<number>`count(*)`}).from(messages).get()?.count || 0;
+      const allMessageCounts = db
+        .select({
+          channelId: messages.channelId,
+          citizenId: messages.citizenId,
+          status: messages.status,
+        })
+        .from(messages)
+        .all();
 
+      const allJoins = db
+        .select({
+          departmentId: userDepartments.departmentId,
+          userId: userDepartments.userId,
+        })
+        .from(userDepartments)
+        .all();
+
+      const deptStatsMap = new Map<
+        number,
+        {messageCount: number; clientIds: Set<number>; openClients: Set<number>}
+      >();
+      for (const d of allDepts) {
+        deptStatsMap.set(d.id, {
+          messageCount: 0,
+          clientIds: new Set<number>(),
+          openClients: new Set<number>(),
+        });
+      }
+      for (const j of allJoins) {
+        const entry = deptStatsMap.get(j.departmentId);
+        if (entry) entry.clientIds.add(j.userId);
+      }
+
+      const totalMessagesCount = allMessageCounts.length;
       const openInquiriesSet = new Set<string>();
       const resolvedInquiriesSet = new Set<string>();
-      for (const m of allMessages) {
+      for (const m of allMessageCounts) {
+        const ds = deptStatsMap.get(m.channelId);
+        if (ds) {
+          ds.messageCount += 1;
+          if (m.citizenId) ds.clientIds.add(m.citizenId);
+        }
         if (!m.citizenId) continue;
         const key = `${m.channelId}:${m.citizenId}`;
         if (m.status === 'resolved') {
           resolvedInquiriesSet.add(key);
         } else {
           openInquiriesSet.add(key);
+          if (ds) ds.openClients.add(m.citizenId);
         }
       }
+
+      const enrichedDepartments = allDepts.map((d) => {
+        const ds = deptStatsMap.get(d.id);
+        return {
+          ...d,
+          isBlocked: Boolean(d.isBlocked),
+          messageCount: ds?.messageCount || 0,
+          clientCount: ds?.clientIds.size || 0,
+          openInquiries: ds?.openClients.size || 0,
+        };
+      });
 
       const pushSubsCount =
         db.select({count: sql<number>`count(*)`}).from(pushSubscriptions).get()?.count || 0;
@@ -2415,8 +3013,8 @@ async function startServer() {
           onlineNow: getOnlineUserIds().length,
         },
         communications,
-        users: allUsers,
-        departments: allDepts,
+        users: allUsers.map((u) => ({...u, isBlocked: Boolean(u.isBlocked)})),
+        departments: enrichedDepartments,
         emailLogs: recentEmails,
       });
     },
@@ -2456,6 +3054,10 @@ async function startServer() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
+      if (!slug || slug === 'general') {
+        res.status(400).json({error: 'Choose a valid, unique department name.'});
+        return;
+      }
 
       const existing = getDepartmentBySlug(slug);
       if (existing) {
@@ -2487,6 +3089,7 @@ async function startServer() {
               ? body.accentColor
               : '#059669',
           isGeneral: false,
+          isBlocked: false,
           createdAt: new Date().toISOString(),
         })
         .returning()
@@ -2497,7 +3100,68 @@ async function startServer() {
     },
   );
 
-  // Admin: Create user / department officer
+  // Admin: Block or unblock a department room
+  app.patch(
+    '/api/admin/departments/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const deptId = Number(req.params.id);
+      if (!Number.isFinite(deptId)) {
+        res.status(400).json({error: 'Invalid department ID'});
+        return;
+      }
+      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      if (!dept) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      if (dept.isGeneral) {
+        res.status(400).json({error: 'The #general public reception room cannot be blocked.'});
+        return;
+      }
+
+      const nextBlocked = Boolean(req.body?.isBlocked);
+      const updated = db
+        .update(departments)
+        .set({isBlocked: nextBlocked})
+        .where(eq(departments.id, deptId))
+        .returning()
+        .get();
+
+      broadcastDepartmentUpdated(deptId);
+      res.json({department: updated});
+    },
+  );
+
+  // Admin: Remove (delete) a department room
+  app.delete(
+    '/api/admin/departments/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const deptId = Number(req.params.id);
+      if (!Number.isFinite(deptId)) {
+        res.status(400).json({error: 'Invalid department ID'});
+        return;
+      }
+      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      if (!dept) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      if (dept.isGeneral) {
+        res.status(400).json({error: 'Cannot remove the #general public reception room.'});
+        return;
+      }
+
+      db.delete(departments).where(eq(departments.id, deptId)).run();
+      broadcastDepartmentUpdated(deptId);
+      res.json({ok: true});
+    },
+  );
+
+  // Admin: Create user / department officer / read-only manager
   app.post(
     '/api/admin/users',
     requireAuth,
@@ -2521,8 +3185,17 @@ async function startServer() {
         const cleanPhone = (phone || '').trim();
         const cleanNationalId = (nationalId || '').trim();
         const cleanLocation = (location || '').trim();
+
+        if (role === 'admin') {
+          res.status(400).json({
+            error:
+              'Additional managers must be created as Read-Only Managers (monitoring only).',
+          });
+          return;
+        }
+
         const validRole: UserRole =
-          role === 'admin' || role === 'department' || role === 'citizen'
+          role === 'manager' || role === 'department' || role === 'citizen'
             ? role
             : 'citizen';
 
@@ -2557,6 +3230,7 @@ async function startServer() {
             avatarColor: pickAvatarColor(cleanEmail),
             emailNotifications: true,
             pushNotifications: true,
+            isBlocked: false,
             createdAt: new Date().toISOString(),
           })
           .returning()
@@ -2566,8 +3240,8 @@ async function startServer() {
         void sendEmailNotification({
           to: created.email,
           subject: `Your ${branding.appName} Account Credentials`,
-          text: `Hello ${created.name}, an administrator created your ${validRole} account on ${branding.appName}.`,
-          html: `<p>Hello <strong>${created.name}</strong>,</p><p>An administrator created your <strong>${validRole}</strong> account on ${branding.appName}.</p>`,
+          text: `Hello ${created.name}, an administrator created your ${validRole === 'manager' ? 'read-only monitoring manager' : validRole} account on ${branding.appName}.`,
+          html: `<p>Hello <strong>${created.name}</strong>,</p><p>An administrator created your <strong>${validRole === 'manager' ? 'Read-Only Monitoring Manager' : validRole}</strong> account on ${branding.appName}.</p>`,
         });
 
         res.status(201).json({user: serializeUser(created)});
@@ -2579,7 +3253,7 @@ async function startServer() {
     },
   );
 
-  // Admin: Update user role / assigned department
+  // Admin: Update user role / assigned department / block status
   app.patch(
     '/api/admin/users/:id',
     requireAuth,
@@ -2591,40 +3265,101 @@ async function startServer() {
         return;
       }
 
-      const {role, departmentId} = req.body as {
+      const target = db.select().from(users).where(eq(users.id, targetId)).get();
+      if (!target) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+      if (targetId === req.user!.id || target.role === 'admin') {
+        res.status(400).json({
+          error: 'The primary centre administrator account cannot be modified or blocked.',
+        });
+        return;
+      }
+
+      const {role, departmentId, isBlocked} = req.body as {
         role?: UserRole;
         departmentId?: number | null;
+        isBlocked?: boolean;
       };
+
+      if (role === 'admin') {
+        res.status(400).json({
+          error:
+            'Additional managers must use the Read-Only Manager role (monitoring only).',
+        });
+        return;
+      }
+
+      const nextRole: UserRole =
+        role === 'manager' || role === 'department' || role === 'citizen'
+          ? role
+          : target.role;
+
+      const resolvedDeptId =
+        nextRole === 'department'
+          ? departmentId !== undefined
+            ? departmentId
+            : target.departmentId
+          : null;
+
+      if (nextRole === 'department' && !resolvedDeptId) {
+        res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
+        return;
+      }
+
+      const nextBlocked = typeof isBlocked === 'boolean' ? isBlocked : Boolean(target.isBlocked);
+
+      const updated = db
+        .update(users)
+        .set({
+          role: nextRole,
+          departmentId: resolvedDeptId,
+          isBlocked: nextBlocked,
+        })
+        .where(eq(users.id, targetId))
+        .returning()
+        .get();
+
+      if (nextBlocked) {
+        disconnectUserSockets(targetId, 'Account blocked by administrator');
+      }
+
+      res.json({ok: true, user: serializeUser(updated)});
+    },
+  );
+
+  // Admin: Delete a user account
+  app.delete(
+    '/api/admin/users/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const targetId = Number(req.params.id);
+      if (!Number.isFinite(targetId)) {
+        res.status(400).json({error: 'Invalid user ID'});
+        return;
+      }
 
       const target = db.select().from(users).where(eq(users.id, targetId)).get();
       if (!target) {
         res.status(404).json({error: 'User not found'});
         return;
       }
-
-      const nextRole: UserRole =
-        role === 'admin' || role === 'department' || role === 'citizen'
-          ? role
-          : target.role;
-
-      if (nextRole === 'department' && !departmentId) {
-        res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
+      if (targetId === req.user!.id || target.role === 'admin') {
+        res.status(400).json({
+          error: 'The primary centre administrator account cannot be deleted.',
+        });
         return;
       }
 
-      db.update(users)
-        .set({
-          role: nextRole,
-          departmentId: nextRole === 'department' ? departmentId || null : null,
-        })
-        .where(eq(users.id, targetId))
-        .run();
-
+      disconnectUserSockets(targetId, 'Account removed by administrator');
+      db.delete(users).where(eq(users.id, targetId)).run();
       res.json({ok: true});
     },
   );
 
-  // Admin: Delete message
+  // Admin: Delete text message (messages with uploaded media can only be deleted by the sender)
   app.delete(
     '/api/admin/messages/:id',
     requireAuth,
@@ -2636,7 +3371,19 @@ async function startServer() {
         res.status(404).json({error: 'Message not found'});
         return;
       }
+      const linkedMedia = db
+        .select({id: mediaAssets.id})
+        .from(mediaAssets)
+        .where(eq(mediaAssets.messageId, msg.id))
+        .get();
+      if ((linkedMedia || msg.attachmentUrl) && msg.senderId !== req.user!.id) {
+        res.status(403).json({
+          error: 'Uploaded multimedia can only be deleted by the original sender.',
+        });
+        return;
+      }
       const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      unlinkMediaForMessage(msg.id);
       db.delete(messages).where(eq(messages.id, msgId)).run();
       if (dept) {
         broadcastMessageDeleted({
@@ -2693,7 +3440,7 @@ async function startServer() {
       const [hydrated] = hydrateMessages([inserted], general.slug);
       broadcastNewMessage(hydrated, true);
 
-      const allUsers = db.select().from(users).all();
+      const allUsers = db.select().from(users).where(eq(users.isBlocked, false)).all();
       const pushSent = await sendPushToUsers(
         allUsers.map((u) => u.id),
         {
@@ -2750,11 +3497,11 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Huduma Connect server running on http://0.0.0.0:${PORT}`);
+    console.log(`Huduma Hub server running on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start Huduma Connect server:', err);
+  console.error('Failed to start Huduma Hub server:', err);
   process.exit(1);
 });

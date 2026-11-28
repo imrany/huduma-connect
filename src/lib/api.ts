@@ -2,7 +2,15 @@ import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 
 export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
 
-export type UserRole = 'citizen' | 'department' | 'admin';
+export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
+
+export interface ChatParticipant {
+  id: number;
+  name: string;
+  role: UserRole;
+  avatarColor: string;
+  isOnline: boolean;
+}
 
 export interface UserProfile {
   id: number;
@@ -18,6 +26,7 @@ export interface UserProfile {
   avatarColor: string;
   emailNotifications: boolean;
   pushNotifications: boolean;
+  isBlocked?: boolean;
   createdAt?: string;
 }
 
@@ -53,6 +62,7 @@ export interface InquirySummary {
   lastMessageAt: string;
   messageCount: number;
   status: 'open' | 'resolved';
+  citizenBlocked?: boolean;
 }
 
 export interface AdminOverviewData {
@@ -274,6 +284,7 @@ export const api = {
         servicesOffered: string;
         logoUrl: string | null;
         accentColor: string;
+        isBlocked?: boolean;
       };
       joinedCount: number;
       isJoined: boolean;
@@ -332,6 +343,13 @@ export const api = {
   getInquiries: (slug: string) =>
     apiFetch<{inquiries: InquirySummary[]}>(`/api/channels/${slug}/inquiries`),
 
+  getChannelParticipants: (slug: string, citizenId?: number | null) => {
+    const q = citizenId ? `?citizenId=${citizenId}` : '';
+    return apiFetch<{participants: ChatParticipant[]}>(
+      `/api/channels/${slug}/participants${q}`,
+    );
+  },
+
   getMessages: (slug: string, citizenId?: number | null) => {
     const q = citizenId ? `?citizenId=${citizenId}` : '';
     return apiFetch<{channel: CachedChannel; messages: ChatMessage[]}>(
@@ -343,6 +361,8 @@ export const api = {
     slug: string;
     content: string;
     citizenId?: number | null;
+    recipientId?: number | null;
+    replyToMessageId?: number | null;
     clientTempId?: string;
     file?: Blob;
     fileName?: string;
@@ -350,6 +370,10 @@ export const api = {
     const form = new FormData();
     form.append('content', params.content);
     if (params.citizenId) form.append('citizenId', String(params.citizenId));
+    if (params.recipientId) form.append('recipientId', String(params.recipientId));
+    if (params.replyToMessageId) {
+      form.append('replyToMessageId', String(params.replyToMessageId));
+    }
     if (params.clientTempId) form.append('clientTempId', params.clientTempId);
     if (params.file) {
       form.append('attachment', params.file, params.fileName || 'attachment');
@@ -362,6 +386,19 @@ export const api = {
       },
     );
   },
+
+  deleteMessageMedia: (messageId: number) =>
+    apiFetch<{ok: boolean; deletedMessage: boolean; message?: ChatMessage}>(
+      `/api/messages/${messageId}/media`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  deleteMyMessage: (messageId: number) =>
+    apiFetch<{ok: boolean}>(`/api/messages/${messageId}`, {
+      method: 'DELETE',
+    }),
 
   toggleReaction: (messageId: number, emoji: string) =>
     apiFetch<{messageId: number; reactions: ChatReaction[]}>(
@@ -410,6 +447,17 @@ export const api = {
       body: form,
     }),
 
+  updateDepartmentBlock: (deptId: number, isBlocked: boolean) =>
+    apiFetch<{department: CachedChannel}>(`/api/admin/departments/${deptId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({isBlocked}),
+    }),
+
+  deleteDepartment: (deptId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/departments/${deptId}`, {
+      method: 'DELETE',
+    }),
+
   createUser: (body: {
     name: string;
     email: string;
@@ -425,10 +473,18 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  updateUserRole: (userId: number, body: {role: UserRole; departmentId?: number | null}) =>
-    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {
+  updateUserRole: (
+    userId: number,
+    body: {role?: UserRole; departmentId?: number | null; isBlocked?: boolean},
+  ) =>
+    apiFetch<{ok: boolean; user: UserProfile}>(`/api/admin/users/${userId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+    }),
+
+  deleteUser: (userId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {
+      method: 'DELETE',
     }),
 
   deleteMessage: (messageId: number) =>

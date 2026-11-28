@@ -93,7 +93,7 @@ export async function sendEmailNotification(params: {
   text: string;
   html: string;
 }) {
-  const from = process.env.SMTP_FROM?.trim() || 'Huduma Connect <noreply@hudumacentre.go.ke>';
+  const from = process.env.SMTP_FROM?.trim() || 'Huduma Hub <noreply@hudumacentre.go.ke>';
   const now = new Date().toISOString();
 
   try {

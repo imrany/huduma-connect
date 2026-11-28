@@ -6,9 +6,11 @@ import {
   Navigate,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from '@tanstack/react-router';
-import {MotionConfig} from 'motion/react';
+import {motion, MotionConfig} from 'motion/react';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
+import {PAGE_TRANSITION} from './lib/motion.ts';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
@@ -37,8 +39,35 @@ function IndexRedirect() {
   return <Navigate to="/login" />;
 }
 
+function AnimatedRootShell() {
+  const pathname = useRouterState({select: (s) => s.location.pathname});
+  const topRouteKey = pathname.startsWith('/channels/') ? '/channels' : pathname;
+
+  return (
+    <>
+      <motion.div
+        key={`route-bar-${pathname}`}
+        initial={{scaleX: 0, opacity: 0.9}}
+        animate={{scaleX: 1, opacity: 0}}
+        transition={{duration: 0.32, ease: [0.16, 1, 0.3, 1]}}
+        style={{transformOrigin: 'left center'}}
+        className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-0.5 bg-red-600 print:hidden"
+      />
+      <motion.div
+        key={topRouteKey}
+        initial={{opacity: 0, y: 10}}
+        animate={{opacity: 1, y: 0}}
+        transition={PAGE_TRANSITION}
+        className="print:transform-none print:opacity-100"
+      >
+        <Outlet />
+      </motion.div>
+    </>
+  );
+}
+
 const rootRoute = createRootRoute({
-  component: () => <Outlet />,
+  component: AnimatedRootShell,
 });
 
 const indexRoute = createRoute({

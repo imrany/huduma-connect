@@ -11,13 +11,18 @@ import {
   QrCode,
   Save,
 } from 'lucide-react';
-import {motion} from 'motion/react';
+import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Card} from '../components/ui/card.tsx';
+import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
+import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 
 export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -44,6 +49,10 @@ export const DepartmentSettingsPage: React.FC = () => {
   useEffect(() => {
     if (!user) {
       void navigate({to: '/login'});
+      return;
+    }
+    if (user.role === 'manager') {
+      void navigate({to: '/admin'});
       return;
     }
     if (user.role === 'citizen') {
@@ -107,7 +116,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setLogoPreview(dept.logoUrl || null);
   }, [dept]);
 
-  if (!user || user.role === 'citizen') return null;
+  if (!user || user.role === 'citizen' || user.role === 'manager') return null;
 
   const handleLogoChange = (file: File | undefined) => {
     if (!file) return;
@@ -166,42 +175,43 @@ export const DepartmentSettingsPage: React.FC = () => {
 
       <header className="border-b border-neutral-200 bg-white px-6 py-4">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() =>
-              void navigate({
-                to: '/channels/$channelId',
-                params: {channelId: selectedSlug || 'general'},
-              })
-            }
-            className="flex items-center gap-2 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Back to Room</span>
-          </button>
-
-          <h1 className="font-display text-base font-bold text-black whitespace-nowrap shrink-0">
-            Department Desk Settings
-          </h1>
-
           <div className="flex items-center gap-3 shrink-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void navigate({
+                  to: '/channels/$channelId',
+                  params: {channelId: selectedSlug || 'general'},
+                })
+              }
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Room</span>
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <HudumaLogo size="xs" />
+            <h1 className="font-display text-base font-bold text-black whitespace-nowrap">
+              Department Desk Settings
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
             {selectedSlug && (
               <>
-                <Link
-                  to="/poster"
-                  search={{type: 'department', dept: selectedSlug}}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap"
-                >
-                  <QrCode className="h-3.5 w-3.5" />
-                  <span>Request Poster</span>
+                <Link to="/poster" search={{type: 'department', dept: selectedSlug}}>
+                  <Button size="sm">
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>Request Poster</span>
+                  </Button>
                 </Link>
-                <Link
-                  to="/departments/$slug"
-                  params={{slug: selectedSlug}}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-red-600" />
-                  <span>Public Page</span>
+                <Link to="/departments/$slug" params={{slug: selectedSlug}}>
+                  <Button variant="outline" size="sm">
+                    <ExternalLink className="h-3.5 w-3.5 text-red-600" />
+                    <span>Public Page</span>
+                  </Button>
                 </Link>
               </>
             )}
@@ -219,59 +229,73 @@ export const DepartmentSettingsPage: React.FC = () => {
                 Choose a department to configure its Huduma counter number and location.
               </p>
             </div>
-            <select
+            <Select
               value={selectedSlug}
               onChange={(e) => {
                 setSelectedSlug(e.target.value);
                 setStatusMsg(null);
                 setErrorMsg(null);
               }}
-              className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-medium text-black focus:border-red-600 focus:outline-none"
+              className="w-auto min-w-[240px] py-2"
             >
               {editableDepartments.map((d) => (
                 <option key={d.id} value={d.slug}>
                   {d.name} ({d.shortCode})
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 
-        {statusMsg && (
-          <motion.div
-            initial={{opacity: 0, y: -4}}
-            animate={{opacity: 1, y: 0}}
-            className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm font-medium text-black"
-          >
-            <Check className="h-4 w-4 shrink-0 text-red-600" />
-            <span>{statusMsg}</span>
-          </motion.div>
-        )}
+        <AnimatePresence>
+          {statusMsg && (
+            <motion.div
+              key="dept-settings-status"
+              {...bannerReveal}
+              className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm font-medium text-black"
+            >
+              <Check className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{statusMsg}</span>
+            </motion.div>
+          )}
 
-        {errorMsg && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {errorMsg}
-          </div>
-        )}
+          {errorMsg && (
+            <motion.div
+              key="dept-settings-error"
+              {...bannerReveal}
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              {errorMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {loadingChannels || loadingDetail ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          <Card className="p-8 text-center text-sm text-neutral-500">
             Loading department configuration...
-          </div>
+          </Card>
         ) : editableDepartments.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <Building2 className="mx-auto h-8 w-8 text-slate-400" />
-            <h2 className="mt-3 font-display text-base font-semibold text-slate-900">
+          <Card className="p-8 text-center">
+            <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
+            <h2 className="mt-3 font-display text-base font-semibold text-black">
               No Department Assigned
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-neutral-500">
               Register or create a department first to configure its Huduma counter and location.
             </p>
-          </div>
+          </Card>
         ) : (
-          <>
+          <motion.div
+            variants={staggerContainer}
+            initial="hidden"
+            animate="visible"
+            className="space-y-6"
+          >
             {/* Live Citizen-Facing Preview Strip */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <motion.section
+              variants={staggerItem}
+              className="rounded-2xl border border-neutral-200 bg-white p-5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   {logoPreview ? (
@@ -279,7 +303,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       src={logoPreview}
                       alt={name || 'Department Logo'}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-14 rounded-xl border border-slate-200 object-cover shrink-0"
+                      className="h-14 w-14 rounded-xl border border-neutral-200 object-cover shrink-0"
                     />
                   ) : (
                     <div
@@ -309,7 +333,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                         </span>
                       </span>
                       {serviceHours && (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
+                        <span className="inline-flex items-center gap-1 text-neutral-500">
                           <Clock className="h-3.5 w-3.5" />
                           <span>{serviceHours}</span>
                         </span>
@@ -318,192 +342,185 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </section>
+            </motion.section>
 
             {/* Department Settings Form */}
-            <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
+            <motion.form
+              variants={staggerItem}
+              onSubmit={(e) => void handleSave(e)}
+              className="space-y-6"
+            >
               {/* Section 1: Huduma Counter & Physical Location */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-6">
-                <h3 className="font-display text-base font-bold text-slate-900">
+              <Card className="p-6">
+                <h3 className="font-display text-base font-bold text-black">
                   Huduma Counter & Location
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-neutral-500">
                   Citizens see your counter number, floor, and centre branch inside the room header
                   and directory.
                 </p>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Counter / Desk Number
                     </label>
-                    <input
+                    <Input
                       type="text"
                       required
                       value={counterNumber}
                       onChange={(e) => setCounterNumber(e.target.value)}
                       placeholder="e.g. Counter 14 or Desk B-03"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Floor / Wing
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={floorWing}
                       onChange={(e) => setFloorWing(e.target.value)}
                       placeholder="e.g. Ground Floor, East Wing"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Huduma Centre Branch / Physical Location
                     </label>
-                    <input
+                    <Input
                       type="text"
                       required
                       value={officeLocation}
                       onChange={(e) => setOfficeLocation(e.target.value)}
                       placeholder="e.g. Huduma Centre GPO, Nairobi"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Operating Service Hours
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={serviceHours}
                       onChange={(e) => setServiceHours(e.target.value)}
                       placeholder="e.g. Mon–Fri, 8:00 AM – 5:00 PM"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
                 </div>
-              </section>
+              </Card>
 
               {/* Section 2: Agency Details & Services */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-6">
-                <h3 className="font-display text-base font-bold text-slate-900">
+              <Card className="p-6">
+                <h3 className="font-display text-base font-bold text-black">
                   Department Identity & Services
                 </h3>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Department / Agency Name
                     </label>
-                    <input
+                    <Input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                         Short Code
                       </label>
-                      <input
+                      <Input
                         type="text"
                         required
                         maxLength={6}
                         value={shortCode}
                         onChange={(e) => setShortCode(e.target.value.toUpperCase())}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                         Accent
                       </label>
                       <input
                         type="color"
                         value={accentColor}
                         onChange={(e) => setAccentColor(e.target.value)}
-                        className="h-[42px] w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                        className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1"
                       />
                     </div>
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Channel Description
                     </label>
-                    <input
+                    <Input
                       type="text"
                       required
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Services Offered at This Counter
                     </label>
-                    <textarea
+                    <Textarea
                       rows={2}
                       value={servicesOffered}
                       onChange={(e) => setServicesOffered(e.target.value)}
                       placeholder="List citizen services processed at this desk (e.g. PIN registration, renewals, clearances)"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Official Department Email
                     </label>
-                    <input
+                    <Input
                       type="email"
                       value={companyEmail}
                       onChange={(e) => setCompanyEmail(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Department Phone Line
                     </label>
-                    <input
+                    <Input
                       type="tel"
                       value={companyPhone}
                       onChange={(e) => setCompanyPhone(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Agency / Registration Code
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={registrationNumber}
                       onChange={(e) => setRegistrationNumber(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
                       Update Department Logo
                     </label>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2 text-xs text-neutral-600 transition hover:border-red-500">
-                      <ImagePlus className="h-4 w-4 shrink-0 text-slate-400" />
+                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 transition hover:border-red-500">
+                      <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" />
                       <span className="truncate">
                         {logoFile ? logoFile.name : 'Choose a new logo image'}
                       </span>
@@ -518,18 +535,18 @@ export const DepartmentSettingsPage: React.FC = () => {
                 </div>
 
                 <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5">
-                  <button
+                  <Button
                     type="submit"
+                    size="lg"
                     disabled={saving || !isOnline}
-                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
                   >
                     <Save className="h-4 w-4" />
                     <span>{saving ? 'Saving Desk Settings...' : 'Save Department Settings'}</span>
-                  </button>
+                  </Button>
                 </div>
-              </section>
-            </form>
-          </>
+              </Card>
+            </motion.form>
+          </motion.div>
         )}
       </main>
     </div>

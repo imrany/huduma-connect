@@ -32,9 +32,9 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({onSelect, onClose}) => 
       animate={{opacity: 1, y: 0, scale: 1}}
       exit={{opacity: 0, y: 8, scale: 0.96}}
       transition={{duration: 0.15}}
-      className="w-72 rounded-xl border border-neutral-200 bg-white p-3 shadow-lg"
+      className="w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
     >
-      <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-2">
+      <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
         <div className="flex gap-1">
           {EMOJI_CATEGORIES.map((cat, idx) => (
             <button
@@ -43,8 +43,8 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({onSelect, onClose}) => 
               onClick={() => setActiveTab(idx)}
               className={`rounded-md px-2 py-1 text-xs font-medium transition ${
                 activeTab === idx
-                  ? 'bg-red-50 text-red-700'
-                  : 'text-neutral-500 hover:bg-neutral-100 hover:text-black'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               {cat.name}

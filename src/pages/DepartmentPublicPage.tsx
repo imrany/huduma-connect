@@ -12,15 +12,22 @@ import {
   MessageSquare,
   Phone,
   QrCode,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
-import {motion} from 'motion/react';
+import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
-import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {SiteHeader} from '../components/SiteHeader.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {Card} from '../components/ui/card.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
+import {
+  bannerReveal,
+  FAST_TRANSITION,
+  staggerContainer,
+  staggerItem,
+} from '../lib/motion.ts';
 
 export const DepartmentPublicPage: React.FC = () => {
   const navigate = useNavigate();
@@ -56,8 +63,17 @@ export const DepartmentPublicPage: React.FC = () => {
       return;
     }
 
+    if (dept.isBlocked) {
+      setActionErr('This department desk is currently blocked by centre administration.');
+      return;
+    }
+
     if (user.role !== 'citizen') {
-      if (user.role === 'admin' || user.departmentId === dept.id) {
+      if (
+        user.role === 'admin' ||
+        user.role === 'manager' ||
+        user.departmentId === dept.id
+      ) {
         void navigate({to: '/channels/$channelId', params: {channelId: dept.slug}});
       } else {
         setActionErr('Only citizen accounts join department service rooms for personal inquiries.');
@@ -98,82 +114,7 @@ export const DepartmentPublicPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black">
-      {/* 3-Zone Top Bar */}
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-4">
-          <Link to="/info" className="flex items-center gap-3 shrink-0">
-            {branding?.logoUrl ? (
-              <img
-                src={branding.logoUrl}
-                alt={branding.appName}
-                className="h-8 w-8 rounded-lg border border-neutral-200 object-cover"
-              />
-            ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            )}
-            <span className="font-display text-base font-bold tracking-tight text-black whitespace-nowrap">
-              {branding?.appName || 'Huduma Connect'}
-            </span>
-          </Link>
-
-          <nav className="hidden items-center gap-6 md:flex">
-            <Link
-              to="/info"
-              className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-            >
-              About System
-            </Link>
-            {!user && (
-              <>
-                <Link
-                  to="/login"
-                  search={{mode: 'login'}}
-                  className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/login"
-                  search={{mode: 'citizen'}}
-                  className="border-b-2 border-transparent py-1 text-sm font-medium text-neutral-600 transition hover:text-black whitespace-nowrap shrink-0"
-                >
-                  Citizen Account
-                </Link>
-              </>
-            )}
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <PWAInstallButton />
-            {user ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: '/channels/$channelId',
-                    params: {channelId: isJoined ? dept?.slug || 'general' : 'general'},
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
-              >
-                <span>Open Workspace</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <Link
-                to="/login"
-                search={{mode: 'login', join: slug}}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
-              >
-                <span>Sign In</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            )}
-          </div>
-        </div>
-      </header>
+      <SiteHeader branding={branding} activeTab="none" joinSlug={slug} />
 
       <main className="mx-auto max-w-6xl px-6 py-10 lg:py-14">
         <div className="mb-6">
@@ -189,20 +130,17 @@ export const DepartmentPublicPage: React.FC = () => {
         {isLoading ? (
           <div className="py-16 text-sm text-neutral-600">Loading department profile...</div>
         ) : error || !dept ? (
-          <div className="rounded-xl border border-neutral-200 bg-white p-8">
+          <Card className="rounded-xl p-8">
             <h1 className="font-display text-2xl font-bold text-black">
               Department Desk Not Found
             </h1>
             <p className="mt-2 text-sm text-neutral-600">
               The requested service department could not be located at this Huduma Centre.
             </p>
-            <Link
-              to="/info"
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
-            >
-              <span>Return to Centre Directory</span>
+            <Link to="/info" className="mt-5 inline-block">
+              <Button>Return to Centre Directory</Button>
             </Link>
-          </div>
+          </Card>
         ) : (
           <motion.div
             initial={{opacity: 0, y: 8}}
@@ -262,17 +200,27 @@ export const DepartmentPublicPage: React.FC = () => {
                   </div>
                 </div>
 
-                {actionMsg && (
-                  <div className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black">
-                    <Check className="h-4 w-4 shrink-0 text-red-600" />
-                    <span>{actionMsg}</span>
-                  </div>
-                )}
-                {actionErr && (
-                  <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-                    {actionErr}
-                  </div>
-                )}
+                <AnimatePresence>
+                  {actionMsg && (
+                    <motion.div
+                      key="dept-action-msg"
+                      {...bannerReveal}
+                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
+                    >
+                      <Check className="h-4 w-4 shrink-0 text-red-600" />
+                      <span>{actionMsg}</span>
+                    </motion.div>
+                  )}
+                  {actionErr && (
+                    <motion.div
+                      key="dept-action-err"
+                      {...bannerReveal}
+                      className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
+                    >
+                      {actionErr}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Action Column */}
@@ -288,92 +236,113 @@ export const DepartmentPublicPage: React.FC = () => {
                     </span>
                   </div>
 
-                  {!user ? (
-                    <div className="space-y-3">
-                      <button
-                        type="button"
-                        onClick={() => void handleJoinUs()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
-                      >
-                        <span>Join Us — Start Personal Chat</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </button>
-                      <p className="text-xs leading-relaxed text-neutral-600">
-                        Create a citizen account or{' '}
-                        <Link
-                          to="/login"
-                          search={{mode: 'login', join: dept.slug}}
-                          className="font-semibold text-red-600 hover:underline"
-                        >
-                          sign in
-                        </Link>{' '}
-                        to add {dept.name} to your personal service chats.
-                      </p>
+                  {dept.isBlocked && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
+                      This department room is currently blocked by the centre administrator and is
+                      not accepting new citizen inquiries.
                     </div>
+                  )}
+
+                  {!user ? (
+                    dept.isBlocked ? null : (
+                      <div className="space-y-3">
+                        <Button
+                          size="lg"
+                          className="w-full"
+                          onClick={() => void handleJoinUs()}
+                        >
+                          <span>Join Us — Start Personal Chat</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Button>
+                        <p className="text-xs leading-relaxed text-neutral-600">
+                          Create a citizen account or{' '}
+                          <Link
+                            to="/login"
+                            search={{mode: 'login', join: dept.slug}}
+                            className="font-semibold text-red-600 hover:underline"
+                          >
+                            sign in
+                          </Link>{' '}
+                          to add {dept.name} to your personal service chats.
+                        </p>
+                      </div>
+                    )
                   ) : user.role === 'citizen' ? (
                     isJoined ? (
                       <div className="space-y-2.5">
-                        <button
-                          type="button"
+                        <Button
+                          size="lg"
+                          className="w-full"
                           onClick={() =>
                             void navigate({
                               to: '/channels/$channelId',
                               params: {channelId: dept.slug},
                             })
                           }
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                         >
                           <MessageSquare className="h-4 w-4" />
                           <span>Open Personal Chat</span>
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="w-full"
                           disabled={joining || !isOnline}
                           onClick={() => void handleLeave()}
-                          className="w-full rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-50"
                         >
                           Remove from My Chats
-                        </button>
+                        </Button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={joining || !isOnline}
+                      <Button
+                        size="lg"
+                        className="w-full"
+                        disabled={joining || !isOnline || Boolean(dept.isBlocked)}
                         onClick={() => void handleJoinUs()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
                       >
-                        <span>{joining ? 'Adding to Your Chats...' : 'Join Us'}</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </button>
+                        <span>
+                          {dept.isBlocked
+                            ? 'Department Currently Blocked'
+                            : joining
+                              ? 'Adding to Your Chats...'
+                              : 'Join Us'}
+                        </span>
+                        {!dept.isBlocked && <ArrowRight className="h-4 w-4" />}
+                      </Button>
                     )
                   ) : (
                     <div className="space-y-2.5">
-                      <button
-                        type="button"
+                      <Button
+                        size="lg"
+                        className="w-full"
                         onClick={() =>
                           void navigate({
                             to: '/channels/$channelId',
                             params: {
                               channelId:
-                                user.role === 'admin' || user.departmentId === dept.id
+                                user.role === 'admin' ||
+                                user.role === 'manager' ||
+                                user.departmentId === dept.id
                                   ? dept.slug
                                   : 'general',
                             },
                           })
                         }
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
                       >
-                        <span>Go to Desk Workspace</span>
+                        <span>
+                          {user.role === 'manager' ? 'Inspect Desk Chats' : 'Go to Desk Workspace'}
+                        </span>
                         <ArrowRight className="h-4 w-4" />
-                      </button>
+                      </Button>
                       {(user.role === 'admin' || user.departmentId === dept.id) && (
                         <Link
                           to="/poster"
                           search={{type: 'department', dept: dept.slug}}
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-xs font-semibold text-black transition hover:border-red-600 hover:text-red-600"
+                          className="block"
                         >
-                          <QrCode className="h-3.5 w-3.5 text-red-600" />
-                          <span>Request Counter QR Poster</span>
+                          <Button variant="subtle" className="w-full">
+                            <QrCode className="h-3.5 w-3.5 text-red-600" />
+                            <span>Request Counter QR Poster</span>
+                          </Button>
                         </Link>
                       )}
                     </div>
@@ -383,8 +352,18 @@ export const DepartmentPublicPage: React.FC = () => {
             </section>
 
             {/* 01-03 Department Details */}
-            <section className="grid gap-6 border-b border-neutral-200 pb-12 md:grid-cols-3">
-              <div className="rounded-xl border border-neutral-200 bg-white p-6">
+            <motion.section
+              variants={staggerContainer}
+              initial="hidden"
+              animate="visible"
+              className="grid gap-6 border-b border-neutral-200 pb-12 md:grid-cols-3"
+            >
+              <motion.div
+                variants={staggerItem}
+                whileHover={{y: -2}}
+                transition={FAST_TRANSITION}
+                className="rounded-xl border border-neutral-200 bg-white p-6"
+              >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600">01</span>
                   <MapPin className="h-4 w-4 text-red-600" />
@@ -421,9 +400,14 @@ export const DepartmentPublicPage: React.FC = () => {
                     </div>
                   )}
                 </dl>
-              </div>
+              </motion.div>
 
-              <div className="rounded-xl border border-neutral-200 bg-white p-6">
+              <motion.div
+                variants={staggerItem}
+                whileHover={{y: -2}}
+                transition={FAST_TRANSITION}
+                className="rounded-xl border border-neutral-200 bg-white p-6"
+              >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600">02</span>
                   <Hash className="h-4 w-4 text-red-600" />
@@ -434,9 +418,14 @@ export const DepartmentPublicPage: React.FC = () => {
                 <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700">
                   {dept.servicesOffered || dept.description}
                 </p>
-              </div>
+              </motion.div>
 
-              <div className="rounded-xl border border-neutral-200 bg-white p-6">
+              <motion.div
+                variants={staggerItem}
+                whileHover={{y: -2}}
+                transition={FAST_TRANSITION}
+                className="rounded-xl border border-neutral-200 bg-white p-6"
+              >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600">03</span>
                   <Phone className="h-4 w-4 text-red-600" />
@@ -471,8 +460,8 @@ export const DepartmentPublicPage: React.FC = () => {
                     </dd>
                   </div>
                 </dl>
-              </div>
-            </section>
+              </motion.div>
+            </motion.section>
 
             {/* Other Service Desks */}
             {otherDepartments.length > 0 && (

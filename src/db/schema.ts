@@ -1,7 +1,7 @@
 import {integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
 
-export type UserRole = 'citizen' | 'department' | 'admin';
-export type AttachmentKind = 'image' | 'audio' | 'document';
+export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
+export type AttachmentKind = 'image' | 'video' | 'audio' | 'document';
 export type InquiryStatus = 'open' | 'resolved';
 
 export const departments = sqliteTable('departments', {
@@ -22,6 +22,7 @@ export const departments = sqliteTable('departments', {
   iconName: text('icon_name').notNull().default('building'),
   accentColor: text('accent_color').notNull().default('#059669'),
   isGeneral: integer('is_general', {mode: 'boolean'}).notNull().default(false),
+  isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),
 });
 
@@ -46,6 +47,7 @@ export const users = sqliteTable('users', {
   pushNotifications: integer('push_notifications', {mode: 'boolean'})
     .notNull()
     .default(true),
+  isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),
 });
 
@@ -59,9 +61,13 @@ export const messages = sqliteTable(
     senderId: integer('sender_id')
       .notNull()
       .references(() => users.id, {onDelete: 'cascade'}),
+    recipientId: integer('recipient_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     citizenId: integer('citizen_id').references(() => users.id, {
       onDelete: 'cascade',
     }),
+    replyToMessageId: integer('reply_to_message_id'),
     content: text('content').notNull().default(''),
     attachmentUrl: text('attachment_url'),
     attachmentName: text('attachment_name'),
@@ -75,6 +81,31 @@ export const messages = sqliteTable(
     uniqueIndex('messages_sender_temp_idx').on(table.senderId, table.clientTempId),
   ],
 );
+
+export const mediaAssets = sqliteTable('media_assets', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  messageId: integer('message_id')
+    .notNull()
+    .references(() => messages.id, {onDelete: 'cascade'}),
+  channelId: integer('channel_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  senderId: integer('sender_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  recipientId: integer('recipient_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  citizenId: integer('citizen_id').references(() => users.id, {
+    onDelete: 'cascade',
+  }),
+  mediaKind: text('media_kind').$type<AttachmentKind>().notNull(),
+  storageFilename: text('storage_filename').notNull(),
+  originalName: text('original_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  createdAt: text('created_at').notNull(),
+});
 
 export const reactions = sqliteTable(
   'reactions',

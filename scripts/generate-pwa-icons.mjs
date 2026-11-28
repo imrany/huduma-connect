@@ -28,30 +28,23 @@ function makeChunk(type, data) {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
-function encodePNG(width, height, getPixel) {
+function encodePNG(width, height, rgbaBuffer) {
   const raw = Buffer.alloc(height * (1 + width * 4));
   for (let y = 0; y < height; y++) {
     const rowStart = y * (1 + width * 4);
     raw[rowStart] = 0;
-    for (let x = 0; x < width; x++) {
-      const [r, g, b, a] = getPixel(x, y, width, height);
-      const idx = rowStart + 1 + x * 4;
-      raw[idx] = r;
-      raw[idx + 1] = g;
-      raw[idx + 2] = b;
-      raw[idx + 3] = a;
-    }
+    rgbaBuffer.copy(raw, rowStart + 1, y * width * 4, (y + 1) * width * 4);
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
 
-  const compressed = zlib.deflateSync(raw, { level: 9 });
+  const compressed = zlib.deflateSync(raw, {level: 9});
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     makeChunk('IHDR', ihdr),
@@ -60,85 +53,136 @@ function encodePNG(width, height, getPixel) {
   ]);
 }
 
-function drawHudumaIcon(x, y, size, maskable = false) {
-  const nx = x / size;
-  const ny = y / size;
-
-  // Background #0B0F17
-  let r = 11, g = 15, b = 23, a = 255;
-
-  if (!maskable) {
-    // Rounded square clipping
-    const rad = 0.22;
-    const dx = Math.max(rad - nx, 0, nx - (1 - rad));
-    const dy = Math.max(rad - ny, 0, ny - (1 - rad));
-    if (dx * dx + dy * dy > rad * rad) {
-      return [0, 0, 0, 0];
+function parsePNG(buf) {
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  const idatChunks = [];
+  while (offset < buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.toString('ascii', offset + 4, offset + 8);
+    const data = buf.subarray(offset + 8, offset + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+    } else if (type === 'IDAT') {
+      idatChunks.push(data);
+    } else if (type === 'IEND') {
+      break;
     }
+    offset += 12 + len;
   }
 
-  // Scale icon inside safe zone for maskable
-  const scale = maskable ? 0.68 : 0.82;
-  const sx = (nx - 0.5) / scale + 0.5;
-  const sy = (ny - 0.5) / scale + 0.5;
+  const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  const bpp = 4;
+  const stride = width * bpp;
+  const pixels = Buffer.alloc(width * height * bpp);
 
-  // Shield outline / fill
-  if (sx >= 0.16 && sx <= 0.84 && sy >= 0.12 && sy <= 0.88) {
-    const cx = Math.abs(sx - 0.5);
-    const topY = 0.12 + cx * 0.36;
-    const botY = sy <= 0.55 ? 1 : 0.55 + Math.sqrt(Math.max(0, 1 - Math.pow(cx / 0.34, 2))) * 0.33;
-    if (sy >= topY && sy <= botY) {
-      r = 19; g = 27; b = 43;
-      // Emerald border
-      const isTopBorder = sy - topY < 0.045;
-      const isSideBorder = cx > 0.295 && sy <= 0.56;
-      const isBotBorder = sy > 0.55 && botY - sy < 0.048;
-      if (isTopBorder || isSideBorder || isBotBorder) {
-        r = 16; g = 185; b = 129;
+  function paeth(a, b, c) {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    if (pa <= pb && pa <= pc) return a;
+    if (pb <= pc) return b;
+    return c;
+  }
+
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (1 + stride)];
+    const rowIn = y * (1 + stride) + 1;
+    const rowOut = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const val = raw[rowIn + x];
+      const left = x >= bpp ? pixels[rowOut + x - bpp] : 0;
+      const up = y > 0 ? pixels[rowOut - stride + x] : 0;
+      const upLeft = y > 0 && x >= bpp ? pixels[rowOut - stride + x - bpp] : 0;
+      let recon = val;
+      if (filter === 1) recon = (val + left) & 0xff;
+      else if (filter === 2) recon = (val + up) & 0xff;
+      else if (filter === 3) recon = (val + Math.floor((left + up) / 2)) & 0xff;
+      else if (filter === 4) recon = (val + paeth(left, up, upLeft)) & 0xff;
+      pixels[rowOut + x] = recon;
+    }
+  }
+  return {width, height, pixels};
+}
+
+function renderFromSourceEmblem(src, targetSize, maskable) {
+  const out = Buffer.alloc(targetSize * targetSize * 4);
+  const padRatio = maskable ? 0.18 : 0.1;
+  const innerSize = targetSize * (1 - padRatio * 2);
+  const offset = targetSize * padRatio;
+
+  for (let y = 0; y < targetSize; y++) {
+    for (let x = 0; x < targetSize; x++) {
+      const nx = x / targetSize;
+      const ny = y / targetSize;
+      const outIdx = (y * targetSize + x) * 4;
+
+      if (!maskable) {
+        const rad = 0.22;
+        const dx = Math.max(rad - nx, 0, nx - (1 - rad));
+        const dy = Math.max(rad - ny, 0, ny - (1 - rad));
+        if (dx * dx + dy * dy > rad * rad) {
+          out[outIdx] = 0;
+          out[outIdx + 1] = 0;
+          out[outIdx + 2] = 0;
+          out[outIdx + 3] = 0;
+          continue;
+        }
       }
-    }
-  }
 
-  // Chat bubble inside shield
-  const inBubbleRect = sx >= 0.31 && sx <= 0.69 && sy >= 0.31 && sy <= 0.61;
-  const bRad = 0.08;
-  let inBubble = false;
-  if (inBubbleRect) {
-    const bdx = Math.max(0.31 + bRad - sx, 0, sx - (0.69 - bRad));
-    const bdy = Math.max(0.31 + bRad - sy, 0, sy - (0.61 - bRad));
-    if (bdx * bdx + bdy * bdy <= bRad * bRad) {
-      inBubble = true;
-    }
-  }
-  // Chat tail
-  if (sx >= 0.34 && sx <= 0.45 && sy >= 0.59 && sy <= 0.69) {
-    const t = (sy - 0.59) / 0.10;
-    if (sx >= 0.34 && sx <= 0.45 - t * 0.09) {
-      inBubble = true;
-    }
-  }
+      // White card background
+      let r = 255;
+      let g = 255;
+      let b = 255;
 
-  if (inBubble) {
-    r = 16; g = 185; b = 129;
-    // Three dark dots inside bubble
-    const dots = [0.41, 0.50, 0.59];
-    for (const dxPos of dots) {
-      const dist = Math.hypot(sx - dxPos, sy - 0.46);
-      if (dist < 0.028) {
-        r = 11; g = 15; b = 23;
+      const sx = ((x - offset) / innerSize) * src.width;
+      const sy = ((y - offset) / innerSize) * src.height;
+      if (sx >= 0 && sx < src.width - 1 && sy >= 0 && sy < src.height - 1) {
+        const x0 = Math.floor(sx);
+        const y0 = Math.floor(sy);
+        const fx = sx - x0;
+        const fy = sy - y0;
+        const sample = (px, py, ch) => src.pixels[(py * src.width + px) * 4 + ch];
+        const bilerp = (ch) => {
+          const v00 = sample(x0, y0, ch);
+          const v10 = sample(x0 + 1, y0, ch);
+          const v01 = sample(x0, y0 + 1, ch);
+          const v11 = sample(x0 + 1, y0 + 1, ch);
+          return (
+            v00 * (1 - fx) * (1 - fy) +
+            v10 * fx * (1 - fy) +
+            v01 * (1 - fx) * fy +
+            v11 * fx * fy
+          );
+        };
+        const sa = bilerp(3) / 255;
+        r = Math.round(bilerp(0) * sa + 255 * (1 - sa));
+        g = Math.round(bilerp(1) * sa + 255 * (1 - sa));
+        b = Math.round(bilerp(2) * sa + 255 * (1 - sa));
       }
+
+      out[outIdx] = r;
+      out[outIdx + 1] = g;
+      out[outIdx + 2] = b;
+      out[outIdx + 3] = 255;
     }
   }
-
-  return [r, g, b, a];
+  return encodePNG(targetSize, targetSize, out);
 }
 
 const publicDir = path.resolve(process.cwd(), 'public');
-fs.mkdirSync(publicDir, { recursive: true });
+const sourcePath = path.join(publicDir, 'assets', 'aistudio', 'favicon_0_f18c4a3b.png');
+const src = parsePNG(fs.readFileSync(sourcePath));
 
-fs.writeFileSync(path.join(publicDir, 'pwa-192x192.png'), encodePNG(192, 192, (x, y, s) => drawHudumaIcon(x, y, s, false)));
-fs.writeFileSync(path.join(publicDir, 'pwa-512x512.png'), encodePNG(512, 512, (x, y, s) => drawHudumaIcon(x, y, s, false)));
-fs.writeFileSync(path.join(publicDir, 'pwa-maskable-512x512.png'), encodePNG(512, 512, (x, y, s) => drawHudumaIcon(x, y, s, true)));
-fs.writeFileSync(path.join(publicDir, 'apple-touch-icon.png'), encodePNG(180, 180, (x, y, s) => drawHudumaIcon(x, y, s, true)));
+fs.writeFileSync(path.join(publicDir, 'pwa-192x192.png'), renderFromSourceEmblem(src, 192, false));
+fs.writeFileSync(path.join(publicDir, 'pwa-512x512.png'), renderFromSourceEmblem(src, 512, false));
+fs.writeFileSync(
+  path.join(publicDir, 'pwa-maskable-512x512.png'),
+  renderFromSourceEmblem(src, 512, true),
+);
+fs.writeFileSync(path.join(publicDir, 'apple-touch-icon.png'), renderFromSourceEmblem(src, 180, true));
 
-console.log('Generated PWA PNG icons in public/');
+console.log('Generated Huduma Hub PWA icons in public/');

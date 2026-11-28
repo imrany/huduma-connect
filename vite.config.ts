@@ -24,8 +24,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Huduma Connect',
-          short_name: 'HudumaChat',
+          name: 'Huduma Hub',
+          short_name: 'Huduma Hub',
           description:
             'Real-time citizen service rooms and private Huduma Centre department channels with offline-first support.',
           theme_color: '#FFFFFF',
