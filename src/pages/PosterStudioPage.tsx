@@ -186,8 +186,8 @@ export const PosterStudioPage: React.FC = () => {
           subtitle: customPlacementSubtitle,
           briefInfo:
             customBriefInfo.trim() ||
-            `Welcome to ${centreName}. Scan to register or sign in to the digital citizen service hub.`,
-          placementLabel: customHeadline.trim() || 'Join Our Digital Service Hub',
+            `Welcome to ${centreName}. Scan to register or sign in to our Huduma Hub.`,
+          placementLabel: customHeadline.trim() || 'Join Our Huduma Hub',
           scanTargetUrl: `${origin}/register?mode=citizen`,
           scanStepThree: `Join ${centreName}`,
           footerLeft: [

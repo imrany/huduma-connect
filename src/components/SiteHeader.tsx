@@ -8,7 +8,7 @@ import {
   Settings,
   Shield,
 } from 'lucide-react';
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type AppBranding} from '../lib/api.ts';
 import {HudumaLogo, HudumaWordmark} from './HudumaLogo.tsx';
@@ -27,15 +27,36 @@ interface SiteHeaderProps {
   activeTab?: NavTabKey;
   isFirstRunSetup?: boolean;
   joinSlug?: string;
+  /**
+   * Float over the page (e.g. a hero image): transparent with light text at the top,
+   * then a frosted, sticky bar once the page scrolls.
+   */
+  overlay?: boolean;
+}
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
+
+function useScrolled(threshold = 24) {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > threshold);
+    onScroll();
+    window.addEventListener('scroll', onScroll, {passive: true});
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [threshold]);
+  return scrolled;
 }
 
 export const SiteHeader: React.FC<SiteHeaderProps> = ({
   activeTab = 'none',
   isFirstRunSetup = false,
   joinSlug,
+  overlay = false,
 }) => {
   const navigate = useNavigate();
   const {user, logout} = useHuduma();
+  const scrolled = useScrolled();
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -46,16 +67,36 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const centreIsConfigured = Boolean(bootstrap?.hasAdmin);
   const effectiveFirstRunSetup = isFirstRunSetup || Boolean(bootstrap && !bootstrap.hasAdmin);
 
+  // "Light" = white text over a dark hero. Only while overlaying and not yet scrolled.
+  const light = overlay && !scrolled;
+
+  const linkClass = (active: boolean) =>
+    `relative whitespace-nowrap py-1 transition-colors ${FOCUS_RING} ${
+      light
+        ? active
+          ? 'font-semibold text-white'
+          : 'text-white/80 hover:text-white'
+        : active
+          ? 'font-semibold text-black'
+          : 'text-neutral-600 hover:text-black'
+    } ${
+      active
+        ? `after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:rounded-full ${
+            light ? 'after:bg-white' : 'after:bg-red-600'
+          }`
+        : ''
+    }`;
+
   const renderPrimaryControl = () => {
     if (user) {
       const roleTitle =
         user.role === 'admin'
-          ? 'Primary Administrator'
+          ? 'Primary administrator'
           : user.role === 'manager'
-            ? 'Manager (Monitor)'
+            ? 'Manager (monitor)'
             : user.role === 'department'
-              ? 'Department Officer'
-              : 'Citizen Account';
+              ? 'Department officer'
+              : 'Citizen account';
 
       return (
         <DropdownMenu
@@ -68,20 +109,21 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               onClick={toggle}
               aria-expanded={open}
               aria-haspopup="menu"
-              className="flex h-9 items-center gap-2 rounded-lg border border-neutral-200 bg-white pr-2.5 pl-1.5 text-xs font-semibold text-black transition hover:border-neutral-400 focus:outline-none whitespace-nowrap shrink-0"
+              aria-label={`Account menu for ${user.name}`}
+              className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border pl-1.5 pr-2.5 text-xs font-semibold transition-colors ${FOCUS_RING} ${
+                light
+                  ? 'border-white/30 bg-white/10 text-white backdrop-blur hover:bg-white/20'
+                  : 'border-neutral-200 bg-white text-black hover:border-neutral-400'
+              }`}
             >
-              <UserAvatar
-                name={user.name}
-                color={user.avatarColor}
-                src={user.avatarUrl}
-                size="xs"
-              />
+              <UserAvatar name={user.name} color={user.avatarColor} src={user.avatarUrl} size="xs" />
               <span className="hidden max-w-[120px] truncate sm:inline">{user.name}</span>
               <span className="sm:hidden">Account</span>
               <ChevronDown
-                className={`h-3.5 w-3.5 text-neutral-500 transition-transform ${
-                  open ? 'rotate-180 text-red-600' : ''
-                }`}
+                aria-hidden
+                className={`h-3.5 w-3.5 transition-transform ${
+                  open ? 'rotate-180' : ''
+                } ${light ? 'text-white/80' : open ? 'text-red-600' : 'text-neutral-500'}`}
               />
             </button>
           )}
@@ -90,17 +132,17 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             <>
               <div className="border-b border-neutral-100 px-3.5 py-2.5">
                 <div className="truncate text-xs font-bold text-black">{user.name}</div>
-                <div className="mt-0.5 text-[11px] font-medium text-red-600">{roleTitle}</div>
+                <div className="mt-0.5 text-[11px] font-medium text-neutral-500">{roleTitle}</div>
               </div>
 
               <DropdownMenuItem
-                icon={<MessageSquare className="h-3.5 w-3.5 text-red-600" />}
+                icon={<MessageSquare className="h-3.5 w-3.5 text-neutral-700" />}
                 onClick={() => {
                   close();
                   void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
                 }}
               >
-                Open Workspace
+                Open workspace
               </DropdownMenuItem>
 
               {(user.role === 'admin' || user.role === 'manager') && (
@@ -111,7 +153,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                     void navigate({to: '/admin'});
                   }}
                 >
-                  Admin Console
+                  Admin console
                 </DropdownMenuItem>
               )}
 
@@ -122,7 +164,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   void navigate({to: '/settings'});
                 }}
               >
-                Account Settings
+                Account settings
               </DropdownMenuItem>
 
               <DropdownMenuSeparator />
@@ -136,7 +178,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   void navigate({to: '/login'});
                 }}
               >
-                Sign Out
+                Sign out
               </DropdownMenuItem>
             </>
           )}
@@ -144,76 +186,96 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       );
     }
 
+    // The login page already is the sign-in screen.
+    if (activeTab === 'login') return null;
+
     if (effectiveFirstRunSetup) {
-      if (activeTab === 'login') {
-        return (<></>
-        );
-      }
       return (
         <Button size="sm" onClick={() => void navigate({to: '/login'})}>
-          <span>Start Setup</span>
+          <span>Start setup</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       );
-    }
-
-    if (activeTab === 'login') {
-      return null;
     }
 
     return (
       <Button
         size="sm"
         onClick={() =>
-          void navigate({
-            to: '/login',
-            search: joinSlug ? {join: joinSlug} : undefined,
-          })
+          void navigate({to: '/login', search: joinSlug ? {join: joinSlug} : undefined})
         }
       >
-        <span>Sign In</span>
+        <span>Sign in</span>
         <ArrowRight className="h-3.5 w-3.5" />
       </Button>
     );
   };
 
+  const brand = (
+    <>
+      <HudumaLogo alt="" size="sm" />
+      <span
+        className={`hidden min-[440px]:inline ${light ? '[&_*]:!text-white' : ''}`}
+      >
+        <HudumaWordmark className="text-base sm:text-lg" />
+      </span>
+    </>
+  );
+  const brandClass = `flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-md ${FOCUS_RING}`;
+
   return (
-    <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
+    <header
+      className={`${overlay ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300 motion-reduce:transition-none ${
+        light
+          ? 'border-transparent bg-transparent'
+          : 'border-neutral-200/70 bg-white/75 shadow-sm backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter)]:bg-white/95'
+      }`}
+    >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6">
-        <Link
-          to={user ? '/channels/$channelId' : centreIsConfigured ? '/centre' : '/info'}
-          params={user ? {channelId: 'general'} : ({} as never)}
-          className="flex min-w-0 items-center gap-2 whitespace-nowrap shrink-0"
-        >
-          <HudumaLogo alt="Huduma Hub" size="sm" />
-          <HudumaWordmark className="hidden text-base min-[440px]:inline sm:text-lg" />
-        </Link>
+        {user ? (
+          <Link
+            to="/channels/$channelId"
+            params={{channelId: 'general'}}
+            aria-label="Huduma Hub workspace"
+            className={brandClass}
+          >
+            {brand}
+          </Link>
+        ) : (
+          <Link
+            to={centreIsConfigured ? '/centre' : '/info'}
+            aria-label="Huduma Hub home"
+            className={brandClass}
+          >
+            {brand}
+          </Link>
+        )}
 
         {centreIsConfigured && (
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-4 text-xs font-medium text-neutral-600 sm:gap-6 sm:text-sm"
+            className="flex items-center gap-4 text-xs font-medium sm:gap-6 sm:text-sm"
           >
             <Link
               to="/centre"
-              className={`transition hover:text-black whitespace-nowrap shrink-0 ${
-                activeTab === 'centre' ? 'font-semibold text-black' : ''
-              }`}
+              aria-current={activeTab === 'centre' ? 'page' : undefined}
+              className={linkClass(activeTab === 'centre')}
             >
-              Huduma Centre
+              <span className="sm:hidden">Centre</span>
+              <span className="hidden sm:inline">Huduma Centre</span>
             </Link>
             <Link
               to="/info"
-              className={`transition hover:text-black whitespace-nowrap shrink-0 ${
-                activeTab === 'info' ? 'font-semibold text-black' : ''
-              }`}
+              aria-current={activeTab === 'info' ? 'page' : undefined}
+              className={linkClass(activeTab === 'info')}
             >
-              About System
+              <span className="sm:hidden">About</span>
+              <span className="hidden sm:inline">About system</span>
             </Link>
           </nav>
         )}
 
-        <div className="flex items-center gap-3 shrink-0">{renderPrimaryControl()}</div>
+        <div className="flex shrink-0 items-center gap-3">{renderPrimaryControl()}</div>
       </div>
     </header>
   );

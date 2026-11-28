@@ -18,10 +18,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useId, useState} from 'react';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
-import {SiteFooter} from '../components/SiteFooter.tsx';
-import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -33,6 +31,141 @@ import {validateKenyanPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
+
+const inputCls =
+  'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20';
+const primaryBtn =
+  'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
+const outlineBtn =
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50';
+
+type Vis = ReturnType<typeof usePasswordVisibility>;
+
+/* ---------- Shared building blocks ---------- */
+
+const Field: React.FC<{
+  label: string;
+  hint?: string;
+  className?: string;
+  children: (id: string) => React.ReactNode;
+}> = ({label, hint, className, children}) => {
+  const id = useId();
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700">
+        {label}
+      </label>
+      {children(id)}
+      {hint && <p className="mt-1.5 text-xs text-neutral-500">{hint}</p>}
+    </div>
+  );
+};
+
+const PasswordInput: React.FC<{
+  id: string;
+  vis: Vis;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  autoComplete?: string;
+  required?: boolean;
+  mono?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  noun?: string;
+}> = ({id, vis, value, onChange, placeholder, autoComplete, required = true, mono, minLength, maxLength, noun = 'password'}) => (
+  <div className="relative">
+    <input
+      id={id}
+      type={vis.type}
+      required={required}
+      value={value}
+      minLength={minLength}
+      maxLength={maxLength}
+      autoComplete={autoComplete}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={`${inputCls} pr-11 ${mono ? 'font-mono tracking-widest' : ''}`}
+    />
+    <button
+      type="button"
+      onClick={vis.toggle}
+      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+      aria-label={vis.visible ? `Hide ${noun}` : `Show ${noun}`}
+    >
+      {vis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+    </button>
+  </div>
+);
+
+const TermsCheckbox: React.FC<{checked: boolean; onChange: (v: boolean) => void}> = ({
+  checked,
+  onChange,
+}) => (
+  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+    <input
+      type="checkbox"
+      required
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+    />
+    <span>
+      I accept the{' '}
+      <Link to="/terms" className="font-semibold text-red-600 hover:underline">
+        Terms &amp; Conditions
+      </Link>{' '}
+      and{' '}
+      <Link to="/privacy" className="font-semibold text-red-600 hover:underline">
+        Privacy Policy
+      </Link>
+      .
+    </span>
+  </label>
+);
+
+/** Title on the left, step dots on the far right. Completed dots go back a step when clickable. */
+const StepHeader: React.FC<{
+  title: React.ReactNode;
+  description: React.ReactNode;
+  step: number;
+  total: number;
+  onGo?: (step: number) => void;
+}> = ({title, description, step, total, onGo}) => (
+  <div>
+    <div className="flex items-start justify-between gap-4">
+      <h1 className="font-display text-2xl font-bold text-black" style={{textWrap: 'balance'}}>
+        {title}
+      </h1>
+      <nav aria-label="Registration progress" className="flex shrink-0 items-center gap-1.5 pt-2.5">
+        {Array.from({length: total}, (_, i) => i + 1).map((s) => (
+          <button
+            key={s}
+            type="button"
+            disabled={!onGo || s >= step}
+            onClick={() => onGo?.(s)}
+            aria-label={`Step ${s} of ${total}${onGo && s < step ? ', go back' : ''}`}
+            aria-current={s === step ? 'step' : undefined}
+            className={`h-2 rounded-full transition-all ${
+              s === step
+                ? 'w-8 bg-red-600'
+                : s < step
+                  ? `w-4 bg-red-200 ${onGo ? 'cursor-pointer hover:bg-red-300' : 'cursor-default'}`
+                  : 'w-4 cursor-default bg-neutral-200'
+            }`}
+          />
+        ))}
+      </nav>
+    </div>
+    <p className="mt-1 text-sm text-neutral-600">{description}</p>
+  </div>
+);
+
+const NumberedTitle: React.FC<{n: string; children: React.ReactNode}> = ({n, children}) => (
+  <>
+    <span className="text-red-600">{n}.</span> {children}
+  </>
+);
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
@@ -46,21 +179,26 @@ export const RegisterPage: React.FC = () => {
     retry: 1,
   });
 
-  const initialMode: RegisterMode =
-    searchParams?.mode === 'department' ? 'department' : 'citizen';
-
+  const initialMode: RegisterMode = searchParams?.mode === 'department' ? 'department' : 'citizen';
   const [mode, setMode] = useState<RegisterMode>(initialMode);
-  const [deptStep, setDeptStep] = useState<1 | 2>(1);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // User account fields
+  // Step position and terms are persisted too, so a reload returns people to where they were.
+  const [citizenStepRaw, setCitizenStepRaw] = usePersistedInput('1', {storageKey: 'reg-citizenStep'});
+  const [deptStepRaw, setDeptStepRaw] = usePersistedInput('1', {storageKey: 'reg-deptStep'});
+  const [acceptedTermsRaw, setAcceptedTermsRaw] = usePersistedInput('', {
+    storageKey: 'reg-acceptedTerms',
+  });
+  const acceptedTerms = acceptedTermsRaw === '1';
+  const setAcceptedTerms = (v: boolean) => setAcceptedTermsRaw(v ? '1' : '');
+  const citizenStep: 1 | 2 = citizenStepRaw === '2' ? 2 : 1;
+
+  // Account fields (shared by both flows)
   const [fullName, setFullName] = usePersistedInput('', {storageKey: 'reg-fullName'});
   const [email, setEmail] = usePersistedInput('', {storageKey: 'reg-email'});
-  const [recoveryEmail, setRecoveryEmail] = usePersistedInput('', {
-    storageKey: 'reg-recoveryEmail',
-  });
+  const [recoveryEmail, setRecoveryEmail] = usePersistedInput('', {storageKey: 'reg-recoveryEmail'});
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
@@ -70,9 +208,7 @@ export const RegisterPage: React.FC = () => {
   const confirmPasswordVis = usePasswordVisibility();
   const [citizenPasscode, setCitizenPasscode] = useState('');
   const citizenPasscodeVis = usePasswordVisibility();
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
-  // Post-signup one-time recovery codes gate (Department)
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
     pendingApproval?: boolean;
@@ -84,7 +220,6 @@ export const RegisterPage: React.FC = () => {
   } | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
-  // Post-signup citizen department onboarding
   const [pendingCitizenOnboarding, setPendingCitizenOnboarding] = useState<{
     token: string;
     user: UserProfile;
@@ -96,37 +231,34 @@ export const RegisterPage: React.FC = () => {
   const [deptName, setDeptName] = usePersistedInput('', {storageKey: 'reg-deptName'});
   const [deptCode, setDeptCode] = usePersistedInput('', {storageKey: 'reg-deptCode'});
   const [deptDesc, setDeptDesc] = usePersistedInput('', {storageKey: 'reg-deptDesc'});
-  const [companyEmail, setCompanyEmail] = usePersistedInput('', {
-    storageKey: 'reg-companyEmail',
-  });
-  const [companyPhone, setCompanyPhone] = usePersistedInput('', {
-    storageKey: 'reg-companyPhone',
-  });
+  const [companyEmail, setCompanyEmail] = usePersistedInput('', {storageKey: 'reg-companyEmail'});
+  const [companyPhone, setCompanyPhone] = usePersistedInput('', {storageKey: 'reg-companyPhone'});
   const [registrationNumber, setRegistrationNumber] = usePersistedInput('', {
     storageKey: 'reg-registrationNumber',
   });
-  const [officeLocation, setOfficeLocation] = usePersistedInput('', {
-    storageKey: 'reg-officeLocation',
-  });
-  const [counterNumber, setCounterNumber] = usePersistedInput('', {
-    storageKey: 'reg-counterNumber',
-  });
+  const [officeLocation, setOfficeLocation] = usePersistedInput('', {storageKey: 'reg-officeLocation'});
+  const [counterNumber, setCounterNumber] = usePersistedInput('', {storageKey: 'reg-counterNumber'});
   const [floorWing, setFloorWing] = usePersistedInput('', {storageKey: 'reg-floorWing'});
-  const [accentColor, setAccentColor] = useState('#DC2626');
+  const [accentColor, setAccentColor] = usePersistedInput('#DC2626', {storageKey: 'reg-accentColor'});
+  const [deptSignupCode, setDeptSignupCode] = usePersistedInput('', {storageKey: 'reg-deptSignupCode'});
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
-  const [deptSignupCode, setDeptSignupCode] = useState('');
+
+  // A chosen file can't survive a reload, so later steps are only valid while a logo is selected.
+  const deptStep: 1 | 2 | 3 =
+    !deptLogoFile || (deptStepRaw !== '2' && deptStepRaw !== '3')
+      ? 1
+      : deptStepRaw === '3'
+        ? 3
+        : 2;
 
   const deptSignupMode = bootstrap?.departmentSignupMode || 'open';
   const deptSignupDisabled = deptSignupMode === 'disabled';
   const deptSignupRestricted = deptSignupMode === 'restricted';
 
   useEffect(() => {
-    if (searchParams?.mode === 'department' && !deptSignupDisabled) {
-      setMode('department');
-    } else {
-      setMode('citizen');
-    }
+    if (searchParams?.mode === 'department' && !deptSignupDisabled) setMode('department');
+    else setMode('citizen');
     setError(null);
   }, [searchParams?.mode, deptSignupDisabled]);
 
@@ -168,27 +300,45 @@ export const RegisterPage: React.FC = () => {
     : undefined;
 
   useEffect(() => {
-    if (effectiveCenterLocation) {
-      setOfficeLocation(effectiveCenterLocation);
-    }
+    if (effectiveCenterLocation) setOfficeLocation(effectiveCenterLocation);
   }, [effectiveCenterLocation]);
 
-  if (isFirstRunSetup) {
-    return <Navigate to="/login" />;
-  }
+  if (isFirstRunSetup) return <Navigate to="/login" />;
 
-  const handleFilePreview = (
-    file: File | undefined,
-    setFile: (f: File | null) => void,
-    setPreview: (url: string | null) => void,
-  ) => {
+  const citizenTotalSteps = liveDepts.length > 0 ? 3 : 2;
+  const inGate = Boolean(pendingCitizenOnboarding) || Boolean(pendingRecoveryGate);
+
+  /** Wipe saved form values once registration succeeds (centres can share computers). */
+  const clearSavedInputs = () => {
+    [
+      setFullName,
+      setEmail,
+      setRecoveryEmail,
+      setPhone,
+      setNationalId,
+      setLocation,
+      setDeptName,
+      setDeptCode,
+      setDeptDesc,
+      setCompanyEmail,
+      setCompanyPhone,
+      setRegistrationNumber,
+      setCounterNumber,
+      setFloorWing,
+      setDeptSignupCode,
+      setAcceptedTermsRaw,
+    ].forEach((set) => set(''));
+    setCitizenStepRaw('1');
+    setDeptStepRaw('1');
+    setAccentColor('#DC2626');
+  };
+
+  const handleFilePreview = (file: File | undefined) => {
     if (!file) return;
-    setFile(file);
+    setDeptLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreview(reader.result);
-      }
+      if (typeof reader.result === 'string') setDeptLogoPreview(reader.result);
     };
     reader.readAsDataURL(file);
   };
@@ -198,77 +348,58 @@ export const RegisterPage: React.FC = () => {
     setNotice(null);
   };
 
-  const handleNextDeptStep = () => {
+  const fail = (msg: string, title?: string) => {
+    setError(msg);
+    toast.warning(msg, title ? {title} : undefined);
+  };
+
+  /* ----- Citizen flow ----- */
+
+  const goToCitizenStep = (step: number) => {
+    setCitizenStepRaw(String(step));
+    resetFeedback();
+  };
+
+  const handleNextCitizenStep = () => {
     setError(null);
-    if (deptSignupDisabled) {
-      setError('Department desk self-registration is currently disabled by centre administration.');
+    if (!fullName.trim() || !nationalId.trim() || !location.trim() || !phone.trim()) {
+      setError('Fill in your name, phone number, ID and location before continuing.');
       return;
     }
-    if (deptSignupRestricted && !deptSignupCode.trim()) {
-      setError('Enter the Department Authorization Code provided by centre administration.');
+    const phoneCheck = validateKenyanPhone(phone);
+    if (!phoneCheck.valid) {
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
-    const resolvedLocation = effectiveCenterLocation || officeLocation.trim();
-    if (
-      !deptName.trim() ||
-      !deptCode.trim() ||
-      !deptDesc.trim() ||
-      !companyEmail.trim() ||
-      !companyPhone.trim() ||
-      !registrationNumber.trim() ||
-      !resolvedLocation
-    ) {
-      setError('Fill in all department agency details before continuing.');
-      return;
-    }
-    if (!companyEmail.includes('@')) {
-      setError('Enter a valid official department email.');
-      return;
-    }
-    const companyPhoneCheck = validateKenyanPhone(companyPhone);
-    if (!companyPhoneCheck.valid) {
-      const msg = `Department phone: ${companyPhoneCheck.error}`;
-      setError(msg);
-      toast.warning(msg, {title: 'Invalid Kenyan Phone Number'});
-      return;
-    }
-    setCompanyPhone(companyPhoneCheck.normalized);
-    if (!deptLogoFile) {
-      setError('Please upload your department or company logo to continue.');
-      return;
-    }
-    setDeptStep(2);
+    setPhone(phoneCheck.normalized);
+    goToCitizenStep(2);
   };
 
   const handleCitizenRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (citizenStep < 2) {
+      handleNextCitizenStep();
+      return;
+    }
     resetFeedback();
 
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
-      const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
-      setError(msg);
-      toast.warning(msg, {title: 'Invalid Kenyan Phone Number'});
+      goToCitizenStep(1);
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
-
     const strength = evaluatePasswordStrength(password);
     if (!strength.valid) {
-      const msg = strength.error || 'Please choose a strong password.';
-      setError(msg);
-      toast.warning(msg, {title: 'Weak Password'});
+      fail(strength.error || 'Please choose a strong password.', 'Weak password');
       return;
     }
     if (password !== confirmPassword) {
-      const msg = 'Passwords do not match. Please re-enter the same password.';
-      setError(msg);
-      toast.warning(msg, {title: 'Password Mismatch'});
+      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
       return;
     }
     if (!acceptedTerms) {
-      const msg = 'Please accept the Terms & Conditions and Privacy Policy to register.';
-      setError(msg);
-      toast.warning(msg, {title: 'Terms Required'});
+      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
       return;
     }
 
@@ -286,6 +417,7 @@ export const RegisterPage: React.FC = () => {
       });
       fireCelebrationConfetti();
       toast.success('Citizen account created.');
+      clearSavedInputs();
 
       if (liveDepts.length > 0) {
         const preselected = searchParams?.join
@@ -325,19 +457,16 @@ export const RegisterPage: React.FC = () => {
     try {
       setAuthToken(token);
       const chosenIds = skip ? [] : selectedOnboardingDeptIds;
-      if (chosenIds.length > 0) {
-        await api.saveDepartmentSubscriptions(chosenIds, true);
-      }
+      if (chosenIds.length > 0) await api.saveDepartmentSubscriptions(chosenIds, true);
       const firstSlug =
         chosenIds.length > 0
           ? liveDepts.find((d) => d.id === chosenIds[0])?.slug || 'general'
           : 'general';
-
       setPendingCitizenOnboarding(null);
       signInWithSession(token, createdUser);
       void navigate({to: '/channels/$channelId', params: {channelId: firstSlug}});
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to save selected departments';
+      const msg = err instanceof Error ? err.message : 'Could not save your selected departments';
       setError(msg);
       toast.error(msg);
     } finally {
@@ -345,8 +474,61 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  /* ----- Department flow ----- */
+
+  const goToDeptStep = (step: number) => {
+    setDeptStepRaw(String(step));
+    resetFeedback();
+  };
+
+  const handleNextDeptStep = () => {
+    setError(null);
+    if (deptStep === 1) {
+      if (deptSignupDisabled) {
+        setError('Department desk self-registration is currently disabled by centre administration.');
+        return;
+      }
+      if (deptSignupRestricted && !deptSignupCode.trim()) {
+        setError('Enter the department authorization code from centre administration.');
+        return;
+      }
+      if (!deptName.trim() || !deptCode.trim() || !deptDesc.trim()) {
+        setError('Fill in the department name, short code and services description.');
+        return;
+      }
+      if (!deptLogoFile) {
+        setError('Upload your department or company logo to continue.');
+        return;
+      }
+      goToDeptStep(2);
+      return;
+    }
+    if (deptStep === 2) {
+      const resolvedLocation = effectiveCenterLocation || officeLocation.trim();
+      if (!companyEmail.trim() || !companyPhone.trim() || !registrationNumber.trim() || !resolvedLocation) {
+        setError('Fill in the department email, phone and registration number.');
+        return;
+      }
+      if (!companyEmail.includes('@')) {
+        setError('Enter a valid official department email.');
+        return;
+      }
+      const companyPhoneCheck = validateKenyanPhone(companyPhone);
+      if (!companyPhoneCheck.valid) {
+        fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
+        return;
+      }
+      setCompanyPhone(companyPhoneCheck.normalized);
+      goToDeptStep(3);
+    }
+  };
+
   const handleDepartmentRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (deptStep < 3) {
+      handleNextDeptStep();
+      return;
+    }
     resetFeedback();
     if (deptSignupDisabled) {
       const msg = 'Department desk self-registration is disabled by centre administration.';
@@ -355,51 +537,34 @@ export const RegisterPage: React.FC = () => {
       return;
     }
     if (deptSignupRestricted && !deptSignupCode.trim()) {
-      const msg = 'Department authorization code is required.';
-      setError(msg);
-      toast.warning(msg);
+      fail('A department authorization code is required.');
       return;
     }
     if (!deptLogoFile) {
-      const msg = 'Please upload your department or company logo.';
-      setError(msg);
-      toast.warning(msg);
+      fail('Upload your department or company logo.');
       return;
     }
-
     const companyPhoneCheck = validateKenyanPhone(companyPhone);
     if (!companyPhoneCheck.valid) {
-      const msg = `Department phone: ${companyPhoneCheck.error}`;
-      setError(msg);
-      toast.warning(msg, {title: 'Invalid Kenyan Phone Number'});
+      fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
       return;
     }
-
     const officerPhoneCheck = validateKenyanPhone(phone);
     if (!officerPhoneCheck.valid) {
-      const msg = `Officer phone: ${officerPhoneCheck.error}`;
-      setError(msg);
-      toast.warning(msg, {title: 'Invalid Kenyan Phone Number'});
+      fail(`Officer phone: ${officerPhoneCheck.error}`, 'Invalid Kenyan phone number');
       return;
     }
-
     const strength = evaluatePasswordStrength(password);
     if (!strength.valid) {
-      const msg = strength.error || 'Please choose a strong password.';
-      setError(msg);
-      toast.warning(msg, {title: 'Weak Password'});
+      fail(strength.error || 'Please choose a strong password.', 'Weak password');
       return;
     }
     if (password !== confirmPassword) {
-      const msg = 'Passwords do not match. Please re-enter the same password.';
-      setError(msg);
-      toast.warning(msg, {title: 'Password Mismatch'});
+      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
       return;
     }
     if (!acceptedTerms) {
-      const msg = 'Please accept the Terms & Conditions and Privacy Policy to register.';
-      setError(msg);
-      toast.warning(msg, {title: 'Terms Required'});
+      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
       return;
     }
 
@@ -430,13 +595,13 @@ export const RegisterPage: React.FC = () => {
 
       const res = await api.registerDepartment(form);
       fireCelebrationConfetti();
+      clearSavedInputs();
       setSubmitting(false);
 
       if (res.pendingApproval || !res.token) {
         toast.info(
-          res.message ||
-            `${res.department.name} registration submitted and awaiting centre approval.`,
-          {title: 'Pending Centre Approval'},
+          res.message || `${res.department.name} registration submitted and awaiting centre approval.`,
+          {title: 'Pending centre approval'},
         );
         if (res.recoveryCodes && res.recoveryCodes.length > 0) {
           setPendingRecoveryGate({
@@ -445,13 +610,10 @@ export const RegisterPage: React.FC = () => {
             user: res.user,
             targetChannel: 'general',
             codes: res.recoveryCodes,
-            title: `Save ${res.department.shortCode} Officer Recovery Codes`,
+            title: `Save ${res.department.shortCode} officer recovery codes`,
           });
         } else {
-          void navigate({
-            to: '/login',
-            search: {pendingDept: res.department.name},
-          });
+          void navigate({to: '/login', search: {pendingDept: res.department.name}});
         }
         return;
       }
@@ -463,14 +625,11 @@ export const RegisterPage: React.FC = () => {
           user: res.user,
           targetChannel: res.department.slug,
           codes: res.recoveryCodes,
-          title: `Save ${res.department.shortCode} Officer Recovery Codes`,
+          title: `Save ${res.department.shortCode} officer recovery codes`,
         });
       } else {
         signInWithSession(res.token, res.user);
-        void navigate({
-          to: '/channels/$channelId',
-          params: {channelId: res.department.slug},
-        });
+        void navigate({to: '/channels/$channelId', params: {channelId: res.department.slug}});
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Department registration failed';
@@ -480,12 +639,17 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  /* ----- Recovery codes gate ----- */
+
   const handleCopyRecoveryCodes = async () => {
     if (!pendingRecoveryGate) return;
-    await navigator.clipboard.writeText(pendingRecoveryGate.codes.join('\n'));
-    setCopiedCodes(true);
-    toast.success('Recovery codes copied to clipboard.');
-    window.setTimeout(() => setCopiedCodes(false), 2000);
+    try {
+      await navigator.clipboard.writeText(pendingRecoveryGate.codes.join('\n'));
+      setCopiedCodes(true);
+      window.setTimeout(() => setCopiedCodes(false), 2000);
+    } catch {
+      toast.error('Could not copy. Use Download instead.');
+    }
   };
 
   const handleDownloadRecoveryCodes = () => {
@@ -499,25 +663,18 @@ export const RegisterPage: React.FC = () => {
       'Store these single-use backup recovery codes offline in a secure place:',
       ...pendingRecoveryGate.codes.map((c, idx) => `${idx + 1}. ${c}`),
     ].join('\n');
-    const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'}));
     const link = document.createElement('a');
     link.href = url;
     link.download = `huduma-hub-recovery-codes-${pendingRecoveryGate.user.role}.txt`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success(`Downloaded huduma-hub-recovery-codes-${pendingRecoveryGate.user.role}.txt`);
   };
 
   const handleConfirmRecoveryGate = () => {
     if (!pendingRecoveryGate) return;
-    const {
-      token,
-      pendingApproval,
-      pendingDepartmentName,
-      user: createdUser,
-      targetChannel,
-    } = pendingRecoveryGate;
+    const {token, pendingApproval, pendingDepartmentName, user: createdUser, targetChannel} =
+      pendingRecoveryGate;
     setPendingRecoveryGate(null);
     if (pendingApproval || !token) {
       void navigate({
@@ -541,17 +698,44 @@ export const RegisterPage: React.FC = () => {
     );
   });
 
+  const pageAnim = {
+    initial: {opacity: 0, y: 6},
+    animate: {opacity: 1, y: 0},
+    exit: {opacity: 0, y: -6},
+    transition: {duration: 0.16},
+  };
+  const stepAnim = {
+    initial: {opacity: 0, x: 10},
+    animate: {opacity: 1, x: 0},
+    exit: {opacity: 0, x: -10},
+    transition: {duration: 0.16},
+  };
+  const loginSearch = searchParams?.join ? {join: searchParams.join} : undefined;
+
+  const passwordFields = (
+    <>
+      <Field label="Password">
+        {(id) => (
+          <PasswordInput id={id} vis={passwordVis} value={password} onChange={setPassword} placeholder="Strong password (8+ characters)" autoComplete="new-password" />
+        )}
+      </Field>
+      <Field label="Confirm password">
+        {(id) => (
+          <PasswordInput id={id} vis={confirmPasswordVis} value={confirmPassword} onChange={setConfirmPassword} placeholder="Re-enter password" autoComplete="new-password" />
+        )}
+      </Field>
+      {password && (
+        <div className="sm:col-span-2">
+          <PasswordStrengthHints password={password} confirmPassword={confirmPassword} />
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
-      <SiteHeader
-        branding={branding}
-        activeTab={mode}
-        isFirstRunSetup={Boolean(pendingCitizenOnboarding) || Boolean(pendingRecoveryGate)}
-        joinSlug={searchParams?.join}
-      />
-
       {!isOnline && (
-        <div className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
+        <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
           <div className="mx-auto flex max-w-6xl items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0 text-red-600" />
             <span>You are offline. Reconnect to complete registration.</span>
@@ -559,13 +743,23 @@ export const RegisterPage: React.FC = () => {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-10 lg:py-14">
-        {!pendingCitizenOnboarding && !pendingRecoveryGate && !deptSignupDisabled && (
-          <div className="mb-7 flex items-center gap-6 border-b border-neutral-200">
+      <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-8 lg:py-12">
+        {!inGate && (
+          <Link
+            to="/"
+            className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to home</span>
+          </Link>
+        )}
+
+        {!inGate && !deptSignupDisabled && (
+          <div role="tablist" aria-label="Registration type" className="mb-7 flex items-center gap-6 border-b border-neutral-200">
             {(
               [
-                {id: 'citizen', label: 'Citizen Account'},
-                {id: 'department', label: 'Department Desk'},
+                {id: 'citizen', label: 'Citizen account'},
+                {id: 'department', label: 'Department desk'},
               ] as const
             ).map((tab) => {
               const active = mode === tab.id;
@@ -573,11 +767,13 @@ export const RegisterPage: React.FC = () => {
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => {
                     setMode(tab.id);
                     resetFeedback();
                   }}
-                  className={`-mb-px border-b-2 pb-3 text-sm font-semibold transition whitespace-nowrap ${
+                  className={`-mb-px whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${
                     active
                       ? 'border-red-600 text-black'
                       : 'border-transparent text-neutral-500 hover:text-black'
@@ -591,7 +787,7 @@ export const RegisterPage: React.FC = () => {
         )}
 
         <AnimatePresence>
-          {searchParams?.join && !pendingCitizenOnboarding && !pendingRecoveryGate && (
+          {searchParams?.join && !inGate && (
             <motion.div
               key="join-banner"
               {...bannerReveal}
@@ -605,12 +801,8 @@ export const RegisterPage: React.FC = () => {
                     ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
                     : searchParams.join}
                 </span>{' '}
-                chat room. Complete registration below or{' '}
-                <Link
-                  to="/login"
-                  search={{join: searchParams.join}}
-                  className="font-semibold text-red-600 hover:underline"
-                >
+                chat room. Finish registering below, or{' '}
+                <Link to="/login" search={{join: searchParams.join}} className="font-semibold text-red-600 hover:underline">
                   sign in
                 </Link>{' '}
                 to open your inquiry.
@@ -621,6 +813,7 @@ export const RegisterPage: React.FC = () => {
             <motion.div
               key="error-banner"
               {...bannerReveal}
+              role="alert"
               className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
             >
               {error}
@@ -630,6 +823,7 @@ export const RegisterPage: React.FC = () => {
             <motion.div
               key="notice-banner"
               {...bannerReveal}
+              role="status"
               className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
             >
               <Check className="h-4 w-4 shrink-0 text-red-600" />
@@ -640,89 +834,60 @@ export const RegisterPage: React.FC = () => {
 
         <AnimatePresence mode="wait">
           {pendingCitizenOnboarding ? (
-            <motion.div
-              key="citizen-dept-onboarding"
-              initial={{opacity: 0, y: 8}}
-              animate={{opacity: 1, y: 0}}
-              exit={{opacity: 0, y: -8}}
-              transition={{duration: 0.16}}
-              className="space-y-6"
-            >
-              <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-                <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
-                  Step 2 of 2
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-4 rounded-full bg-red-200" />
-                  <span className="h-2 w-8 rounded-full bg-red-600" />
-                </div>
-              </div>
-
-              <div>
-                <h1 className="font-display text-2xl font-bold text-black">
-                  Choose Huduma Departments to Add to Your Chats
-                </h1>
-                <p className="mt-1 text-sm text-neutral-600">
-                  Pick the government departments you want to chat with personally. You can add or
-                  remove departments anytime from your workspace.
-                </p>
-              </div>
+            <motion.div key="citizen-dept-onboarding" {...pageAnim} className="space-y-6">
+              <StepHeader
+                title={<NumberedTitle n="03">Choose your departments</NumberedTitle>}
+                description="Pick the government departments you want to chat with. You can add or remove them anytime from your workspace."
+                step={3}
+                total={3}
+              />
 
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden />
                 <Input
                   type="search"
                   value={deptPickerSearch}
                   onChange={(e) => setDeptPickerSearch(e.target.value)}
-                  placeholder="Search Huduma departments, counters, or services..."
+                  placeholder="Search departments, counters or services"
+                  aria-label="Search departments"
                   className="pl-10"
                 />
               </div>
 
-              <div className="max-h-[360px] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white">
+              <ul className="max-h-[360px] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white">
                 {onboardingFilteredDepts.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-neutral-600">
+                  <li className="p-6 text-center text-xs text-neutral-600">
                     No departments match &ldquo;{deptPickerSearch}&rdquo;.
-                  </div>
+                  </li>
                 ) : (
                   onboardingFilteredDepts.map((dept) => {
                     const selected = selectedOnboardingDeptIds.includes(dept.id);
                     return (
-                      <div
-                        key={dept.id}
-                        className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50"
-                      >
+                      <li key={dept.id} className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50">
                         <div className="flex min-w-0 items-start gap-3">
                           {dept.logoUrl ? (
-                            <img
-                              src={dept.logoUrl}
-                              alt={dept.name}
-                              className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
-                            />
+                            <img src={dept.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover" />
                           ) : (
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
-                              <Building2 className="h-4 w-4" />
+                              <Building2 className="h-4 w-4" aria-hidden />
                             </div>
                           )}
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-display text-sm font-bold text-black">
-                                {dept.name}
-                              </span>
-                              <span className="font-mono text-[11px] font-semibold text-red-600">
-                                {dept.shortCode}
-                              </span>
+                              <span className="font-display text-sm font-bold text-black">{dept.name}</span>
+                              <span className="font-mono text-[11px] font-semibold text-red-600">{dept.shortCode}</span>
                             </div>
-                            <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">
-                              {dept.description}
-                            </p>
+                            <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">{dept.description}</p>
                             {(dept.counterNumber || dept.officeLocation) && (
                               <div className="mt-1 text-[11px] text-neutral-500">
-                                {dept.counterNumber
-                                  ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
-                                  : ''}
-                                {dept.counterNumber && dept.officeLocation ? ' · ' : ''}
-                                {dept.officeLocation || ''}
+                                {[
+                                  dept.counterNumber
+                                    ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
+                                    : '',
+                                  dept.officeLocation || '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')}
                               </div>
                             )}
                           </div>
@@ -730,34 +895,27 @@ export const RegisterPage: React.FC = () => {
 
                         <button
                           type="button"
+                          aria-pressed={selected}
+                          aria-label={`${selected ? 'Remove' : 'Add'} ${dept.name}`}
                           onClick={() => handleToggleOnboardingDept(dept.id)}
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
+                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                             selected
                               ? 'bg-red-600 text-white hover:bg-red-700'
                               : 'border border-neutral-300 bg-white text-black hover:border-red-600 hover:text-red-600'
                           }`}
                         >
-                          {selected ? (
-                            <>
-                              <Check className="h-3.5 w-3.5" />
-                              <span>Added</span>
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>Add</span>
-                            </>
-                          )}
+                          {selected ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                          <span>{selected ? 'Added' : 'Add'}</span>
                         </button>
-                      </div>
+                      </li>
                     );
                   })
                 )}
-              </div>
+              </ul>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
                 <div className="flex items-center gap-4">
-                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                  <span role="status" className="text-xs font-semibold text-neutral-700">
                     {selectedOnboardingDeptIds.length} selected
                   </span>
                   <button
@@ -773,103 +931,74 @@ export const RegisterPage: React.FC = () => {
                   type="button"
                   disabled={submitting || !isOnline}
                   onClick={() => void handleCompleteCitizenOnboarding(false)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                  className={primaryBtn}
                 >
                   <span>
                     {submitting
-                      ? 'Opening Chats...'
+                      ? 'Opening chats…'
                       : selectedOnboardingDeptIds.length > 0
-                        ? `Continue to Chats (${selectedOnboardingDeptIds.length})`
-                        : 'Continue to #general Lobby'}
+                        ? `Continue to chats (${selectedOnboardingDeptIds.length})`
+                        : 'Continue to #general'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
             </motion.div>
           ) : pendingRecoveryGate ? (
-            <motion.div
-              key="recovery-codes-gate"
-              initial={{opacity: 0, y: 6}}
-              animate={{opacity: 1, y: 0}}
-              exit={{opacity: 0, y: -6}}
-              transition={{duration: 0.16}}
-              className="space-y-6"
-            >
+            <motion.div key="recovery-codes-gate" {...pageAnim} className="space-y-6">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <div>
-                  <h1 className="font-display text-2xl font-bold text-slate-900">
-                    {pendingRecoveryGate.title}
-                  </h1>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Store these 6 single-use recovery codes in a safe offline place. They are shown
-                    once and allow emergency password resets for{' '}
-                    <span className="font-semibold text-slate-900">
-                      {pendingRecoveryGate.user.email}
-                    </span>
-                    .
+                  <h1 className="font-display text-2xl font-bold text-neutral-900">{pendingRecoveryGate.title}</h1>
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Store these {pendingRecoveryGate.codes.length} single-use codes somewhere safe and
+                    offline. They are shown once and allow emergency password resets for{' '}
+                    <span className="font-semibold text-neutral-900">{pendingRecoveryGate.user.email}</span>.
                   </p>
                 </div>
               </div>
 
               {pendingRecoveryGate.pendingApproval && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
-                  <span className="font-semibold">Awaiting Administrator / Manager Approval:</span>{' '}
-                  Your registration for{' '}
+                  <span className="font-semibold">Waiting for approval.</span> Your registration for{' '}
                   <span className="font-semibold">
                     {pendingRecoveryGate.pendingDepartmentName || 'your department desk'}
                   </span>{' '}
-                  has been queued. It will become active on Huduma Hub once approved by the centre
-                  Administrator or Manager.
+                  is queued. It goes live once the centre Administrator or Manager approves it.
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {pendingRecoveryGate.codes.map((code) => (
-                  <div
-                    key={code}
-                    className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-slate-900 tabular-nums"
-                  >
+                  <li key={code} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-neutral-900 tabular-nums">
                     {code}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
 
-              <div className="text-xs text-slate-500">
-                Recovery email configured:{' '}
-                <span className="font-medium text-slate-800">
+              <p className="text-xs text-neutral-500">
+                Recovery email:{' '}
+                <span className="font-medium text-neutral-800">
                   {pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}
                 </span>
-              </div>
+              </p>
 
-              <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyRecoveryCodes()}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>{copiedCodes ? 'Copied Codes' : 'Copy All'}</span>
+              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5">
+                <button type="button" onClick={() => void handleCopyRecoveryCodes()} className={outlineBtn}>
+                  {copiedCodes ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedCodes ? 'Copied' : 'Copy all'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadRecoveryCodes}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
+                <button type="button" onClick={handleDownloadRecoveryCodes} className={outlineBtn}>
                   <Download className="h-3.5 w-3.5" />
                   <span>Download .txt</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmRecoveryGate}
-                  className="ml-auto inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-                >
+                <button type="button" onClick={handleConfirmRecoveryGate} className={`${primaryBtn} ml-auto`}>
                   <span>
                     {pendingRecoveryGate.pendingApproval
-                      ? "I've Saved My Codes — Go to Sign In"
-                      : "I've Saved My Codes — Enter Workspace"}
+                      ? 'I’ve saved my codes. Go to sign in'
+                      : 'I’ve saved my codes. Enter workspace'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
@@ -878,754 +1007,285 @@ export const RegisterPage: React.FC = () => {
           ) : mode === 'citizen' ? (
             <motion.form
               key="citizen"
-              initial={{opacity: 0, y: 6}}
-              animate={{opacity: 1, y: 0}}
-              exit={{opacity: 0, y: -6}}
-              transition={{duration: 0.16}}
+              {...pageAnim}
               onSubmit={(e) => void handleCitizenRegister(e)}
-              className="space-y-5"
+              className="space-y-6"
             >
-              {liveDepts.length > 0 && (
-                <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
-                    Step 1 of 2
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-8 rounded-full bg-red-600" />
-                    <span className="h-2 w-4 rounded-full bg-neutral-200" />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <h1 className="font-display text-2xl font-bold text-black">
-                  Citizen / Client Registration
-                </h1>
-                <p className="mt-1 text-sm text-neutral-600">
-                  Provide your verified details and optionally set a quick passcode. Next, you will
-                  pick the Huduma departments to add to your chats.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Full Legal Name"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+254 7XX XXX XXX"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    National ID / Passport Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={nationalId}
-                    onChange={(e) => setNationalId(e.target.value)}
-                    placeholder="e.g. 34567890"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    County / Residence Location
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g. Westlands, Nairobi"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="citizen@example.com"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={passwordVis.type}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Strong password (8+ chars)"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+              <AnimatePresence mode="wait">
+                {citizenStep === 1 ? (
+                  <motion.div key="citizen-step-1" {...stepAnim} className="space-y-5">
+                    <StepHeader
+                      title={<NumberedTitle n="01">Your details</NumberedTitle>}
+                      description="Tell us who you are so officers can verify and assist you at the centre."
+                      step={1}
+                      total={citizenTotalSteps}
                     />
-                    <button
-                      type="button"
-                      onClick={passwordVis.toggle}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                      aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
-                    >
-                      {passwordVis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Confirm Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={confirmPasswordVis.type}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={confirmPasswordVis.toggle}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                      aria-label={
-                        confirmPasswordVis.visible ? 'Hide password' : 'Show password'
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Full name">
+                        {(id) => <input id={id} type="text" required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full legal name" className={inputCls} />}
+                      </Field>
+                      <Field label="Phone number">
+                        {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
+                      </Field>
+                      <Field label="National ID / passport number">
+                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
+                      </Field>
+                      <Field label="County / residence">
+                        {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
+                      </Field>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2">
+                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline">
+                        Already registered? Sign in
+                      </Link>
+                      <button type="button" onClick={handleNextCitizenStep} className={primaryBtn}>
+                        <span>Continue to account</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div key="citizen-step-2" {...stepAnim} className="space-y-5">
+                    <StepHeader
+                      title={<NumberedTitle n="02">Account &amp; security</NumberedTitle>}
+                      description={
+                        liveDepts.length > 0
+                          ? 'Set your login details. Next, you’ll pick the departments to add to your chats.'
+                          : 'Set your login details to finish creating your account.'
                       }
-                    >
-                      {confirmPasswordVis.visible ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <PasswordStrengthHints
-                    password={password}
-                    confirmPassword={confirmPassword}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Quick Login Passcode (optional, 4–12 characters or digits)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={citizenPasscodeVis.type}
-                      minLength={4}
-                      maxLength={12}
-                      value={citizenPasscode}
-                      onChange={(e) => setCitizenPasscode(e.target.value)}
-                      placeholder="e.g. 2580 or custom quick PIN"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                      step={2}
+                      total={citizenTotalSteps}
+                      onGo={goToCitizenStep}
                     />
-                    <button
-                      type="button"
-                      onClick={citizenPasscodeVis.toggle}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                      aria-label={
-                        citizenPasscodeVis.visible ? 'Hide passcode' : 'Show passcode'
-                      }
-                    >
-                      {citizenPasscodeVis.visible ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Enables fast Client Passcode login using your phone number, National ID, or
-                    email.
-                  </p>
-                </div>
-              </div>
 
-              <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
-                <input
-                  type="checkbox"
-                  required
-                  checked={acceptedTerms}
-                  onChange={(e) => setAcceptedTerms(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
-                />
-                <span>
-                  I accept the{' '}
-                  <Link
-                    to="/terms"
-                    className="font-semibold text-red-600 hover:underline"
-                  >
-                    Terms &amp; Conditions
-                  </Link>{' '}
-                  and{' '}
-                  <Link
-                    to="/privacy"
-                    className="font-semibold text-red-600 hover:underline"
-                  >
-                    Privacy Policy
-                  </Link>
-                  .
-                </span>
-              </label>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Email address" className="sm:col-span-2">
+                        {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="citizen@example.com" className={inputCls} />}
+                      </Field>
+                      {passwordFields}
+                      <Field
+                        label="Quick-login passcode (optional)"
+                        hint="4–12 letters or digits. Lets you sign in fast with your phone number, National ID or email."
+                        className="sm:col-span-2"
+                      >
+                        {(id) => (
+                          <PasswordInput id={id} vis={citizenPasscodeVis} value={citizenPasscode} onChange={setCitizenPasscode} required={false} minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" placeholder="e.g. 2580" />
+                        )}
+                      </Field>
+                    </div>
 
-              <motion.button
-                type="submit"
-                whileHover={{y: -1}}
-                whileTap={{scale: 0.98}}
-                transition={FAST_TRANSITION}
-                disabled={submitting || !isOnline}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-              >
-                <span>
-                  {submitting ? 'Creating Citizen Account...' : 'Create Citizen Account'}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </motion.button>
+                    <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
 
-              <div className="border-t border-slate-200 pt-4 text-xs text-slate-600">
-                Already have an account?{' '}
-                <Link
-                  to="/login"
-                  search={searchParams?.join ? {join: searchParams.join} : undefined}
-                  className="font-semibold text-red-600 hover:underline"
-                >
-                  Sign In
-                </Link>
-                .
-              </div>
+                    <div className="flex items-center justify-between pt-2">
+                      <button type="button" onClick={() => goToCitizenStep(1)} className={outlineBtn}>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+                      <motion.button
+                        type="submit"
+                        whileHover={{y: -1}}
+                        whileTap={{scale: 0.98}}
+                        transition={FAST_TRANSITION}
+                        disabled={submitting || !isOnline}
+                        className={`${primaryBtn} py-3`}
+                      >
+                        <span>{submitting ? 'Creating account…' : 'Create citizen account'}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </motion.button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.form>
           ) : (
             <motion.form
               key="department"
-              initial={{opacity: 0, y: 6}}
-              animate={{opacity: 1, y: 0}}
-              exit={{opacity: 0, y: -6}}
-              transition={{duration: 0.16}}
+              {...pageAnim}
               onSubmit={(e) => void handleDepartmentRegister(e)}
               className="space-y-6"
             >
-              {deptStep === 1 ? (
-                <div className="space-y-5">
-                  <div>
-                    <div className="flex items-center justify-between gap-4">
-                      <h1 className="font-display text-2xl font-bold text-black">
-                        <span className="text-red-600">01.</span> Department Details &amp; Huduma
-                        Counter
-                      </h1>
-                      <div
-                        className="flex shrink-0 items-center gap-1.5"
-                        aria-label={`Step ${deptStep} of 2`}
-                      >
-                        {[1, 2].map((s) => (
-                          <span
-                            key={s}
-                            className={`h-2 rounded-full transition-all ${
-                              s === deptStep
-                                ? 'w-8 bg-red-600'
-                                : s < deptStep
-                                  ? 'w-4 bg-red-200'
-                                  : 'w-4 bg-neutral-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <p className="mt-1 text-sm text-neutral-600">
-                      Provide your agency identity, counter number, and official logo. New desks go
-                      live after centre approval.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Department / Company Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={deptName}
-                        onChange={(e) => setDeptName(e.target.value)}
-                        placeholder="e.g. Kenya Revenue Authority"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="col-span-2">
-                        <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                          Short Code
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          maxLength={6}
-                          value={deptCode}
-                          onChange={(e) => setDeptCode(e.target.value.toUpperCase())}
-                          placeholder="KRA"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                          Accent
-                        </label>
-                        <input
-                          type="color"
-                          value={accentColor}
-                          onChange={(e) => setAccentColor(e.target.value)}
-                          className="h-[42px] w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Services Description
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={deptDesc}
-                        onChange={(e) => setDeptDesc(e.target.value)}
-                        placeholder="Describe the citizen services handled in this room"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Official Department Email
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={companyEmail}
-                        onChange={(e) => setCompanyEmail(e.target.value)}
-                        placeholder="desk@agency.go.ke"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Department Phone Line (Kenyan)
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={companyPhone}
-                        onChange={(e) => setCompanyPhone(e.target.value)}
-                        placeholder="+254 712 345 678"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Agency / Registration Number
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={registrationNumber}
-                        onChange={(e) => setRegistrationNumber(e.target.value)}
-                        placeholder="e.g. GOV-AG-402"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-700">
-                        <span>Huduma Centre Location</span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-neutral-500">
-                          <Lock className="h-3 w-3" />
-                          <span>Auto-filled</span>
-                        </span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        readOnly
-                        aria-readonly="true"
-                        value={officeLocation || effectiveCenterLocation}
-                        placeholder="Active Huduma Centre location"
-                        className="w-full cursor-not-allowed rounded-lg border border-slate-200 bg-neutral-100 px-3.5 py-2.5 text-sm font-medium text-neutral-700 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Counter Number (optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={counterNumber}
-                        onChange={(e) => setCounterNumber(e.target.value)}
-                        placeholder="e.g. Counter 14"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Floor / Wing (optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={floorWing}
-                        onChange={(e) => setFloorWing(e.target.value)}
-                        placeholder="e.g. Ground Floor, East Wing"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Department / Company Logo (Required)
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 transition hover:border-red-500">
-                        {deptLogoPreview ? (
-                          <img
-                            src={deptLogoPreview}
-                            alt="Department logo preview"
-                            className="h-11 w-11 rounded-lg object-cover"
-                          />
-                        ) : (
-                          <ImagePlus className="h-5 w-5 text-slate-400" />
-                        )}
-                        <span className="text-xs text-slate-600">
-                          {deptLogoFile
-                            ? deptLogoFile.name
-                            : 'Upload official department logo (PNG, JPG, WEBP, SVG)'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) =>
-                            handleFilePreview(
-                              e.target.files?.[0],
-                              setDeptLogoFile,
-                              setDeptLogoPreview,
-                            )
-                          }
-                        />
-                      </label>
-                    </div>
-                    {deptSignupRestricted && (
-                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3.5">
-                        <label className="mb-1.5 block text-xs font-semibold text-amber-950">
-                          Department Authorization Code (Required)
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={deptSignupCode}
-                          onChange={(e) => setDeptSignupCode(e.target.value)}
-                          placeholder="Enter the authorization code issued by an administrator or manager"
-                          className="w-full rounded-lg border border-amber-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                        />
-                        <p className="mt-1 text-[11px] text-amber-900">
-                          Department desk registration is currently restricted to approved agencies
-                          with an active access code.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2">
-                    <Link
-                      to="/login"
-                      search={searchParams?.join ? {join: searchParams.join} : undefined}
-                      className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline"
-                    >
-                      Already registered? Sign In
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={handleNextDeptStep}
-                      className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-                    >
-                      <span>Continue to Officer Account</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  <div>
-                    <div className="flex items-center justify-between gap-4">
-                      <h1 className="font-display text-2xl font-bold text-black">
-                        <span className="text-red-600">02.</span> Department Officer Credentials
-                      </h1>
-                      <div
-                        className="flex shrink-0 items-center gap-1.5"
-                        aria-label={`Step ${deptStep} of 2`}
-                      >
-                        {[1, 2].map((s) => (
-                          <span
-                            key={s}
-                            className={`h-2 rounded-full transition-all ${
-                              s === deptStep
-                                ? 'w-8 bg-red-600'
-                                : s < deptStep
-                                  ? 'w-4 bg-red-200'
-                                  : 'w-4 bg-neutral-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <p className="mt-1 text-sm text-neutral-600">
-                      Create the primary officer login for {deptName} ({deptCode}). Once approved,
-                      you will manage #general and all personal client chats for your desk.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Officer Full Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Officer Full Name"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Officer Login Email
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="officer@agency.go.ke"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Officer Phone Number
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="+254 7XX XXX XXX"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Officer Staff / National ID
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={nationalId}
-                        onChange={(e) => setNationalId(e.target.value)}
-                        placeholder="Staff or ID Number"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Recovery Email (optional)
-                      </label>
-                      <input
-                        type="email"
-                        value={recoveryEmail}
-                        onChange={(e) => setRecoveryEmail(e.target.value)}
-                        placeholder="backup-desk@agency.go.ke"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={passwordVis.type}
-                          required
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Strong password (8+ chars)"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={passwordVis.toggle}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                          aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
-                        >
-                          {passwordVis.visible ? (
-                            <EyeOff className="h-4 w-4" />
-                          ) : (
-                            <Eye className="h-4 w-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        Confirm Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={confirmPasswordVis.type}
-                          required
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Re-enter password"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={confirmPasswordVis.toggle}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                          aria-label={
-                            confirmPasswordVis.visible ? 'Hide password' : 'Show password'
-                          }
-                        >
-                          {confirmPasswordVis.visible ? (
-                            <EyeOff className="h-4 w-4" />
-                          ) : (
-                            <Eye className="h-4 w-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <PasswordStrengthHints
-                        password={password}
-                        confirmPassword={confirmPassword}
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={acceptedTerms}
-                      onChange={(e) => setAcceptedTerms(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+              <AnimatePresence mode="wait">
+                {deptStep === 1 && (
+                  <motion.div key="dept-step-1" {...stepAnim} className="space-y-5">
+                    <StepHeader
+                      title={<NumberedTitle n="01">Department identity</NumberedTitle>}
+                      description="Tell us which agency this desk represents. New desks go live after centre approval."
+                      step={1}
+                      total={3}
                     />
-                    <span>
-                      I accept the{' '}
-                      <Link
-                        to="/terms"
-                        className="font-semibold text-red-600 hover:underline"
-                      >
-                        Terms &amp; Conditions
-                      </Link>{' '}
-                      and{' '}
-                      <Link
-                        to="/privacy"
-                        className="font-semibold text-red-600 hover:underline"
-                      >
-                        Privacy Policy
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {deptSignupRestricted && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 sm:col-span-2">
+                          <Field
+                            label="Department authorization code (required)"
+                            hint="Desk registration is restricted to approved agencies with an active access code."
+                          >
+                            {(id) => <input id={id} type="text" required value={deptSignupCode} onChange={(e) => setDeptSignupCode(e.target.value)} placeholder="Code issued by an administrator or manager" className={`${inputCls} font-mono`} />}
+                          </Field>
+                        </div>
+                      )}
+
+                      <Field label="Department / company name">
+                        {(id) => <input id={id} type="text" required value={deptName} onChange={(e) => setDeptName(e.target.value)} placeholder="e.g. Kenya Revenue Authority" className={inputCls} />}
+                      </Field>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <Field label="Short code" className="col-span-2">
+                          {(id) => <input id={id} type="text" required maxLength={6} value={deptCode} onChange={(e) => setDeptCode(e.target.value.toUpperCase())} placeholder="KRA" className={inputCls} />}
+                        </Field>
+                        <Field label="Accent">
+                          {(id) => <input id={id} type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1" />}
+                        </Field>
+                      </div>
+
+                      <Field label="Services description" className="sm:col-span-2">
+                        {(id) => <input id={id} type="text" required value={deptDesc} onChange={(e) => setDeptDesc(e.target.value)} placeholder="Describe the citizen services handled in this room" className={inputCls} />}
+                      </Field>
+
+                      <Field label="Department / company logo (required)" className="sm:col-span-2">
+                        {(id) => (
+                          <label
+                            htmlFor={id}
+                            className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-3 transition hover:border-red-500"
+                          >
+                            {deptLogoPreview ? (
+                              <img src={deptLogoPreview} alt="Department logo preview" className="h-11 w-11 rounded-lg object-cover" />
+                            ) : (
+                              <ImagePlus className="h-5 w-5 text-neutral-400" aria-hidden />
+                            )}
+                            <span className="text-xs text-neutral-600">
+                              {deptLogoFile ? deptLogoFile.name : 'Upload official logo (PNG, JPG, WEBP, SVG)'}
+                            </span>
+                            <input id={id} type="file" accept="image/*" className="sr-only" onChange={(e) => handleFilePreview(e.target.files?.[0])} />
+                          </label>
+                        )}
+                      </Field>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2">
+                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline">
+                        Already registered? Sign in
                       </Link>
-                      .
-                    </span>
-                  </label>
+                      <button type="button" onClick={handleNextDeptStep} className={primaryBtn}>
+                        <span>Continue to contact &amp; counter</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
 
-                  <div className="flex items-center justify-between pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeptStep(1);
-                        resetFeedback();
-                      }}
-                      className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span>Back</span>
-                    </button>
+                {deptStep === 2 && (
+                  <motion.div key="dept-step-2" {...stepAnim} className="space-y-5">
+                    <StepHeader
+                      title={<NumberedTitle n="02">Contact &amp; counter</NumberedTitle>}
+                      description={`How citizens and the centre reach ${deptName || 'your desk'}, and where to find it in the building.`}
+                      step={2}
+                      total={3}
+                      onGo={goToDeptStep}
+                    />
 
-                    <button
-                      type="submit"
-                      disabled={submitting || !isOnline}
-                      className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-                    >
-                      <span>
-                        {submitting
-                          ? 'Submitting Registration...'
-                          : 'Submit Department for Approval'}
-                      </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Official department email">
+                        {(id) => <input id={id} type="email" required value={companyEmail} onChange={(e) => setCompanyEmail(e.target.value)} placeholder="desk@agency.go.ke" className={inputCls} />}
+                      </Field>
+                      <Field label="Department phone line (Kenyan)">
+                        {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
+                      </Field>
+                      <Field label="Agency / registration number" className="sm:col-span-2">
+                        {(id) => <input id={id} type="text" required value={registrationNumber} onChange={(e) => setRegistrationNumber(e.target.value)} placeholder="e.g. GOV-AG-402" className={inputCls} />}
+                      </Field>
 
-                  <div className="border-t border-slate-200 pt-4 text-xs text-slate-600">
-                    Already have an account?{' '}
-                    <Link
-                      to="/login"
-                      search={searchParams?.join ? {join: searchParams.join} : undefined}
-                      className="font-semibold text-red-600 hover:underline"
-                    >
-                      Sign In
-                    </Link>
-                    .
-                  </div>
-                </div>
-              )}
+                      <div className="sm:col-span-2">
+                        <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
+                          <label htmlFor="office-location">Huduma Centre location</label>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500">
+                            <Lock className="h-3 w-3" aria-hidden />
+                            <span>Auto-filled</span>
+                          </span>
+                        </div>
+                        <input
+                          id="office-location"
+                          type="text"
+                          required
+                          readOnly
+                          value={officeLocation || effectiveCenterLocation}
+                          placeholder="Active Huduma Centre location"
+                          className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-sm font-medium text-neutral-700 focus:outline-none"
+                        />
+                      </div>
+
+                      <Field label="Counter number (optional)">
+                        {(id) => <input id={id} type="text" value={counterNumber} onChange={(e) => setCounterNumber(e.target.value)} placeholder="e.g. Counter 14" className={inputCls} />}
+                      </Field>
+                      <Field label="Floor / wing (optional)">
+                        {(id) => <input id={id} type="text" value={floorWing} onChange={(e) => setFloorWing(e.target.value)} placeholder="e.g. Ground floor, East wing" className={inputCls} />}
+                      </Field>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2">
+                      <button type="button" onClick={() => goToDeptStep(1)} className={outlineBtn}>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+                      <button type="button" onClick={handleNextDeptStep} className={primaryBtn}>
+                        <span>Continue to officer account</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+
+                {deptStep === 3 && (
+                  <motion.div key="dept-step-3" {...stepAnim} className="space-y-5">
+                    <StepHeader
+                      title={<NumberedTitle n="03">Officer credentials</NumberedTitle>}
+                      description={`Create the primary officer login for ${deptName} (${deptCode}). Once approved, you’ll manage #general and all personal client chats for your desk.`}
+                      step={3}
+                      total={3}
+                      onGo={goToDeptStep}
+                    />
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Officer full name">
+                        {(id) => <input id={id} type="text" required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Officer full name" className={inputCls} />}
+                      </Field>
+                      <Field label="Officer login email">
+                        {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
+                      </Field>
+                      <Field label="Officer phone number">
+                        {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
+                      </Field>
+                      <Field label="Officer staff / national ID">
+                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="Staff or ID number" className={inputCls} />}
+                      </Field>
+                      <Field label="Recovery email (optional)" className="sm:col-span-2">
+                        {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
+                      </Field>
+                      {passwordFields}
+                    </div>
+
+                    <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
+
+                    <div className="flex items-center justify-between pt-2">
+                      <button type="button" onClick={() => goToDeptStep(2)} className={outlineBtn}>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+                      <button type="submit" disabled={submitting || !isOnline} className={`${primaryBtn} py-3`}>
+                        <span>{submitting ? 'Submitting…' : 'Submit department for approval'}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.form>
           )}
         </AnimatePresence>
       </main>
-
-      <SiteFooter branding={branding} />
     </div>
   );
 };

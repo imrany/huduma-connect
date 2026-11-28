@@ -5,7 +5,6 @@ import {
   AtSign,
   Bell,
   Building2,
-  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -131,7 +130,9 @@ function renderMessageTextWithMentions(
 
   const parts = text.split(pattern);
   return parts.map((part, idx) => {
-    if (part.startsWith('@') && part.length > 1) {
+    // split() with a capture group puts matches at odd positions. A match that directly
+    // follows a letter or digit is part of something else, such as an email address.
+    if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
       return (
         <span
           key={`${idx}-${part}`}
@@ -143,6 +144,13 @@ function renderMessageTextWithMentions(
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
+}
+
+/** True when a send failed because the server couldn't be reached, so retrying makes sense. */
+function isNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (err instanceof TypeError) return true;
+  return err instanceof Error && /network|failed to fetch|load failed|timed? ?out/i.test(err.message);
 }
 
 export const ChatWorkspacePage: React.FC = () => {
@@ -189,8 +197,10 @@ export const ChatWorkspacePage: React.FC = () => {
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{
     msg: ChatMessage;
-    mode: 'media' | 'message';
+    mode: 'media' | 'message' | 'moderate';
   } | null>(null);
+  const [actionsMsgId, setActionsMsgId] = useState<number | null>(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [deletingTarget, setDeletingTarget] = useState(false);
 
   const [sending, setSending] = useState(false);
@@ -205,7 +215,71 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const recordStartingRef = useRef(false);
+
+  // Lets async work check that the user is still in the conversation it started in.
+  const conversationKey = `${routeSlug}:${selectedCitizenId}`;
+  const conversationKeyRef = useRef(conversationKey);
+  conversationKeyRef.current = conversationKey;
+
+  const clearRecordTimer = () => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  };
+
+  /** Stops the microphone and throws the audio away. */
+  const cancelRecording = () => {
+    clearRecordTimer();
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = () => recorder.stream.getTracks().forEach((t) => t.stop());
+      recorder.stop();
+    }
+    setRecording(false);
+    setRecordingSeconds(0);
+  };
+
+  /** Anything half-written belongs to one conversation and must not follow the user. */
+  const resetComposer = () => {
+    setDraft('');
+    setAttachedFile(null);
+    cancelRecording();
+    setShowComposerEmoji(false);
+  };
+
+  const resetConversationUi = () => {
+    setSearchQuery('');
+    setSendError(null);
+    setReplyToMessage(null);
+    setSelectedRecipient(null);
+    setMentionTrigger(null);
+    setReactionTargetMsgId(null);
+    setActionsMsgId(null);
+  };
+
+  const selectCitizen = (citizenId: number | null) => {
+    if (citizenId === selectedCitizenId) return;
+    // Text typed in the overview has no recipient yet, so it can carry into a thread.
+    if (selectedCitizenId !== null) resetComposer();
+    resetConversationUi();
+    setSelectedCitizenId(citizenId);
+  };
+
+  const openChannel = (slug: string) => {
+    setMobileDrawerOpen(false);
+    void navigate({to: '/channels/$channelId', params: {channelId: slug}});
+  };
+
+  const openDiscover = () => {
+    setMobileDrawerOpen(false);
+    setDiscoverQuery('');
+    setShowDiscoverDepts(true);
+  };
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -217,19 +291,21 @@ export const ChatWorkspacePage: React.FC = () => {
   }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
+    resetComposer();
+    resetConversationUi();
     setSelectedCitizenId(null);
     setClientListSearch('');
-    setSearchQuery('');
-    setSendError(null);
     setMobileDrawerOpen(false);
-    setReplyToMessage(null);
-    setSelectedRecipient(null);
-    setMentionTrigger(null);
+    setMobileSearchOpen(false);
   }, [routeSlug]);
+
+  // Never leave the microphone running after the page closes.
+  useEffect(() => cancelRecording, []);
 
   const {data: channelsData} = useQuery({
     queryKey: ['channels', user?.id],
     enabled: Boolean(user),
+    networkMode: 'always', // falls back to the local cache when offline
     queryFn: async () => {
       if (!user) {
         return {
@@ -295,12 +371,13 @@ export const ChatWorkspacePage: React.FC = () => {
         return false;
       }
       if (!q) return true;
-      return (
-        inq.citizenName.toLowerCase().includes(q) ||
-        inq.citizenPhone.toLowerCase().includes(q) ||
-        inq.citizenNationalId.toLowerCase().includes(q) ||
-        inq.lastMessage.toLowerCase().includes(q)
-      );
+      return [
+        inq.citizenName,
+        inq.citizenPhone,
+        inq.citizenNationalId,
+        inq.citizenEmail,
+        inq.lastMessage,
+      ].some((value) => value?.toLowerCase().includes(q));
     });
   }, [inquiries, clientListSearch, clientStatusFilter]);
 
@@ -338,6 +415,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const {data: messagesData, isLoading: loadingMessages} = useQuery({
     queryKey: ['messages', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel),
+    networkMode: 'always', // shows cached and queued messages when offline
     queryFn: async () => {
       if (!user || !activeChannel) {
         return {channel: activeChannel, messages: [] as ChatMessage[]};
@@ -424,9 +502,29 @@ export const ChatWorkspacePage: React.FC = () => {
     );
   }, [allMessages, searchQuery]);
 
+  const lastMessage = allMessages[allMessages.length - 1];
+  const lastMessageKey = lastMessage?.clientTempId || lastMessage?.id;
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
-  }, [filteredMessages.length, activeChannel?.slug]);
+    stickToBottomRef.current = true;
+  }, [activeChannel?.slug, selectedCitizenId]);
+
+  // Follow new messages, but don't pull someone away from older ones they are reading.
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    if (!stickToBottomRef.current && lastMessage?.senderId !== user?.id) return;
+    feed.scrollTo({top: feed.scrollHeight, behavior: 'smooth'});
+  }, [lastMessageKey, loadingMessages, activeChannel?.slug, selectedCitizenId]);
+
+  // Grow the composer with its text.
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    // An empty box stays one line; a long placeholder must not stretch it.
+    el.style.height = '';
+    if (draft) el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [draft]);
 
   if (isAuthLoading || !user) return null;
 
@@ -468,15 +566,19 @@ export const ChatWorkspacePage: React.FC = () => {
     if (recording) {
       mediaRecorderRef.current?.stop();
       setRecording(false);
-      if (recordTimerRef.current) {
-        window.clearInterval(recordTimerRef.current);
-        recordTimerRef.current = null;
-      }
+      clearRecordTimer();
       return;
     }
+    if (recordStartingRef.current) return;
+    recordStartingRef.current = true;
+    const startedIn = conversationKeyRef.current;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      if (conversationKeyRef.current !== startedIn) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
       const chosenMime =
         typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
@@ -514,6 +616,8 @@ export const ChatWorkspacePage: React.FC = () => {
       const msg = 'Microphone permission is needed to record voice notes.';
       setSendError(msg);
       toast.error(msg);
+    } finally {
+      recordStartingRef.current = false;
     }
   };
 
@@ -596,6 +700,9 @@ export const ChatWorkspacePage: React.FC = () => {
       if (deleteConfirm.mode === 'media') {
         await api.deleteMessageMedia(deleteConfirm.msg.id);
         toast.info('Uploaded media deleted.');
+      } else if (deleteConfirm.mode === 'moderate') {
+        await api.deleteMessage(deleteConfirm.msg.id);
+        toast.info('Message removed.');
       } else {
         await api.deleteMyMessage(deleteConfirm.msg.id);
         toast.info('Message deleted.');
@@ -658,13 +765,19 @@ export const ChatWorkspacePage: React.FC = () => {
         }
       : null;
 
+    // A mention only counts if it is still in the text.
+    const mentionedRecipient =
+      selectedRecipient && text.includes(`@${selectedRecipient.name}`) ? selectedRecipient : null;
     const recipientIdToSend =
-      selectedRecipient?.id ??
+      mentionedRecipient?.id ??
       (replyToMessage && replyToMessage.senderId !== user.id
         ? replyToMessage.senderId
         : null);
 
     const fileToSend = attachedFile;
+    const replyToRestore = replyToMessage;
+    const recipientToRestore = selectedRecipient;
+    const sentFrom = conversationKeyRef.current;
     setDraft('');
     setAttachedFile(null);
     setReplyToMessage(null);
@@ -693,18 +806,51 @@ export const ChatWorkspacePage: React.FC = () => {
         senderAvatarUrl: user.avatarUrl || null,
         createdAt: new Date().toISOString(),
       });
-      await refreshOutboxCount();
-      await queryClient.invalidateQueries({queryKey: ['messages']});
+      // The message is saved at this point, so a failed refresh must not count as a failed save.
+      await Promise.allSettled([
+        refreshOutboxCount(),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+      ]);
+    };
+
+    // Put everything back so a message that couldn't be sent or saved isn't lost.
+    const restoreUnsent = (reason: string) => {
+      if (conversationKeyRef.current === sentFrom) {
+        setDraft((current) => current || text);
+        setAttachedFile((current) => current || fileToSend);
+        setReplyToMessage((current) => current || replyToRestore);
+        setSelectedRecipient((current) => current || recipientToRestore);
+        setSendError(reason);
+        toast.error(reason, {title: 'Message not sent'});
+      } else {
+        toast.error(`${reason} Your message to the previous chat was not sent.`, {
+          title: 'Message not sent',
+        });
+      }
+    };
+
+    const saveForLater = async (notify: () => void) => {
+      try {
+        await queueOffline();
+        notify();
+      } catch {
+        restoreUnsent('Could not save the message on this device.');
+      }
     };
 
     try {
       if (!isOnline) {
-        await queueOffline();
-        toast.info('Message queued offline and will sync automatically.', {
-          title: 'Queued Offline',
-        });
-      } else {
-        const res = await api.sendMessage({
+        await saveForLater(() =>
+          toast.info('Message queued offline and will sync automatically.', {
+            title: 'Queued Offline',
+          }),
+        );
+        return;
+      }
+
+      let res: Awaited<ReturnType<typeof api.sendMessage>>;
+      try {
+        res = await api.sendMessage({
           slug: activeChannel.slug,
           content: text,
           citizenId: targetCitizenId,
@@ -714,21 +860,27 @@ export const ChatWorkspacePage: React.FC = () => {
           file: fileToSend || undefined,
           fileName: fileToSend?.name,
         });
-
-        queryClient.setQueryData<{channel: CachedChannel; messages: ChatMessage[]}>(
-          ['messages', activeChannel.slug, selectedCitizenId, user.id],
-          (old) => {
-            if (!old) return old;
-            if (old.messages.some((m) => m.id === res.message.id)) return old;
-            return {...old, messages: [...old.messages, res.message]};
-          },
-        );
-        void queryClient.invalidateQueries({queryKey: ['channels']});
-        void queryClient.invalidateQueries({queryKey: ['inquiries']});
+      } catch (err) {
+        if (isNetworkError(err)) {
+          await saveForLater(() =>
+            toast.warning('Connection interrupted — message saved offline for auto-sync.'),
+          );
+        } else {
+          restoreUnsent(err instanceof Error ? err.message : 'The server rejected the message.');
+        }
+        return;
       }
-    } catch {
-      await queueOffline();
-      toast.warning('Connection interrupted — message saved offline for auto-sync.');
+
+      queryClient.setQueryData<{channel: CachedChannel; messages: ChatMessage[]}>(
+        ['messages', activeChannel.slug, selectedCitizenId, user.id],
+        (old) => {
+          if (!old) return old;
+          if (old.messages.some((m) => m.id === res.message.id)) return old;
+          return {...old, messages: [...old.messages, res.message]};
+        },
+      );
+      void queryClient.invalidateQueries({queryKey: ['channels']});
+      void queryClient.invalidateQueries({queryKey: ['inquiries']});
     } finally {
       setSending(false);
     }
@@ -736,7 +888,11 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const handleToggleReaction = async (messageId: number, emoji: string) => {
     setReactionTargetMsgId(null);
-    if (isReadOnlyManager || isDeptBlocked || messageId < 0 || !isOnline) return;
+    if (isReadOnlyManager || isDeptBlocked || messageId < 0) return;
+    if (!isOnline) {
+      toast.info('Reconnect to add reactions.');
+      return;
+    }
     try {
       const res = await api.toggleReaction(messageId, emoji);
       queryClient.setQueryData<{channel: CachedChannel; messages: ChatMessage[]}>(
@@ -751,8 +907,8 @@ export const ChatWorkspacePage: React.FC = () => {
           };
         },
       );
-    } catch {
-      // ignore
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update the reaction');
     }
   };
 
@@ -805,15 +961,22 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const selectedInquiry = inquiries.find((i) => i.citizenId === selectedCitizenId);
 
+  const discoverTerm = discoverQuery.trim().toLowerCase();
+  const discoverResults = availableDepartments.filter(
+    (d) =>
+      !discoverTerm ||
+      [d.name, d.shortCode, d.description, d.counterNumber, d.officeLocation].some((value) =>
+        value?.toLowerCase().includes(discoverTerm),
+      ),
+  );
+
   const sidebarContent = (
     <div className="flex h-full bg-white">
       {/* Discord-Inspired Server / Department Rail */}
       <div className="flex w-[68px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3">
         <button
           type="button"
-          onClick={() =>
-            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-          }
+          onClick={() => openChannel('general')}
           title={branding?.centerName ? `${branding.centerName} · Huduma Hub` : 'Huduma Hub'}
           className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:border-red-600"
         >
@@ -845,9 +1008,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   whileTap={{scale: 0.94}}
                   transition={FAST_TRANSITION}
                   title={ch.name}
-                  onClick={() =>
-                    void navigate({to: '/channels/$channelId', params: {channelId: ch.slug}})
-                  }
+                  onClick={() => openChannel(ch.slug)}
                   className={`relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border text-[11px] font-bold transition ${
                     isActive
                       ? 'border-red-600 bg-white text-black ring-1 ring-red-600'
@@ -877,10 +1038,7 @@ export const ChatWorkspacePage: React.FC = () => {
             <button
               type="button"
               title="Browse & Add Huduma Departments"
-              onClick={() => {
-                setDiscoverQuery('');
-                setShowDiscoverDepts(true);
-              }}
+              onClick={openDiscover}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white text-red-600 transition hover:border-red-600 hover:bg-red-50"
             >
               <Plus className="h-5 w-5" />
@@ -1006,12 +1164,7 @@ export const ChatWorkspacePage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  void navigate({
-                    to: '/channels/$channelId',
-                    params: {channelId: generalChannel.slug},
-                  })
-                }
+                onClick={() => openChannel(generalChannel.slug)}
                 className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
                   activeChannel?.slug === generalChannel.slug
                     ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
@@ -1041,10 +1194,7 @@ export const ChatWorkspacePage: React.FC = () => {
               {user.role === 'citizen' ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setDiscoverQuery('');
-                    setShowDiscoverDepts(true);
-                  }}
+                  onClick={openDiscover}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
                 >
                   <Plus className="h-3 w-3" />
@@ -1065,10 +1215,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 {user.role === 'citizen' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setDiscoverQuery('');
-                      setShowDiscoverDepts(true);
-                    }}
+                    onClick={openDiscover}
                     className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1084,12 +1231,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     <button
                       key={ch.id}
                       type="button"
-                      onClick={() =>
-                        void navigate({
-                          to: '/channels/$channelId',
-                          params: {channelId: ch.slug},
-                        })
-                      }
+                      onClick={() => openChannel(ch.slug)}
                       className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
                         isActive
                           ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
@@ -1131,10 +1273,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 {user.role === 'citizen' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setDiscoverQuery('');
-                      setShowDiscoverDepts(true);
-                    }}
+                    onClick={openDiscover}
                     className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-600 hover:bg-red-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1207,7 +1346,7 @@ export const ChatWorkspacePage: React.FC = () => {
   );
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-white text-black">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-black">
       <OfflineBanner />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1316,6 +1455,19 @@ export const ChatWorkspacePage: React.FC = () => {
                   className="w-44 rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none md:w-52"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (mobileSearchOpen) setSearchQuery('');
+                  setMobileSearchOpen((open) => !open);
+                }}
+                aria-expanded={mobileSearchOpen}
+                aria-label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 sm:hidden"
+              >
+                {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              </button>
 
               <div className="flex items-center gap-1.5 text-xs text-neutral-700 whitespace-nowrap">
                 <Users className="h-3.5 w-3.5 text-red-600" />
@@ -1475,6 +1627,20 @@ export const ChatWorkspacePage: React.FC = () => {
             </div>
           </header>
 
+          {mobileSearchOpen && (
+            <div className="border-b border-neutral-200 px-4 py-2 sm:hidden">
+              <input
+                type="search"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search messages"
+                placeholder="Search messages..."
+                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-black focus:border-red-600 focus:outline-none"
+              />
+            </div>
+          )}
+
           {/* Split Body: For Department/Admin in dept rooms, show Client Chats Inbox + Personal Conversation */}
           <div className="flex min-h-0 flex-1 overflow-hidden">
             {canManageInquiries && activeChannel && (
@@ -1537,7 +1703,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 <div className="flex-1 divide-y divide-neutral-200 overflow-y-auto">
                   <button
                     type="button"
-                    onClick={() => setSelectedCitizenId(null)}
+                    onClick={() => selectCitizen(null)}
                     className={`flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition ${
                       selectedCitizenId === null
                         ? 'border-l-2 border-red-600 bg-neutral-100 font-bold text-black'
@@ -1563,7 +1729,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         <button
                           key={inq.citizenId}
                           type="button"
-                          onClick={() => setSelectedCitizenId(inq.citizenId)}
+                          onClick={() => selectCitizen(inq.citizenId)}
                           className={`flex w-full items-start gap-3 px-3.5 py-3 text-left transition ${
                             isSelected
                               ? 'border-l-2 border-red-600 bg-neutral-100'
@@ -1626,7 +1792,11 @@ export const ChatWorkspacePage: React.FC = () => {
               </aside>
             )}
 
-            <div className="flex min-w-0 flex-1 flex-col bg-white">
+            <div
+              className={`min-w-0 flex-1 flex-col bg-white ${
+                canManageInquiries && selectedCitizenId === null ? 'hidden md:flex' : 'flex'
+              }`}
+            >
               {/* All Chats Overview Header Bar (Department/Admin/Manager side) */}
               {canManageInquiries && selectedCitizenId === null && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
@@ -1649,7 +1819,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   <div className="flex min-w-0 items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setSelectedCitizenId(null)}
+                      onClick={() => selectCitizen(null)}
                       className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-semibold text-black hover:bg-neutral-100"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -1723,8 +1893,29 @@ export const ChatWorkspacePage: React.FC = () => {
                 </div>
               )}
 
+              {canManageInquiries && selectedCitizenId !== null && !selectedInquiry && (
+                <div className="border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => selectCitizen(null)}
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-semibold text-black hover:bg-neutral-100"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>All Chats</span>
+                  </button>
+                </div>
+              )}
+
               {/* Message Feed */}
-              <div className="flex-1 space-y-1 overflow-y-auto px-4 py-5 sm:px-6">
+              <div
+                ref={feedRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  stickToBottomRef.current =
+                    el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                }}
+                className="flex-1 space-y-1 overflow-y-auto px-4 py-5 sm:px-6"
+              >
                 {loadingMessages ? (
                   <div className="space-y-4 py-4">
                     {[1, 2, 3].map((n) => (
@@ -1736,6 +1927,17 @@ export const ChatWorkspacePage: React.FC = () => {
                         </div>
                       </div>
                     ))}
+                  </div>
+                ) : filteredMessages.length === 0 && searchQuery.trim() ? (
+                  <div className="py-12 text-center text-sm text-neutral-600">
+                    <p>No messages match “{searchQuery.trim()}”.</p>
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="mt-2 font-semibold text-red-600 hover:underline"
+                    >
+                      Clear search
+                    </button>
                   </div>
                 ) : filteredMessages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center py-12 text-center">
@@ -2035,7 +2237,23 @@ export const ChatWorkspacePage: React.FC = () => {
                         (canManageInquiries &&
                           msg.citizenId &&
                           selectedCitizenId !== msg.citizenId)) && (
-                        <div className="absolute -top-3 right-3 flex items-center gap-0.5 rounded-lg border border-neutral-200 bg-white p-1 shadow-sm md:hidden md:group-hover:flex">
+                        <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActionsMsgId((current) => (current === msg.id ? null : msg.id))
+                          }
+                          aria-expanded={actionsMsgId === msg.id}
+                          aria-label={`Actions for message from ${msg.senderName}`}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 [@media(hover:hover)]:sr-only"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                        <div
+                          className={`absolute -top-3 right-3 z-10 items-center gap-0.5 rounded-lg border border-neutral-200 bg-white p-1 shadow-sm group-hover:flex [@media(hover:hover)]:group-focus-within:flex ${
+                            actionsMsgId === msg.id ? 'flex' : 'hidden'
+                          }`}
+                        >
                           {!isReadOnlyManager && !isDeptBlocked && (
                             <>
                               {QUICK_REACTIONS.slice(0, 3).map((em) => (
@@ -2077,7 +2295,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             selectedCitizenId !== msg.citizenId && (
                               <button
                                 type="button"
-                                onClick={() => setSelectedCitizenId(msg.citizenId)}
+                                onClick={() => selectCitizen(msg.citizenId ?? null)}
                                 className="rounded px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50"
                               >
                                 View Thread
@@ -2101,16 +2319,14 @@ export const ChatWorkspacePage: React.FC = () => {
                             <button
                               type="button"
                               title="Remove text message"
-                              onClick={async () => {
-                                await api.deleteMessage(msg.id);
-                                await queryClient.invalidateQueries({queryKey: ['messages']});
-                              }}
+                              onClick={() => setDeleteConfirm({msg, mode: 'moderate'})}
                               className="rounded p-1 text-neutral-400 hover:bg-red-50 hover:text-red-700"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           )}
                         </div>
+                        </>
                       )}
 
                     {reactionTargetMsgId === msg.id && (
@@ -2125,7 +2341,6 @@ export const ChatWorkspacePage: React.FC = () => {
                 );
               })
             )}
-            <div ref={messagesEndRef} />
           </div>
 
           <div className="flex h-7 items-center px-6">
@@ -2201,6 +2416,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSendError(null)}
+                      aria-label="Dismiss error"
                       className="text-red-600 hover:text-red-900"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -2254,6 +2470,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setAttachedFile(null)}
+                      aria-label="Remove attachment"
                       className="rounded p-1 text-neutral-500 hover:bg-neutral-200 hover:text-black"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -2389,7 +2606,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       }, 0);
                     }}
                     title="Mention a user (@)"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-500 transition hover:bg-neutral-200/70 hover:text-red-600"
+                    className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-500 transition hover:bg-neutral-200/70 hover:text-red-600 sm:flex"
                   >
                     <AtSign className="h-4 w-4" />
                   </button>
@@ -2413,6 +2630,8 @@ export const ChatWorkspacePage: React.FC = () => {
                       }
                     }}
                     onKeyDown={(e) => {
+                      // Enter confirms text in input-method editors; it isn't "send".
+                      if (e.nativeEvent.isComposing) return;
                       if (mentionTrigger && filteredMentions.length > 0) {
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -2429,7 +2648,12 @@ export const ChatWorkspacePage: React.FC = () => {
                         }
                         if (e.key === 'Enter' || e.key === 'Tab') {
                           e.preventDefault();
-                          handleSelectMention(filteredMentions[mentionHighlightIdx]);
+                          // The list can shrink while open, so keep the index in range.
+                          handleSelectMention(
+                            filteredMentions[
+                              Math.min(mentionHighlightIdx, filteredMentions.length - 1)
+                            ],
+                          );
                           return;
                         }
                         if (e.key === 'Escape') {
@@ -2446,21 +2670,21 @@ export const ChatWorkspacePage: React.FC = () => {
                     }}
                     placeholder={
                       activeChannel?.isGeneral
-                        ? 'Message #general (type @ to mention someone)...'
+                        ? 'Message #general'
                         : canManageInquiries && selectedInquiry
-                          ? `Reply personally to ${selectedInquiry.citizenName} (type @ to mention)...`
+                          ? `Reply to ${selectedInquiry.citizenName}`
                           : canManageInquiries && !selectedCitizenId
-                            ? 'Select a client on the left or type @ to choose a client...'
-                            : `Message ${activeChannel?.name || 'department'} personally (type @ to mention)...`
+                            ? 'Choose a client, or type @'
+                            : 'Message privately'
                     }
-                    className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-sm text-black placeholder-neutral-400 focus:outline-none"
+                    className="max-h-32 min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-sm text-black placeholder-neutral-400 focus:outline-none"
                   />
 
                   <button
                     type="button"
                     onClick={() => setShowComposerEmoji((v) => !v)}
                     title="Insert emoji"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-600 transition hover:bg-neutral-200/70 hover:text-black"
+                    className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-600 transition hover:bg-neutral-200/70 hover:text-black sm:flex"
                   >
                     <Smile className="h-5 w-5" />
                   </button>
@@ -2525,18 +2749,7 @@ export const ChatWorkspacePage: React.FC = () => {
         </div>
 
         <DialogBody className="divide-y divide-neutral-200 p-0">
-          {availableDepartments
-            .filter((d) => {
-              const q = discoverQuery.trim().toLowerCase();
-              if (!q) return true;
-              return (
-                d.name.toLowerCase().includes(q) ||
-                d.shortCode.toLowerCase().includes(q) ||
-                d.description.toLowerCase().includes(q) ||
-                (d.officeLocation && d.officeLocation.toLowerCase().includes(q))
-              );
-            })
-            .map((dept) => (
+          {discoverResults.map((dept) => (
               <div
                 key={dept.id}
                 className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition hover:bg-neutral-50"
@@ -2592,8 +2805,8 @@ export const ChatWorkspacePage: React.FC = () => {
                 >
                   {dept.isJoined ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-red-600" />
-                      <span>Added</span>
+                      <X className="h-3.5 w-3.5 text-red-600" />
+                      <span>Remove</span>
                     </>
                   ) : (
                     <>
@@ -2604,11 +2817,15 @@ export const ChatWorkspacePage: React.FC = () => {
                 </Button>
               </div>
             ))}
-          {availableDepartments.length === 0 && (
+          {availableDepartments.length === 0 ? (
             <div className="p-8 text-center text-xs text-neutral-600">
               No department desks have been registered at this Huduma Centre yet.
             </div>
-          )}
+          ) : discoverResults.length === 0 ? (
+            <div className="p-8 text-center text-xs text-neutral-600">
+              No departments match your search.
+            </div>
+          ) : null}
         </DialogBody>
       </Dialog>
 
@@ -2651,12 +2868,16 @@ export const ChatWorkspacePage: React.FC = () => {
               <DialogTitle>
                 {deleteConfirm.mode === 'media'
                   ? 'Delete Uploaded Media?'
-                  : 'Delete Your Message?'}
+                  : deleteConfirm.mode === 'moderate'
+                    ? `Remove message from ${deleteConfirm.msg.senderName}?`
+                    : 'Delete Your Message?'}
               </DialogTitle>
               <DialogDescription>
                 {deleteConfirm.mode === 'media'
                   ? 'This permanently deletes the uploaded file from backend storage. Only you as the sender can perform this action.'
-                  : 'This permanently deletes your message and any attached media file from the chatroom and backend storage.'}
+                  : deleteConfirm.mode === 'moderate'
+                    ? 'This permanently removes the message from the chatroom for everyone.'
+                    : 'This permanently deletes your message and any attached media file from the chatroom and backend storage.'}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

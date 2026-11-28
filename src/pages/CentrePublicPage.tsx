@@ -67,31 +67,38 @@ const ARRIVAL_STEPS = [
   {
     id: 'checkin',
     step: '01',
-    title: 'Scan or Register Online',
+    title: 'Scan or register online',
     summary:
-      'Scan the Huduma Centre QR display at reception or open Huduma Hub from your phone before you arrive.',
+      'Scan the Huduma Centre QR display at reception, or open Huduma Hub on your phone before you arrive.',
     detail:
       'Verify once with your Kenyan phone number and National ID, and set an optional quick passcode for faster repeat sign-ins.',
   },
   {
     id: 'lobby',
     step: '02',
-    title: 'Confirm Requirements in #general',
+    title: 'Confirm requirements in #general',
     summary:
       'Ask reception officers in the shared #general lobby which counter handles your request and which documents to bring.',
     detail:
-      'Avoid standing in the wrong physical queue by checking counter numbers, wings, and document checklists in advance.',
+      'Avoid the wrong physical queue by checking counter numbers, wings and document checklists in advance.',
   },
   {
     id: 'desk',
     step: '03',
-    title: 'Converse 1-to-1 with Your Desk',
+    title: 'Chat 1-to-1 with your desk',
     summary:
-      'Open a private 1-to-1 chat room with the specific department counter handling your application.',
+      'Open a private chat with the department counter handling your application.',
     detail:
-      'Share PDFs, photos of supporting documents, or voice notes privately with that counter officer—completely isolated from other citizens.',
+      'Share PDFs, photos of supporting documents or voice notes privately with that counter officer, separate from other citizens.',
   },
 ] as const;
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
+const HERO_PRIMARY =
+  'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+const HERO_GLASS =
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-white/40 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
 export const CentrePublicPage: React.FC = () => {
   const navigate = useNavigate();
@@ -124,7 +131,11 @@ export const CentrePublicPage: React.FC = () => {
   const centerName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
-  const liveDepts = (bootstrap?.departments || []).filter((d) => !d.isGeneral);
+
+  const liveDepts = useMemo(
+    () => (bootstrap?.departments || []).filter((d) => !d.isGeneral),
+    [bootstrap?.departments],
+  );
 
   const wings = useMemo(() => {
     const unique = new Set<string>();
@@ -135,12 +146,13 @@ export const CentrePublicPage: React.FC = () => {
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [liveDepts]);
 
+  // If a wing disappears after a refetch, fall back to "all" instead of an empty list.
+  const activeWing = selectedWing === 'all' || wings.includes(selectedWing) ? selectedWing : 'all';
+
   const filteredDepts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = liveDepts.filter((d) => {
-      if (selectedWing !== 'all' && (d.floorWing?.trim() || '') !== selectedWing) {
-        return false;
-      }
+      if (activeWing !== 'all' && (d.floorWing?.trim() || '') !== activeWing) return false;
       if (!q) return true;
       return (
         d.name.toLowerCase().includes(q) ||
@@ -163,7 +175,7 @@ export const CentrePublicPage: React.FC = () => {
       }
       return a.name.localeCompare(b.name);
     });
-  }, [liveDepts, searchQuery, selectedWing, sortMode]);
+  }, [liveDepts, searchQuery, activeWing, sortMode]);
 
   const centreJoinUrl =
     typeof window !== 'undefined'
@@ -174,10 +186,10 @@ export const CentrePublicPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(centreJoinUrl);
       setCopiedJoinUrl(true);
-      toast.success('Citizen check-in link copied to clipboard.');
+      toast.success('Check-in link copied.');
       window.setTimeout(() => setCopiedJoinUrl(false), 2000);
     } catch {
-      toast.error('Unable to copy link from this browser.');
+      toast.error('Could not copy the link. Copy it from the address bar instead.');
     }
   };
 
@@ -187,17 +199,16 @@ export const CentrePublicPage: React.FC = () => {
     async (file: File | undefined) => {
       if (!file || !canEditHero || heroUploading) return;
       if (!file.type.startsWith('image/')) {
-        toast.error('Please drop an image file (PNG, JPG, or WEBP).');
+        toast.error('Choose an image file (PNG, JPG or WEBP).');
         return;
       }
       setHeroUploading(true);
       try {
         await api.uploadCentreHeroImage(file);
         await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-        toast.success('Centre hero image updated.');
+        toast.success('Hero image updated.');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to update hero image';
-        toast.error(msg);
+        toast.error(err instanceof Error ? err.message : 'Could not update the hero image.');
       } finally {
         setHeroUploading(false);
       }
@@ -211,31 +222,35 @@ export const CentrePublicPage: React.FC = () => {
     try {
       await api.removeCentreHeroImage();
       await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-      toast.info('Centre hero image removed.');
+      toast.info('Hero image removed.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to remove hero image';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Could not remove the hero image.');
     } finally {
       setHeroUploading(false);
     }
   };
 
-  const currentGuide =
-    ARRIVAL_STEPS.find((s) => s.id === activeGuideStep) || ARRIVAL_STEPS[0];
+  const currentGuide = ARRIVAL_STEPS.find((s) => s.id === activeGuideStep) || ARRIVAL_STEPS[0];
 
-  if (isLoading && !bootstrap) {
-    return null;
-  }
+  if (isLoading && !bootstrap) return null;
+  if (bootstrap && !bootstrap.hasAdmin) return <Navigate to="/info" />;
 
-  if (bootstrap && !bootstrap.hasAdmin) {
-    return <Navigate to="/info" />;
-  }
+  const hasFilters = searchQuery.trim() !== '' || activeWing !== 'all';
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
-      {/* Full-bleed Hero Banner — starts at the very top of the page */}
+      <a
+        href="#desks"
+        className="sr-only z-[60] rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to service desks
+      </a>
+
+      <SiteHeader branding={branding} activeTab="centre" isFirstRunSetup={isFirstRunSetup} overlay />
+
+      {/* Hero: runs under the navbar */}
       <section
-        className="relative flex min-h-[340px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[420px]"
+        className="relative flex min-h-[380px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[460px]"
         onDragOver={(e) => {
           if (!canEditHero) return;
           e.preventDefault();
@@ -256,32 +271,34 @@ export const CentrePublicPage: React.FC = () => {
         {branding?.heroImageUrl ? (
           <img
             src={branding.heroImageUrl}
-            alt={`${centerName} hero`}
+            alt=""
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : !backdropFailed ? (
           <img
             src={civicBackdropImg}
-            alt={`${centerName} public service hall`}
+            alt=""
             referrerPolicy="no-referrer"
             onError={() => setBackdropFailed(true)}
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 p-6 text-center text-white">
-            <Building2 className="h-12 w-12 text-red-500" />
-            <div className="mt-2 font-display text-base font-semibold">{centerName}</div>
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+            <Building2 className="h-12 w-12 text-red-500" aria-hidden />
           </div>
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/55 to-black/20" />
+        {/* Scrim: darker at the top so the transparent navbar stays legible, and at the bottom for text */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/10" />
+        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
 
         <input
           ref={heroFileInputRef}
           type="file"
           accept="image/*"
           className="hidden"
+          aria-label="Upload hero image"
           onChange={(e) => {
             void handleHeroFile(e.target.files?.[0]);
             e.target.value = '';
@@ -290,25 +307,24 @@ export const CentrePublicPage: React.FC = () => {
 
         {canEditHero && (
           <>
-            {/* Hover edit button (top-right) */}
-            <div className="absolute top-4 right-4 z-20 group">
-              <div className="flex items-center gap-2 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+            {/* Sits below the navbar; always visible on touch, hover/focus-revealed on desktop */}
+            <div className="group absolute right-4 top-20 z-20">
+              <div className="flex items-center gap-2 transition focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
                 <button
                   type="button"
                   onClick={() => heroFileInputRef.current?.click()}
                   disabled={heroUploading}
-                  title="Change hero image"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-black shadow-lg transition hover:bg-white disabled:opacity-60"
                 >
                   {heroUploading ? (
                     <>
                       <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
-                      <span>Uploading...</span>
+                      <span>Uploading…</span>
                     </>
                   ) : (
                     <>
                       <Pencil className="h-3.5 w-3.5" />
-                      <span>Edit Image</span>
+                      <span>Change image</span>
                     </>
                   )}
                 </button>
@@ -317,8 +333,8 @@ export const CentrePublicPage: React.FC = () => {
                     type="button"
                     onClick={() => void handleRemoveHero()}
                     disabled={heroUploading}
-                    title="Remove custom hero image"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-lg transition hover:bg-red-700 disabled:opacity-60"
+                    aria-label="Remove custom hero image"
+                    className="inline-flex items-center rounded-lg bg-red-600 px-3 py-2 text-white shadow-lg transition hover:bg-red-700 disabled:opacity-60"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -326,37 +342,25 @@ export const CentrePublicPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Drag overlay */}
             {heroDragActive && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-red-600/20 backdrop-blur-sm">
                 <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white bg-black/40 px-8 py-6 text-white">
                   <Upload className="h-8 w-8" />
-                  <span className="font-display text-lg font-semibold">
-                    Drop image to set as hero
-                  </span>
+                  <span className="font-display text-lg font-semibold">Drop to set as hero image</span>
                 </div>
               </div>
             )}
           </>
         )}
 
-        {/* Hero content overlay */}
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-8 pt-24 text-white">
-          <div className="text-xs font-semibold tracking-wide text-emerald-400">
-            Huduma Centre Public Directory · Hosted on Huduma Hub
-          </div>
-          <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 pt-28 text-white">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {scale: 1.03}}
               transition={FAST_TRANSITION}
               className="shrink-0"
             >
-              <HudumaLogo
-                logoUrl={branding?.logoUrl}
-                alt={centerName}
-                size="xl"
-                framed
-              />
+              <HudumaLogo logoUrl={branding?.logoUrl} alt={centerName} size="xl" framed />
             </motion.div>
             <div>
               <h1
@@ -367,7 +371,7 @@ export const CentrePublicPage: React.FC = () => {
               </h1>
               {branding?.centerLocation && (
                 <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-neutral-200">
-                  <MapPin className="h-4 w-4 shrink-0 text-red-400" />
+                  <MapPin className="h-4 w-4 shrink-0 text-red-400" aria-hidden />
                   <span>{branding.centerLocation}</span>
                 </p>
               )}
@@ -376,58 +380,44 @@ export const CentrePublicPage: React.FC = () => {
 
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200">
             {branding?.centerDescription ||
-              `${centerName} connects citizens directly with counter officers across government agencies—combining a shared reception lobby with private 1-to-1 service desk rooms.`}
+              `${centerName} connects citizens directly with counter officers across government agencies, with a shared reception lobby and private 1-to-1 service desk chats.`}
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
             {user ? (
-              <Button
-                size="lg"
-                onClick={() =>
-                  void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-                }
-              >
-                <span>Enter #general Reception</span>
+              <Link to="/channels/$channelId" params={{channelId: 'general'}} className={HERO_PRIMARY}>
+                <span>Enter #general reception</span>
                 <ArrowRight className="h-4 w-4" />
-              </Button>
+              </Link>
             ) : isFirstRunSetup ? (
-              <Link to="/login">
-                <Button size="lg">
-                  <span>Launch Centre Setup</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+              <Link to="/login" className={HERO_PRIMARY}>
+                <span>Start centre setup</span>
+                <ArrowRight className="h-4 w-4" />
               </Link>
             ) : (
-              <Link to="/register" search={{mode: 'citizen'}}>
-                <Button size="lg">
-                  <span>Register &amp; Connect to Desks</span>
+              <>
+                <Link to="/register" search={{mode: 'citizen'}} className={HERO_PRIMARY}>
+                  <span>Register &amp; connect to desks</span>
                   <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-            )}
-
-            {!user && !isFirstRunSetup && (
-              <Link to="/login">
-                <Button variant="outline" size="lg" className="bg-white/90">
-                  <span>Sign In</span>
-                </Button>
-              </Link>
+                </Link>
+                <Link to="/login" className={HERO_GLASS}>
+                  <span>Sign in</span>
+                </Link>
+              </>
             )}
 
             {(user?.role === 'admin' || user?.role === 'manager') && (
-              <Link to="/poster" search={{type: 'centre'}}>
-                <Button variant="outline" size="lg" className="border-white/40 bg-white/10 text-white hover:bg-white/20">
-                  <Printer className="h-4 w-4" />
-                  <span>Centre QR Poster</span>
-                </Button>
+              <Link to="/poster" search={{type: 'centre'}} className={HERO_GLASS}>
+                <Printer className="h-4 w-4" />
+                <span>Centre QR poster</span>
               </Link>
             )}
           </div>
 
           {canEditHero && !branding?.heroImageUrl && (
             <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-xs text-neutral-200">
-              <ImagePlus className="h-3.5 w-3.5" />
-              <span>Drag &amp; drop an image here, or hover and click Edit Image to set a custom hero banner.</span>
+              <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+              <span>Drop an image here, or use Change image, to set a custom hero banner.</span>
             </div>
           )}
 
@@ -435,45 +425,42 @@ export const CentrePublicPage: React.FC = () => {
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/20 pt-5 text-xs text-neutral-200">
               {branding?.serviceHours && (
                 <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
                   <span>{branding.serviceHours}</span>
                 </span>
               )}
               {branding?.supportEmail && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                <a href={`mailto:${branding.supportEmail}`} className="inline-flex items-center gap-1.5 hover:text-white">
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
                   <span>{branding.supportEmail}</span>
-                </span>
+                </a>
               )}
               {branding?.supportPhone && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                <a
+                  href={`tel:${branding.supportPhone.replace(/\s+/g, '')}`}
+                  className="inline-flex items-center gap-1.5 hover:text-white"
+                >
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-300" aria-hidden />
                   <span className="font-mono tabular-nums">{branding.supportPhone}</span>
-                </span>
+                </a>
               )}
             </div>
           )}
         </div>
       </section>
 
-      <SiteHeader branding={branding} activeTab="centre" isFirstRunSetup={isFirstRunSetup} />
-
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-8 pb-10 lg:pt-10 lg:pb-14">
-        {/* Live Centre Activity Metrics Card */}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pb-10 lg:pb-14">
+        {/* Live activity */}
         <motion.section
+          aria-label="Live centre activity"
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm"
+          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl shadow-black/10"
         >
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-neutral-700">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>Live Centre Activity</span>
-            </span>
-            {branding?.centerLocation && (
-              <span className="truncate text-neutral-500">{branding.centerLocation}</span>
-            )}
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+            <ShieldCheck className="h-4 w-4 text-neutral-500" aria-hidden />
+            <span>Live centre activity</span>
           </div>
 
           {isLoading ? (
@@ -486,26 +473,20 @@ export const CentrePublicPage: React.FC = () => {
               ))}
             </div>
           ) : bootstrap?.hasAdmin ? (
-            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
-              <div>
-                <div className="text-2xl font-bold text-black sm:text-3xl">
-                  <AnimatedMetric value={bootstrap.stats.departmentCount} />
+            <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
+              {[
+                {label: 'Active desks', value: bootstrap.stats.departmentCount},
+                {label: 'Citizens', value: bootstrap.stats.citizenCount},
+                {label: 'Messages', value: bootstrap.stats.messageCount},
+              ].map((m) => (
+                <div key={m.label}>
+                  <dd className="order-1 text-2xl font-bold text-black sm:text-3xl">
+                    <AnimatedMetric value={m.value} />
+                  </dd>
+                  <dt className="mt-0.5 text-xs text-neutral-600">{m.label}</dt>
                 </div>
-                <div className="mt-0.5 text-xs text-neutral-600">Active Desks</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-black sm:text-3xl">
-                  <AnimatedMetric value={bootstrap.stats.citizenCount} />
-                </div>
-                <div className="mt-0.5 text-xs text-neutral-600">Citizens</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-black sm:text-3xl">
-                  <AnimatedMetric value={bootstrap.stats.messageCount} />
-                </div>
-                <div className="mt-0.5 text-xs text-neutral-600">Messages</div>
-              </div>
-            </div>
+              ))}
+            </dl>
           ) : (
             <p className="mt-3 border-t border-neutral-200 pt-3 text-xs leading-relaxed text-neutral-600">
               Initial centre setup has not been completed yet.
@@ -513,29 +494,29 @@ export const CentrePublicPage: React.FC = () => {
           )}
         </motion.section>
 
-        {/* Interactive Citizen Service Flow Guide */}
+        {/* How it works */}
         <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="font-display text-xl font-bold tracking-tight text-black sm:text-2xl">
-                How service works at {centerName}
-              </h2>
-              <p className="mt-1 text-sm text-neutral-600">
-                Select a step to preview how citizens move from check-in to direct desk assistance.
-              </p>
-            </div>
-          </div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-black sm:text-2xl">
+            How service works at {centerName}
+          </h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Pick a step to see how citizens go from check-in to direct desk help.
+          </p>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-12 lg:items-center">
-            <div className="flex flex-col gap-2 lg:col-span-5">
+            <div role="tablist" aria-label="Service steps" className="flex flex-col gap-2 lg:col-span-5">
               {ARRIVAL_STEPS.map((item) => {
                 const active = item.id === activeGuideStep;
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    role="tab"
+                    id={`guide-tab-${item.id}`}
+                    aria-selected={active}
+                    aria-controls="guide-panel"
                     onClick={() => setActiveGuideStep(item.id)}
-                    className={`relative flex items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition ${
+                    className={`flex items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
                       active
                         ? 'border-neutral-900 bg-neutral-950 text-white'
                         : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400'
@@ -550,6 +531,7 @@ export const CentrePublicPage: React.FC = () => {
                     </span>
                     <span className="text-sm font-semibold">{item.title}</span>
                     <ArrowRight
+                      aria-hidden
                       className={`ml-auto h-4 w-4 shrink-0 transition-transform ${
                         active ? 'translate-x-0 text-white' : '-translate-x-1 text-neutral-400'
                       }`}
@@ -559,7 +541,12 @@ export const CentrePublicPage: React.FC = () => {
               })}
             </div>
 
-            <div className="lg:col-span-7">
+            <div
+              id="guide-panel"
+              role="tabpanel"
+              aria-labelledby={`guide-tab-${currentGuide.id}`}
+              className="lg:col-span-7"
+            >
               <div className="min-h-[176px] rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-7">
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -570,19 +557,11 @@ export const CentrePublicPage: React.FC = () => {
                     transition={FAST_TRANSITION}
                     className="space-y-3"
                   >
-                    <div className="flex items-center gap-2 text-xs font-semibold text-red-600">
-                      <span className="font-mono tabular-nums">Step {currentGuide.step}</span>
-                      <span className="text-neutral-300" aria-hidden="true">
-                        /
-                      </span>
-                      <span className="text-neutral-700">{centerName}</span>
+                    <div className="text-xs font-semibold text-red-600">
+                      Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
                     </div>
-                    <h3 className="font-display text-xl font-bold text-black">
-                      {currentGuide.summary}
-                    </h3>
-                    <p className="text-sm leading-relaxed text-neutral-700">
-                      {currentGuide.detail}
-                    </p>
+                    <h3 className="font-display text-xl font-bold text-black">{currentGuide.summary}</h3>
+                    <p className="text-sm leading-relaxed text-neutral-700">{currentGuide.detail}</p>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -590,26 +569,25 @@ export const CentrePublicPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Public Reception Lobby + Interactive Walk-In QR Check-In */}
+        {/* Reception + QR */}
         <motion.section
           {...sectionReveal}
           className="grid gap-8 border-b border-neutral-200 py-10 lg:grid-cols-12 lg:items-center"
         >
           <div className="lg:col-span-7">
             <div className="flex items-center gap-2 text-xs font-semibold text-red-600">
-              <Hash className="h-4 w-4" />
-              <span>01. Public Reception Room</span>
+              <Hash className="h-4 w-4" aria-hidden />
+              <span>Public reception room</span>
             </div>
             <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black">
-              #general Reception Lobby for {centerName}
+              The #general lobby at {centerName}
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700">
-              Every citizen, agency desk officer, and centre administrator meets in{' '}
-              <span className="font-semibold text-black">#general</span> for immediate counter
-              directions, queue updates, required document checklists, and official centre-wide
-              announcements.
+              Citizens, desk officers and centre administrators all meet in{' '}
+              <span className="font-semibold text-black">#general</span> for counter directions, queue
+              updates, document checklists and centre-wide announcements.
             </p>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="mt-5">
               <Button
                 variant="outline"
                 size="sm"
@@ -619,7 +597,7 @@ export const CentrePublicPage: React.FC = () => {
                     : void navigate({to: '/login'})
                 }
               >
-                <span>{user ? 'Open #general Lobby' : 'Sign In to Join #general'}</span>
+                <span>{user ? 'Open #general' : 'Sign in to join #general'}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -632,26 +610,26 @@ export const CentrePublicPage: React.FC = () => {
               </div>
               <div className="min-w-0 flex-1 space-y-2 text-xs">
                 <div className="flex items-center gap-1.5 font-semibold text-black">
-                  <QrCode className="h-3.5 w-3.5 text-red-600" />
-                  <span>Walk-In Citizen Check-In</span>
+                  <QrCode className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                  <span>Walk-in check-in</span>
                 </div>
                 <p className="leading-relaxed text-neutral-600">
-                  Scan with a phone camera to open registration for {centerName}.
+                  Scan with your phone camera to register at {centerName}.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handleCopyJoinLink()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap shrink-0"
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black ${FOCUS_RING}`}
                 >
                   {copiedJoinUrl ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-[#15803D]" />
-                      <span>Copied Link</span>
+                      <Check className="h-3.5 w-3.5 text-green-700" />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-neutral-600" />
-                      <span>Copy Check-In Link</span>
+                      <span>Copy link</span>
                     </>
                   )}
                 </button>
@@ -660,16 +638,15 @@ export const CentrePublicPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Registered Service Desks Directory with Search, Wing Filter Tabs & Sort */}
-        <motion.section {...sectionReveal} className="py-12">
+        {/* Desk directory */}
+        <motion.section id="desks" {...sectionReveal} className="scroll-mt-24 py-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl font-bold tracking-tight text-black">
-                02. Service Desks &amp; Counters at {centerName}
+                Service desks &amp; counters
               </h2>
               <p className="mt-1 text-sm text-neutral-600">
-                Select any government service desk below to inspect requirements, operating hours,
-                and open a private 1-to-1 chat.
+                Open a desk to see requirements and hours, or start a private 1-to-1 chat.
               </p>
             </div>
 
@@ -677,32 +654,31 @@ export const CentrePublicPage: React.FC = () => {
               <Link
                 to="/register"
                 search={{mode: 'department'}}
-                className="text-sm font-semibold text-red-600 hover:underline whitespace-nowrap shrink-0"
+                className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline"
               >
-                Register a Department Desk &rarr;
+                Register a department desk &rarr;
               </Link>
             )}
           </div>
 
           {liveDepts.length > 0 && (
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="mt-6 flex flex-col gap-3 border-b border-neutral-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="-mx-1 flex max-w-full items-center gap-2 overflow-x-auto px-1 pb-1 lg:pb-0">
                 {wings.length > 0 && (
                   <div
-                    role="tablist"
+                    role="group"
                     aria-label="Filter desks by floor or wing"
-                    className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-neutral-100 p-1"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1"
                   >
                     {['all', ...wings].map((wing) => {
-                      const active = selectedWing === wing;
+                      const active = activeWing === wing;
                       return (
                         <button
                           key={wing}
                           type="button"
-                          role="tab"
-                          aria-selected={active}
+                          aria-pressed={active}
                           onClick={() => setSelectedWing(wing)}
-                          className={`relative rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                          className={`relative whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
                             active ? 'text-black' : 'text-neutral-600 hover:text-black'
                           }`}
                         >
@@ -714,7 +690,7 @@ export const CentrePublicPage: React.FC = () => {
                             />
                           )}
                           <span className="relative z-10">
-                            {wing === 'all' ? `All Desks (${liveDepts.length})` : wing}
+                            {wing === 'all' ? `All desks (${liveDepts.length})` : wing}
                           </span>
                         </button>
                       );
@@ -725,7 +701,7 @@ export const CentrePublicPage: React.FC = () => {
                 <div
                   role="group"
                   aria-label="Sort service desks"
-                  className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 p-1"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1"
                 >
                   {(
                     [
@@ -738,8 +714,9 @@ export const CentrePublicPage: React.FC = () => {
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setSortMode(opt.id)}
-                        className={`relative rounded-md px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                        className={`relative whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
                           active ? 'text-black' : 'text-neutral-600 hover:text-black'
                         }`}
                       >
@@ -757,21 +734,25 @@ export const CentrePublicPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="relative w-full sm:w-72">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+              <div className="relative w-full lg:w-72">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+                  aria-hidden
+                />
                 <Input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search desks, codes, or services..."
-                  className="pr-8 pl-9 text-xs"
+                  placeholder="Search desks, codes or services"
+                  aria-label="Search service desks"
+                  className="pl-9 pr-8 text-xs [&::-webkit-search-cancel-button]:hidden"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     aria-label="Clear desk search"
                     onClick={() => setSearchQuery('')}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -780,28 +761,34 @@ export const CentrePublicPage: React.FC = () => {
             </div>
           )}
 
+          {liveDepts.length > 0 && hasFilters && filteredDepts.length > 0 && (
+            <p role="status" className="mt-3 text-xs text-neutral-500">
+              Showing {filteredDepts.length} of {liveDepts.length} desks
+            </p>
+          )}
+
           {isLoading ? (
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {[0, 1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 p-5"
-                />
+                <div key={idx} className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50" />
               ))}
             </div>
           ) : liveDepts.length === 0 ? (
             <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">
               {isFirstRunSetup
-                ? 'Complete the first-time administrator setup to initialize the centre and begin registering government department desks.'
+                ? 'Finish the first-time administrator setup to start registering government department desks.'
                 : deptSignupDisabled
-                  ? `No specialized agency counters are listed at ${centerName} yet. Visit #general for general assistance.`
-                  : `No specialized agency counters have been registered at ${centerName} yet. Agency officers can register their counter or citizens can visit #general for assistance.`}
+                  ? `No agency counters are listed at ${centerName} yet. Visit #general for help.`
+                  : `No agency counters are registered at ${centerName} yet. Agency officers can register a counter, and citizens can visit #general for help.`}
             </Card>
           ) : filteredDepts.length === 0 ? (
-            <Card className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600">
+            <Card
+              role="status"
+              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600"
+            >
               <span>
-                No service desks match your current filter
-                {searchQuery ? ` “${searchQuery}”` : ''}.
+                No desks match
+                {searchQuery.trim() ? ` “${searchQuery.trim()}”` : ' these filters'}.
               </span>
               <Button
                 variant="outline"
@@ -811,7 +798,7 @@ export const CentrePublicPage: React.FC = () => {
                   setSelectedWing('all');
                 }}
               >
-                Reset Filters
+                Reset filters
               </Button>
             </Card>
           ) : (
@@ -832,27 +819,25 @@ export const CentrePublicPage: React.FC = () => {
                       <Link
                         to="/departments/$slug"
                         params={{slug: dept.slug}}
-                        className="group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-black"
+                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-black ${FOCUS_RING}`}
                       >
                         <div
                           aria-hidden="true"
-                          className="absolute top-0 right-0 left-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
+                          className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
                           style={{backgroundColor: dept.accentColor || '#DC2626'}}
                         />
 
                         {dept.logoUrl && !logoFailed ? (
                           <img
                             src={dept.logoUrl}
-                            alt={dept.name}
+                            alt=""
                             referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))
-                            }
+                            onError={() => setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))}
                             className="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 object-cover"
                           />
                         ) : (
                           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
-                            <Building2 className="h-5 w-5" />
+                            <Building2 className="h-5 w-5" aria-hidden />
                           </div>
                         )}
 
@@ -861,7 +846,7 @@ export const CentrePublicPage: React.FC = () => {
                             <h3 className="truncate font-display text-base font-semibold text-black group-hover:underline">
                               {dept.name}
                             </h3>
-                            <span className="font-mono text-xs font-semibold text-red-600 shrink-0 tabular-nums">
+                            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-red-600">
                               {dept.shortCode}
                             </span>
                           </div>
@@ -872,26 +857,29 @@ export const CentrePublicPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                               {dept.counterNumber && (
                                 <span className="inline-flex items-center gap-1 font-medium text-black">
-                                  <MessageSquare className="h-3.5 w-3.5 text-red-600" />
+                                  <MessageSquare className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
                                   {dept.counterNumber}
                                 </span>
                               )}
                               {(dept.floorWing || dept.officeLocation) && (
                                 <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5 text-neutral-500" />
-                                  {[dept.floorWing, dept.officeLocation].filter(Boolean).join(' · ')}
+                                  <MapPin className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                                  {[dept.floorWing, dept.officeLocation].filter(Boolean).join(', ')}
                                 </span>
                               )}
                               {dept.serviceHours && (
                                 <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-neutral-500" />
+                                  <Clock className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
                                   {dept.serviceHours}
                                 </span>
                               )}
                             </div>
-                            <span className="inline-flex items-center gap-1 font-semibold text-red-600 whitespace-nowrap">
-                              <span>Open Desk</span>
-                              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap font-semibold text-red-600">
+                              <span>Open desk</span>
+                              <ArrowRight
+                                aria-hidden
+                                className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                              />
                             </span>
                           </div>
                         </div>
