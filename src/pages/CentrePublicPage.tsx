@@ -1,4 +1,4 @@
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, Navigate, useNavigate} from '@tanstack/react-router';
 import {
   ArrowRight,
@@ -7,18 +7,22 @@ import {
   Clock,
   Copy,
   Hash,
+  ImagePlus,
   Mail,
   MapPin,
   MessageSquare,
+  Pencil,
   Phone,
   Printer,
   QrCode,
   Search,
   ShieldCheck,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {animate, AnimatePresence, motion, useReducedMotion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
 import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -94,6 +98,7 @@ export const CentrePublicPage: React.FC = () => {
   const {user} = useHuduma();
   const toast = useToast();
   const prefersReducedMotion = useReducedMotion();
+  const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWing, setSelectedWing] = useState<string>('all');
@@ -104,6 +109,10 @@ export const CentrePublicPage: React.FC = () => {
   const [copiedJoinUrl, setCopiedJoinUrl] = useState(false);
   const [backdropFailed, setBackdropFailed] = useState(false);
   const [failedDeptLogos, setFailedDeptLogos] = useState<Record<number, boolean>>({});
+
+  const [heroDragActive, setHeroDragActive] = useState(false);
+  const [heroUploading, setHeroUploading] = useState(false);
+  const heroFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const {data: bootstrap, isLoading} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -172,6 +181,45 @@ export const CentrePublicPage: React.FC = () => {
     }
   };
 
+  const canEditHero = user?.role === 'admin' || user?.role === 'manager';
+
+  const handleHeroFile = useCallback(
+    async (file: File | undefined) => {
+      if (!file || !canEditHero || heroUploading) return;
+      if (!file.type.startsWith('image/')) {
+        toast.error('Please drop an image file (PNG, JPG, or WEBP).');
+        return;
+      }
+      setHeroUploading(true);
+      try {
+        await api.uploadCentreHeroImage(file);
+        await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+        toast.success('Centre hero image updated.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to update hero image';
+        toast.error(msg);
+      } finally {
+        setHeroUploading(false);
+      }
+    },
+    [canEditHero, heroUploading, queryClient, toast],
+  );
+
+  const handleRemoveHero = async () => {
+    if (!canEditHero || heroUploading) return;
+    setHeroUploading(true);
+    try {
+      await api.removeCentreHeroImage();
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      toast.info('Centre hero image removed.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to remove hero image';
+      toast.error(msg);
+    } finally {
+      setHeroUploading(false);
+    }
+  };
+
   const currentGuide =
     ARRIVAL_STEPS.find((s) => s.id === activeGuideStep) || ARRIVAL_STEPS[0];
 
@@ -185,198 +233,284 @@ export const CentrePublicPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black">
+      {/* Full-bleed Hero Banner — starts at the very top of the page */}
+      <section
+        className="relative flex min-h-[340px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[420px]"
+        onDragOver={(e) => {
+          if (!canEditHero) return;
+          e.preventDefault();
+          setHeroDragActive(true);
+        }}
+        onDragLeave={(e) => {
+          if (!canEditHero) return;
+          e.preventDefault();
+          setHeroDragActive(false);
+        }}
+        onDrop={(e) => {
+          if (!canEditHero) return;
+          e.preventDefault();
+          setHeroDragActive(false);
+          void handleHeroFile(e.dataTransfer.files?.[0]);
+        }}
+      >
+        {branding?.heroImageUrl ? (
+          <img
+            src={branding.heroImageUrl}
+            alt={`${centerName} hero`}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : !backdropFailed ? (
+          <img
+            src={civicBackdropImg}
+            alt={`${centerName} public service hall`}
+            referrerPolicy="no-referrer"
+            onError={() => setBackdropFailed(true)}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 p-6 text-center text-white">
+            <Building2 className="h-12 w-12 text-red-500" />
+            <div className="mt-2 font-display text-base font-semibold">{centerName}</div>
+          </div>
+        )}
+
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/55 to-black/20" />
+
+        <input
+          ref={heroFileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            void handleHeroFile(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+
+        {canEditHero && (
+          <>
+            {/* Hover edit button (top-right) */}
+            <div className="absolute top-4 right-4 z-20 group">
+              <div className="flex items-center gap-2 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+                <button
+                  type="button"
+                  onClick={() => heroFileInputRef.current?.click()}
+                  disabled={heroUploading}
+                  title="Change hero image"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-black shadow-lg transition hover:bg-white disabled:opacity-60"
+                >
+                  {heroUploading ? (
+                    <>
+                      <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
+                      <span>Uploading...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit Image</span>
+                    </>
+                  )}
+                </button>
+                {branding?.heroImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveHero()}
+                    disabled={heroUploading}
+                    title="Remove custom hero image"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-lg transition hover:bg-red-700 disabled:opacity-60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Drag overlay */}
+            {heroDragActive && (
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-red-600/20 backdrop-blur-sm">
+                <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white bg-black/40 px-8 py-6 text-white">
+                  <Upload className="h-8 w-8" />
+                  <span className="font-display text-lg font-semibold">
+                    Drop image to set as hero
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Hero content overlay */}
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-8 pt-24 text-white">
+          <div className="text-xs font-semibold tracking-wide text-emerald-400">
+            Huduma Centre Public Directory · Hosted on Huduma Hub
+          </div>
+          <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
+            <motion.div
+              whileHover={prefersReducedMotion ? undefined : {scale: 1.03}}
+              transition={FAST_TRANSITION}
+              className="shrink-0"
+            >
+              <HudumaLogo
+                logoUrl={branding?.logoUrl}
+                alt={centerName}
+                size="xl"
+                framed
+              />
+            </motion.div>
+            <div>
+              <h1
+                className="font-display text-3xl font-bold tracking-tight text-white sm:text-5xl"
+                style={{textWrap: 'balance'}}
+              >
+                {centerName}
+              </h1>
+              {branding?.centerLocation && (
+                <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-neutral-200">
+                  <MapPin className="h-4 w-4 shrink-0 text-red-400" />
+                  <span>{branding.centerLocation}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200">
+            {branding?.centerDescription ||
+              `${centerName} connects citizens directly with counter officers across government agencies—combining a shared reception lobby with private 1-to-1 service desk rooms.`}
+          </p>
+
+          <div className="mt-7 flex flex-wrap items-center gap-3">
+            {user ? (
+              <Button
+                size="lg"
+                onClick={() =>
+                  void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
+                }
+              >
+                <span>Enter #general Reception</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            ) : isFirstRunSetup ? (
+              <Link to="/login">
+                <Button size="lg">
+                  <span>Launch Centre Setup</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+            ) : (
+              <Link to="/register" search={{mode: 'citizen'}}>
+                <Button size="lg">
+                  <span>Register &amp; Connect to Desks</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+            )}
+
+            {!user && !isFirstRunSetup && (
+              <Link to="/login">
+                <Button variant="outline" size="lg" className="bg-white/90">
+                  <span>Sign In</span>
+                </Button>
+              </Link>
+            )}
+
+            {(user?.role === 'admin' || user?.role === 'manager') && (
+              <Link to="/poster" search={{type: 'centre'}}>
+                <Button variant="outline" size="lg" className="border-white/40 bg-white/10 text-white hover:bg-white/20">
+                  <Printer className="h-4 w-4" />
+                  <span>Centre QR Poster</span>
+                </Button>
+              </Link>
+            )}
+          </div>
+
+          {canEditHero && !branding?.heroImageUrl && (
+            <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-xs text-neutral-200">
+              <ImagePlus className="h-3.5 w-3.5" />
+              <span>Drag &amp; drop an image here, or hover and click Edit Image to set a custom hero banner.</span>
+            </div>
+          )}
+
+          {(branding?.serviceHours || branding?.supportEmail || branding?.supportPhone) && (
+            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/20 pt-5 text-xs text-neutral-200">
+              {branding?.serviceHours && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                  <span>{branding.serviceHours}</span>
+                </span>
+              )}
+              {branding?.supportEmail && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                  <span>{branding.supportEmail}</span>
+                </span>
+              )}
+              {branding?.supportPhone && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-300" />
+                  <span className="font-mono tabular-nums">{branding.supportPhone}</span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
       <SiteHeader branding={branding} activeTab="centre" isFirstRunSetup={isFirstRunSetup} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-4 pb-10 lg:pt-6 lg:pb-14">
-        {/* Hero Split with Architectural Backdrop & Live Metrics */}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-8 pb-10 lg:pt-10 lg:pb-14">
+        {/* Live Centre Activity Metrics Card */}
         <motion.section
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="grid gap-10 border-b border-neutral-200 pb-12 lg:grid-cols-12 lg:items-stretch"
+          className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm"
         >
-          <div className="flex flex-col justify-between lg:col-span-7">
-            <div>
-              <div className="text-xs font-semibold tracking-wide text-[#15803D]">
-                Huduma Centre Public Directory · Hosted on Huduma Hub
-              </div>
-
-              <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
-                <motion.div
-                  whileHover={prefersReducedMotion ? undefined : {scale: 1.03}}
-                  transition={FAST_TRANSITION}
-                  className="shrink-0"
-                >
-                  <HudumaLogo
-                    logoUrl={branding?.logoUrl}
-                    alt={centerName}
-                    size="xl"
-                    framed
-                  />
-                </motion.div>
-                <div>
-                  <h1
-                    className="font-display text-3xl font-bold tracking-tight text-black sm:text-5xl"
-                    style={{textWrap: 'balance'}}
-                  >
-                    {centerName}
-                  </h1>
-                  {branding?.centerLocation && (
-                    <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-neutral-700">
-                      <MapPin className="h-4 w-4 shrink-0 text-red-600" />
-                      <span>{branding.centerLocation}</span>
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-700">
-                {branding?.centerDescription ||
-                  `${centerName} connects citizens directly with counter officers across government agencies—combining a shared reception lobby with private 1-to-1 service desk rooms.`}
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                {user ? (
-                  <Button
-                    size="lg"
-                    onClick={() =>
-                      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})
-                    }
-                  >
-                    <span>Enter #general Reception</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                ) : isFirstRunSetup ? (
-                  <Link to="/login">
-                    <Button size="lg">
-                      <span>Launch Centre Setup</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                ) : (
-                  <Link to="/register" search={{mode: 'citizen'}}>
-                    <Button size="lg">
-                      <span>Register &amp; Connect to Desks</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                )}
-
-                {!user && !isFirstRunSetup && (
-                  <Link to="/login">
-                    <Button variant="outline" size="lg">
-                      <span>Sign In</span>
-                    </Button>
-                  </Link>
-                )}
-
-                {(user?.role === 'admin' || user?.role === 'manager') && (
-                  <Link to="/poster" search={{type: 'centre'}}>
-                    <Button variant="outline" size="lg">
-                      <Printer className="h-4 w-4" />
-                      <span>Centre QR Poster</span>
-                    </Button>
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            {(branding?.serviceHours || branding?.supportEmail || branding?.supportPhone) && (
-              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-neutral-200 pt-5 text-xs text-neutral-700">
-                {branding?.serviceHours && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
-                    <span>{branding.serviceHours}</span>
-                  </span>
-                )}
-                {branding?.supportEmail && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
-                    <span>{branding.supportEmail}</span>
-                  </span>
-                )}
-                {branding?.supportPhone && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 shrink-0 text-neutral-500" />
-                    <span className="font-mono tabular-nums">{branding.supportPhone}</span>
-                  </span>
-                )}
-              </div>
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-neutral-700">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <span>Live Centre Activity</span>
+            </span>
+            {branding?.centerLocation && (
+              <span className="truncate text-neutral-500">{branding.centerLocation}</span>
             )}
           </div>
 
-          {/* Architectural Centre Backdrop + Live Tabular Metrics */}
-          <div className="lg:col-span-5">
-            <div className="relative flex h-full min-h-[290px] flex-col justify-end overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-900">
-              {!backdropFailed ? (
-                <img
-                  src={civicBackdropImg}
-                  alt={`${centerName} public service hall`}
-                  referrerPolicy="no-referrer"
-                  onError={() => setBackdropFailed(true)}
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-              ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 p-6 text-center text-white">
-                  <Building2 className="h-10 w-10 text-red-500" />
-                  <div className="mt-2 font-display text-sm font-semibold">{centerName}</div>
+          {isLoading ? (
+            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="space-y-2">
+                  <div className="h-7 w-14 animate-pulse rounded bg-neutral-200" />
+                  <div className="h-3 w-16 animate-pulse rounded bg-neutral-100" />
                 </div>
-              )}
-
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/10"
-              />
-
-              <div className="relative z-10 p-6 text-white">
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-neutral-200">
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Live Centre Activity</span>
-                  </span>
-                  {branding?.centerLocation && (
-                    <span className="truncate text-neutral-300">{branding.centerLocation}</span>
-                  )}
+              ))}
+            </div>
+          ) : bootstrap?.hasAdmin ? (
+            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
+              <div>
+                <div className="text-2xl font-bold text-black sm:text-3xl">
+                  <AnimatedMetric value={bootstrap.stats.departmentCount} />
                 </div>
-
-                {isLoading ? (
-                  <div className="mt-4 grid grid-cols-3 gap-4 border-t border-white/15 pt-4">
-                    {[0, 1, 2].map((idx) => (
-                      <div key={idx} className="space-y-2">
-                        <div className="h-6 w-12 animate-pulse rounded bg-white/20" />
-                        <div className="h-3 w-14 animate-pulse rounded bg-white/10" />
-                      </div>
-                    ))}
-                  </div>
-                ) : bootstrap?.hasAdmin ? (
-                  <div className="mt-4 grid grid-cols-3 gap-4 border-t border-white/20 pt-4">
-                    <div>
-                      <div className="text-2xl font-bold text-white sm:text-3xl">
-                        <AnimatedMetric value={bootstrap.stats.departmentCount} />
-                      </div>
-                      <div className="mt-0.5 text-xs text-neutral-300">Active Desks</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold text-white sm:text-3xl">
-                        <AnimatedMetric value={bootstrap.stats.citizenCount} />
-                      </div>
-                      <div className="mt-0.5 text-xs text-neutral-300">Citizens</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold text-white sm:text-3xl">
-                        <AnimatedMetric value={bootstrap.stats.messageCount} />
-                      </div>
-                      <div className="mt-0.5 text-xs text-neutral-300">Messages</div>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="mt-3 border-t border-white/20 pt-3 text-xs leading-relaxed text-neutral-200">
-                    Initial centre setup has not been completed yet.
-                  </p>
-                )}
+                <div className="mt-0.5 text-xs text-neutral-600">Active Desks</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-black sm:text-3xl">
+                  <AnimatedMetric value={bootstrap.stats.citizenCount} />
+                </div>
+                <div className="mt-0.5 text-xs text-neutral-600">Citizens</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold text-black sm:text-3xl">
+                  <AnimatedMetric value={bootstrap.stats.messageCount} />
+                </div>
+                <div className="mt-0.5 text-xs text-neutral-600">Messages</div>
               </div>
             </div>
-          </div>
+          ) : (
+            <p className="mt-3 border-t border-neutral-200 pt-3 text-xs leading-relaxed text-neutral-600">
+              Initial centre setup has not been completed yet.
+            </p>
+          )}
         </motion.section>
 
         {/* Interactive Citizen Service Flow Guide */}

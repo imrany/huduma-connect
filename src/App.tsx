@@ -52,10 +52,10 @@ function IndexRedirect() {
   if (user) {
     return <Navigate to="/channels/$channelId" params={{channelId: 'general'}} />;
   }
-  if (bootstrap?.hasAdmin) {
-    return <Navigate to="/centre" />;
+  if (bootstrap && !bootstrap.hasAdmin) {
+    return <Navigate to="/info" />;
   }
-  return <Navigate to="/info" />;
+  return <Navigate to="/centre" />;
 }
 
 function AnimatedRootShell() {

@@ -43,6 +43,7 @@ export interface AppBranding {
   centerDescription?: string;
   serviceHours?: string;
   logoUrl: string | null;
+  heroImageUrl?: string | null;
 }
 
 export interface BootstrapStatus {
@@ -505,6 +506,26 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+
+  uploadCentreHeroImage: (file: File) => {
+    const form = new FormData();
+    form.append('hero', file);
+    return apiFetch<{branding: AppBranding; heroImageUrl: string}>(
+      '/api/admin/centre/hero-image',
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  removeCentreHeroImage: () =>
+    apiFetch<{branding: AppBranding; heroImageUrl: null}>(
+      '/api/admin/centre/hero-image',
+      {
+        method: 'DELETE',
+      },
+    ),
 
   createDepartment: (form: FormData) =>
     apiFetch<{department: CachedChannel}>('/api/admin/departments', {
