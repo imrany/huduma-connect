@@ -6,6 +6,8 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   ImagePlus,
   KeyRound,
   Mail,
@@ -26,6 +28,7 @@ import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
+import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type LoginMethod = 'password' | 'passcode' | 'forgot';
 type RecoveryMethod = 'email' | 'code';
@@ -54,32 +57,42 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   // Initial Setup (Admin + Centre) fields
-  const [appName, setAppName] = useState('');
-  const [centerLocation, setCenterLocation] = useState('');
-  const [supportEmail, setSupportEmail] = useState('');
-  const [supportPhone, setSupportPhone] = useState('');
+  const [appName, setAppName] = usePersistedInput('', {storageKey: 'login-appName'});
+  const [centerLocation, setCenterLocation] = usePersistedInput('', {
+    storageKey: 'login-centerLocation',
+  });
+  const [supportEmail, setSupportEmail] = usePersistedInput('', {storageKey: 'login-supportEmail'});
+  const [supportPhone, setSupportPhone] = usePersistedInput('', {storageKey: 'login-supportPhone'});
   const [appLogoFile, setAppLogoFile] = useState<File | null>(null);
   const [appLogoPreview, setAppLogoPreview] = useState<string | null>(null);
   const [adminPasscode, setAdminPasscode] = useState('');
+  const adminPasscodeVis = usePasswordVisibility();
 
   // Account credentials
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [nationalId, setNationalId] = useState('');
+  const [fullName, setFullName] = usePersistedInput('', {storageKey: 'login-fullName'});
+  const [email, setEmail] = usePersistedInput('', {storageKey: 'login-email'});
+  const [recoveryEmail, setRecoveryEmail] = usePersistedInput('', {storageKey: 'login-recoveryEmail'});
+  const [phone, setPhone] = usePersistedInput('', {storageKey: 'login-phone'});
+  const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'login-nationalId'});
   const [password, setPassword] = useState('');
+  const passwordVis = usePasswordVisibility();
   const [confirmPassword, setConfirmPassword] = useState('');
+  const confirmPasswordVis = usePasswordVisibility();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // Client passcode login + Admin/Dept password reset fields
-  const [clientIdentifier, setClientIdentifier] = useState('');
+  const [clientIdentifier, setClientIdentifier] = usePersistedInput('', {
+    storageKey: 'login-clientIdentifier',
+  });
   const [loginPasscodeInput, setLoginPasscodeInput] = useState('');
+  const loginPasscodeVis = usePasswordVisibility();
   const [recoveryEmailSent, setRecoveryEmailSent] = useState(false);
   const [emailResetCode, setEmailResetCode] = useState('');
   const [recoveryBackupCode, setRecoveryBackupCode] = useState('');
   const [newResetPassword, setNewResetPassword] = useState('');
+  const newResetPasswordVis = usePasswordVisibility();
   const [confirmNewResetPassword, setConfirmNewResetPassword] = useState('');
+  const confirmNewResetPasswordVis = usePasswordVisibility();
 
   // Post-setup one-time recovery codes gate (Admin)
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
@@ -899,28 +912,58 @@ export const LoginPage: React.FC = () => {
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               Password
                             </label>
-                            <input
-                              type="password"
-                              required
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="Strong password (8+ chars)"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={passwordVis.type}
+                                required
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="Strong password (8+ chars)"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={passwordVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
+                              >
+                                {passwordVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
 
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               Confirm Password
                             </label>
-                            <input
-                              type="password"
-                              required
-                              value={confirmPassword}
-                              onChange={(e) => setConfirmPassword(e.target.value)}
-                              placeholder="Re-enter password"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={confirmPasswordVis.type}
+                                required
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                placeholder="Re-enter password"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={confirmPasswordVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={
+                                  confirmPasswordVis.visible ? 'Hide password' : 'Show password'
+                                }
+                              >
+                                {confirmPasswordVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
 
                           <div className="sm:col-span-2">
@@ -935,14 +978,30 @@ export const LoginPage: React.FC = () => {
                               <label className="mb-1.5 block text-xs font-medium text-slate-700">
                                 Server Setup Passcode
                               </label>
-                              <input
-                                type="password"
-                                required
-                                value={adminPasscode}
-                                onChange={(e) => setAdminPasscode(e.target.value)}
-                                placeholder="Enter ADMIN_PASSCODE"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                              />
+                              <div className="relative">
+                                <input
+                                  type={adminPasscodeVis.type}
+                                  required
+                                  value={adminPasscode}
+                                  onChange={(e) => setAdminPasscode(e.target.value)}
+                                  placeholder="Enter ADMIN_PASSCODE"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={adminPasscodeVis.toggle}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                  aria-label={
+                                    adminPasscodeVis.visible ? 'Hide passcode' : 'Show passcode'
+                                  }
+                                >
+                                  {adminPasscodeVis.visible ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1171,27 +1230,61 @@ export const LoginPage: React.FC = () => {
                               <label className="mb-1.5 block text-xs font-medium text-slate-700">
                                 New Password
                               </label>
-                              <input
-                                type="password"
-                                required
-                                value={newResetPassword}
-                                onChange={(e) => setNewResetPassword(e.target.value)}
-                                placeholder="Strong password (8+ chars)"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                              />
+                              <div className="relative">
+                                <input
+                                  type={newResetPasswordVis.type}
+                                  required
+                                  value={newResetPassword}
+                                  onChange={(e) => setNewResetPassword(e.target.value)}
+                                  placeholder="Strong password (8+ chars)"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={newResetPasswordVis.toggle}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                  aria-label={
+                                    newResetPasswordVis.visible ? 'Hide password' : 'Show password'
+                                  }
+                                >
+                                  {newResetPasswordVis.visible ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </div>
                             <div>
                               <label className="mb-1.5 block text-xs font-medium text-slate-700">
                                 Confirm New Password
                               </label>
-                              <input
-                                type="password"
-                                required
-                                value={confirmNewResetPassword}
-                                onChange={(e) => setConfirmNewResetPassword(e.target.value)}
-                                placeholder="Re-enter new password"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                              />
+                              <div className="relative">
+                                <input
+                                  type={confirmNewResetPasswordVis.type}
+                                  required
+                                  value={confirmNewResetPassword}
+                                  onChange={(e) => setConfirmNewResetPassword(e.target.value)}
+                                  placeholder="Re-enter new password"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={confirmNewResetPasswordVis.toggle}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                  aria-label={
+                                    confirmNewResetPasswordVis.visible
+                                      ? 'Hide password'
+                                      : 'Show password'
+                                  }
+                                >
+                                  {confirmNewResetPasswordVis.visible ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </div>
                             <PasswordStrengthHints
                               password={newResetPassword}
@@ -1242,27 +1335,61 @@ export const LoginPage: React.FC = () => {
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               New Password
                             </label>
-                            <input
-                              type="password"
-                              required
-                              value={newResetPassword}
-                              onChange={(e) => setNewResetPassword(e.target.value)}
-                              placeholder="Strong password (8+ chars)"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={newResetPasswordVis.type}
+                                required
+                                value={newResetPassword}
+                                onChange={(e) => setNewResetPassword(e.target.value)}
+                                placeholder="Strong password (8+ chars)"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={newResetPasswordVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={
+                                  newResetPasswordVis.visible ? 'Hide password' : 'Show password'
+                                }
+                              >
+                                {newResetPasswordVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               Confirm New Password
                             </label>
-                            <input
-                              type="password"
-                              required
-                              value={confirmNewResetPassword}
-                              onChange={(e) => setConfirmNewResetPassword(e.target.value)}
-                              placeholder="Re-enter new password"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={confirmNewResetPasswordVis.type}
+                                required
+                                value={confirmNewResetPassword}
+                                onChange={(e) => setConfirmNewResetPassword(e.target.value)}
+                                placeholder="Re-enter new password"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={confirmNewResetPasswordVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={
+                                  confirmNewResetPasswordVis.visible
+                                    ? 'Hide password'
+                                    : 'Show password'
+                                }
+                              >
+                                {confirmNewResetPasswordVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                           <PasswordStrengthHints
                             password={newResetPassword}
@@ -1316,16 +1443,32 @@ export const LoginPage: React.FC = () => {
                             <label className="mb-1.5 block text-xs font-medium text-slate-700">
                               Client Quick Login Passcode
                             </label>
-                            <input
-                              type="password"
-                              required
-                              minLength={4}
-                              maxLength={12}
-                              value={loginPasscodeInput}
-                              onChange={(e) => setLoginPasscodeInput(e.target.value)}
-                              placeholder="Enter your 4–12 character passcode"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={loginPasscodeVis.type}
+                                required
+                                minLength={4}
+                                maxLength={12}
+                                value={loginPasscodeInput}
+                                onChange={(e) => setLoginPasscodeInput(e.target.value)}
+                                placeholder="Enter your 4–12 character passcode"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={loginPasscodeVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={
+                                  loginPasscodeVis.visible ? 'Hide passcode' : 'Show passcode'
+                                }
+                              >
+                                {loginPasscodeVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </>
                       ) : (
@@ -1360,14 +1503,28 @@ export const LoginPage: React.FC = () => {
                                 Forgot password?
                               </button>
                             </div>
-                            <input
-                              type="password"
-                              required
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="Enter your password"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={passwordVis.type}
+                                required
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="Enter your password"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={passwordVis.toggle}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
+                              >
+                                {passwordVis.visible ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </>
                       )}

@@ -7,6 +7,8 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   ImagePlus,
   Lock,
   Plus,
@@ -28,6 +30,7 @@ import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
+import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
 
@@ -53,15 +56,20 @@ export const RegisterPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   // User account fields
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [nationalId, setNationalId] = useState('');
-  const [location, setLocation] = useState('');
+  const [fullName, setFullName] = usePersistedInput('', {storageKey: 'reg-fullName'});
+  const [email, setEmail] = usePersistedInput('', {storageKey: 'reg-email'});
+  const [recoveryEmail, setRecoveryEmail] = usePersistedInput('', {
+    storageKey: 'reg-recoveryEmail',
+  });
+  const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
+  const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
+  const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
   const [password, setPassword] = useState('');
+  const passwordVis = usePasswordVisibility();
   const [confirmPassword, setConfirmPassword] = useState('');
+  const confirmPasswordVis = usePasswordVisibility();
   const [citizenPasscode, setCitizenPasscode] = useState('');
+  const citizenPasscodeVis = usePasswordVisibility();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // Post-signup one-time recovery codes gate (Department)
@@ -85,15 +93,25 @@ export const RegisterPage: React.FC = () => {
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
 
   // Department details
-  const [deptName, setDeptName] = useState('');
-  const [deptCode, setDeptCode] = useState('');
-  const [deptDesc, setDeptDesc] = useState('');
-  const [companyEmail, setCompanyEmail] = useState('');
-  const [companyPhone, setCompanyPhone] = useState('');
-  const [registrationNumber, setRegistrationNumber] = useState('');
-  const [officeLocation, setOfficeLocation] = useState('');
-  const [counterNumber, setCounterNumber] = useState('');
-  const [floorWing, setFloorWing] = useState('');
+  const [deptName, setDeptName] = usePersistedInput('', {storageKey: 'reg-deptName'});
+  const [deptCode, setDeptCode] = usePersistedInput('', {storageKey: 'reg-deptCode'});
+  const [deptDesc, setDeptDesc] = usePersistedInput('', {storageKey: 'reg-deptDesc'});
+  const [companyEmail, setCompanyEmail] = usePersistedInput('', {
+    storageKey: 'reg-companyEmail',
+  });
+  const [companyPhone, setCompanyPhone] = usePersistedInput('', {
+    storageKey: 'reg-companyPhone',
+  });
+  const [registrationNumber, setRegistrationNumber] = usePersistedInput('', {
+    storageKey: 'reg-registrationNumber',
+  });
+  const [officeLocation, setOfficeLocation] = usePersistedInput('', {
+    storageKey: 'reg-officeLocation',
+  });
+  const [counterNumber, setCounterNumber] = usePersistedInput('', {
+    storageKey: 'reg-counterNumber',
+  });
+  const [floorWing, setFloorWing] = usePersistedInput('', {storageKey: 'reg-floorWing'});
   const [accentColor, setAccentColor] = useState('#DC2626');
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
@@ -964,28 +982,54 @@ export const RegisterPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-medium text-slate-700">
                     Password
                   </label>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Strong password (8+ chars)"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVis.type}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Strong password (8+ chars)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={passwordVis.toggle}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
+                    >
+                      {passwordVis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-slate-700">
                     Confirm Password
                   </label>
-                  <input
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={confirmPasswordVis.type}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={confirmPasswordVis.toggle}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={
+                        confirmPasswordVis.visible ? 'Hide password' : 'Show password'
+                      }
+                    >
+                      {confirmPasswordVis.visible ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -999,15 +1043,31 @@ export const RegisterPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-medium text-slate-700">
                     Quick Login Passcode (optional, 4–12 characters or digits)
                   </label>
-                  <input
-                    type="password"
-                    minLength={4}
-                    maxLength={12}
-                    value={citizenPasscode}
-                    onChange={(e) => setCitizenPasscode(e.target.value)}
-                    placeholder="e.g. 2580 or custom quick PIN"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={citizenPasscodeVis.type}
+                      minLength={4}
+                      maxLength={12}
+                      value={citizenPasscode}
+                      onChange={(e) => setCitizenPasscode(e.target.value)}
+                      placeholder="e.g. 2580 or custom quick PIN"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 font-mono text-sm tracking-widest text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={citizenPasscodeVis.toggle}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label={
+                        citizenPasscodeVis.visible ? 'Hide passcode' : 'Show passcode'
+                      }
+                    >
+                      {citizenPasscodeVis.visible ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                   <p className="mt-1 text-[11px] text-slate-500">
                     Enables fast Client Passcode login using your phone number, National ID, or
                     email.
@@ -1431,28 +1491,58 @@ export const RegisterPage: React.FC = () => {
                       <label className="mb-1.5 block text-xs font-medium text-slate-700">
                         Password
                       </label>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Strong password (8+ chars)"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
+                      <div className="relative">
+                        <input
+                          type={passwordVis.type}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Strong password (8+ chars)"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={passwordVis.toggle}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          aria-label={passwordVis.visible ? 'Hide password' : 'Show password'}
+                        >
+                          {passwordVis.visible ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <div>
                       <label className="mb-1.5 block text-xs font-medium text-slate-700">
                         Confirm Password
                       </label>
-                      <input
-                        type="password"
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Re-enter password"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
-                      />
+                      <div className="relative">
+                        <input
+                          type={confirmPasswordVis.type}
+                          required
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter password"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder-slate-400 focus:border-red-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={confirmPasswordVis.toggle}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          aria-label={
+                            confirmPasswordVis.visible ? 'Hide password' : 'Show password'
+                          }
+                        >
+                          {confirmPasswordVis.visible ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="sm:col-span-2">
