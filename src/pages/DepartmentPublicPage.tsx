@@ -348,7 +348,9 @@ export const DepartmentPublicPage: React.FC = () => {
                         </span>
                         <ArrowRight className="h-4 w-4" />
                       </Button>
-                      {(user.role === 'admin' || user.departmentId === dept.id) && (
+                      {(user.role === 'admin' ||
+                        user.role === 'manager' ||
+                        user.departmentId === dept.id) && (
                         <Link
                           to="/poster"
                           search={{type: 'department', dept: dept.slug}}

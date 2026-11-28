@@ -179,7 +179,7 @@ export const CentrePublicPage: React.FC = () => {
     <div className="flex min-h-screen flex-col bg-white text-black">
       <SiteHeader branding={branding} activeTab="centre" isFirstRunSetup={isFirstRunSetup} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-4 pb-10 lg:pt-6 lg:pb-14">
         {/* Hero Split with Architectural Backdrop & Live Metrics */}
         <motion.section
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
@@ -262,7 +262,7 @@ export const CentrePublicPage: React.FC = () => {
                   </Link>
                 )}
 
-                {user?.role === 'admin' && (
+                {(user?.role === 'admin' || user?.role === 'manager') && (
                   <Link to="/poster" search={{type: 'centre'}}>
                     <Button variant="outline" size="lg">
                       <Printer className="h-4 w-4" />

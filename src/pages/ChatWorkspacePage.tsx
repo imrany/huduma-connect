@@ -903,49 +903,49 @@ export const ChatWorkspacePage: React.FC = () => {
               <Shield className="h-4 w-4" />
             </button>
           )}
+          {(user.role === 'department' || user.role === 'admin' || user.role === 'manager') && (
+            <button
+              type="button"
+              title="Request Printable QR Poster"
+              onClick={() =>
+                void navigate({
+                  to: '/poster',
+                  search:
+                    user.role === 'department'
+                      ? {
+                          type: 'department',
+                          dept:
+                            activeChannel && !activeChannel.isGeneral
+                              ? activeChannel.slug
+                              : departmentChannels[0]?.slug,
+                        }
+                      : activeChannel && !activeChannel.isGeneral
+                        ? {type: 'department', dept: activeChannel.slug}
+                        : {type: 'centre'},
+                })
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
+            >
+              <QrCode className="h-4 w-4" />
+            </button>
+          )}
           {(user.role === 'department' || user.role === 'admin') && (
-            <>
-              <button
-                type="button"
-                title="Request Printable QR Poster"
-                onClick={() =>
-                  void navigate({
-                    to: '/poster',
-                    search:
-                      user.role === 'department'
-                        ? {
-                            type: 'department',
-                            dept:
-                              activeChannel && !activeChannel.isGeneral
-                                ? activeChannel.slug
-                                : departmentChannels[0]?.slug,
-                          }
-                        : activeChannel && !activeChannel.isGeneral
-                          ? {type: 'department', dept: activeChannel.slug}
-                          : {type: 'centre'},
-                  })
-                }
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
-              >
-                <QrCode className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                title="Department Desk Settings"
-                onClick={() =>
-                  void navigate({
-                    to: '/department-settings',
-                    search:
-                      activeChannel && !activeChannel.isGeneral
-                        ? {dept: activeChannel.slug}
-                        : undefined,
-                  })
-                }
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
-              >
-                <Building2 className="h-4 w-4" />
-              </button>
-            </>
+            <button
+              type="button"
+              title="Department Desk Settings"
+              onClick={() =>
+                void navigate({
+                  to: '/department-settings',
+                  search:
+                    activeChannel && !activeChannel.isGeneral
+                      ? {dept: activeChannel.slug}
+                      : undefined,
+                })
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
+            >
+              <Building2 className="h-4 w-4" />
+            </button>
           )}
           <PWAInstallButton compact />
           <button

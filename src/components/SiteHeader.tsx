@@ -138,7 +138,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       if (activeTab === 'login') {
         return (
           <Button variant="outline" size="sm" onClick={() => void navigate({to: '/info'})}>
-            <span>Info</span>
+            <span>About System</span>
           </Button>
         );
       }
@@ -151,20 +151,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     }
 
     if (activeTab === 'login') {
-      return (
-        <Button
-          size="sm"
-          onClick={() =>
-            void navigate({
-              to: '/register',
-              search: joinSlug ? {mode: 'citizen', join: joinSlug} : {mode: 'citizen'},
-            })
-          }
-        >
-          <span>Register</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
-      );
+      return null;
     }
 
     if (activeTab === 'citizen' || activeTab === 'department') {
@@ -185,45 +172,36 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     }
 
     return (
-      <div className="flex items-center gap-3">
-        <Link
-          to="/register"
-          search={joinSlug ? {mode: 'citizen', join: joinSlug} : {mode: 'citizen'}}
-          className="text-xs font-semibold text-neutral-700 transition hover:text-black whitespace-nowrap shrink-0"
-        >
-          Register
-        </Link>
-        <Button
-          size="sm"
-          onClick={() =>
-            void navigate({
-              to: '/login',
-              search: joinSlug ? {join: joinSlug} : undefined,
-            })
-          }
-        >
-          <span>Sign In</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <Button
+        size="sm"
+        onClick={() =>
+          void navigate({
+            to: '/login',
+            search: joinSlug ? {join: joinSlug} : undefined,
+          })
+        }
+      >
+        <span>Sign In</span>
+        <ArrowRight className="h-3.5 w-3.5" />
+      </Button>
     );
   };
 
   return (
     <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6">
         <Link
-          to={user ? '/channels/$channelId' : isFirstRunSetup ? '/login' : '/centre'}
+          to={user ? '/channels/$channelId' : isFirstRunSetup ? '/info' : '/centre'}
           params={user ? {channelId: 'general'} : ({} as never)}
-          className="flex min-w-0 items-center gap-2.5 whitespace-nowrap shrink-0"
+          className="flex min-w-0 items-center gap-2 whitespace-nowrap shrink-0"
         >
           <HudumaLogo alt="Huduma Hub" size="sm" />
-          <HudumaWordmark className="text-base sm:text-lg" />
+          <HudumaWordmark className="hidden text-base min-[440px]:inline sm:text-lg" />
         </Link>
 
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-6 text-sm font-medium text-neutral-600 sm:flex"
+          className="flex items-center gap-4 text-xs font-medium text-neutral-600 sm:gap-6 sm:text-sm"
         >
           <Link
             to="/centre"
@@ -239,7 +217,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               activeTab === 'info' ? 'font-semibold text-black' : ''
             }`}
           >
-            Info
+            About System
           </Link>
         </nav>
 

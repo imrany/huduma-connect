@@ -1,4 +1,4 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {QueryClient, QueryClientProvider, useQuery} from '@tanstack/react-query';
 import {
   createRootRoute,
   createRoute,
@@ -12,6 +12,7 @@ import {motion, MotionConfig} from 'motion/react';
 import {Toaster} from './components/Toaster.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
+import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
@@ -39,13 +40,22 @@ const queryClient = new QueryClient({
 
 function IndexRedirect() {
   const {user, isAuthLoading} = useHuduma();
-  if (isAuthLoading) {
+  const {data: bootstrap, isLoading: isBootstrapLoading} = useQuery({
+    queryKey: ['bootstrap-status'],
+    queryFn: () => api.getBootstrapStatus(),
+    retry: 1,
+  });
+
+  if (isAuthLoading || (!user && isBootstrapLoading)) {
     return null;
   }
   if (user) {
     return <Navigate to="/channels/$channelId" params={{channelId: 'general'}} />;
   }
-  return <Navigate to="/login" />;
+  if (bootstrap?.hasAdmin) {
+    return <Navigate to="/centre" />;
+  }
+  return <Navigate to="/info" />;
 }
 
 function AnimatedRootShell() {

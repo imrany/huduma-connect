@@ -173,8 +173,8 @@ export const InfoPage: React.FC = () => {
   });
 
   const branding = bootstrap?.branding;
+  const centreDisplayName = branding?.centerName?.trim() || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
-  const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
 
   const triggerOutboxSimulation = () => {
     if (outboxStep === 'syncing') return;
@@ -193,7 +193,7 @@ export const InfoPage: React.FC = () => {
     <div className="flex min-h-screen flex-col bg-white text-black">
       <SiteHeader branding={branding} activeTab="info" isFirstRunSetup={isFirstRunSetup} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-4 pb-10 lg:pt-6 lg:pb-14">
         {/* Hero Split with Interactive Channel Preview */}
         <motion.section
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
@@ -234,27 +234,12 @@ export const InfoPage: React.FC = () => {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
-              ) : (
-                <>
-                  <Link to="/register" search={{mode: 'citizen'}}>
-                    <Button size="lg">
-                      <span>Create Citizen Account</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                  {!deptSignupDisabled && (
-                    <Link to="/register" search={{mode: 'department'}}>
-                      <Button variant="outline" size="lg">
-                        <span>Register a Department Desk</span>
-                      </Button>
-                    </Link>
-                  )}
-                </>
-              )}
+              ) : null}
               {!isFirstRunSetup && bootstrap?.hasAdmin && (
                 <Link to="/centre">
-                  <Button variant="outline" size="lg">
-                    <span>Open Huduma Centre Page</span>
+                  <Button variant={user ? 'outline' : 'default'} size="lg">
+                    <span>Visit {centreDisplayName}</span>
+                    {!user && <ArrowRight className="h-4 w-4" />}
                   </Button>
                 </Link>
               )}
@@ -748,7 +733,7 @@ export const InfoPage: React.FC = () => {
             </div>
             <Link to="/centre">
               <Button variant="outline" size="lg">
-                <span>View Huduma Centre</span>
+                <span>Visit {centreDisplayName}</span>
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>

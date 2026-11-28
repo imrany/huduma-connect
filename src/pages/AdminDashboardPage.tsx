@@ -169,12 +169,6 @@ export const AdminDashboardPage: React.FC = () => {
     }
   }, [user, isAuthLoading, navigate]);
 
-  useEffect(() => {
-    if (isReadOnlyManager && tab === 'posters') {
-      setTab('communications');
-    }
-  }, [isReadOnlyManager, tab]);
-
   const {data, isLoading, refetch} = useQuery({
     queryKey: ['admin-overview'],
     enabled: Boolean(user && hasMonitorAccess && isOnline),
@@ -717,7 +711,7 @@ export const AdminDashboardPage: React.FC = () => {
                   >
                     Email &amp; Broadcasts
                   </DropdownMenuItem>
-                  {isPrimaryAdmin && (
+                  {hasMonitorAccess && (
                     <DropdownMenuItem
                       active={tab === 'posters'}
                       icon={<QrCode className="h-3.5 w-3.5 text-red-600" />}
@@ -776,7 +770,7 @@ export const AdminDashboardPage: React.FC = () => {
                       void navigate({to: '/info'});
                     }}
                   >
-                    System Info
+                    About System
                   </DropdownMenuItem>
                   {isPrimaryAdmin && (
                     <DropdownMenuItem
@@ -2265,7 +2259,7 @@ export const AdminDashboardPage: React.FC = () => {
             </motion.section>
           )}
 
-          {tab === 'posters' && isPrimaryAdmin && (
+          {tab === 'posters' && hasMonitorAccess && (
             <motion.section
               key="posters"
               initial={{opacity: 0, y: 6}}

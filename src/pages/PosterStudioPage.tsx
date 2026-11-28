@@ -47,7 +47,7 @@ export const PosterStudioPage: React.FC = () => {
   );
   const branding = channelsData?.branding;
 
-  const isAdmin = user?.role === 'admin';
+  const isCentreLeadership = user?.role === 'admin' || user?.role === 'manager';
   const isDeptOfficer = user?.role === 'department';
 
   const [posterMode, setPosterMode] = useState<PosterTargetMode>('centre');
@@ -66,10 +66,6 @@ export const PosterStudioPage: React.FC = () => {
       void navigate({to: '/login'});
       return;
     }
-    if (user.role === 'manager') {
-      void navigate({to: '/admin'});
-      return;
-    }
     if (user.role === 'citizen') {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
@@ -85,7 +81,7 @@ export const PosterStudioPage: React.FC = () => {
       return;
     }
 
-    if (isAdmin) {
+    if (isCentreLeadership) {
       if (searchParams?.type === 'department' || searchParams?.dept) {
         setPosterMode('department');
         if (searchParams.dept && departments.some((d) => d.slug === searchParams.dept)) {
@@ -100,7 +96,15 @@ export const PosterStudioPage: React.FC = () => {
         }
       }
     }
-  }, [user, isAdmin, isDeptOfficer, departments, searchParams?.type, searchParams?.dept, selectedDeptSlug]);
+  }, [
+    user,
+    isCentreLeadership,
+    isDeptOfficer,
+    departments,
+    searchParams?.type,
+    searchParams?.dept,
+    selectedDeptSlug,
+  ]);
 
   const activeDept = useMemo(() => {
     if (isDeptOfficer) {
@@ -145,7 +149,7 @@ export const PosterStudioPage: React.FC = () => {
     }
   }, [posterMode, activeDept, branding?.centerName, branding?.centerLocation]);
 
-  if (isAuthLoading || !user || user.role === 'citizen' || user.role === 'manager') return null;
+  if (isAuthLoading || !user || user.role === 'citizen') return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const centreName = branding?.centerName || 'Huduma Centre';
@@ -243,13 +247,13 @@ export const PosterStudioPage: React.FC = () => {
               size="sm"
               onClick={() =>
                 void navigate({
-                  to: isAdmin ? '/admin' : '/channels/$channelId',
-                  params: isAdmin ? undefined : {channelId: activeDept?.slug || 'general'},
+                  to: isCentreLeadership ? '/admin' : '/channels/$channelId',
+                  params: isCentreLeadership ? undefined : {channelId: activeDept?.slug || 'general'},
                 })
               }
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>{isAdmin ? 'Back to Monitor' : 'Back to Room'}</span>
+              <span>{isCentreLeadership ? 'Back to Monitor' : 'Back to Room'}</span>
             </Button>
           </div>
 
@@ -305,8 +309,8 @@ export const PosterStudioPage: React.FC = () => {
                 Clients scan the QR code to join directly.
               </p>
 
-              {/* Target Type Switcher (Admin only) */}
-              {isAdmin && (
+              {/* Target Type Switcher (Admin & Manager) */}
+              {isCentreLeadership && (
                 <div className="mt-5">
                   <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
                     Poster Placement Type
@@ -360,7 +364,7 @@ export const PosterStudioPage: React.FC = () => {
                   <label className="mb-1.5 block text-xs font-semibold text-neutral-800">
                     Department Service Desk
                   </label>
-                  {isAdmin ? (
+                  {isCentreLeadership ? (
                     <Select
                       value={activeDept?.slug || ''}
                       onChange={(e) => setSelectedDeptSlug(e.target.value)}
@@ -470,7 +474,7 @@ export const PosterStudioPage: React.FC = () => {
                   </Button>
                 </div>
 
-                {posterMode === 'department' && activeDept && (
+                {posterMode === 'department' && activeDept && user.role !== 'manager' && (
                   <button
                     type="button"
                     onClick={() =>
