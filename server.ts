@@ -497,6 +497,7 @@ function getBrandingPayload() {
     centerDescription: cfg.center_description || '',
     serviceHours: cfg.center_service_hours || 'Monday – Friday, 8:00 AM – 5:00 PM',
     logoUrl: cfg.app_logo_url || null,
+    heroImageUrl: cfg.center_hero_image_url || null,
   };
 }
 
@@ -3587,6 +3588,53 @@ async function startServer() {
         setAppConfigValue('center_service_hours', body.serviceHours.trim().slice(0, 120));
       }
       res.json({branding: getBrandingPayload()});
+    },
+  );
+
+  // Admin & Manager: Upload a centre landing hero image (drag-and-drop on the public page)
+  app.post(
+    '/api/admin/centre/hero-image',
+    requireAuth,
+    requireMonitorAccess,
+    logoUpload.single('hero'),
+    (req: AuthenticatedRequest, res: Response) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({error: 'Please provide an image file to upload.'});
+          return;
+        }
+        const cfg = getAppConfigMap();
+        const previousHeroUrl = cfg.center_hero_image_url || null;
+        const newHeroUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+        if (previousHeroUrl && previousHeroUrl !== newHeroUrl) {
+          deleteOldLogoFile(previousHeroUrl);
+        }
+        setAppConfigValue('center_hero_image_url', newHeroUrl);
+        res.json({branding: getBrandingPayload(), heroImageUrl: newHeroUrl});
+      } catch (err) {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to upload hero image',
+        });
+      }
+    },
+  );
+
+  // Admin & Manager: Remove the centre landing hero image
+  app.delete(
+    '/api/admin/centre/hero-image',
+    requireAuth,
+    requireMonitorAccess,
+    (_req: AuthenticatedRequest, res: Response) => {
+      const cfg = getAppConfigMap();
+      const previousHeroUrl = cfg.center_hero_image_url || null;
+      if (previousHeroUrl) {
+        deleteOldLogoFile(previousHeroUrl);
+        setAppConfigValue('center_hero_image_url', '');
+      }
+      res.json({branding: getBrandingPayload(), heroImageUrl: null});
     },
   );
 
