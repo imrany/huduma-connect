@@ -163,7 +163,7 @@ type LinkPreview = { url: string; title?: string|null; description?: string|null
 export const api = {
   getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
   
- getLinkPreview: (url: string) => request<LinkPreview | null>(`/api/link-preview?url=${encodeURIComponent(url)}`),
+ getLinkPreview: (url: string) => apiFetch<LinkPreview | null>(`/api/link-preview?url=${encodeURIComponent(url)}`),
 
   claimAdmin: (form: FormData) =>
     apiFetch<{

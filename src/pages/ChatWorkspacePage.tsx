@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   CornerUpLeft,
+  Download,
   ExternalLink,
   FileText,
   Film,
@@ -83,6 +84,7 @@ import {
   type ChatMessage,
 } from '../lib/offlineDb.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
+import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -1145,6 +1147,24 @@ export const ChatWorkspacePage: React.FC = () => {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
+  const downloadAttachment = async (url: string, filename: string) => {
+    try {
+      const res = await fetch(url, {credentials: 'same-origin'});
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleOpenLink = (url: string) => {
     let parsed: URL;
     try {
@@ -1268,7 +1288,9 @@ export const ChatWorkspacePage: React.FC = () => {
     }
     if (msg.attachmentUrl) {
       const attachmentUrl = msg.attachmentUrl;
+      const attachmentName = msg.attachmentName || 'attachment';
       items.push(
+        {id: 'download-attachment', label: 'Download media', icon: <Download />, onSelect: () => void downloadAttachment(attachmentUrl, attachmentName)},
         {id: 'open-attachment', label: 'Open attachment', icon: <ExternalLink />, onSelect: () => openExternal(attachmentUrl)},
         {id: 'copy-attachment', label: 'Copy attachment link', icon: <Link2 />, onSelect: () => void copyToClipboard(attachmentUrl, 'Attachment link copied.')},
       );
@@ -3308,7 +3330,7 @@ export const ChatWorkspacePage: React.FC = () => {
         </DialogBody>
       </Dialog>
 
-      {/* Image lightbox */}
+      {/* Image lightbox — close button only, no header */}
       <Dialog
         open={Boolean(lightboxImage)}
         onOpenChange={(open) => {
@@ -3317,19 +3339,22 @@ export const ChatWorkspacePage: React.FC = () => {
         maxWidthClassName="max-w-4xl"
       >
         {lightboxImage && (
-          <>
-            <DialogHeader onClose={() => setLightboxImage(null)}>
-              <DialogTitle className="truncate text-sm">{lightboxImage.name}</DialogTitle>
-            </DialogHeader>
-            <DialogBody className="flex items-center justify-center bg-neutral-50 p-4">
-              <img
-                src={lightboxImage.url}
-                alt={lightboxImage.name}
-                referrerPolicy="no-referrer"
-                className="max-h-[75vh] w-auto rounded-lg object-contain"
-              />
-            </DialogBody>
-          </>
+          <DialogBody className="relative flex items-center justify-center bg-black p-0">
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Close"
+              className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition hover:bg-black/60 focus:outline-none focus:ring-2 focus:ring-white/50"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.name}
+              referrerPolicy="no-referrer"
+              className="max-h-[85vh] w-auto rounded-lg object-contain"
+            />
+          </DialogBody>
         )}
       </Dialog>
 

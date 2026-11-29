@@ -29,6 +29,7 @@ import {
   type AuthenticatedRequest,
 } from './server/auth.ts';
 import {initWebPush, sendEmailNotification, sendPushToUsers} from './server/notifications.ts';
+import {linkPreviewHandler} from './server/link-preview.ts';
 import {
   attachWebSocketServer,
   broadcastDepartmentUpdated,
@@ -1561,6 +1562,9 @@ async function startServer() {
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     res.json({user: req.user});
   });
+
+  // Link preview (requires auth so it can't be used as an open proxy)
+  app.get('/api/link-preview', requireAuth, linkPreviewHandler);
 
   // Upload or replace profile photo (all authenticated users; deletes old avatar file cleanly)
   app.post(
