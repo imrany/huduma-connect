@@ -28,8 +28,6 @@ import {
   Eye,
   ImagePlus,
   Info,
-  LogOut,
-  Mail,
   Megaphone,
   MessageSquare,
   MoreHorizontal,
@@ -46,17 +44,23 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
-import {HudumaLogo, HudumaWordmark} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
+  Dialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
+import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
 } from '../components/ui/dropdown-menu.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
@@ -143,6 +147,7 @@ const ROW_SOLID_DANGER = `${ROW_BTN} border-red-600 bg-red-600 text-white hover:
 const ROW_WARN = `${ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50`;
 const ROW_OK = `${ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`;
 const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600';
+const FIELD = 'w-full px-3 py-2 text-sm';
 
 const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
@@ -165,15 +170,16 @@ function generateAccessCode() {
   return `HUDUMA-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
-const Panel: React.FC<{
+/** A flat section: a heading row with a hairline under it, then content. No box around it. */
+const Section: React.FC<{
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
 }> = ({title, description, actions, className = '', children}) => (
-  <section className={`min-w-0 rounded-2xl border border-neutral-200 bg-white ${className}`}>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-5 py-4">
+  <section className={`min-w-0 ${className}`}>
+    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3">
       <div className="min-w-0">
         <h2 className="font-display text-base font-semibold text-black">{title}</h2>
         {description && <p className="mt-0.5 text-xs text-neutral-600">{description}</p>}
@@ -196,7 +202,7 @@ const Field: React.FC<{label: string; className?: string; children: React.ReactN
 );
 
 const EmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <div className="px-5 py-10 text-center text-sm text-neutral-500">{children}</div>
+  <div className="py-10 text-center text-sm text-neutral-500">{children}</div>
 );
 
 const StatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
@@ -282,6 +288,7 @@ const ConfirmButton: React.FC<{
   );
 };
 
+/** Underline tabs; arrow keys move between them, and they scroll sideways on small screens. */
 const AdminTabs: React.FC<{
   value: AdminTab;
   onChange: (tab: AdminTab) => void;
@@ -305,7 +312,7 @@ const AdminTabs: React.FC<{
     <div
       role="tablist"
       aria-label="Admin console sections"
-      className="grid w-full grid-cols-3 gap-1 rounded-xl bg-neutral-100 p-1 md:grid-cols-6"
+      className="-mx-4 flex gap-6 overflow-x-auto border-b border-neutral-200 px-4 sm:mx-0 sm:px-0"
     >
       {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
         const active = value === id;
@@ -320,11 +327,13 @@ const AdminTabs: React.FC<{
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(id)}
             onKeyDown={(e) => handleKeyDown(e, index)}
-            className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
-              active ? 'bg-white text-black shadow-sm' : 'text-neutral-600 hover:text-black'
+            className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${FOCUS_RING} ${
+              active
+                ? 'border-red-600 text-black'
+                : 'border-transparent text-neutral-500 hover:text-black'
             }`}
           >
-            <Icon className={`h-3.5 w-3.5 ${active ? 'text-red-600' : ''}`} aria-hidden />
+            <Icon className="h-4 w-4" aria-hidden />
             <span>{label}</span>
             {id === 'departments' && pendingCount > 0 && (
               <span
@@ -344,7 +353,7 @@ const AdminTabs: React.FC<{
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline, logout} = useHuduma();
+  const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
 
   // Remember the open section, so coming back from a poster or chat doesn't reset it.
@@ -368,6 +377,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
+  const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
 
   // Broadcast
   const [broadcast, setBroadcast] = useState({title: '', content: '', sendEmail: true});
@@ -738,6 +748,22 @@ export const AdminDashboardPage: React.FC = () => {
     );
   };
 
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
+    const target = userToDelete;
+    const ok = await runAction(
+      'user-delete',
+      async () => {
+        await api.deleteUser(target.id);
+        await refetch();
+        return `Deleted ${target.name}’s account.`;
+      },
+      'Failed to delete user',
+      'info',
+    );
+    if (ok) setUserToDelete(null);
+  };
+
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     // First submit asks for confirmation; the second one sends.
@@ -818,109 +844,83 @@ export const AdminDashboardPage: React.FC = () => {
     );
 
   return (
-    <div className="min-h-screen bg-neutral-50 text-black">
+    <div className="min-h-screen bg-white text-black">
       <OfflineBanner />
 
-      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link to="/admin" aria-label="Admin console" className="flex min-w-0 items-center gap-2.5">
-            <HudumaLogo alt="" size="sm" />
-            <span className="hidden whitespace-nowrap min-[400px]:inline">
-              <HudumaWordmark className="text-sm sm:text-base" />
-            </span>
-          </Link>
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
+        {/* Back button replaces the navbar */}
+        <div className="flex items-center justify-between gap-3">
+          <Button variant="ghost" size="sm" onClick={() => openRoom('general')}>
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to chat</span>
+          </Button>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => openRoom('general')}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Back to chat</span>
-            </Button>
-
-            <DropdownMenu
-              align="right"
-              label="More admin links"
-              menuClassName="w-56"
-              trigger={({open, toggle}) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-expanded={open}
-                  aria-haspopup="menu"
-                  aria-label="More admin links"
-                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-neutral-700 transition hover:border-neutral-400 hover:text-black ${FOCUS_RING}`}
+          <DropdownMenu
+            align="right"
+            label="More admin links"
+            menuClassName="w-56"
+            trigger={({open, toggle}) => (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-expanded={open}
+                aria-haspopup="menu"
+                aria-label="More links"
+                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black ${FOCUS_RING}`}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
+          >
+            {({close}) => (
+              <>
+                <DropdownMenuLabel>Workspace &amp; pages</DropdownMenuLabel>
+                <DropdownMenuItem
+                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/centre'});
+                  }}
                 >
-                  <MoreHorizontal className="h-4 w-4" />
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180 text-red-600' : 'text-neutral-400'}`}
-                  />
-                </button>
-              )}
-            >
-              {({close}) => (
-                <>
-                  <DropdownMenuLabel>Workspace &amp; pages</DropdownMenuLabel>
+                  Huduma Centre page
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/info'});
+                  }}
+                >
+                  About system
+                </DropdownMenuItem>
+                {isPrimaryAdmin && (
                   <DropdownMenuItem
                     icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
                     onClick={() => {
                       close();
-                      void navigate({to: '/centre'});
+                      void navigate({to: '/department-settings'});
                     }}
                   >
-                    Huduma Centre page
+                    Department desk settings
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/info'});
-                    }}
-                  >
-                    About system
-                  </DropdownMenuItem>
-                  {isPrimaryAdmin && (
-                    <DropdownMenuItem
-                      icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
-                      onClick={() => {
-                        close();
-                        void navigate({to: '/department-settings'});
-                      }}
-                    >
-                      Department desk settings
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem
-                    icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/settings'});
-                    }}
-                  >
-                    Account settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    danger
-                    icon={<LogOut className="h-3.5 w-3.5 text-red-600" />}
-                    onClick={() => {
-                      close();
-                      logout();
-                      void navigate({to: '/login'});
-                    }}
-                  >
-                    Sign out
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenu>
-          </div>
+                )}
+                <DropdownMenuItem
+                  icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/settings'});
+                  }}
+                >
+                  Account settings
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenu>
         </div>
-      </header>
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight">Admin console</h1>
@@ -951,7 +951,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {isReadOnlyManager && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-xs text-neutral-700">
+          <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700">
             <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
             <p>
               <span className="font-semibold text-black">Manager access.</span> You can view all
@@ -964,7 +964,7 @@ export const AdminDashboardPage: React.FC = () => {
         {isError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-600 pl-4 text-xs font-medium text-red-800"
           >
             <span>
               {data
@@ -977,11 +977,12 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
+        {/* Key figures: one line of numbers with hairline dividers, no tiles */}
         <motion.dl
           variants={staggerContainer}
           initial="hidden"
           animate="visible"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 gap-y-5 border-y border-neutral-200 py-5 sm:grid-cols-3 lg:grid-cols-6"
         >
           {[
             {label: 'Messages', value: kpis?.totalMessages},
@@ -994,7 +995,7 @@ export const AdminDashboardPage: React.FC = () => {
             <motion.div
               key={stat.label}
               variants={staggerItem}
-              className="rounded-xl border border-neutral-200 bg-white px-4 py-3"
+              className="px-4 first:pl-0 lg:border-l lg:border-neutral-200 lg:first:border-l-0"
             >
               <dt className="text-xs text-neutral-500">{stat.label}</dt>
               <dd className="mt-0.5 text-2xl font-bold tabular-nums">
@@ -1016,16 +1017,16 @@ export const AdminDashboardPage: React.FC = () => {
             animate={{opacity: 1, y: 0}}
             exit={{opacity: 0, y: -6}}
             transition={{duration: 0.15}}
-            className="space-y-5"
+            className="space-y-10"
           >
             {tab === 'communications' && (
-              <Panel
+              <Section
                 title="Live messages"
                 description={
                   data ? `${table.getRowModel().rows.length} shown` : 'Recent activity in all rooms'
                 }
               >
-                <div className="grid gap-2 border-b border-neutral-200 px-5 py-3 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
+                <div className="grid gap-2 py-3 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
                     <Input
@@ -1074,9 +1075,9 @@ export const AdminDashboardPage: React.FC = () => {
                       {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}
                     </EmptyState>
                   ) : (
-                    <div className="max-h-[560px] overflow-auto">
+                    <div className="max-h-[560px] overflow-auto border-t border-neutral-200">
                       <table className="w-full min-w-[720px] border-collapse text-left">
-                        <thead className="sticky top-0 z-10 bg-neutral-50">
+                        <thead className="sticky top-0 z-10 bg-white">
                           {table.getHeaderGroups().map((hg) => (
                             <tr key={hg.id} className="border-b border-neutral-200">
                               {hg.headers.map((header) => {
@@ -1123,7 +1124,7 @@ export const AdminDashboardPage: React.FC = () => {
                             </tr>
                           ))}
                         </thead>
-                        <tbody className="divide-y divide-neutral-200">
+                        <tbody className="divide-y divide-neutral-100">
                           {table.getRowModel().rows.map((row) => (
                             <tr key={row.id} className="hover:bg-neutral-50">
                               {row.getAllCells().map((cell) => (
@@ -1138,13 +1139,13 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                   ),
                 )}
-              </Panel>
+              </Section>
             )}
 
             {tab === 'departments' && (
               <>
                 {pendingDepts.length > 0 && (
-                  <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
+                  <section className="border-l-2 border-amber-500 pl-4">
                     <h2 className="flex items-center gap-2 font-display text-base font-semibold">
                       <Clock className="h-4 w-4 text-amber-700" aria-hidden />
                       <span>Waiting for approval ({pendingDepts.length})</span>
@@ -1153,11 +1154,11 @@ export const AdminDashboardPage: React.FC = () => {
                       Approving activates the desk and notifies its officer. Denying permanently
                       removes the registration and the pending officer account.
                     </p>
-                    <ul className="mt-4 space-y-3">
+                    <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200">
                       {pendingDepts.map((dept) => (
                         <li
                           key={dept.id}
-                          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-white p-4"
+                          className="flex flex-wrap items-center justify-between gap-4 py-4"
                         >
                           <div className="flex min-w-0 items-start gap-3">
                             <DeptBadge dept={dept} />
@@ -1206,32 +1207,32 @@ export const AdminDashboardPage: React.FC = () => {
                 )}
 
                 {isPrimaryAdmin && showDeptForm && (
-                  <Panel title="Add a department room">
-                    <form onSubmit={(e) => void handleCreateDepartment(e)} className="p-5">
+                  <Section title="Add a department room">
+                    <form onSubmit={(e) => void handleCreateDepartment(e)} className="pt-5">
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <Field label="Department name" className="lg:col-span-3">
-                          <Input required value={deptForm.name} onChange={(e) => editDept({name: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input required value={deptForm.name} onChange={(e) => editDept({name: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Short code">
-                          <Input required maxLength={6} placeholder="e.g. KRA" value={deptForm.shortCode} onChange={(e) => editDept({shortCode: e.target.value.toUpperCase()})} className="w-full px-3 py-2 text-sm" />
+                          <Input required maxLength={6} placeholder="e.g. KRA" value={deptForm.shortCode} onChange={(e) => editDept({shortCode: e.target.value.toUpperCase()})} className={FIELD} />
                         </Field>
                         <Field label="Description" className="sm:col-span-2 lg:col-span-4">
-                          <Input required value={deptForm.description} onChange={(e) => editDept({description: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input required value={deptForm.description} onChange={(e) => editDept({description: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Official email (optional)" className="lg:col-span-2">
-                          <Input type="email" value={deptForm.companyEmail} onChange={(e) => editDept({companyEmail: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="email" value={deptForm.companyEmail} onChange={(e) => editDept({companyEmail: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Phone (optional)">
-                          <Input type="tel" placeholder="+254 7XX XXX XXX" value={deptForm.companyPhone} onChange={(e) => editDept({companyPhone: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="tel" placeholder="+254 7XX XXX XXX" value={deptForm.companyPhone} onChange={(e) => editDept({companyPhone: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Agency reg code (optional)">
-                          <Input value={deptForm.registrationNumber} onChange={(e) => editDept({registrationNumber: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input value={deptForm.registrationNumber} onChange={(e) => editDept({registrationNumber: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Counter number (optional)">
-                          <Input value={deptForm.counterNumber} onChange={(e) => editDept({counterNumber: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input value={deptForm.counterNumber} onChange={(e) => editDept({counterNumber: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Branch / location (optional)" className="lg:col-span-2">
-                          <Input value={deptForm.officeLocation} onChange={(e) => editDept({officeLocation: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input value={deptForm.officeLocation} onChange={(e) => editDept({officeLocation: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Accent colour">
                           <input type="color" value={deptForm.accentColor} onChange={(e) => editDept({accentColor: e.target.value})} className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1" />
@@ -1250,10 +1251,10 @@ export const AdminDashboardPage: React.FC = () => {
                         </Button>
                       </div>
                     </form>
-                  </Panel>
+                  </Section>
                 )}
 
-                <Panel
+                <Section
                   title="Active service desks"
                   description={data ? `${approvedDepts.length} registered` : undefined}
                   actions={
@@ -1278,7 +1279,7 @@ export const AdminDashboardPage: React.FC = () => {
                         {approvedDepts.map((d) => (
                           <li
                             key={d.id}
-                            className="flex flex-col gap-3 px-5 py-4 xl:flex-row xl:items-center xl:justify-between"
+                            className="flex flex-col gap-3 py-4 xl:flex-row xl:items-center xl:justify-between"
                           >
                             <div className="flex min-w-0 items-start gap-3">
                               <DeptBadge dept={d} />
@@ -1375,18 +1376,18 @@ export const AdminDashboardPage: React.FC = () => {
                       </ul>
                     ),
                   )}
-                </Panel>
+                </Section>
               </>
             )}
 
             {tab === 'users' && (
               <>
                 {isPrimaryAdmin && showStaffForm && (
-                  <Panel title="Create an account">
-                    <form onSubmit={(e) => void handleCreateStaff(e)} className="p-5">
+                  <Section title="Create an account">
+                    <form onSubmit={(e) => void handleCreateStaff(e)} className="pt-5">
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Role">
-                          <Select value={staffForm.role} onChange={(e) => editStaff({role: e.target.value as UserRole})} className="w-full px-3 py-2 text-sm">
+                          <Select value={staffForm.role} onChange={(e) => editStaff({role: e.target.value as UserRole})} className={FIELD}>
                             <option value="department">Department officer</option>
                             <option value="manager">Manager (read-only)</option>
                             <option value="citizen">Citizen</option>
@@ -1394,7 +1395,7 @@ export const AdminDashboardPage: React.FC = () => {
                         </Field>
                         {staffForm.role === 'department' ? (
                           <Field label="Department">
-                            <Select required value={staffForm.departmentId} onChange={(e) => editStaff({departmentId: e.target.value})} className="w-full px-3 py-2 text-sm">
+                            <Select required value={staffForm.departmentId} onChange={(e) => editStaff({departmentId: e.target.value})} className={FIELD}>
                               <option value="">Choose a department</option>
                               {approvedDepts.map((d) => (
                                 <option key={d.id} value={d.id}>
@@ -1411,22 +1412,22 @@ export const AdminDashboardPage: React.FC = () => {
                           </p>
                         )}
                         <Field label="Full name">
-                          <Input required autoComplete="off" value={staffForm.name} onChange={(e) => editStaff({name: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input required autoComplete="off" value={staffForm.name} onChange={(e) => editStaff({name: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Email address">
-                          <Input type="email" required autoComplete="off" value={staffForm.email} onChange={(e) => editStaff({email: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="email" required autoComplete="off" value={staffForm.email} onChange={(e) => editStaff({email: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Phone (optional)">
-                          <Input type="tel" placeholder="+254 7XX XXX XXX" value={staffForm.phone} onChange={(e) => editStaff({phone: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="tel" placeholder="+254 7XX XXX XXX" value={staffForm.phone} onChange={(e) => editStaff({phone: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="ID / staff number (optional)">
-                          <Input value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Password">
-                          <Input type="password" required autoComplete="new-password" value={staffForm.password} onChange={(e) => editStaff({password: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="password" required autoComplete="new-password" value={staffForm.password} onChange={(e) => editStaff({password: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Confirm password">
-                          <Input type="password" required autoComplete="new-password" value={staffForm.confirmPassword} onChange={(e) => editStaff({confirmPassword: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                          <Input type="password" required autoComplete="new-password" value={staffForm.confirmPassword} onChange={(e) => editStaff({confirmPassword: e.target.value})} className={FIELD} />
                         </Field>
                         {staffForm.password && (
                           <div className="sm:col-span-2">
@@ -1440,10 +1441,10 @@ export const AdminDashboardPage: React.FC = () => {
                         </Button>
                       </div>
                     </form>
-                  </Panel>
+                  </Section>
                 )}
 
-                <Panel
+                <Section
                   title="Users"
                   description={data ? `${visibleUsers.length} of ${allUsers.length} shown` : undefined}
                   actions={
@@ -1460,7 +1461,7 @@ export const AdminDashboardPage: React.FC = () => {
                     )
                   }
                 >
-                  <div className="grid gap-2 border-b border-neutral-200 px-5 py-3 sm:grid-cols-[1fr_auto]">
+                  <div className="grid gap-2 py-3 sm:grid-cols-[1fr_auto]">
                     <Input
                       type="search"
                       aria-label="Search users"
@@ -1490,9 +1491,9 @@ export const AdminDashboardPage: React.FC = () => {
                         {allUsers.length === 0 ? 'No users yet.' : 'No users match your search.'}
                       </EmptyState>
                     ) : (
-                      <div className="overflow-x-auto">
+                      <div className="overflow-x-auto border-t border-neutral-200">
                         <table className="w-full min-w-[760px] border-collapse text-left">
-                          <thead className="bg-neutral-50">
+                          <thead>
                             <tr className="border-b border-neutral-200">
                               <th className={TH}>User</th>
                               <th className={TH}>ID &amp; location</th>
@@ -1502,7 +1503,7 @@ export const AdminDashboardPage: React.FC = () => {
                               {isPrimaryAdmin && <th className={`${TH} text-right`}>Actions</th>}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-neutral-200">
+                          <tbody className="divide-y divide-neutral-100">
                             {visibleUsers.map((u) => {
                               const isProtected = u.id === user.id || u.role === 'admin';
                               const canEdit = isPrimaryAdmin && !isProtected;
@@ -1638,7 +1639,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       {isProtected ? (
                                         <span className="text-xs text-neutral-400">Protected</span>
                                       ) : (
-                                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                        <div className="inline-flex items-center justify-end gap-1.5">
                                           <button
                                             type="button"
                                             disabled={disabled}
@@ -1661,24 +1662,38 @@ export const AdminDashboardPage: React.FC = () => {
                                             {u.isBlocked ? <CheckCircle2 className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
                                             <span>{u.isBlocked ? 'Unblock' : 'Block'}</span>
                                           </button>
-                                          <ConfirmButton
-                                            label="Delete"
-                                            confirmLabel="Delete account"
-                                            icon={<Trash2 className="h-3 w-3" />}
-                                            disabled={disabled}
-                                            onConfirm={() =>
-                                              runAction(
-                                                key,
-                                                async () => {
-                                                  await api.deleteUser(u.id);
-                                                  await refetch();
-                                                  return `Deleted ${u.name}'s account.`;
-                                                },
-                                                'Failed to delete user',
-                                                'info',
-                                              )
-                                            }
-                                          />
+                                          {/* Deleting an account sits behind a menu and a confirm dialog */}
+                                          <DropdownMenu
+                                            align="right"
+                                            label={`More actions for ${u.name}`}
+                                            menuClassName="w-48"
+                                            trigger={({open, toggle}) => (
+                                              <button
+                                                type="button"
+                                                onClick={toggle}
+                                                aria-expanded={open}
+                                                aria-haspopup="menu"
+                                                aria-label={`More actions for ${u.name}`}
+                                                disabled={disabled}
+                                                className={`flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 ${FOCUS_RING}`}
+                                              >
+                                                <MoreHorizontal className="h-4 w-4" />
+                                              </button>
+                                            )}
+                                          >
+                                            {({close}) => (
+                                              <DropdownMenuItem
+                                                danger
+                                                icon={<Trash2 className="h-3.5 w-3.5 text-red-600" />}
+                                                onClick={() => {
+                                                  close();
+                                                  setUserToDelete({id: u.id, name: u.name});
+                                                }}
+                                              >
+                                                Delete account…
+                                              </DropdownMenuItem>
+                                            )}
+                                          </DropdownMenu>
                                         </div>
                                       )}
                                     </td>
@@ -1691,24 +1706,24 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     ),
                   )}
-                </Panel>
+                </Section>
               </>
             )}
 
             {tab === 'broadcasts' && (
-              <div className="grid items-start gap-5 lg:grid-cols-12">
+              <div className="grid items-start gap-10 lg:grid-cols-12">
                 {isPrimaryAdmin && (
-                  <Panel
+                  <Section
                     title="New announcement"
                     description="Posts to #general and sends push notifications."
                     className="lg:col-span-5"
                   >
-                    <form onSubmit={(e) => void handleBroadcast(e)} className="space-y-4 p-5">
+                    <form onSubmit={(e) => void handleBroadcast(e)} className="space-y-4 pt-5">
                       <Field label="Title">
-                        <Input required value={broadcast.title} onChange={(e) => editBroadcast({title: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                        <Input required value={broadcast.title} onChange={(e) => editBroadcast({title: e.target.value})} className={FIELD} />
                       </Field>
                       <Field label="Message">
-                        <Textarea rows={5} required value={broadcast.content} onChange={(e) => editBroadcast({content: e.target.value})} placeholder="Service update, branch hours or official notice" className="w-full px-3 py-2 text-sm" />
+                        <Textarea rows={5} required value={broadcast.content} onChange={(e) => editBroadcast({content: e.target.value})} placeholder="Service update, branch hours or official notice" className={FIELD} />
                       </Field>
                       <label className="flex items-center gap-2 text-sm text-neutral-700">
                         <input type="checkbox" checked={broadcast.sendEmail} onChange={(e) => editBroadcast({sendEmail: e.target.checked})} className="h-4 w-4 rounded border-neutral-300 accent-red-600" />
@@ -1716,7 +1731,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </label>
 
                       {confirmBroadcast && (
-                        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                        <p role="alert" className="border-l-2 border-amber-500 pl-3 text-xs text-amber-950">
                           This goes out to users immediately
                           {broadcast.sendEmail ? ', including by email' : ''}. Send it?
                         </p>
@@ -1737,17 +1752,17 @@ export const AdminDashboardPage: React.FC = () => {
                         </Button>
                       </div>
                     </form>
-                  </Panel>
+                  </Section>
                 )}
 
-                <Panel title="Email log" className={isPrimaryAdmin ? 'lg:col-span-7' : 'lg:col-span-12'}>
+                <Section title="Email log" className={isPrimaryAdmin ? 'lg:col-span-7' : 'lg:col-span-12'}>
                   {loadingOr(
                     (data?.emailLogs || []).length === 0 ? (
                       <EmptyState>No emails sent yet.</EmptyState>
                     ) : (
                       <ul className="max-h-[520px] divide-y divide-neutral-200 overflow-y-auto">
                         {(data?.emailLogs || []).map((log) => (
-                          <li key={log.id} className="px-5 py-3.5">
+                          <li key={log.id} className="py-3.5">
                             <div className="flex items-start justify-between gap-3">
                               <span className="min-w-0 truncate text-sm font-semibold">{log.subject}</span>
                               <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500">
@@ -1780,13 +1795,13 @@ export const AdminDashboardPage: React.FC = () => {
                       </ul>
                     ),
                   )}
-                </Panel>
+                </Section>
               </div>
             )}
 
             {tab === 'posters' && (
               <>
-                <div className="grid gap-6 rounded-2xl border border-neutral-200 bg-white p-6 md:grid-cols-[1fr_auto] md:items-center">
+                <section className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
                   <div className="space-y-3">
                     <h2 className="font-display text-xl font-bold">Main entrance poster</h2>
                     <p className="max-w-2xl text-sm leading-relaxed text-neutral-600">
@@ -1801,17 +1816,15 @@ export const AdminDashboardPage: React.FC = () => {
                       <span>Customise and print</span>
                     </Button>
                   </div>
-                  <div className="flex justify-center rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-                    <QrCodeSvg
-                      value={`${window.location.origin}/register?mode=citizen`}
-                      size={140}
-                      className="h-32 w-32 rounded-lg bg-white p-2"
-                      ariaLabel="Huduma Centre entrance QR preview"
-                    />
-                  </div>
-                </div>
+                  <QrCodeSvg
+                    value={`${window.location.origin}/register?mode=citizen`}
+                    size={140}
+                    className="h-32 w-32 rounded-lg bg-white p-2"
+                    ariaLabel="Huduma Centre entrance QR preview"
+                  />
+                </section>
 
-                <Panel
+                <Section
                   title="Department counter posters"
                   description="Each QR code joins citizens to that department’s private chat."
                 >
@@ -1823,18 +1836,18 @@ export const AdminDashboardPage: React.FC = () => {
                         variants={staggerContainer}
                         initial="hidden"
                         animate="visible"
-                        className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3"
+                        className="divide-y divide-neutral-200"
                       >
                         {approvedDepts.map((dept) => (
                           <motion.li
                             key={dept.id}
                             variants={staggerItem}
                             transition={FAST_TRANSITION}
-                            className="flex flex-col justify-between gap-4 rounded-xl border border-neutral-200 p-4"
+                            className="flex flex-wrap items-center justify-between gap-4 py-4"
                           >
-                            <div className="flex items-start gap-3">
+                            <div className="flex min-w-0 items-start gap-3">
                               <DeptBadge dept={dept} />
-                              <div className="min-w-0 flex-1">
+                              <div className="min-w-0">
                                 <div className="truncate text-sm font-bold">{dept.name}</div>
                                 <div className="text-xs text-neutral-600">
                                   {dept.shortCode}
@@ -1842,12 +1855,12 @@ export const AdminDashboardPage: React.FC = () => {
                                     ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
                                     : ''}
                                 </div>
-                                <p className="mt-1.5 line-clamp-2 text-xs text-neutral-600">
+                                <p className="mt-1 line-clamp-1 text-xs text-neutral-500">
                                   {dept.description}
                                 </p>
                               </div>
                             </div>
-                            <button type="button" onClick={() => openDeptPoster(dept.slug)} className={`${ROW_NEUTRAL} justify-center`}>
+                            <button type="button" onClick={() => openDeptPoster(dept.slug)} className={ROW_NEUTRAL}>
                               <QrCode className="h-3.5 w-3.5" />
                               <span>Open poster</span>
                             </button>
@@ -1856,52 +1869,52 @@ export const AdminDashboardPage: React.FC = () => {
                       </motion.ul>
                     ),
                   )}
-                </Panel>
+                </Section>
               </>
             )}
 
             {tab === 'settings' && (
               <>
-                <Panel
+                <Section
                   title="Department desk sign-up"
                   description="Controls whether new desks can register themselves."
                 >
                   {loadingOr(
-                    <form onSubmit={(e) => void handleSavePolicy(e)} className="p-5">
-                      <fieldset className="grid gap-3 sm:grid-cols-3">
+                    <form onSubmit={(e) => void handleSavePolicy(e)} className="pt-2">
+                      <fieldset>
                         <legend className="sr-only">Sign-up mode</legend>
-                        {SIGNUP_OPTIONS.map((option) => {
-                          const selected = policy.mode === option.value;
-                          return (
-                            <label
-                              key={option.value}
-                              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
-                                selected ? 'border-red-600 bg-red-50/50' : 'border-neutral-200 hover:border-neutral-400'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="signup-mode"
-                                checked={selected}
-                                onChange={() => setPolicyDraft({...policy, mode: option.value})}
-                                className="mt-0.5 accent-red-600"
-                              />
-                              <span>
-                                <span className="block text-sm font-semibold">
-                                  {option.title}
-                                  {savedPolicy.mode === option.value && (
-                                    <span className="ml-2 text-xs font-medium text-neutral-500">Current</span>
-                                  )}
+                        <div className="divide-y divide-neutral-200">
+                          {SIGNUP_OPTIONS.map((option) => {
+                            const selected = policy.mode === option.value;
+                            return (
+                              <label
+                                key={option.value}
+                                className="flex cursor-pointer items-start gap-3 py-3.5"
+                              >
+                                <input
+                                  type="radio"
+                                  name="signup-mode"
+                                  checked={selected}
+                                  onChange={() => setPolicyDraft({...policy, mode: option.value})}
+                                  className="mt-0.5 accent-red-600"
+                                />
+                                <span>
+                                  <span className="block text-sm font-semibold">
+                                    {option.title}
+                                    {savedPolicy.mode === option.value && (
+                                      <span className="ml-2 text-xs font-medium text-neutral-500">Current</span>
+                                    )}
+                                  </span>
+                                  <span className="mt-0.5 block text-xs text-neutral-600">{option.desc}</span>
                                 </span>
-                                <span className="mt-1 block text-xs text-neutral-600">{option.desc}</span>
-                              </span>
-                            </label>
-                          );
-                        })}
+                              </label>
+                            );
+                          })}
+                        </div>
                       </fieldset>
 
                       {policy.mode === 'restricted' && (
-                        <div className="mt-4 flex flex-wrap items-end gap-3">
+                        <div className="mt-2 flex flex-wrap items-end gap-3">
                           <Field label="Registration access code" className="min-w-[220px] flex-1">
                             <Input
                               required
@@ -1937,10 +1950,10 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </form>,
                   )}
-                </Panel>
+                </Section>
 
                 {isPrimaryAdmin && (
-                  <Panel
+                  <Section
                     title="Centre public profile"
                     description="Shown to citizens on the centre page."
                     actions={
@@ -1951,10 +1964,10 @@ export const AdminDashboardPage: React.FC = () => {
                     }
                   >
                     {loadingOr(
-                      <form onSubmit={(e) => void handleSaveProfile(e)} className="p-5">
+                      <form onSubmit={(e) => void handleSaveProfile(e)} className="pt-5">
                         <div className="grid gap-4 sm:grid-cols-2">
                           <Field label="Centre name">
-                            <Input required value={profile.centerName} onChange={(e) => editProfile({centerName: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                            <Input required value={profile.centerName} onChange={(e) => editProfile({centerName: e.target.value})} className={FIELD} />
                           </Field>
                           <div className="min-w-0">
                             <span className="mb-1 block text-xs font-medium text-neutral-700">Centre location</span>
@@ -1967,16 +1980,16 @@ export const AdminDashboardPage: React.FC = () => {
                             />
                           </div>
                           <Field label="Support email">
-                            <Input type="email" value={profile.supportEmail} onChange={(e) => editProfile({supportEmail: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                            <Input type="email" value={profile.supportEmail} onChange={(e) => editProfile({supportEmail: e.target.value})} className={FIELD} />
                           </Field>
                           <Field label="Support phone">
-                            <Input type="tel" placeholder="+254 700 000 000" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                            <Input type="tel" placeholder="+254 700 000 000" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className={FIELD} />
                           </Field>
                           <Field label="Service hours" className="sm:col-span-2">
-                            <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                            <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className={FIELD} />
                           </Field>
                           <Field label="Public description" className="sm:col-span-2">
-                            <Textarea rows={3} value={profile.centerDescription} onChange={(e) => editProfile({centerDescription: e.target.value})} className="w-full px-3 py-2 text-sm" />
+                            <Textarea rows={3} value={profile.centerDescription} onChange={(e) => editProfile({centerDescription: e.target.value})} className={FIELD} />
                           </Field>
                         </div>
                         <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
@@ -1994,13 +2007,57 @@ export const AdminDashboardPage: React.FC = () => {
                         </div>
                       </form>,
                     )}
-                  </Panel>
+                  </Section>
                 )}
               </>
             )}
           </motion.div>
         </AnimatePresence>
       </main>
+
+      {/* Delete account confirmation */}
+      <Dialog
+        open={Boolean(userToDelete)}
+        onOpenChange={(open) => {
+          if (!open && !isBusy('user-delete')) setUserToDelete(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {userToDelete && (
+          <>
+            <DialogHeader onClose={() => !isBusy('user-delete') && setUserToDelete(null)}>
+              <DialogTitle>Delete {userToDelete.name}’s account?</DialogTitle>
+              <DialogDescription>
+                This permanently removes the account and its access. It can’t be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-sm text-neutral-600">
+                To stop someone signing in without losing their history, block them instead.
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isBusy('user-delete')}
+                onClick={() => setUserToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={isBusy('user-delete') || !isOnline}
+                onClick={() => void handleDeleteUser()}
+                className={ROW_SOLID_DANGER}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{isBusy('user-delete') ? 'Deleting…' : 'Delete account'}</span>
+              </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
     </div>
   );
 };

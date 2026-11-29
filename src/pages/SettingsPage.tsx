@@ -12,6 +12,7 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  LogOut,
   Mail,
   RefreshCw,
   Send,
@@ -27,6 +28,14 @@ import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -186,8 +195,16 @@ const SettingRow: React.FC<{
 export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline, outboxCount, isSyncingOutbox, syncOutbox, refreshUser} =
-    useHuduma();
+  const {
+    user,
+    isAuthLoading,
+    isOnline,
+    outboxCount,
+    isSyncingOutbox,
+    syncOutbox,
+    refreshUser,
+    logout,
+  } = useHuduma();
   const toast = useToast();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const syncedUserId = useRef<string | null>(null);
@@ -222,6 +239,13 @@ export const SettingsPage: React.FC = () => {
   const [freshRecoveryCodes, setFreshRecoveryCodes] = useState<string[] | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [securitySaving, setSecuritySaving] = useState(false);
+
+  // Account
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Sync local form state once per signed-in user, so background refreshes
   // (e.g. after a photo upload) never wipe edits the person hasn't saved yet.
@@ -537,6 +561,48 @@ export const SettingsPage: React.FC = () => {
       setSecuritySaving(false);
     }
   };
+
+  /* ----- Account ----- */
+
+  const handleSignOut = () => {
+    logout();
+    void navigate({to: '/login'});
+  };
+
+  const closeDeleteAccount = () => {
+    if (deleting) return;
+    setShowDeleteAccount(false);
+    setDeletePassword('');
+    setDeleteConfirmText('');
+    setDeleteError(null);
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      // Needs a matching server endpoint: it should verify the password, then remove the account.
+      const deleteMyAccount = (
+        api as unknown as {
+          deleteMyAccount?: (input: {currentPassword: string}) => Promise<unknown>;
+        }
+      ).deleteMyAccount;
+      if (typeof deleteMyAccount !== 'function') {
+        throw new Error('Account deletion isn’t available yet. Contact your administrator.');
+      }
+      await deleteMyAccount.call(api, {currentPassword: deletePassword});
+      toast.info('Your account was deleted.');
+      logout();
+      void navigate({to: '/login'});
+    } catch (err) {
+      setDeleteError(failMessage(err, 'Could not delete your account. Check your password.'));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const canDeleteAccount = user.role !== 'admin' && user.role !== 'manager';
 
   const offlineHint = !isOnline ? 'You are offline. Reconnect to save changes.' : null;
 
@@ -946,8 +1012,113 @@ export const SettingsPage: React.FC = () => {
               }
             />
           </Section>
+
+          {/* Account */}
+          <Section
+            id="account"
+            icon={<LogOut className="h-4 w-4" />}
+            title="Account"
+            description="Sign out of this device or permanently delete your account."
+          >
+            <SettingRow
+              icon={<LogOut className="h-4 w-4" />}
+              title="Sign out"
+              description="You’ll need to sign in again on this device. Unsent offline messages stay queued."
+              control={
+                <Button variant="outline" size="sm" onClick={handleSignOut}>
+                  Sign out
+                </Button>
+              }
+            />
+            <div className="border-t border-neutral-100 pt-6">
+              <SettingRow
+                icon={<Trash2 className="h-4 w-4 text-red-600" />}
+                title="Delete account"
+                description={
+                  canDeleteAccount
+                    ? 'Permanently removes your profile and conversations. This can’t be undone.'
+                    : user.role === 'admin'
+                      ? 'The primary administrator account can’t be deleted here.'
+                      : 'Manager accounts are removed by the Centre Administrator.'
+                }
+                control={
+                  <button
+                    type="button"
+                    disabled={!canDeleteAccount || !isOnline}
+                    onClick={() => setShowDeleteAccount(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Delete account…
+                  </button>
+                }
+              />
+            </div>
+          </Section>
         </div>
       </motion.main>
+
+      <Dialog
+        open={showDeleteAccount}
+        onOpenChange={(open) => {
+          if (!open) closeDeleteAccount();
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        <DialogHeader onClose={closeDeleteAccount}>
+          <DialogTitle>Delete your account?</DialogTitle>
+          <DialogDescription>
+            This permanently deletes your profile, messages and uploaded files. You can’t undo it.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void handleDeleteAccount(e)}>
+          <DialogBody className="space-y-4">
+            <Field label="Your password">
+              {(p) => (
+                <PasswordInput
+                  {...p}
+                  required
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(e) => {
+                    setDeletePassword(e.target.value);
+                    setDeleteError(null);
+                  }}
+                />
+              )}
+            </Field>
+            <Field label="Type DELETE to confirm">
+              {(p) => (
+                <Input
+                  {...p}
+                  type="text"
+                  autoComplete="off"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                />
+              )}
+            </Field>
+            {deleteError && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {deleteError}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={closeDeleteAccount} disabled={deleting}>
+              Cancel
+            </Button>
+            <button
+              type="submit"
+              disabled={deleting || !deletePassword || deleteConfirmText !== 'DELETE'}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{deleting ? 'Deleting…' : 'Delete my account'}</span>
+            </button>
+          </DialogFooter>
+        </form>
+      </Dialog>
     </div>
   );
 };

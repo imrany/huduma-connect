@@ -380,7 +380,7 @@ export const CentrePublicPage: React.FC = () => {
 
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-200">
             {branding?.centerDescription ||
-              `${centerName} connects citizens directly with counter officers across government agencies, with a shared reception lobby and private 1-to-1 service desk chats.`}
+              `${centerName} uses Huduma Hub to connect citizens directly with counter officers across government agencies, with a shared reception lobby and private 1-to-1 service desk chats.`}
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">

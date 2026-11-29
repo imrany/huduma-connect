@@ -3,7 +3,6 @@ import {Link, useNavigate} from '@tanstack/react-router';
 import {
   ArrowRight,
   ChevronDown,
-  LogOut,
   MessageSquare,
   Settings,
   Shield,
@@ -17,7 +16,6 @@ import {Button} from './ui/button.tsx';
 import {
   DropdownMenu,
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from './ui/dropdown-menu.tsx';
 
 export type NavTabKey = 'login' | 'citizen' | 'department' | 'info' | 'centre' | 'none';
@@ -55,7 +53,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   overlay = false,
 }) => {
   const navigate = useNavigate();
-  const {user, logout} = useHuduma();
+  const {user} = useHuduma();
   const scrolled = useScrolled();
 
   const {data: bootstrap} = useQuery({
@@ -165,20 +163,6 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 }}
               >
                 Account settings
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem
-                danger
-                icon={<LogOut className="h-3.5 w-3.5 text-red-600" />}
-                onClick={() => {
-                  close();
-                  logout();
-                  void navigate({to: '/login'});
-                }}
-              >
-                Sign out
               </DropdownMenuItem>
             </>
           )}

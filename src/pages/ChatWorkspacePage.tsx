@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   CornerUpLeft,
   ExternalLink,
   FileText,
@@ -15,10 +16,11 @@ import {
   Hash,
   Image as ImageIcon,
   Info,
+  Link2,
   Lock,
-  LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Mic,
   MoreHorizontal,
   Paperclip,
@@ -37,10 +39,10 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {HudumaLogo, HudumaWordmark} from '../components/HudumaLogo.tsx';
+import {HudumaLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -69,7 +71,7 @@ import {
   type ChatParticipant,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
-import {FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
+import {FAST_TRANSITION} from '../lib/motion.ts';
 import {
   cacheChannelMessages,
   cacheChannels,
@@ -81,6 +83,9 @@ import {
   type ChatMessage,
 } from '../lib/offlineDb.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
 function formatBytes(bytes: number | null | undefined): string {
   if (!bytes) return '';
@@ -95,11 +100,40 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 }
 
+function dayKey(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toDateString();
+}
+
+function formatDayLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
 function roleLabel(role: string): string {
   if (role === 'admin') return 'Admin';
   if (role === 'manager') return 'Manager (Read-Only)';
   if (role === 'department') return 'Dept Officer';
   return 'Citizen';
+}
+
+/** Short role tag shown next to a sender's name; citizens get none, as in Discord's default role. */
+function roleBadge(role: string): string | null {
+  if (role === 'admin') return 'Admin';
+  if (role === 'manager') return 'Manager';
+  if (role === 'department') return 'Officer';
+  return null;
 }
 
 function attachmentSummaryLabel(
@@ -112,9 +146,46 @@ function attachmentSummaryLabel(
   return `Attachment: ${attachmentName || 'file'}`;
 }
 
-function renderMessageTextWithMentions(
+const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+
+/** Splits trailing punctuation off a matched URL so "see https://x.go.ke." links correctly. */
+function cleanUrlMatch(raw: string): string {
+  let url = raw;
+  while (/[.,;:!?'")\]}]$/.test(url)) {
+    const last = url.slice(-1);
+    const opener = last === ')' ? '(' : last === ']' ? '[' : last === '}' ? '{' : null;
+    // Keep a closing bracket that has its opener inside the URL, e.g. wiki links.
+    if (opener && url.split(opener).length >= url.split(last).length) break;
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
+/** Only http(s) links are ever made clickable. */
+function normalizeUrl(raw: string): string | null {
+  const withScheme = /^www\./i.test(raw) ? `https://${raw}` : raw;
+  try {
+    const u = new URL(withScheme);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(URL_PATTERN)) {
+    const href = normalizeUrl(cleanUrlMatch(m[0]));
+    if (href && !out.includes(href)) out.push(href);
+  }
+  return out;
+}
+
+/** Renders message text with clickable links and highlighted @mentions. */
+function renderMessageText(
   text: string,
   participantNames: string[],
+  onOpenLink: (url: string) => void,
 ): React.ReactNode {
   if (!text) return null;
   const escapedNames = participantNames
@@ -128,22 +199,83 @@ function renderMessageTextWithMentions(
       ? new RegExp(`(@(?:${escapedNames.join('|')}|[A-Za-z0-9_.-]+))`, 'g')
       : /(@[A-Za-z0-9_.-]+)/g;
 
-  const parts = text.split(pattern);
-  return parts.map((part, idx) => {
-    // split() with a capture group puts matches at odd positions. A match that directly
-    // follows a letter or digit is part of something else, such as an email address.
-    if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
-      return (
-        <span
-          key={`${idx}-${part}`}
-          className="rounded bg-red-50 px-1 py-0.5 font-semibold text-red-600"
-        >
-          {part}
-        </span>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
+  const out: React.ReactNode[] = [];
+  let k = 0;
+
+  // Mentions are only looked for outside links, so https://x.com/@user stays one link.
+  const pushPlain = (chunk: string) => {
+    const parts = chunk.split(pattern);
+    parts.forEach((part, idx) => {
+      // split() with a capture group puts matches at odd positions. A match that directly
+      // follows a letter or digit is part of something else, such as an email address.
+      if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
+        out.push(
+          <span key={`m${k++}`} className="rounded bg-red-100 px-1 py-0.5 font-medium text-red-700">
+            {part}
+          </span>,
+        );
+      } else if (part) {
+        out.push(<React.Fragment key={`t${k++}`}>{part}</React.Fragment>);
+      }
+    });
+  };
+
+  let last = 0;
+  for (const m of text.matchAll(URL_PATTERN)) {
+    const start = m.index ?? 0;
+    const shown = cleanUrlMatch(m[0]);
+    const href = normalizeUrl(shown);
+    if (!href) continue;
+    if (start > last) pushPlain(text.slice(last, start));
+    out.push(
+      <a
+        key={`u${k++}`}
+        href={href}
+        data-link-url={href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        onClick={(e) => {
+          // Let modified clicks use the browser's own behaviour.
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpenLink(href);
+        }}
+        className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700"
+      >
+        {shown}
+      </a>,
+    );
+    last = start + shown.length;
+  }
+  if (last < text.length) pushPlain(text.slice(last));
+  return out;
+}
+
+const TRUSTED_HOSTS_KEY = 'huduma-trusted-link-hosts';
+
+function readTrustedHosts(): string[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(TRUSTED_HOSTS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+type LinkPreviewData = {
+  url?: string;
+  title?: string | null;
+  description?: string | null;
+  imageUrl?: string | null;
+  siteName?: string | null;
+};
+
+/** Needs a server endpoint (see api.getLinkPreview); without one, links simply show no preview. */
+async function fetchLinkPreview(url: string): Promise<LinkPreviewData | null> {
+  const fn = (api as unknown as {getLinkPreview?: (u: string) => Promise<LinkPreviewData | null>})
+    .getLinkPreview;
+  if (typeof fn !== 'function') return null;
+  return fn.call(api, url);
 }
 
 /** True when a send failed because the server couldn't be reached, so retrying makes sense. */
@@ -152,6 +284,265 @@ function isNetworkError(err: unknown): boolean {
   if (err instanceof TypeError) return true;
   return err instanceof Error && /network|failed to fetch|load failed|timed? ?out/i.test(err.message);
 }
+
+/* ---------- Small UI pieces ---------- */
+
+/** A server-rail button: circle that morphs to a squircle, with Discord's left pill. */
+const RailButton: React.FC<{
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  badge?: number;
+  dashed?: boolean;
+  children: React.ReactNode;
+}> = ({label, active, onClick, badge, dashed, children}) => (
+  <div className="group relative flex w-full items-center justify-center">
+    <span
+      aria-hidden
+      className={`absolute -left-3 w-1 rounded-r-full bg-red-600 transition-all duration-150 ${
+        active ? 'h-10' : 'h-0 group-hover:h-5'
+      }`}
+    />
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      className={`relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border text-xs font-bold transition-all duration-150 ${FOCUS_RING} ${
+        active ? 'rounded-2xl' : 'rounded-[24px] hover:rounded-2xl'
+      } ${
+        dashed
+          ? 'border-dashed border-neutral-300 bg-white text-red-600 hover:border-red-600 hover:bg-red-50'
+          : active
+            ? 'border-red-600 bg-white text-black'
+            : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'
+      }`}
+    >
+      {children}
+    </button>
+    {badge ? (
+      <span className="absolute -bottom-1 right-0 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-neutral-100 bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+        {badge > 99 ? '99+' : badge}
+      </span>
+    ) : null}
+  </div>
+);
+
+const IconButton: React.FC<
+  React.ButtonHTMLAttributes<HTMLButtonElement> & {label: string; active?: boolean}
+> = ({label, active, className = '', children, ...rest}) => (
+  <button
+    type="button"
+    title={label}
+    aria-label={label}
+    aria-pressed={active}
+    {...rest}
+    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition ${FOCUS_RING} ${
+      active ? 'bg-neutral-200 text-black' : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-black'
+    } ${className}`}
+  >
+    {children}
+  </button>
+);
+
+const CategoryHeader: React.FC<{
+  label: string;
+  action?: React.ReactNode;
+}> = ({label, action}) => (
+  <div className="flex items-center justify-between px-2 pb-1 pt-4 text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+    <span>{label}</span>
+    {action}
+  </div>
+);
+
+/* ---------- Link preview & context menu ---------- */
+
+const LinkPreviewCard: React.FC<{
+  url: string;
+  online: boolean;
+  onOpen: (url: string) => void;
+  onDismiss: () => void;
+}> = ({url, online, onOpen, onDismiss}) => {
+  const {data} = useQuery({
+    queryKey: ['link-preview', url],
+    queryFn: () => fetchLinkPreview(url),
+    enabled: online,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (!data || (!data.title && !data.description && !data.imageUrl)) return null;
+
+  let host = '';
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+
+  return (
+    <div className="group/preview relative mt-1.5 max-w-md overflow-hidden rounded-md border border-neutral-200 border-l-4 border-l-neutral-300 bg-neutral-50 p-3 pr-9">
+      <div className="text-xs text-neutral-500">{data.siteName || host}</div>
+      {data.title && (
+        <button
+          type="button"
+          onClick={() => onOpen(url)}
+          className={`mt-0.5 block text-left text-sm font-semibold text-sky-700 hover:underline ${FOCUS_RING}`}
+        >
+          {data.title}
+        </button>
+      )}
+      {data.description && (
+        <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-neutral-700">{data.description}</p>
+      )}
+      {data.imageUrl && !imageFailed && (
+        <button type="button" onClick={() => onOpen(url)} className="mt-2 block" aria-label={`Open ${host}`}>
+          <img
+            src={data.imageUrl}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setImageFailed(true)}
+            className="max-h-56 max-w-full rounded object-cover"
+          />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Hide link preview"
+        title="Hide preview"
+        className={`absolute right-1.5 top-1.5 rounded p-1 text-neutral-400 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover/preview:opacity-100 [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+};
+
+type MenuEntry =
+  | {id: string; label: string; icon?: React.ReactNode; danger?: boolean; onSelect: () => void}
+  | {id: string; separator: true};
+
+/** Discord-style context menu: quick reactions on top, actions below, icons on the right. */
+const MessageContextMenu: React.FC<{
+  x: number;
+  y: number;
+  quickReactions?: string[];
+  onReact?: (emoji: string) => void;
+  items: MenuEntry[];
+  onClose: () => void;
+}> = ({x, y, quickReactions, onReact, items, onClose}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState({left: x, top: y});
+
+  // Keep the menu inside the viewport.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const {width, height} = el.getBoundingClientRect();
+    const pad = 8;
+    setPos({
+      left: Math.max(pad, Math.min(x, window.innerWidth - width - pad)),
+      top: Math.max(pad, Math.min(y, window.innerHeight - height - pad)),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({preventScroll: true});
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const els = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+      if (els.length === 0) return;
+      const i = els.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
+      els[next].focus();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('scroll', onClose, true);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('blur', onClose);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('blur', onClose);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Message actions"
+      style={{left: pos.left, top: pos.top}}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-[70] w-60 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl"
+    >
+      {quickReactions && onReact && (
+        <>
+          <div className="flex items-center justify-between gap-1 px-2 pb-1.5">
+            {quickReactions.map((em) => (
+              <button
+                key={em}
+                type="button"
+                role="menuitem"
+                aria-label={`React with ${em}`}
+                onClick={() => {
+                  onClose();
+                  onReact(em);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-md text-lg transition hover:bg-neutral-100 focus:bg-neutral-100 focus:outline-none"
+              >
+                {em}
+              </button>
+            ))}
+          </div>
+          <div className="mx-2 mb-1 h-px bg-neutral-200" />
+        </>
+      )}
+      {items.map((item) =>
+        'separator' in item ? (
+          <div key={item.id} role="separator" className="mx-2 my-1 h-px bg-neutral-200" />
+        ) : (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+            className={`mx-1.5 flex w-[calc(100%-12px)] items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-[13px] font-medium focus:outline-none ${
+              item.danger
+                ? 'text-red-600 hover:bg-red-600 hover:text-white focus:bg-red-600 focus:text-white'
+                : 'text-neutral-800 hover:bg-neutral-900 hover:text-white focus:bg-neutral-900 focus:text-white'
+            }`}
+          >
+            <span className="truncate">{item.label}</span>
+            {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+};
 
 export const ChatWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
@@ -164,7 +555,6 @@ export const ChatWorkspacePage: React.FC = () => {
     wsConnected,
     onlineUserIds,
     typingUsers,
-    logout,
     sendTyping,
     stopTyping,
     refreshOutboxCount,
@@ -172,6 +562,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const toast = useToast();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
@@ -202,6 +593,18 @@ export const ChatWorkspacePage: React.FC = () => {
   const [actionsMsgId, setActionsMsgId] = useState<number | null>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [deletingTarget, setDeletingTarget] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    msg: ChatMessage;
+    linkUrl?: string;
+    selection?: string;
+  } | null>(null);
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
+  const [trustHost, setTrustHost] = useState(false);
+  const [dismissedPreviews, setDismissedPreviews] = useState<ReadonlySet<string>>(new Set());
+  const longPressRef = useRef<number | null>(null);
+  const handledHashRef = useRef<string | null>(null);
 
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -260,6 +663,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setMentionTrigger(null);
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
+    setContextMenu(null);
   };
 
   const selectCitizen = (citizenId: number | null) => {
@@ -502,6 +906,26 @@ export const ChatWorkspacePage: React.FC = () => {
     );
   }, [allMessages, searchQuery]);
 
+  // Discord-style rows: a date divider when the day changes, and consecutive messages from the
+  // same sender within five minutes collapse under one name and avatar.
+  const messageRows = useMemo(
+    () =>
+      filteredMessages.map((msg, i) => {
+        const prev = filteredMessages[i - 1];
+        const newDay = !prev || dayKey(prev.createdAt) !== dayKey(msg.createdAt);
+        const grouped =
+          Boolean(prev) &&
+          !newDay &&
+          prev.senderId === msg.senderId &&
+          (prev.citizenId ?? null) === (msg.citizenId ?? null) &&
+          !msg.replyTo &&
+          Math.abs(new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime()) <
+            5 * 60 * 1000;
+        return {msg, newDay, grouped};
+      }),
+    [filteredMessages],
+  );
+
   const lastMessage = allMessages[allMessages.length - 1];
   const lastMessageKey = lastMessage?.clientTempId || lastMessage?.id;
 
@@ -516,6 +940,22 @@ export const ChatWorkspacePage: React.FC = () => {
     if (!stickToBottomRef.current && lastMessage?.senderId !== user?.id) return;
     feed.scrollTo({top: feed.scrollHeight, behavior: 'smooth'});
   }, [lastMessageKey, loadingMessages, activeChannel?.slug, selectedCitizenId]);
+
+  // Open a copied message link: scroll to and flash the message once the feed has loaded.
+  useEffect(() => {
+    if (loadingMessages || allMessages.length === 0) return;
+    const match = /^#msg-(\d+)$/.exec(window.location.hash);
+    if (!match) return;
+    const marker = `${routeSlug}${window.location.hash}`;
+    if (handledHashRef.current === marker) return;
+    handledHashRef.current = marker;
+    const id = Number(match[1]);
+    window.setTimeout(() => {
+      document.getElementById(`msg-${id}`)?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      setHighlightedMsgId(id);
+      window.setTimeout(() => setHighlightedMsgId((cur) => (cur === id ? null : cur)), 1800);
+    }, 150);
+  }, [loadingMessages, allMessages.length, routeSlug]);
 
   // Grow the composer with its text.
   useEffect(() => {
@@ -690,6 +1130,165 @@ export const ChatWorkspacePage: React.FC = () => {
     window.setTimeout(() => {
       setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
     }, 1800);
+  };
+
+  const copyToClipboard = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
+    } catch {
+      toast.error('Could not copy to the clipboard.');
+    }
+  };
+
+  const openExternal = (url: string) => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenLink = (url: string) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return;
+    }
+    // Links back into Huduma Hub stay in the app.
+    if (parsed.origin === window.location.origin) {
+      if (parsed.pathname.startsWith('/channels/')) {
+        const slug = decodeURIComponent(parsed.pathname.split('/')[2] || '');
+        const msgMatch = /^#msg-(\d+)$/.exec(parsed.hash);
+        if (slug && slug === routeSlug && msgMatch) {
+          scrollToMessage(Number(msgMatch[1]));
+          return;
+        }
+        if (slug) {
+          void navigate({
+            to: '/channels/$channelId',
+            params: {channelId: slug},
+            hash: parsed.hash.replace(/^#/, '') || undefined,
+          });
+          return;
+        }
+      }
+      openExternal(url);
+      return;
+    }
+    if (readTrustedHosts().includes(parsed.hostname)) {
+      openExternal(url);
+      return;
+    }
+    setTrustHost(false);
+    setPendingLink(url);
+  };
+
+  const confirmOpenLink = () => {
+    if (!pendingLink) return;
+    if (trustHost) {
+      try {
+        const host = new URL(pendingLink).hostname;
+        window.localStorage.setItem(
+          TRUSTED_HOSTS_KEY,
+          JSON.stringify(Array.from(new Set([...readTrustedHosts(), host]))),
+        );
+      } catch {
+        // Remembering the site is a convenience only.
+      }
+    }
+    openExternal(pendingLink);
+    setPendingLink(null);
+  };
+
+  const openMessageMenu = (e: React.MouseEvent<HTMLElement>, msg: ChatMessage) => {
+    if (e.shiftKey) return; // Shift + right-click keeps the browser's own menu
+    const target = e.target as HTMLElement;
+    if (target.closest('audio, video, input, textarea')) return;
+    e.preventDefault();
+    const sel = window.getSelection();
+    const selected =
+      sel && sel.anchorNode && e.currentTarget.contains(sel.anchorNode) ? sel.toString().trim() : '';
+    setReactionTargetMsgId(null);
+    setActionsMsgId(null);
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      msg,
+      linkUrl: target.closest<HTMLElement>('[data-link-url]')?.dataset.linkUrl,
+      selection: selected || undefined,
+    });
+  };
+
+  const startLongPress = (e: React.TouchEvent<HTMLElement>, msg: ChatMessage) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    if (longPressRef.current) window.clearTimeout(longPressRef.current);
+    longPressRef.current = window.setTimeout(() => {
+      longPressRef.current = null;
+      setActionsMsgId(null);
+      setContextMenu({x: touch.clientX, y: touch.clientY, msg});
+      navigator.vibrate?.(8);
+    }, 500);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
+  };
+
+  const buildContextMenu = (cm: NonNullable<typeof contextMenu>) => {
+    const {msg, linkUrl, selection} = cm;
+    const isOwn = msg.senderId === user.id;
+    const real = msg.id > 0;
+    const canInteract = !isReadOnlyManager && !isDeptBlocked && real;
+    const items: MenuEntry[] = [];
+
+    if (linkUrl) {
+      items.push(
+        {id: 'open-link', label: 'Open link', icon: <ExternalLink />, onSelect: () => handleOpenLink(linkUrl)},
+        {id: 'copy-link', label: 'Copy link', icon: <Link2 />, onSelect: () => void copyToClipboard(linkUrl, 'Link copied.')},
+        {id: 'sep-link', separator: true},
+      );
+    }
+    if (selection) {
+      items.push({id: 'copy-selection', label: 'Copy', icon: <Copy />, onSelect: () => void copyToClipboard(selection, 'Copied.')});
+    }
+    if (canInteract) {
+      items.push(
+        {id: 'react', label: 'Add reaction', icon: <Smile />, onSelect: () => setReactionTargetMsgId(msg.id)},
+        {id: 'reply', label: 'Reply', icon: <Reply />, onSelect: () => handleStartReply(msg)},
+      );
+    }
+    if (msg.content) {
+      items.push({id: 'copy-text', label: 'Copy text', icon: <Copy />, onSelect: () => void copyToClipboard(msg.content, 'Text copied.')});
+    }
+    if (real && activeChannel) {
+      const link = `${window.location.origin}/channels/${activeChannel.slug}#msg-${msg.id}`;
+      items.push({id: 'copy-message-link', label: 'Copy message link', icon: <Link2 />, onSelect: () => void copyToClipboard(link, 'Message link copied.')});
+    }
+    if (msg.attachmentUrl) {
+      const attachmentUrl = msg.attachmentUrl;
+      items.push(
+        {id: 'open-attachment', label: 'Open attachment', icon: <ExternalLink />, onSelect: () => openExternal(attachmentUrl)},
+        {id: 'copy-attachment', label: 'Copy attachment link', icon: <Link2 />, onSelect: () => void copyToClipboard(attachmentUrl, 'Attachment link copied.')},
+      );
+    }
+    if (canManageInquiries && msg.citizenId && selectedCitizenId !== msg.citizenId) {
+      items.push({id: 'open-conversation', label: 'Open conversation', icon: <MessageSquare />, onSelect: () => selectCitizen(msg.citizenId ?? null)});
+    }
+
+    const destructive: MenuEntry[] = [];
+    if (real && isOwn && !isReadOnlyManager) {
+      if (msg.attachmentUrl && msg.content) {
+        destructive.push({id: 'delete-media', label: 'Delete attachment', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'media'})});
+      }
+      destructive.push({id: 'delete', label: 'Delete message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'message'})});
+    } else if (real && !isOwn && user.role === 'admin' && !msg.attachmentUrl) {
+      destructive.push({id: 'remove', label: 'Remove message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'moderate'})});
+    }
+    if (destructive.length > 0) items.push({id: 'sep-danger', separator: true}, ...destructive);
+
+    return {items, quick: canInteract ? QUICK_REACTIONS.slice(0, 4) : undefined};
   };
 
   const handleConfirmDelete = async () => {
@@ -970,379 +1569,747 @@ export const ChatWorkspacePage: React.FC = () => {
       ),
   );
 
-  const sidebarContent = (
-    <div className="flex h-full bg-white">
-      {/* Discord-Inspired Server / Department Rail */}
-      <div className="flex w-[68px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3">
-        <button
-          type="button"
-          onClick={() => openChannel('general')}
-          title={branding?.centerName ? `${branding.centerName} · Huduma Hub` : 'Huduma Hub'}
-          className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:border-red-600"
-        >
-          <HudumaLogo
-            alt="Huduma Hub"
-            size="md"
-            framed={false}
-            className="h-full w-full p-1"
-          />
-        </button>
+  /* ---------- Derived view state ---------- */
 
-        <div className="mb-3 h-px w-8 bg-slate-200" />
+  const inDept = Boolean(activeChannel && !activeChannel.isGeneral);
+  const centreName = branding?.centerName || 'Huduma Hub';
+  const onlineCount = onlineUserIds.length || (wsConnected ? 1 : 0);
+  const canEditActiveDesk = Boolean(
+    inDept &&
+      activeChannel &&
+      (user.role === 'admin' ||
+        (user.role === 'department' && user.departmentId === activeChannel.id)),
+  );
+  const canRequestPoster =
+    user.role === 'admin' ||
+    user.role === 'manager' ||
+    Boolean(
+      user.role === 'department' &&
+        activeChannel &&
+        !activeChannel.isGeneral &&
+        user.departmentId === activeChannel.id,
+    );
+  const deskLine = (ch: CachedChannel) =>
+    [
+      ch.counterNumber ? `Counter ${ch.counterNumber.replace(/^counter\s+/i, '')}` : '',
+      ch.floorWing || '',
+      ch.officeLocation || '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
-        <div className="flex flex-1 flex-col items-center gap-2.5 overflow-y-auto px-2 py-1">
-          {channels.map((ch) => {
-            const isActive = activeChannel?.slug === ch.slug;
-            return (
-              <div key={ch.id} className="relative flex items-center justify-center">
-                {isActive && (
-                  <motion.span
-                    layoutId="rail-active-indicator"
-                    transition={SPRING_SNAPPY}
-                    className="absolute -left-2 h-6 w-1 rounded-r-full bg-red-600"
-                  />
-                )}
-                <motion.button
-                  type="button"
-                  whileHover={{scale: 1.05}}
-                  whileTap={{scale: 0.94}}
-                  transition={FAST_TRANSITION}
-                  title={ch.name}
-                  onClick={() => openChannel(ch.slug)}
-                  className={`relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border text-[11px] font-bold transition ${
-                    isActive
-                      ? 'border-red-600 bg-white text-black ring-1 ring-red-600'
-                      : 'border-neutral-200 bg-white text-neutral-700 hover:border-black hover:text-black'
-                  }`}
-                >
-                  {ch.logoUrl && !ch.isGeneral ? (
-                    <img
-                      src={ch.logoUrl}
-                      alt={ch.name}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    ch.shortCode
-                  )}
-                  {ch.openInquiries > 0 && user.role !== 'citizen' && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                      {ch.openInquiries}
-                    </span>
-                  )}
-                </motion.button>
-              </div>
-            );
-          })}
+  const composerPlaceholder = activeChannel?.isGeneral
+    ? 'Message #general'
+    : canManageInquiries && selectedInquiry
+      ? `Message ${selectedInquiry.citizenName}`
+      : canManageInquiries
+        ? 'Select a conversation, or type @ to pick a client'
+        : `Message ${activeChannel?.name ?? 'the desk'}`;
 
-          {user.role === 'citizen' && (
-            <button
-              type="button"
-              title="Browse & Add Huduma Departments"
-              onClick={openDiscover}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white text-red-600 transition hover:border-red-600 hover:bg-red-50"
-            >
-              <Plus className="h-5 w-5" />
-            </button>
-          )}
-        </div>
+  /* ---------- Menus ---------- */
 
-        <div className="mt-2 flex flex-col items-center gap-2 border-t border-neutral-200 pt-3">
-          {isAdminOrManager && (
-            <button
-              type="button"
-              title={
-                isReadOnlyManager
-                  ? 'Manager Read-Only Monitor'
-                  : 'Admin Communications Monitor'
-              }
-              onClick={() => void navigate({to: '/admin'})}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100"
-            >
-              <Shield className="h-4 w-4" />
-            </button>
-          )}
-          {(user.role === 'department' || user.role === 'admin' || user.role === 'manager') && (
-            <button
-              type="button"
-              title="Request Printable QR Poster"
-              onClick={() =>
-                void navigate({
-                  to: '/poster',
-                  search:
-                    user.role === 'department'
-                      ? {
-                          type: 'department',
-                          dept:
-                            activeChannel && !activeChannel.isGeneral
-                              ? activeChannel.slug
-                              : departmentChannels[0]?.slug,
-                        }
-                      : activeChannel && !activeChannel.isGeneral
-                        ? {type: 'department', dept: activeChannel.slug}
-                        : {type: 'centre'},
-                })
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
-            >
-              <QrCode className="h-4 w-4" />
-            </button>
-          )}
-          {(user.role === 'department' || user.role === 'admin') && (
-            <button
-              type="button"
-              title="Department Desk Settings"
-              onClick={() =>
+  const workspaceMenu = ({close}: {close: () => void}) => (
+    <>
+      {inDept && activeChannel && (
+        <>
+          <DropdownMenuLabel>{activeChannel.name}</DropdownMenuLabel>
+          <DropdownMenuItem
+            icon={<ExternalLink className="h-3.5 w-3.5 text-neutral-600" />}
+            onClick={() => {
+              close();
+              void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}});
+            }}
+          >
+            Public desk profile
+          </DropdownMenuItem>
+          {canEditActiveDesk && (
+            <DropdownMenuItem
+              icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
+              onClick={() => {
+                close();
                 void navigate({
                   to: '/department-settings',
-                  search:
-                    activeChannel && !activeChannel.isGeneral
-                      ? {dept: activeChannel.slug}
-                      : undefined,
-                })
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-600 hover:text-red-600"
+                  search: {dept: activeChannel.slug},
+                });
+              }}
             >
-              <Building2 className="h-4 w-4" />
-            </button>
+              Desk settings
+            </DropdownMenuItem>
           )}
-          <PWAInstallButton compact />
-          <button
-            type="button"
-            title="Account & Notification Settings"
-            onClick={() => void navigate({to: '/settings'})}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:bg-neutral-100"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            title="Sign Out"
-            onClick={() => {
-              logout();
-              void navigate({to: '/login'});
-            }}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-200 bg-white text-black transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
+          {canRequestPoster && (
+            <DropdownMenuItem
+              icon={<QrCode className="h-3.5 w-3.5 text-neutral-600" />}
+              onClick={() => {
+                close();
+                void navigate({
+                  to: '/poster',
+                  search: {type: 'department', dept: activeChannel.slug},
+                });
+              }}
+            >
+              Request QR poster
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuLabel>{centreName}</DropdownMenuLabel>
+      {isAdminOrManager && (
+        <DropdownMenuItem
+          icon={<Shield className="h-3.5 w-3.5 text-neutral-600" />}
+          onClick={() => {
+            close();
+            void navigate({to: '/admin'});
+          }}
+        >
+          Admin console
+        </DropdownMenuItem>
+      )}
+      {!inDept && canRequestPoster && (
+        <DropdownMenuItem
+          icon={<QrCode className="h-3.5 w-3.5 text-neutral-600" />}
+          onClick={() => {
+            close();
+            void navigate({to: '/poster', search: {type: 'centre'}});
+          }}
+        >
+          Centre QR poster
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem
+        icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
+        onClick={() => {
+          close();
+          void navigate({to: '/centre'});
+        }}
+      >
+        Huduma Centre directory
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
+        onClick={() => {
+          close();
+          void navigate({to: '/info'});
+        }}
+      >
+        System info
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
+        onClick={() => {
+          close();
+          void navigate({to: '/settings'});
+        }}
+      >
+        Account settings
+      </DropdownMenuItem>
+      <div className="px-2 py-1">
+        <PWAInstallButton />
       </div>
+    </>
+  );
 
-      {/* Channel List Sidebar */}
-      <div className="flex w-64 flex-1 flex-col border-r border-neutral-200 bg-neutral-50">
-        <div className="flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-4">
-          <div className="min-w-0">
-            <div className="truncate text-sm">
-              <HudumaWordmark />
-            </div>
-            <div className="truncate text-[11px] font-medium text-red-600">
-              {user.role === 'admin'
-                ? 'Administrator'
-                : user.role === 'manager'
-                  ? 'Manager (Read-Only)'
-                  : user.role === 'department'
-                    ? 'Department Officer'
-                    : 'Citizen Account'}
-            </div>
-          </div>
-          {isAdminOrManager && (
-            <button
-              type="button"
-              onClick={() => void navigate({to: '/admin'})}
-              className="rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700 whitespace-nowrap shrink-0"
-            >
-              Monitor
-            </button>
-          )}
+  /* ---------- Sidebar ---------- */
+
+  const channelRow = (
+    key: string | number,
+    active: boolean,
+    onClick: () => void,
+    icon: React.ReactNode,
+    label: string,
+    trailing?: React.ReactNode,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
+        active
+          ? 'bg-neutral-200/80 font-semibold text-black'
+          : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black'
+      }`}
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {trailing}
+    </button>
+  );
+
+  const conversationsPanel =
+    canManageInquiries && activeChannel ? (
+      <div>
+        <CategoryHeader
+          label="Conversations"
+          action={<span className="font-mono tabular-nums">{inquiries.length}</span>}
+        />
+        <div className="relative px-1 pb-1.5">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-[60%] text-neutral-400"
+          />
+          <input
+            type="search"
+            value={clientListSearch}
+            onChange={(e) => setClientListSearch(e.target.value)}
+            placeholder="Find a client"
+            aria-label="Find a client conversation"
+            className="w-full rounded-md bg-neutral-200/70 py-1.5 pl-8 pr-2 text-xs text-black placeholder-neutral-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300"
+          />
         </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
-          {generalChannel && (
-            <div>
-              <div className="mb-1.5 px-2 text-[11px] font-semibold text-neutral-500">
-                Public Reception
-              </div>
-              <button
-                type="button"
-                onClick={() => openChannel(generalChannel.slug)}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
-                  activeChannel?.slug === generalChannel.slug
-                    ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
-                    : 'text-neutral-700 hover:bg-neutral-200/60 hover:text-black'
-                }`}
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <Hash className="h-4 w-4 shrink-0 text-red-600" />
-                  <span className="truncate">general</span>
-                </span>
-                <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                  {generalChannel.messageCount}
-                </span>
-              </button>
-            </div>
-          )}
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] font-semibold text-neutral-500">
-              <span>
-                {user.role === 'citizen'
-                  ? 'Personal Dept Chats'
-                  : user.role === 'department'
-                    ? 'My Client Inbox'
-                    : 'Department Rooms'}
-              </span>
-              {user.role === 'citizen' ? (
-                <button
-                  type="button"
-                  onClick={openDiscover}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
-                >
-                  <Plus className="h-3 w-3" />
-                  <span>Add</span>
-                </button>
-              ) : (
-                <Lock className="h-3 w-3 text-red-600" />
-              )}
-            </div>
-
-            {departmentChannels.length === 0 ? (
-              <div className="px-2">
-                <p className="text-xs leading-relaxed text-neutral-600">
-                  {user.role === 'citizen'
-                    ? 'No departments added to your personal chats yet.'
-                    : 'No department rooms registered yet.'}
-                </p>
-                {user.role === 'citizen' && (
-                  <button
-                    type="button"
-                    onClick={openDiscover}
-                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Browse Departments</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1">
-                {departmentChannels.map((ch) => {
-                  const isActive = activeChannel?.slug === ch.slug;
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => openChannel(ch.slug)}
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
-                        isActive
-                          ? 'border-l-2 border-red-600 bg-white font-semibold text-black shadow-xs ring-1 ring-neutral-200'
-                          : 'text-neutral-700 hover:bg-neutral-200/60 hover:text-black'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        {ch.logoUrl ? (
-                          <img
-                            src={ch.logoUrl}
-                            alt={ch.name}
-                            className="h-5 w-5 rounded border border-neutral-200 object-cover shrink-0"
-                          />
-                        ) : (
-                          <span className="shrink-0 text-red-600">
-                            <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
-                          </span>
-                        )}
-                        <span className="truncate">{ch.name}</span>
-                        {ch.isBlocked && (
-                          <span className="shrink-0 font-mono text-[10px] font-semibold text-red-600">
-                            · Blocked
-                          </span>
-                        )}
-                      </span>
-                      {user.role !== 'citizen' && ch.openInquiries > 0 ? (
-                        <span className="ml-2 font-mono text-[11px] font-bold text-red-600 tabular-nums">
-                          {ch.openInquiries}
-                        </span>
-                      ) : ch.messageCount > 0 ? (
-                        <span className="ml-2 font-mono text-[11px] text-neutral-500 tabular-nums">
-                          {ch.messageCount}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-
-                {user.role === 'citizen' && (
-                  <button
-                    type="button"
-                    onClick={openDiscover}
-                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-600 hover:bg-red-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add More Departments</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {user.role === 'department' && (
-              <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-600">
-                Scoped to #general and your personal client inquiry inbox.
-              </p>
-            )}
-            {isReadOnlyManager && (
-              <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-600">
-                Read-only monitoring access across #general and all department client rooms.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* User Footer Dock */}
-        <div className="border-t border-neutral-200 bg-white p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <UserAvatar
-                name={user.name}
-                color={user.avatarColor}
-                src={user.avatarUrl}
-                size="md"
-              />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-black">{user.name}</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-neutral-600">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      wsConnected ? 'bg-emerald-600' : 'bg-red-600'
-                    }`}
-                  />
-                  <span className="truncate">
-                    {wsConnected ? 'Connected' : isOnline ? 'Connecting' : 'Offline'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
+        <div role="group" aria-label="Filter conversations" className="mb-1.5 flex gap-1 px-1">
+          {(['all', 'open', 'resolved'] as const).map((statusTab) => (
             <button
+              key={statusTab}
               type="button"
-              onClick={() =>
-                pushActive
-                  ? void navigate({to: '/settings'})
-                  : void handleEnablePushQuick()
-              }
-              title={
-                pushActive ? 'Push notifications active' : 'Enable Web Push notifications'
-              }
-              className={`rounded-lg p-2 transition ${
-                pushActive
-                  ? 'text-red-600 hover:bg-neutral-100'
-                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-red-600'
+              aria-pressed={clientStatusFilter === statusTab}
+              onClick={() => setClientStatusFilter(statusTab)}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize transition ${FOCUS_RING} ${
+                clientStatusFilter === statusTab
+                  ? 'bg-neutral-900 text-white'
+                  : 'text-neutral-600 hover:bg-neutral-200/70'
               }`}
             >
-              <Bell className="h-4 w-4" />
+              {statusTab}
             </button>
+          ))}
+        </div>
+
+        {channelRow(
+          'all-convos',
+          selectedCitizenId === null,
+          () => {
+            selectCitizen(null);
+            setMobileDrawerOpen(false);
+          },
+          <Hash className="h-4 w-4" />,
+          'All conversations',
+        )}
+
+        {filteredInquiries.length === 0 ? (
+          <p className="px-2 py-4 text-center text-xs text-neutral-500">
+            {inquiries.length === 0
+              ? 'No client chats yet.'
+              : 'No conversations match your filter.'}
+          </p>
+        ) : (
+          <ul className="mt-0.5 space-y-0.5">
+            {filteredInquiries.map((inq) => {
+              const isSelected = selectedCitizenId === inq.citizenId;
+              const typing = typingCitizenIds.has(inq.citizenId);
+              const resolved = inq.status === 'resolved';
+              return (
+                <li key={inq.citizenId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      selectCitizen(inq.citizenId);
+                      setMobileDrawerOpen(false);
+                    }}
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition ${FOCUS_RING} ${
+                      isSelected ? 'bg-neutral-200/80' : 'hover:bg-neutral-200/50'
+                    }`}
+                  >
+                    <UserAvatar
+                      name={inq.citizenName}
+                      color={inq.avatarColor}
+                      src={inq.avatarUrl}
+                      size="sm"
+                      online={onlineUserIds.includes(inq.citizenId)}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`truncate text-[13px] ${
+                            resolved ? 'font-medium text-neutral-500' : 'font-semibold text-black'
+                          }`}
+                        >
+                          {inq.citizenName}
+                          {inq.citizenBlocked && (
+                            <span className="ml-1 text-[10px] font-semibold text-red-600">Blocked</span>
+                          )}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-neutral-400 tabular-nums">
+                          {formatTime(inq.lastMessageAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {typing ? (
+                          <span className="truncate text-xs font-medium text-red-600">typing…</span>
+                        ) : (
+                          <span className="truncate text-xs text-neutral-500">{inq.lastMessage}</span>
+                        )}
+                        {resolved ? (
+                          <CheckCircle2
+                            aria-label="Resolved"
+                            className="ml-auto h-3.5 w-3.5 shrink-0 text-emerald-600"
+                          />
+                        ) : (
+                          <span
+                            role="img"
+                            aria-label="Open"
+                            className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-600"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    ) : null;
+
+  const sidebarContent = (
+    <div className="flex h-full bg-white">
+      {/* Server rail */}
+      <nav
+        aria-label="Rooms"
+        className="flex w-[72px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3"
+      >
+        <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
+          <RailButton
+            label={generalChannel ? `${centreName} · #general` : 'Home'}
+            active={Boolean(activeChannel?.isGeneral)}
+            onClick={() => openChannel('general')}
+          >
+            <HudumaLogo alt="" size="md" framed={false} className="h-full w-full p-1.5" />
+          </RailButton>
+
+          <div className="my-1 h-0.5 w-8 rounded-full bg-neutral-300" />
+
+          {departmentChannels.map((ch) => (
+            <RailButton
+              key={ch.id}
+              label={ch.name}
+              active={activeChannel?.slug === ch.slug}
+              badge={user.role !== 'citizen' ? ch.openInquiries : 0}
+              onClick={() => openChannel(ch.slug)}
+            >
+              {ch.logoUrl ? (
+                <img src={ch.logoUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                ch.shortCode
+              )}
+            </RailButton>
+          ))}
+
+          {user.role === 'citizen' && (
+            <RailButton label="Browse and add departments" dashed onClick={openDiscover}>
+              <Plus className="h-5 w-5" />
+            </RailButton>
+          )}
+        </div>
+      </nav>
+
+      {/* Channel sidebar */}
+      <div className="flex w-60 flex-1 flex-col bg-neutral-50">
+        <div className="[&>div]:block [&>div]:w-full">
+          <DropdownMenu
+            align="right"
+            label="Workspace menu"
+            menuClassName="w-60"
+            trigger={({open, toggle}) => (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-expanded={open}
+                aria-haspopup="menu"
+                className={`flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 px-4 text-left transition hover:bg-neutral-100 ${FOCUS_RING}`}
+              >
+                <span className="truncate font-display text-[15px] font-bold text-black">
+                  {inDept && activeChannel ? activeChannel.name : centreName}
+                </span>
+                {open ? (
+                  <X className="h-4 w-4 shrink-0 text-neutral-500" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-neutral-500" />
+                )}
+              </button>
+            )}
+          >
+            {workspaceMenu}
+          </DropdownMenu>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-2 pb-3">
+          {inDept && activeChannel ? (
+            <>
+              {(deskLine(activeChannel) || activeChannel.serviceHours) && (
+                <div className="mt-3 space-y-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600">
+                  {deskLine(activeChannel) && (
+                    <div className="flex items-start gap-2">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
+                      <span>{deskLine(activeChannel)}</span>
+                    </div>
+                  )}
+                  {activeChannel.serviceHours && (
+                    <div className="flex items-start gap-2">
+                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden />
+                      <span>{activeChannel.serviceHours}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {canManageInquiries ? (
+                conversationsPanel
+              ) : (
+                <>
+                  <CategoryHeader label="Your chat" />
+                  {channelRow(
+                    'private-chat',
+                    true,
+                    () => setMobileDrawerOpen(false),
+                    <Lock className="h-4 w-4" />,
+                    'Private chat',
+                  )}
+                  <p className="px-2 pt-2 text-xs leading-relaxed text-neutral-500">
+                    Only you and this desk’s officers can see this conversation.
+                  </p>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <CategoryHeader label="Reception" />
+              {generalChannel &&
+                channelRow(
+                  generalChannel.id,
+                  activeChannel?.slug === generalChannel.slug,
+                  () => openChannel(generalChannel.slug),
+                  <Hash className="h-4 w-4" />,
+                  'general',
+                  generalChannel.messageCount > 0 ? (
+                    <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
+                      {generalChannel.messageCount}
+                    </span>
+                  ) : null,
+                )}
+
+              <CategoryHeader
+                label={
+                  user.role === 'citizen'
+                    ? 'Your departments'
+                    : user.role === 'department'
+                      ? 'My desk'
+                      : 'Department rooms'
+                }
+                action={
+                  user.role === 'citizen' ? (
+                    <button
+                      type="button"
+                      onClick={openDiscover}
+                      aria-label="Add departments"
+                      title="Add departments"
+                      className={`rounded p-0.5 text-neutral-500 hover:text-black ${FOCUS_RING}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  ) : undefined
+                }
+              />
+              {departmentChannels.length === 0 ? (
+                <div className="px-2">
+                  <p className="text-xs leading-relaxed text-neutral-500">
+                    {user.role === 'citizen'
+                      ? 'No departments added yet.'
+                      : 'No department rooms registered yet.'}
+                  </p>
+                  {user.role === 'citizen' && (
+                    <Button size="sm" className="mt-2.5 w-full" onClick={openDiscover}>
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Browse departments</span>
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                departmentChannels.map((ch) =>
+                  channelRow(
+                    ch.id,
+                    activeChannel?.slug === ch.slug,
+                    () => openChannel(ch.slug),
+                    ch.logoUrl ? (
+                      <img src={ch.logoUrl} alt="" className="h-5 w-5 rounded object-cover" />
+                    ) : (
+                      <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
+                    ),
+                    ch.name,
+                    user.role !== 'citizen' && ch.openInquiries > 0 ? (
+                      <span className="rounded-full bg-red-600 px-1.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                        {ch.openInquiries}
+                      </span>
+                    ) : ch.isBlocked ? (
+                      <span className="text-[10px] font-semibold text-red-600">Blocked</span>
+                    ) : null,
+                  ),
+                )
+              )}
+              {isReadOnlyManager && (
+                <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-500">
+                  Read-only monitoring across #general and all department rooms.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* User panel */}
+        <div className="flex items-center gap-2 border-t border-neutral-200 bg-neutral-100 px-2 py-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5">
+            <UserAvatar
+              name={user.name}
+              color={user.avatarColor}
+              src={user.avatarUrl}
+              size="sm"
+              online={wsConnected}
+            />
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-[13px] font-semibold text-black">{user.name}</div>
+              <div className="truncate text-[11px] text-neutral-500">
+                {wsConnected ? roleLabel(user.role) : isOnline ? 'Connecting…' : 'Offline'}
+              </div>
+            </div>
           </div>
+          <IconButton
+            label={pushActive ? 'Push notifications on' : 'Turn on push notifications'}
+            onClick={() =>
+              pushActive ? void navigate({to: '/settings'}) : void handleEnablePushQuick()
+            }
+            className={pushActive ? 'text-red-600' : ''}
+          >
+            <Bell className="h-4 w-4" />
+          </IconButton>
+          <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
+            <Settings className="h-4 w-4" />
+          </IconButton>
         </div>
       </div>
     </div>
+  );
+
+  /* ---------- Message pieces ---------- */
+
+  const mediaDelete = (msg: ChatMessage, label: string, compact = false) =>
+    msg.senderId === user.id && msg.id > 0 ? (
+      <button
+        type="button"
+        onClick={() => setDeleteConfirm({msg, mode: 'media'})}
+        title={compact ? 'Delete attachment' : undefined}
+        className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline ${FOCUS_RING}`}
+      >
+        <Trash2 className="h-3 w-3" />
+        <span>{label}</span>
+      </button>
+    ) : null;
+
+  const renderAttachment = (msg: ChatMessage) => (
+    <>
+      {msg.attachmentUrl && msg.attachmentType === 'image' && (
+        <div className="mt-1.5 inline-block max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
+          <button
+            type="button"
+            onClick={() =>
+              setLightboxImage({
+                url: msg.attachmentUrl!,
+                name: msg.attachmentName || 'Photo attachment',
+              })
+            }
+            className="block"
+          >
+            <img
+              src={msg.attachmentUrl}
+              alt={msg.attachmentName || 'Image attachment'}
+              referrerPolicy="no-referrer"
+              className="max-h-72 max-w-full object-contain"
+            />
+          </button>
+          {mediaDelete(msg, 'Delete media') && (
+            <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-600">
+              <span className="truncate">{msg.attachmentName || 'Photo'}</span>
+              {mediaDelete(msg, 'Delete media')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {msg.attachmentUrl && msg.attachmentType === 'video' && (
+        <div className="mt-1.5 max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black">
+          <video controls preload="metadata" playsInline src={msg.attachmentUrl} className="max-h-80 w-full" />
+          <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
+            <span className="truncate font-medium text-black">
+              {msg.attachmentName || 'Video clip'}{' '}
+              {msg.attachmentSize ? `· ${formatBytes(msg.attachmentSize)}` : ''}
+            </span>
+            {mediaDelete(msg, 'Delete media')}
+          </div>
+        </div>
+      )}
+
+      {msg.attachmentUrl && msg.attachmentType === 'audio' && (
+        <div className="mt-1.5 max-w-sm rounded-lg border border-neutral-200 bg-neutral-50 p-2.5">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-neutral-600">
+            <span className="truncate font-medium">Voice note · {msg.attachmentName}</span>
+            {mediaDelete(msg, 'Delete')}
+          </div>
+          <audio controls src={msg.attachmentUrl} className="h-9 w-full" />
+        </div>
+      )}
+
+      {msg.attachmentUrl && msg.attachmentType === 'document' && (
+        <div className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black">
+          <a
+            href={msg.attachmentUrl}
+            download={msg.attachmentName || 'document'}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-w-0 items-center gap-3 hover:text-red-600"
+          >
+            <FileText className="h-5 w-5 shrink-0 text-red-600" />
+            <div className="min-w-0">
+              <div className="truncate font-medium">{msg.attachmentName || 'Document'}</div>
+              <div className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                {formatBytes(msg.attachmentSize)} · Click to open
+              </div>
+            </div>
+          </a>
+          {mediaDelete(msg, 'Delete', true)}
+        </div>
+      )}
+
+      {!msg.attachmentUrl && msg.attachmentName && (
+        <div className="mt-1.5 inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+          <Paperclip className="h-3.5 w-3.5" />
+          <span>{msg.attachmentName} (pending upload)</span>
+        </div>
+      )}
+    </>
+  );
+
+  const hasOpenThreadControls = Boolean(canManageInquiries && selectedInquiry);
+
+  /* ---------- Right panel ---------- */
+
+  const sidePanel = (
+    <aside
+      aria-label={selectedInquiry ? 'Client profile' : 'Members'}
+      className="hidden w-60 shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 xl:flex"
+    >
+      {selectedInquiry ? (
+        <div className="p-4">
+          <div className="flex flex-col items-center text-center">
+            <UserAvatar
+              name={selectedInquiry.citizenName}
+              color={selectedInquiry.avatarColor}
+              src={selectedInquiry.avatarUrl}
+              size="lg"
+              online={onlineUserIds.includes(selectedInquiry.citizenId)}
+            />
+            <h2 className="mt-2.5 font-display text-base font-bold text-black">
+              {selectedInquiry.citizenName}
+            </h2>
+            <span
+              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                selectedInquiry.status === 'resolved'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-red-100 text-red-700'
+              }`}
+            >
+              {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}
+            </span>
+            {selectedInquiry.citizenBlocked && (
+              <span className="mt-1 text-[11px] font-semibold text-red-600">Blocked user</span>
+            )}
+          </div>
+
+          <dl className="mt-4 space-y-3 rounded-lg border border-neutral-200 bg-white p-3 text-xs">
+            {[
+              ['Email', selectedInquiry.citizenEmail],
+              ['Phone', selectedInquiry.citizenPhone],
+              ['National ID', selectedInquiry.citizenNationalId],
+              ['Location', selectedInquiry.citizenLocation],
+            ]
+              .filter(([, v]) => v)
+              .map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">{k}</dt>
+                  <dd className="mt-0.5 break-words font-medium text-black">{v}</dd>
+                </div>
+              ))}
+          </dl>
+
+          {!isReadOnlyManager && (
+            <Button
+              size="sm"
+              variant={selectedInquiry.status === 'resolved' ? 'outline' : 'primary'}
+              className="mt-3 w-full"
+              onClick={() =>
+                void handleUpdateInquiryStatus(
+                  selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
+                )
+              }
+            >
+              {selectedInquiry.status === 'resolved' ? (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reopen inquiry</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Mark resolved</span>
+                </>
+              )}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="p-3">
+          {(['Online', 'Offline'] as const).map((group) => {
+            const members = channelParticipants.filter((p) =>
+              group === 'Online' ? p.isOnline : !p.isOnline,
+            );
+            if (members.length === 0) return null;
+            return (
+              <div key={group} className="mb-3">
+                <CategoryHeader label={`${group} — ${members.length}`} />
+                <ul className="space-y-0.5">
+                  {members.map((p) => (
+                    <li
+                      key={p.id}
+                      className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
+                        group === 'Offline' ? 'opacity-50' : ''
+                      }`}
+                    >
+                      <UserAvatar
+                        name={p.name}
+                        color={p.avatarColor}
+                        src={p.avatarUrl}
+                        size="sm"
+                        online={p.isOnline}
+                      />
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-[13px] font-medium text-black">
+                          {p.name}
+                          {p.id === user.id ? ' (you)' : ''}
+                        </div>
+                        <div className="truncate text-[11px] text-neutral-500">{roleLabel(p.role)}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          {channelParticipants.length === 0 && (
+            <p className="px-2 py-6 text-center text-xs text-neutral-500">No members to show.</p>
+          )}
+        </div>
+      )}
+    </aside>
   );
 
   return (
@@ -1350,10 +2317,10 @@ export const ChatWorkspacePage: React.FC = () => {
       <OfflineBanner />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Desktop Sidebar */}
+        {/* Desktop sidebar */}
         <aside className="hidden h-full shrink-0 lg:flex">{sidebarContent}</aside>
 
-        {/* Mobile Drawer */}
+        {/* Mobile drawer */}
         <AnimatePresence>
           {mobileDrawerOpen && (
             <div className="fixed inset-0 z-40 flex lg:hidden">
@@ -1369,7 +2336,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 animate={{x: 0}}
                 exit={{x: -320}}
                 transition={{type: 'spring', damping: 28, stiffness: 280}}
-                className="relative z-10 flex h-full max-w-[88vw]"
+                className="relative z-10 flex h-full max-w-[92vw]"
               >
                 {sidebarContent}
               </motion.aside>
@@ -1377,549 +2344,204 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Main Chat Viewport */}
+        {/* Chat column */}
         <main className="flex min-w-0 flex-1 flex-col bg-white">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-neutral-200 bg-white px-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
+          {/* Channel header */}
+          <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <IconButton
+                label="Open rooms and conversations"
                 onClick={() => setMobileDrawerOpen(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-black hover:bg-neutral-100 lg:hidden"
-                aria-label="Open channels"
+                className="lg:hidden"
               >
                 <Menu className="h-5 w-5" />
-              </button>
+              </IconButton>
 
-              {activeChannel && (
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {activeChannel.logoUrl && !activeChannel.isGeneral ? (
-                    <img
-                      src={activeChannel.logoUrl}
-                      alt={activeChannel.name}
-                      className="h-7 w-7 rounded-md border border-neutral-200 object-cover shrink-0"
+              {activeChannel &&
+                (selectedInquiry ? (
+                  <>
+                    <UserAvatar
+                      name={selectedInquiry.citizenName}
+                      color={selectedInquiry.avatarColor}
+                      src={selectedInquiry.avatarUrl}
+                      size="xs"
                     />
-                  ) : (
-                    <span className="shrink-0 text-red-600">
-                      <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
+                    <h1 className="truncate font-display text-[15px] font-bold text-black">
+                      {selectedInquiry.citizenName}
+                    </h1>
+                    <span
+                      className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold sm:inline ${
+                        selectedInquiry.status === 'resolved'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open'}
                     </span>
-                  )}
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h1 className="truncate font-display text-sm font-bold text-black sm:text-base">
-                        {activeChannel.name}
-                      </h1>
-                      {isDeptBlocked && (
-                        <span className="font-mono text-xs font-semibold text-red-600">
-                          · Blocked
-                        </span>
-                      )}
-                      {!activeChannel.isGeneral && (
-                        <span className="hidden text-xs text-neutral-600 sm:inline">
-                          <span className="font-semibold text-red-600">
-                            ·{' '}
-                            {user.role === 'citizen'
-                              ? 'Personal Chat'
-                              : isReadOnlyManager
-                                ? 'Read-Only Monitor'
-                                : 'Client Inbox'}
-                          </span>
-                          {activeChannel.counterNumber
-                            ? ` · Counter ${activeChannel.counterNumber.replace(/^counter\s+/i, '')}`
-                            : ''}
-                          {activeChannel.floorWing ? ` · ${activeChannel.floorWing}` : ''}
-                          {activeChannel.officeLocation
-                            ? ` · ${activeChannel.officeLocation}`
-                            : ''}
-                        </span>
-                      )}
-                    </div>
-                    <p className="hidden truncate text-xs text-neutral-600 md:block">
-                      {user.role === 'citizen' && !activeChannel.isGeneral
-                        ? `Private 1-to-1 personal inquiry between you and ${activeChannel.name} officers.`
-                        : activeChannel.description}
-                      {activeChannel.serviceHours ? ` · Hours: ${activeChannel.serviceHours}` : ''}
+                    <span className="mx-1 hidden h-5 w-px shrink-0 bg-neutral-200 md:block" />
+                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 md:block xl:hidden">
+                      {[selectedInquiry.citizenPhone, selectedInquiry.citizenNationalId && `ID ${selectedInquiry.citizenNationalId}`, selectedInquiry.citizenLocation]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
-                  </div>
-                </div>
-              )}
+                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 xl:block">
+                      in {activeChannel.name}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    {activeChannel.logoUrl && !activeChannel.isGeneral ? (
+                      <img
+                        src={activeChannel.logoUrl}
+                        alt=""
+                        className="h-6 w-6 shrink-0 rounded object-cover"
+                      />
+                    ) : activeChannel.isGeneral ? (
+                      <Hash className="h-5 w-5 shrink-0 text-neutral-500" aria-hidden />
+                    ) : (
+                      <span className="shrink-0 text-neutral-500">
+                        <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
+                      </span>
+                    )}
+                    <h1 className="truncate font-display text-[15px] font-bold text-black">
+                      {activeChannel.isGeneral ? 'general' : activeChannel.name}
+                    </h1>
+                    {activeChannel.isBlocked && (
+                      <span className="shrink-0 text-xs font-semibold text-red-600">Blocked</span>
+                    )}
+                    <span className="mx-1 hidden h-5 w-px shrink-0 bg-neutral-200 md:block" />
+                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 md:block">
+                      {canManageInquiries
+                        ? `All conversations · ${inquiries.length} ${inquiries.length === 1 ? 'client' : 'clients'}`
+                        : user.role === 'citizen' && !activeChannel.isGeneral
+                          ? `Private chat with ${activeChannel.name} officers`
+                          : activeChannel.description}
+                    </p>
+                  </>
+                ))}
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex shrink-0 items-center gap-1">
+              {selectedCitizenId !== null && (
+                <IconButton
+                  label="Back to all conversations"
+                  onClick={() => selectCitizen(null)}
+                  className="lg:hidden"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </IconButton>
+              )}
+
+              {hasOpenThreadControls && !isReadOnlyManager && selectedInquiry && (
+                <Button
+                  size="sm"
+                  variant={selectedInquiry.status === 'resolved' ? 'outline' : 'primary'}
+                  className="hidden md:inline-flex"
+                  onClick={() =>
+                    void handleUpdateInquiryStatus(
+                      selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
+                    )
+                  }
+                >
+                  {selectedInquiry.status === 'resolved' ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reopen</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Mark resolved</span>
+                    </>
+                  )}
+                </Button>
+              )}
+
               <div className="relative hidden sm:block">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
+                />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search messages..."
-                  className="w-44 rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none md:w-52"
+                  placeholder="Search"
+                  aria-label="Search messages"
+                  className="h-7 w-36 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300"
                 />
               </div>
 
-              <button
-                type="button"
+              <IconButton
+                label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
+                active={mobileSearchOpen}
+                aria-expanded={mobileSearchOpen}
                 onClick={() => {
                   if (mobileSearchOpen) setSearchQuery('');
                   setMobileSearchOpen((open) => !open);
                 }}
-                aria-expanded={mobileSearchOpen}
-                aria-label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 sm:hidden"
+                className="sm:hidden"
               >
                 {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-              </button>
+              </IconButton>
 
-              <div className="flex items-center gap-1.5 text-xs text-neutral-700 whitespace-nowrap">
-                <Users className="h-3.5 w-3.5 text-red-600" />
-                <span className="font-mono font-semibold tabular-nums">
-                  {onlineUserIds.length || (wsConnected ? 1 : 0)}
-                </span>
-                <span className="hidden md:inline">online</span>
-              </div>
-
-              <DropdownMenu
-                align="right"
-                label="Room & workspace options"
-                menuClassName="w-60"
-                trigger={({open, toggle}) => (
-                  <button
-                    type="button"
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-haspopup="menu"
-                    aria-label="Room tools"
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 hover:text-black focus:outline-none whitespace-nowrap shrink-0"
-                  >
-                    <MoreHorizontal className="h-3.5 w-3.5 text-neutral-600" />
-                    <span className="hidden sm:inline">Tools</span>
-                    <ChevronDown
-                      className={`h-3 w-3 text-neutral-400 transition-transform ${
-                        open ? 'rotate-180 text-red-600' : ''
-                      }`}
-                    />
-                  </button>
-                )}
+              <IconButton
+                label={
+                  sidePanelOpen
+                    ? selectedInquiry
+                      ? 'Hide client profile'
+                      : 'Hide member list'
+                    : selectedInquiry
+                      ? 'Show client profile'
+                      : 'Show member list'
+                }
+                active={sidePanelOpen}
+                onClick={() => setSidePanelOpen((v) => !v)}
+                className="hidden w-auto gap-1.5 px-2 xl:flex"
               >
-                {({close}) => {
-                  const canEditActiveDesk =
-                    !activeChannel?.isGeneral &&
-                    activeChannel &&
-                    (user.role === 'admin' ||
-                      (user.role === 'department' && user.departmentId === activeChannel.id));
-                  const canRequestPoster =
-                    user.role === 'admin' ||
-                    (user.role === 'department' &&
-                      activeChannel &&
-                      !activeChannel.isGeneral &&
-                      user.departmentId === activeChannel.id);
-
-                  const showRoomTools = Boolean((activeChannel && !activeChannel.isGeneral) || canRequestPoster);
-
-                  return (
-                    <>
-                      {showRoomTools && <DropdownMenuLabel>Room Tools</DropdownMenuLabel>}
-                      {activeChannel && !activeChannel.isGeneral && (
-                        <>
-                          <DropdownMenuItem
-                            icon={<ExternalLink className="h-3.5 w-3.5 text-red-600" />}
-                            onClick={() => {
-                              close();
-                              void navigate({
-                                to: '/departments/$slug',
-                                params: {slug: activeChannel.slug},
-                              });
-                            }}
-                          >
-                            Public Desk Profile
-                          </DropdownMenuItem>
-                          {canEditActiveDesk && (
-                            <DropdownMenuItem
-                              icon={<Building2 className="h-3.5 w-3.5 text-red-600" />}
-                              onClick={() => {
-                                close();
-                                void navigate({
-                                  to: '/department-settings',
-                                  search: {dept: activeChannel.slug},
-                                });
-                              }}
-                            >
-                              Department Desk Settings
-                            </DropdownMenuItem>
-                          )}
-                        </>
-                      )}
-
-                      {canRequestPoster && (
-                        <DropdownMenuItem
-                          icon={<QrCode className="h-3.5 w-3.5 text-red-600" />}
-                          onClick={() => {
-                            close();
-                            void navigate({
-                              to: '/poster',
-                              search:
-                                activeChannel && !activeChannel.isGeneral
-                                  ? {type: 'department', dept: activeChannel.slug}
-                                  : {type: 'centre'},
-                            });
-                          }}
-                        >
-                          Request QR Poster
-                        </DropdownMenuItem>
-                      )}
-
-                      {showRoomTools && <DropdownMenuSeparator />}
-
-                      <DropdownMenuLabel>Workspace</DropdownMenuLabel>
-                      {isAdminOrManager && (
-                        <DropdownMenuItem
-                          icon={<Shield className="h-3.5 w-3.5 text-red-600" />}
-                          onClick={() => {
-                            close();
-                            void navigate({to: '/admin'});
-                          }}
-                        >
-                          Admin Console
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        icon={<Building2 className="h-3.5 w-3.5 text-emerald-700" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/centre'});
-                        }}
-                      >
-                        Huduma Centre Directory
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/info'});
-                        }}
-                      >
-                        System Info
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
-                        onClick={() => {
-                          close();
-                          void navigate({to: '/settings'});
-                        }}
-                      >
-                        Account Settings
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        danger
-                        icon={<LogOut className="h-3.5 w-3.5 text-red-600" />}
-                        onClick={() => {
-                          close();
-                          logout();
-                          void navigate({to: '/login'});
-                        }}
-                      >
-                        Sign Out
-                      </DropdownMenuItem>
-                    </>
-                  );
-                }}
-              </DropdownMenu>
+                <Users className="h-4 w-4" />
+                <span className="font-mono text-xs font-semibold tabular-nums">{onlineCount}</span>
+              </IconButton>
+              <span className="flex items-center gap-1 px-1.5 text-xs text-neutral-600 xl:hidden">
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                <span className="font-mono font-semibold tabular-nums">{onlineCount}</span>
+                <span className="sr-only">online</span>
+              </span>
             </div>
           </header>
 
           {mobileSearchOpen && (
-            <div className="border-b border-neutral-200 px-4 py-2 sm:hidden">
+            <div className="border-b border-neutral-200 px-3 py-2 sm:hidden">
               <input
                 type="search"
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Search messages"
-                placeholder="Search messages..."
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base text-black focus:border-red-600 focus:outline-none"
+                placeholder="Search messages"
+                className="w-full rounded-md bg-neutral-100 px-3 py-2 text-base text-black focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300"
               />
             </div>
           )}
 
-          {/* Split Body: For Department/Admin in dept rooms, show Client Chats Inbox + Personal Conversation */}
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            {canManageInquiries && activeChannel && (
-              <aside
-                className={`${
-                  selectedCitizenId !== null ? 'hidden md:flex' : 'flex'
-                } w-full shrink-0 flex-col border-r border-neutral-200 bg-white md:w-80`}
-              >
-                <div className="space-y-3 border-b border-neutral-200 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-black">Client Chats Inbox</span>
-                    <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
-                      {inquiries.length} {inquiries.length === 1 ? 'client' : 'clients'}
-                    </span>
-                  </div>
-
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                    <input
-                      type="search"
-                      value={clientListSearch}
-                      onChange={(e) => setClientListSearch(e.target.value)}
-                      placeholder="Filter client name, phone, ID..."
-                      className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pr-3 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-1">
-                    {(['all', 'open', 'resolved'] as const).map((statusTab) => {
-                      const active = clientStatusFilter === statusTab;
-                      return (
-                        <button
-                          key={statusTab}
-                          type="button"
-                          onClick={() => setClientStatusFilter(statusTab)}
-                          className={`relative rounded-md py-1 text-[11px] font-semibold capitalize transition ${
-                            active ? 'text-white' : 'text-neutral-600 hover:text-black'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="client-status-pill"
-                              transition={SPRING_SNAPPY}
-                              className={`absolute inset-0 rounded-md ${
-                                statusTab === 'open'
-                                  ? 'bg-red-600'
-                                  : statusTab === 'resolved'
-                                    ? 'bg-neutral-800'
-                                    : 'bg-black'
-                              }`}
-                            />
-                          )}
-                          <span className="relative z-10">{statusTab}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex-1 divide-y divide-neutral-200 overflow-y-auto">
-                  <button
-                    type="button"
-                    onClick={() => selectCitizen(null)}
-                    className={`flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition ${
-                      selectedCitizenId === null
-                        ? 'border-l-2 border-red-600 bg-neutral-100 font-bold text-black'
-                        : 'bg-white font-medium text-neutral-700 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <span>All Department Chats</span>
-                    <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                      {activeChannel.messageCount}
-                    </span>
-                  </button>
-                  {filteredInquiries.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-neutral-500">
-                      {inquiries.length === 0
-                        ? 'No client chats received for this department yet.'
-                        : 'No client conversations match your filter.'}
-                    </div>
-                  ) : (
-                    filteredInquiries.map((inq) => {
-                      const isSelected = selectedCitizenId === inq.citizenId;
-                      const citizenTyping = typingCitizenIds.has(inq.citizenId);
-                      return (
-                        <button
-                          key={inq.citizenId}
-                          type="button"
-                          onClick={() => selectCitizen(inq.citizenId)}
-                          className={`flex w-full items-start gap-3 px-3.5 py-3 text-left transition ${
-                            isSelected
-                              ? 'border-l-2 border-red-600 bg-neutral-100'
-                              : 'bg-white hover:bg-neutral-50'
-                          }`}
-                        >
-                          <UserAvatar
-                            name={inq.citizenName}
-                            color={inq.avatarColor}
-                            src={inq.avatarUrl}
-                            size="md"
-                            className="mt-0.5"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-xs font-bold text-black">
-                                {inq.citizenName}
-                                {inq.citizenBlocked && (
-                                  <span className="ml-1 font-mono text-[10px] font-semibold text-red-600">
-                                    · Blocked
-                                  </span>
-                                )}
-                              </span>
-                              <span className="font-mono text-[10px] text-neutral-500 tabular-nums shrink-0">
-                                {formatTime(inq.lastMessageAt)}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-[11px]">
-                              <span
-                                className={`font-semibold ${
-                                  citizenTyping
-                                    ? 'text-red-600'
-                                    : inq.status === 'resolved'
-                                      ? 'text-emerald-700'
-                                      : 'text-red-600'
-                                }`}
-                              >
-                                {citizenTyping
-                                  ? 'typing...'
-                                  : inq.status === 'resolved'
-                                    ? 'Resolved'
-                                    : 'Open'}
-                              </span>
-                              <span className="text-neutral-300" aria-hidden="true">
-                                ·
-                              </span>
-                              <span className="truncate font-mono text-neutral-600 tabular-nums">
-                                {inq.citizenPhone || inq.citizenNationalId || inq.citizenEmail}
-                              </span>
-                            </div>
-                            <p className="mt-1 line-clamp-1 text-xs text-neutral-600">
-                              {inq.lastMessage}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </aside>
-            )}
-
-            <div
-              className={`min-w-0 flex-1 flex-col bg-white ${
-                canManageInquiries && selectedCitizenId === null ? 'hidden md:flex' : 'flex'
-              }`}
-            >
-              {/* All Chats Overview Header Bar (Department/Admin/Manager side) */}
-              {canManageInquiries && selectedCitizenId === null && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-black">
-                      All Department Chats &amp; Clients ({inquiries.length})
-                    </div>
-                    <div className="text-[11px] text-neutral-600">
-                      {isReadOnlyManager
-                        ? 'Viewing all client conversations across this department in read-only monitoring mode.'
-                        : 'Viewing all department activity. Select any client on the left or click Reply to respond privately.'}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Active Personal Client Header Bar (Department/Admin/Manager side) */}
-              {canManageInquiries && selectedInquiry && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => selectCitizen(null)}
-                      className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-semibold text-black hover:bg-neutral-100"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" />
-                      <span>All Chats</span>
-                    </button>
-                    <UserAvatar
-                      name={selectedInquiry.citizenName}
-                      color={selectedInquiry.avatarColor}
-                      src={selectedInquiry.avatarUrl}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 text-xs">
-                        <span className="font-bold text-black">{selectedInquiry.citizenName}</span>
-                        <span
-                          className={`font-semibold ${
-                            selectedInquiry.status === 'resolved'
-                              ? 'text-emerald-700'
-                              : 'text-red-600'
-                          }`}
-                        >
-                          · {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open Inquiry'}
-                        </span>
-                        {selectedInquiry.citizenBlocked && (
-                          <span className="font-semibold text-red-600">· Blocked User</span>
-                        )}
-                      </div>
-                      <div className="truncate text-[11px] text-neutral-600">
-                        {selectedInquiry.citizenEmail && `${selectedInquiry.citizenEmail}`}
-                        {selectedInquiry.citizenPhone && ` · ${selectedInquiry.citizenPhone}`}
-                        {selectedInquiry.citizenNationalId &&
-                          ` · ID: ${selectedInquiry.citizenNationalId}`}
-                        {selectedInquiry.citizenLocation &&
-                          ` · ${selectedInquiry.citizenLocation}`}
-                      </div>
-                    </div>
-                  </div>
-
-                  {isReadOnlyManager ? (
-                    <span className="font-mono text-[11px] font-semibold text-neutral-500 whitespace-nowrap shrink-0">
-                      Read-Only View
-                    </span>
-                  ) : (
-                    <motion.button
-                      type="button"
-                      whileTap={{scale: 0.96}}
-                      onClick={() =>
-                        void handleUpdateInquiryStatus(
-                          selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
-                        )
-                      }
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
-                        selectedInquiry.status === 'resolved'
-                          ? 'border border-neutral-300 bg-white text-black hover:bg-neutral-100'
-                          : 'bg-black text-white hover:bg-neutral-800'
-                      }`}
-                    >
-                      {selectedInquiry.status === 'resolved' ? (
-                        <>
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Reopen Inquiry</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Mark Resolved</span>
-                        </>
-                      )}
-                    </motion.button>
-                  )}
-                </div>
-              )}
-
-              {canManageInquiries && selectedCitizenId !== null && !selectedInquiry && (
-                <div className="border-b border-neutral-200 bg-neutral-50 px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => selectCitizen(null)}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-semibold text-black hover:bg-neutral-100"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>All Chats</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Message Feed */}
+            <div className="flex min-w-0 flex-1 flex-col">
+              {/* Message feed */}
               <div
                 ref={feedRef}
+                role="log"
+                aria-live="polite"
+                aria-label="Messages"
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  stickToBottomRef.current =
-                    el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                  stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
                 }}
-                className="flex-1 space-y-1 overflow-y-auto px-4 py-5 sm:px-6"
+                className="flex-1 overflow-y-auto pb-4"
               >
                 {loadingMessages ? (
-                  <div className="space-y-4 py-4">
+                  <div className="space-y-5 px-4 py-6">
                     {[1, 2, 3].map((n) => (
-                      <div key={n} className="flex animate-pulse gap-3">
+                      <div key={n} className="flex animate-pulse gap-4">
                         <div className="h-10 w-10 rounded-full bg-neutral-200" />
                         <div className="flex-1 space-y-2">
                           <div className="h-3.5 w-40 rounded bg-neutral-200" />
@@ -1929,7 +2551,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     ))}
                   </div>
                 ) : filteredMessages.length === 0 && searchQuery.trim() ? (
-                  <div className="py-12 text-center text-sm text-neutral-600">
+                  <div className="py-16 text-center text-sm text-neutral-600">
                     <p>No messages match “{searchQuery.trim()}”.</p>
                     <button
                       type="button"
@@ -1940,809 +2562,678 @@ export const ChatWorkspacePage: React.FC = () => {
                     </button>
                   </div>
                 ) : filteredMessages.length === 0 ? (
-                  <div className="flex h-full flex-col items-center justify-center py-12 text-center">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-neutral-200 bg-neutral-50 text-red-600">
+                  <div className="flex h-full flex-col justify-end px-4 pb-6 pt-16">
+                    <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-neutral-600">
                       {activeChannel?.logoUrl && !activeChannel.isGeneral ? (
-                        <img
-                          src={activeChannel.logoUrl}
-                          alt={activeChannel.name}
-                          className="h-full w-full rounded-2xl object-cover"
-                        />
+                        <img src={activeChannel.logoUrl} alt="" className="h-full w-full object-cover" />
+                      ) : activeChannel?.isGeneral ? (
+                        <Hash className="h-8 w-8" aria-hidden />
                       ) : activeChannel ? (
-                        <DepartmentIcon name={activeChannel.iconName} className="h-7 w-7" />
-                      ) : (
-                        <Hash className="h-7 w-7" />
-                      )}
+                        <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
+                      ) : null}
                     </div>
-                    <h2 className="mt-4 font-display text-lg font-bold text-black">
-                      {activeChannel?.isGeneral
-                        ? 'General Lobby'
-                        : `Personal Inquiry: ${activeChannel?.name}`}
+                    <h2 className="mt-3 font-display text-3xl font-bold text-black">
+                      {selectedInquiry
+                        ? selectedInquiry.citizenName
+                        : activeChannel?.isGeneral
+                          ? 'Welcome to #general'
+                          : `Welcome to ${activeChannel?.name}`}
                     </h2>
-                    <p className="mt-1.5 max-w-md text-sm text-neutral-600">
+                    <p className="mt-1.5 max-w-xl text-sm text-neutral-600">
                       {activeChannel?.isGeneral
-                        ? 'Messages posted in #general are visible to all registered citizens, department officers, and administrators.'
+                        ? 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
                         : user.role === 'citizen'
-                          ? 'Your chat here is strictly personal between you and this department. Attach documents, images, or voice notes anytime.'
+                          ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
                           : 'No messages in this conversation yet.'}
                     </p>
-                    {activeChannel &&
-                      !activeChannel.isGeneral &&
-                      (activeChannel.counterNumber ||
-                        activeChannel.officeLocation ||
-                        activeChannel.serviceHours) && (
-                        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-neutral-700">
-                          {(activeChannel.counterNumber || activeChannel.officeLocation) && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <MapPin className="h-3.5 w-3.5 text-red-600" />
-                              <span>
-                                {activeChannel.counterNumber
-                                  ? `Counter ${activeChannel.counterNumber.replace(/^counter\s+/i, '')}`
-                                  : ''}
-                                {activeChannel.floorWing ? ` · ${activeChannel.floorWing}` : ''}
-                                {activeChannel.officeLocation
-                                  ? ` · ${activeChannel.officeLocation}`
-                                  : ''}
-                              </span>
-                            </span>
-                          )}
-                          {activeChannel.serviceHours && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <Clock className="h-3.5 w-3.5 text-red-600" />
-                              <span>{activeChannel.serviceHours}</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
                   </div>
-            ) : (
-              filteredMessages.map((msg) => {
-                const isOwn = msg.senderId === user.id;
-                const isHighlighted = highlightedMsgId === msg.id;
-                return (
-                  <motion.div
-                    id={msg.id > 0 ? `msg-${msg.id}` : undefined}
-                    key={msg.clientTempId || msg.id}
-                    initial={{opacity: 0, y: 6}}
-                    animate={{opacity: 1, y: 0}}
-                    transition={{duration: 0.16}}
-                    className={`group relative flex gap-3.5 rounded-xl px-2.5 py-2 transition ${
-                      isHighlighted
-                        ? 'bg-red-50/90 ring-1 ring-red-300'
-                        : 'hover:bg-neutral-50'
-                    }`}
-                  >
-                    <UserAvatar
-                      name={msg.senderName}
-                      color={msg.senderAvatarColor}
-                      src={msg.senderAvatarUrl}
-                      size="md"
-                      className="mt-0.5"
-                    />
+                ) : (
+                  messageRows.map(({msg, newDay, grouped}) => {
+                    const isOwn = msg.senderId === user.id;
+                    const isHighlighted = highlightedMsgId === msg.id;
+                    const badge = roleBadge(msg.senderRole);
+                    const canAct =
+                      msg.id > 0 &&
+                      (!isReadOnlyManager ||
+                        Boolean(
+                          canManageInquiries &&
+                            msg.citizenId &&
+                            selectedCitizenId !== msg.citizenId,
+                        ));
+                    return (
+                      <React.Fragment key={msg.clientTempId || msg.id}>
+                        {newDay && (
+                          <div
+                            role="separator"
+                            className="mx-4 my-3 flex items-center gap-3 text-[11px] font-semibold text-neutral-500 first:mt-4"
+                          >
+                            <span className="h-px flex-1 bg-neutral-200" />
+                            <span>{formatDayLabel(msg.createdAt)}</span>
+                            <span className="h-px flex-1 bg-neutral-200" />
+                          </div>
+                        )}
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-sm font-semibold text-black">
-                          {msg.senderName}
-                        </span>
-                        <span
-                          className={`text-xs font-medium ${
-                            msg.senderRole === 'department' || msg.senderRole === 'admin'
-                              ? 'text-red-600'
-                              : 'text-neutral-600'
-                          }`}
+                        <div
+                          id={msg.id > 0 ? `msg-${msg.id}` : undefined}
+                          onContextMenu={(e) => openMessageMenu(e, msg)}
+                          onTouchStart={(e) => startLongPress(e, msg)}
+                          onTouchEnd={cancelLongPress}
+                          onTouchMove={cancelLongPress}
+                          onTouchCancel={cancelLongPress}
+                          className={`group relative flex gap-4 px-4 py-0.5 transition-colors ${
+                            grouped ? '' : 'mt-3.5'
+                          } ${isHighlighted ? 'bg-red-50 ring-1 ring-inset ring-red-200' : contextMenu?.msg.id === msg.id ? 'bg-neutral-100' : 'hover:bg-neutral-50'}`}
                         >
-                          {roleLabel(msg.senderRole)}
-                        </span>
-                        {msg.citizenName && !activeChannel?.isGeneral && user.role !== 'citizen' && (
-                          <span className="text-xs font-medium text-neutral-600">
-                            · {msg.citizenName}
-                          </span>
-                        )}
-                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
-                          {formatTime(msg.createdAt)}
-                        </span>
-                        {msg.pendingOffline && (
-                          <span className="text-xs font-medium text-red-600">
-                            · Queued offline
-                          </span>
-                        )}
-                        {msg.status === 'resolved' && !activeChannel?.isGeneral && (
-                          <span className="text-xs font-medium text-emerald-700">
-                            · Resolved
-                          </span>
-                        )}
-                      </div>
+                          <div className="w-10 shrink-0">
+                            {grouped ? (
+                              <span className="invisible block select-none pt-1 text-right font-mono text-[10px] text-neutral-400 tabular-nums group-hover:visible">
+                                {formatTime(msg.createdAt)}
+                              </span>
+                            ) : (
+                              <UserAvatar
+                                name={msg.senderName}
+                                color={msg.senderAvatarColor}
+                                src={msg.senderAvatarUrl}
+                                size="md"
+                                className="mt-0.5"
+                              />
+                            )}
+                          </div>
 
-                      {msg.replyTo && (
-                        <button
-                          type="button"
-                          onClick={() => scrollToMessage(msg.replyTo!.id)}
-                          className="mt-1.5 flex w-full max-w-xl items-start gap-2 rounded-r-lg border-l-2 border-red-600 bg-neutral-100/80 px-2.5 py-1.5 text-left transition hover:bg-neutral-100"
-                        >
-                          <CornerUpLeft className="mt-0.5 h-3 w-3 shrink-0 text-red-600" />
                           <div className="min-w-0 flex-1">
-                            <span className="text-[11px] font-semibold text-black">
-                              {msg.replyTo.senderName}
-                            </span>
-                            <p className="truncate text-xs text-neutral-600">
-                              {msg.replyTo.content ||
-                                attachmentSummaryLabel(
-                                  msg.replyTo.attachmentType,
-                                  msg.replyTo.attachmentName,
-                                )}
-                            </p>
-                          </div>
-                        </button>
-                      )}
-
-                      {msg.content && (
-                        <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-black">
-                          {renderMessageTextWithMentions(msg.content, participantNames)}
-                        </p>
-                      )}
-
-                      {msg.attachmentUrl && msg.attachmentType === 'image' && (
-                        <div className="mt-2 inline-block max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightboxImage({
-                                url: msg.attachmentUrl!,
-                                name: msg.attachmentName || 'Photo attachment',
-                              })
-                            }
-                            className="block"
-                          >
-                            <img
-                              src={msg.attachmentUrl}
-                              alt={msg.attachmentName || 'Image attachment'}
-                              referrerPolicy="no-referrer"
-                              className="max-h-72 max-w-full object-contain"
-                            />
-                          </button>
-                          {isOwn && msg.id > 0 && (
-                            <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-600">
-                              <span className="truncate">{msg.attachmentName || 'Photo'}</span>
+                            {msg.replyTo && (
                               <button
                                 type="button"
-                                onClick={() => setDeleteConfirm({msg, mode: 'media'})}
-                                className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline shrink-0"
+                                onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                className="mb-0.5 flex max-w-full items-center gap-1.5 text-left text-xs text-neutral-500 hover:text-black"
                               >
-                                <Trash2 className="h-3 w-3" />
-                                <span>Delete media</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {msg.attachmentUrl && msg.attachmentType === 'video' && (
-                        <div className="mt-2 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-black">
-                          <video
-                            controls
-                            preload="metadata"
-                            playsInline
-                            src={msg.attachmentUrl}
-                            className="max-h-80 w-full"
-                          />
-                          <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
-                            <span className="truncate font-medium text-black">
-                              {msg.attachmentName || 'Video clip'}{' '}
-                              {msg.attachmentSize ? `· ${formatBytes(msg.attachmentSize)}` : ''}
-                            </span>
-                            {isOwn && msg.id > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirm({msg, mode: 'media'})}
-                                className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline shrink-0"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                <span>Delete media</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {msg.attachmentUrl && msg.attachmentType === 'audio' && (
-                        <div className="mt-2 max-w-sm rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
-                          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-neutral-600">
-                            <span className="truncate font-medium">
-                              Voice Note · {msg.attachmentName}
-                            </span>
-                            {isOwn && msg.id > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirm({msg, mode: 'media'})}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline shrink-0"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                <span>Delete</span>
-                              </button>
-                            )}
-                          </div>
-                          <audio controls src={msg.attachmentUrl} className="h-9 w-full" />
-                        </div>
-                      )}
-
-                      {msg.attachmentUrl && msg.attachmentType === 'document' && (
-                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black">
-                          <a
-                            href={msg.attachmentUrl}
-                            download={msg.attachmentName || 'document'}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-3 hover:text-red-600"
-                          >
-                            <FileText className="h-5 w-5 shrink-0 text-red-600" />
-                            <div className="min-w-0">
-                              <div className="truncate font-medium">
-                                {msg.attachmentName || 'Document'}
-                              </div>
-                              <div className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                                {formatBytes(msg.attachmentSize)} · Click to open
-                              </div>
-                            </div>
-                          </a>
-                          {isOwn && msg.id > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteConfirm({msg, mode: 'media'})}
-                              title="Delete attachment"
-                              className="ml-2 rounded p-1 text-neutral-400 hover:bg-red-50 hover:text-red-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {!msg.attachmentUrl && msg.attachmentName && (
-                        <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
-                          <Paperclip className="h-3.5 w-3.5" />
-                          <span>{msg.attachmentName} (pending upload)</span>
-                        </div>
-                      )}
-
-                      {msg.reactions.length > 0 && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {msg.reactions.map((rx) => {
-                            const reacted = rx.userIds.includes(user.id);
-                            return (
-                              <button
-                                key={rx.emoji}
-                                type="button"
-                                disabled={isReadOnlyManager || isDeptBlocked}
-                                onClick={() => void handleToggleReaction(msg.id, rx.emoji)}
-                                className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition disabled:cursor-default ${
-                                  reacted
-                                    ? 'border-red-300 bg-red-50 text-red-700'
-                                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
-                                }`}
-                              >
-                                <span>{rx.emoji}</span>
-                                <span className="font-mono text-[11px] tabular-nums">
-                                  {rx.count}
+                                <CornerUpLeft className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
+                                <span className="shrink-0 font-semibold text-neutral-700">
+                                  {msg.replyTo.senderName}
+                                </span>
+                                <span className="truncate">
+                                  {msg.replyTo.content ||
+                                    attachmentSummaryLabel(
+                                      msg.replyTo.attachmentType,
+                                      msg.replyTo.attachmentName,
+                                    )}
                                 </span>
                               </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
+                            )}
 
-                    {msg.id > 0 &&
-                      (!isReadOnlyManager ||
-                        (canManageInquiries &&
-                          msg.citizenId &&
-                          selectedCitizenId !== msg.citizenId)) && (
-                        <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActionsMsgId((current) => (current === msg.id ? null : msg.id))
-                          }
-                          aria-expanded={actionsMsgId === msg.id}
-                          aria-label={`Actions for message from ${msg.senderName}`}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 [@media(hover:hover)]:sr-only"
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                        <div
-                          className={`absolute -top-3 right-3 z-10 items-center gap-0.5 rounded-lg border border-neutral-200 bg-white p-1 shadow-sm group-hover:flex [@media(hover:hover)]:group-focus-within:flex ${
-                            actionsMsgId === msg.id ? 'flex' : 'hidden'
-                          }`}
-                        >
-                          {!isReadOnlyManager && !isDeptBlocked && (
-                            <>
-                              {QUICK_REACTIONS.slice(0, 3).map((em) => (
-                                <button
-                                  key={em}
-                                  type="button"
-                                  onClick={() => void handleToggleReaction(msg.id, em)}
-                                  className="rounded px-1.5 py-0.5 text-sm hover:bg-neutral-100"
+                            {!grouped && (
+                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <span className="text-[15px] font-semibold text-black">{msg.senderName}</span>
+                                {badge && (
+                                  <span
+                                    className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
+                                      msg.senderRole === 'manager'
+                                        ? 'bg-neutral-200 text-neutral-700'
+                                        : 'bg-red-100 text-red-700'
+                                    }`}
+                                  >
+                                    {badge}
+                                  </span>
+                                )}
+                                <time
+                                  dateTime={msg.createdAt}
+                                  className="font-mono text-[11px] text-neutral-400 tabular-nums"
                                 >
-                                  {em}
-                                </button>
-                              ))}
+                                  {formatTime(msg.createdAt)}
+                                </time>
+                                {msg.pendingOffline && (
+                                  <span className="text-[11px] font-medium text-red-600">Queued offline</span>
+                                )}
+                                {msg.citizenName &&
+                                  !activeChannel?.isGeneral &&
+                                  user.role !== 'citizen' &&
+                                  selectedCitizenId === null &&
+                                  msg.citizenId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectCitizen(msg.citizenId ?? null)}
+                                      className="rounded-full bg-neutral-100 px-2 py-px text-[11px] font-medium text-neutral-600 hover:bg-neutral-200 hover:text-black"
+                                    >
+                                      in {msg.citizenName}’s chat
+                                    </button>
+                                  )}
+                              </div>
+                            )}
+
+                            {msg.content && (
+                              <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900">
+                                {renderMessageText(msg.content, participantNames, handleOpenLink)}
+                                {grouped && msg.pendingOffline && (
+                                  <span className="ml-2 text-[11px] font-medium text-red-600">
+                                    Queued offline
+                                  </span>
+                                )}
+                              </p>
+                            )}
+
+                            {renderAttachment(msg)}
+
+                            {!msg.pendingOffline &&
+                              extractUrls(msg.content || '')
+                                .slice(0, 2)
+                                .filter((u) => !dismissedPreviews.has(`${msg.id}:${u}`))
+                                .map((u) => (
+                                  <LinkPreviewCard
+                                    key={u}
+                                    url={u}
+                                    online={isOnline}
+                                    onOpen={handleOpenLink}
+                                    onDismiss={() =>
+                                      setDismissedPreviews((prev) => new Set(prev).add(`${msg.id}:${u}`))
+                                    }
+                                  />
+                                ))}
+
+                            {msg.reactions.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                {msg.reactions.map((rx) => {
+                                  const reacted = rx.userIds.includes(user.id);
+                                  return (
+                                    <button
+                                      key={rx.emoji}
+                                      type="button"
+                                      disabled={isReadOnlyManager || isDeptBlocked}
+                                      onClick={() => void handleToggleReaction(msg.id, rx.emoji)}
+                                      className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition disabled:cursor-default ${
+                                        reacted
+                                          ? 'border-red-300 bg-red-50 text-red-700'
+                                          : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-300'
+                                      }`}
+                                    >
+                                      <span>{rx.emoji}</span>
+                                      <span className="font-mono text-[11px] tabular-nums">{rx.count}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {canAct && (
+                            <>
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setReactionTargetMsgId(
-                                    reactionTargetMsgId === msg.id ? null : msg.id,
-                                  )
+                                  setActionsMsgId((current) => (current === msg.id ? null : msg.id))
                                 }
-                                title="Add reaction"
-                                className="rounded p-1 text-neutral-500 hover:bg-neutral-100 hover:text-black"
+                                aria-expanded={actionsMsgId === msg.id}
+                                aria-label={`Actions for message from ${msg.senderName}`}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 [@media(hover:hover)]:sr-only"
                               >
-                                <Smile className="h-3.5 w-3.5" />
+                                <MoreHorizontal className="h-4 w-4" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleStartReply(msg)}
-                                title="Reply to message"
-                                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100 hover:text-red-600"
-                              >
-                                <Reply className="h-3.5 w-3.5" />
-                                <span>Reply</span>
-                              </button>
-                            </>
-                          )}
-                          {canManageInquiries &&
-                            isReadOnlyManager &&
-                            msg.citizenId &&
-                            selectedCitizenId !== msg.citizenId && (
-                              <button
-                                type="button"
-                                onClick={() => selectCitizen(msg.citizenId ?? null)}
-                                className="rounded px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50"
-                              >
-                                View Thread
-                              </button>
-                            )}
-                          {isOwn && !isReadOnlyManager && (
-                            <button
-                              type="button"
-                              title={
-                                msg.attachmentUrl
-                                  ? 'Delete your message & uploaded media'
-                                  : 'Delete your message'
-                              }
-                              onClick={() => setDeleteConfirm({msg, mode: 'message'})}
-                              className="rounded p-1 text-neutral-400 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {!isOwn && user.role === 'admin' && !msg.attachmentUrl && (
-                            <button
-                              type="button"
-                              title="Remove text message"
-                              onClick={() => setDeleteConfirm({msg, mode: 'moderate'})}
-                              className="rounded p-1 text-neutral-400 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        </>
-                      )}
-
-                    {reactionTargetMsgId === msg.id && (
-                      <div className="absolute right-4 top-6 z-30">
-                        <EmojiPicker
-                          onSelect={(em) => void handleToggleReaction(msg.id, em)}
-                          onClose={() => setReactionTargetMsgId(null)}
-                        />
-                      </div>
-                    )}
-                  </motion.div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="flex h-7 items-center px-6">
-            <AnimatePresence mode="wait">
-              {activeTyping.length > 0 && (
-                <motion.div
-                  key={activeTyping.map((t) => t.userId).join('-')}
-                  initial={{opacity: 0, y: 3}}
-                  animate={{opacity: 1, y: 0}}
-                  exit={{opacity: 0, y: -3}}
-                  transition={{duration: 0.14}}
-                  className="flex items-center gap-2 text-xs text-red-600 font-medium"
-                >
-                  <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-                    {[0, 1, 2].map((dot) => (
-                      <motion.span
-                        key={dot}
-                        animate={{y: [0, -3, 0], opacity: [0.45, 1, 0.45]}}
-                        transition={{
-                          duration: 0.9,
-                          repeat: Infinity,
-                          delay: dot * 0.16,
-                        }}
-                        className="h-1.5 w-1.5 rounded-full bg-red-600"
-                      />
-                    ))}
-                  </span>
-                  <span className="truncate">
-                    {activeTyping
-                      .map((t) => {
-                        const rLabel =
-                          t.userRole === 'department'
-                            ? 'Department Agent'
-                            : t.userRole === 'admin'
-                              ? 'Administrator'
-                              : 'Citizen';
-                        return `${t.userName} (${rLabel})`;
-                      })
-                      .join(', ')}{' '}
-                    {activeTyping.length === 1 ? 'is' : 'are'} typing...
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Message Composer */}
-          <div className="shrink-0 px-4 pb-4 pt-1 sm:px-6">
-            {isReadOnlyManager ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-700">
-                <div className="flex items-center gap-2">
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                  <span>
-                    <strong className="font-semibold text-black">Read-Only Manager Mode:</strong>{' '}
-                    You are monitoring this room in read-only view and cannot send messages or
-                    modify chats.
-                  </span>
-                </div>
-              </div>
-            ) : isDeptBlocked ? (
-              <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                <span>
-                  This department room is currently blocked by the centre administrator. New
-                  messages are disabled.
-                </span>
-              </div>
-            ) : (
-              <>
-                {sendError && (
-                  <div className="mb-2 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                    <span>{sendError}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSendError(null)}
-                      aria-label="Dismiss error"
-                      className="text-red-600 hover:text-red-900"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                {replyToMessage && (
-                  <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-neutral-200 border-l-4 border-l-red-600 bg-neutral-50 px-3 py-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 font-semibold text-black">
-                        <Reply className="h-3.5 w-3.5 text-red-600" />
-                        <span>Replying to {replyToMessage.senderName}</span>
-                      </div>
-                      <p className="mt-0.5 truncate text-neutral-600">
-                        {replyToMessage.content ||
-                          attachmentSummaryLabel(
-                            replyToMessage.attachmentType,
-                            replyToMessage.attachmentName,
-                          )}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setReplyToMessage(null)}
-                      aria-label="Cancel reply"
-                      className="rounded p-1 text-neutral-500 hover:bg-neutral-200 hover:text-black"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                {attachedFile && (
-                  <div className="mb-2 flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
-                    <div className="flex items-center gap-2 truncate">
-                      {attachedFile.type.startsWith('image/') ? (
-                        <ImageIcon className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                      ) : attachedFile.type.startsWith('video/') ? (
-                        <Film className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                      ) : attachedFile.type.startsWith('audio/') ? (
-                        <Mic className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                      ) : (
-                        <Paperclip className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                      )}
-                      <span className="truncate font-medium text-black">{attachedFile.name}</span>
-                      <span className="font-mono text-neutral-500 tabular-nums">
-                        ({formatBytes(attachedFile.size)})
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedFile(null)}
-                      aria-label="Remove attachment"
-                      className="rounded p-1 text-neutral-500 hover:bg-neutral-200 hover:text-black"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                <div className="relative flex items-end gap-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-2 focus-within:border-red-600 focus-within:bg-white">
-                  <AnimatePresence>
-                    {mentionTrigger && (
-                      <motion.div
-                        initial={{opacity: 0, y: 6}}
-                        animate={{opacity: 1, y: 0}}
-                        exit={{opacity: 0, y: 4}}
-                        transition={FAST_TRANSITION}
-                        className="absolute right-0 bottom-16 left-0 z-30 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl"
-                      >
-                        <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-semibold text-neutral-600">
-                          <span>
-                            Users in {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
-                          </span>
-                          <span className="font-mono text-[10px] text-neutral-400">
-                            ↑↓ to navigate · Enter to select
-                          </span>
-                        </div>
-                        <div className="max-h-56 divide-y divide-neutral-100 overflow-y-auto">
-                          {filteredMentions.length === 0 ? (
-                            <div className="px-4 py-3 text-xs text-neutral-500">
-                              No matching users in this chatroom.
-                            </div>
-                          ) : (
-                            filteredMentions.map((participant, idx) => (
-                              <button
-                                key={participant.id}
-                                type="button"
-                                onMouseDown={(ev) => {
-                                  ev.preventDefault();
-                                  handleSelectMention(participant);
-                                }}
-                                className={`flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition ${
-                                  idx === mentionHighlightIdx
-                                    ? 'bg-red-50'
-                                    : 'hover:bg-neutral-50'
+                              <div
+                                className={`absolute -top-4 right-4 z-10 items-center gap-0.5 rounded-md border border-neutral-200 bg-white p-0.5 shadow-sm group-hover:flex [@media(hover:hover)]:group-focus-within:flex ${
+                                  actionsMsgId === msg.id ? 'flex' : 'hidden'
                                 }`}
                               >
-                                <div className="flex min-w-0 items-center gap-2.5">
-                                  <UserAvatar
-                                    name={participant.name}
-                                    color={participant.avatarColor}
-                                    src={participant.avatarUrl}
-                                    size="xs"
-                                    online={participant.isOnline}
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="truncate text-xs font-semibold text-black">
-                                      {participant.name}
-                                      {participant.id === user.id ? ' (You)' : ''}
-                                    </div>
-                                    <div className="text-[11px] text-neutral-500">
-                                      {roleLabel(participant.role)}
-                                    </div>
-                                  </div>
-                                </div>
-                                <span
-                                  className={`font-mono text-[10px] font-semibold ${
-                                    participant.isOnline ? 'text-emerald-700' : 'text-neutral-400'
-                                  }`}
+                                {!isReadOnlyManager && !isDeptBlocked && (
+                                  <>
+                                    {QUICK_REACTIONS.slice(0, 3).map((em) => (
+                                      <button
+                                        key={em}
+                                        type="button"
+                                        onClick={() => void handleToggleReaction(msg.id, em)}
+                                        className="rounded px-1.5 py-0.5 text-sm hover:bg-neutral-100"
+                                      >
+                                        {em}
+                                      </button>
+                                    ))}
+                                    <IconButton
+                                      label="Add reaction"
+                                      className="h-7 w-7"
+                                      onClick={() =>
+                                        setReactionTargetMsgId(
+                                          reactionTargetMsgId === msg.id ? null : msg.id,
+                                        )
+                                      }
+                                    >
+                                      <Smile className="h-4 w-4" />
+                                    </IconButton>
+                                    <IconButton
+                                      label="Reply"
+                                      className="h-7 w-7"
+                                      onClick={() => handleStartReply(msg)}
+                                    >
+                                      <Reply className="h-4 w-4" />
+                                    </IconButton>
+                                  </>
+                                )}
+                                {canManageInquiries &&
+                                  isReadOnlyManager &&
+                                  msg.citizenId &&
+                                  selectedCitizenId !== msg.citizenId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectCitizen(msg.citizenId ?? null)}
+                                      className="rounded px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                                    >
+                                      View thread
+                                    </button>
+                                  )}
+                                {isOwn && !isReadOnlyManager && (
+                                  <IconButton
+                                    label={
+                                      msg.attachmentUrl
+                                        ? 'Delete message and uploaded media'
+                                        : 'Delete message'
+                                    }
+                                    className="h-7 w-7 hover:bg-red-50 hover:text-red-700"
+                                    onClick={() => setDeleteConfirm({msg, mode: 'message'})}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </IconButton>
+                                )}
+                                {!isOwn && user.role === 'admin' && !msg.attachmentUrl && (
+                                  <IconButton
+                                    label="Remove message"
+                                    className="h-7 w-7 hover:bg-red-50 hover:text-red-700"
+                                    onClick={() => setDeleteConfirm({msg, mode: 'moderate'})}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </IconButton>
+                                )}
+                                <IconButton
+                                  label="More"
+                                  className="h-7 w-7"
+                                  onClick={(e) => {
+                                    const r = e.currentTarget.getBoundingClientRect();
+                                    setActionsMsgId(null);
+                                    setContextMenu({x: r.right, y: r.bottom + 4, msg});
+                                  }}
                                 >
-                                  {participant.isOnline ? 'Online' : 'Offline'}
-                                </span>
-                              </button>
-                            ))
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </IconButton>
+                              </div>
+                            </>
+                          )}
+
+                          {reactionTargetMsgId === msg.id && (
+                            <div className="absolute right-4 top-6 z-30">
+                              <EmojiPicker
+                                onSelect={(em) => void handleToggleReaction(msg.id, em)}
+                                onClose={() => setReactionTargetMsgId(null)}
+                              />
+                            </div>
                           )}
                         </div>
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Composer */}
+              <div className="shrink-0 px-4 pb-1 pt-1">
+                {isReadOnlyManager ? (
+                  <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600">
+                    <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
+                    <span>You’re monitoring this room in read-only mode and can’t send messages.</span>
+                  </div>
+                ) : isDeptBlocked ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+                    <Lock className="h-4 w-4 shrink-0 text-red-600" aria-hidden />
+                    <span>This room is blocked by the centre administrator. New messages are disabled.</span>
+                  </div>
+                ) : (
+                  <>
+                    {sendError && (
+                      <div
+                        role="alert"
+                        className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                      >
+                        <span>{sendError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setSendError(null)}
+                          aria-label="Dismiss error"
+                          className="text-red-600 hover:text-red-900"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {replyToMessage && (
+                      <div className="flex items-center justify-between gap-3 rounded-t-lg bg-neutral-200/70 px-3 py-1.5 text-xs text-neutral-600">
+                        <span className="min-w-0 truncate">
+                          Replying to{' '}
+                          <span className="font-semibold text-black">{replyToMessage.senderName}</span>
+                          <span className="ml-2 text-neutral-500">
+                            {replyToMessage.content ||
+                              attachmentSummaryLabel(
+                                replyToMessage.attachmentType,
+                                replyToMessage.attachmentName,
+                              )}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReplyToMessage(null)}
+                          aria-label="Cancel reply"
+                          className="shrink-0 rounded-full p-0.5 text-neutral-500 hover:bg-neutral-300 hover:text-black"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {attachedFile && (
+                      <div
+                        className={`flex items-center gap-3 bg-neutral-100 px-3 py-2 ${
+                          replyToMessage ? '' : 'rounded-t-lg'
+                        } border-b border-neutral-200`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2 rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs">
+                          {attachedFile.type.startsWith('image/') ? (
+                            <ImageIcon className="h-4 w-4 shrink-0 text-red-600" />
+                          ) : attachedFile.type.startsWith('video/') ? (
+                            <Film className="h-4 w-4 shrink-0 text-red-600" />
+                          ) : attachedFile.type.startsWith('audio/') ? (
+                            <Mic className="h-4 w-4 shrink-0 text-red-600" />
+                          ) : (
+                            <Paperclip className="h-4 w-4 shrink-0 text-red-600" />
+                          )}
+                          <span className="truncate font-medium text-black">{attachedFile.name}</span>
+                          <span className="font-mono text-neutral-500 tabular-nums">
+                            {formatBytes(attachedFile.size)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAttachedFile(null)}
+                            aria-label="Remove attachment"
+                            className="rounded p-0.5 text-neutral-500 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div
+                      className={`relative flex items-end gap-1 bg-neutral-100 px-2 py-1.5 focus-within:ring-1 focus-within:ring-neutral-300 ${
+                        replyToMessage || attachedFile ? 'rounded-b-lg' : 'rounded-lg'
+                      }`}
+                    >
+                      <AnimatePresence>
+                        {mentionTrigger && (
+                          <motion.div
+                            initial={{opacity: 0, y: 6}}
+                            animate={{opacity: 1, y: 0}}
+                            exit={{opacity: 0, y: 4}}
+                            transition={FAST_TRANSITION}
+                            className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl"
+                          >
+                            <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+                              <span>
+                                Members in {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
+                              </span>
+                              <span className="hidden font-mono text-[10px] normal-case text-neutral-400 sm:inline">
+                                ↑↓ navigate · Enter select
+                              </span>
+                            </div>
+                            <div className="max-h-56 overflow-y-auto p-1">
+                              {filteredMentions.length === 0 ? (
+                                <div className="px-3 py-3 text-xs text-neutral-500">
+                                  No matching users in this chat.
+                                </div>
+                              ) : (
+                                filteredMentions.map((participant, idx) => (
+                                  <button
+                                    key={participant.id}
+                                    type="button"
+                                    onMouseDown={(ev) => {
+                                      ev.preventDefault();
+                                      handleSelectMention(participant);
+                                    }}
+                                    className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
+                                      idx === mentionHighlightIdx ? 'bg-neutral-100' : 'hover:bg-neutral-50'
+                                    }`}
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                      <UserAvatar
+                                        name={participant.name}
+                                        color={participant.avatarColor}
+                                        src={participant.avatarUrl}
+                                        size="xs"
+                                        online={participant.isOnline}
+                                      />
+                                      <span className="truncate text-sm font-semibold text-black">
+                                        {participant.name}
+                                        {participant.id === user.id ? ' (you)' : ''}
+                                      </span>
+                                    </div>
+                                    <span className="shrink-0 text-xs text-neutral-500">
+                                      {roleLabel(participant.role)}
+                                    </span>
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.csv"
+                        className="hidden"
+                        aria-label="Attach a file"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) setAttachedFile(f);
+                          e.target.value = '';
+                        }}
+                      />
+
+                      <IconButton
+                        label="Attach a photo, video, audio file or document"
+                        className="h-9 w-9 rounded-full bg-neutral-300/60 text-neutral-600 hover:bg-neutral-300"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Plus className="h-5 w-5" />
+                      </IconButton>
+
+                      {recording ? (
+                        <div className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 px-2 text-sm font-medium text-red-700">
+                          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" aria-hidden />
+                          <span>Recording voice note</span>
+                          <span className="font-mono tabular-nums">{recordingSeconds}s</span>
+                        </div>
+                      ) : (
+                        <textarea
+                          ref={composerRef}
+                          rows={1}
+                          value={draft}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraft(val);
+                            detectMentionTrigger(val, e.target.selectionStart);
+                            if (activeChannel) {
+                              const targetCid = user.role === 'citizen' ? user.id : selectedCitizenId;
+                              if (val.trim().length > 0) {
+                                sendTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                              } else {
+                                stopTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                              }
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            // Enter confirms text in input-method editors; it isn't "send".
+                            if (e.nativeEvent.isComposing) return;
+                            if (mentionTrigger && filteredMentions.length > 0) {
+                              if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                setMentionHighlightIdx((idx) => (idx + 1) % filteredMentions.length);
+                                return;
+                              }
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                setMentionHighlightIdx(
+                                  (idx) => (idx - 1 + filteredMentions.length) % filteredMentions.length,
+                                );
+                                return;
+                              }
+                              if (e.key === 'Enter' || e.key === 'Tab') {
+                                e.preventDefault();
+                                // The list can shrink while open, so keep the index in range.
+                                handleSelectMention(
+                                  filteredMentions[Math.min(mentionHighlightIdx, filteredMentions.length - 1)],
+                                );
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setMentionTrigger(null);
+                                return;
+                              }
+                            }
+
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void handleSendMessage();
+                            }
+                          }}
+                          aria-label={composerPlaceholder}
+                          placeholder={composerPlaceholder}
+                          className="max-h-32 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-black placeholder-neutral-500 focus:outline-none"
+                        />
+                      )}
+
+                      <IconButton
+                        label="Mention someone"
+                        className="hidden h-9 w-9 sm:flex"
+                        onClick={() => {
+                          const spacer = draft && !draft.endsWith(' ') ? ' ' : '';
+                          const next = `${draft}${spacer}@`;
+                          setDraft(next);
+                          setMentionTrigger({
+                            startIndex: next.length - 1,
+                            endIndex: next.length,
+                            query: '',
+                          });
+                          window.setTimeout(() => {
+                            composerRef.current?.focus();
+                          }, 0);
+                        }}
+                      >
+                        <AtSign className="h-5 w-5" />
+                      </IconButton>
+
+                      <IconButton
+                        label={recording ? 'Stop recording' : 'Record a voice note'}
+                        active={recording}
+                        className={`h-9 w-9 ${recording ? 'bg-red-100 text-red-700' : ''}`}
+                        onClick={() => void handleToggleVoiceRecord()}
+                      >
+                        {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+                      </IconButton>
+
+                      <IconButton
+                        label="Insert emoji"
+                        className="hidden h-9 w-9 sm:flex"
+                        onClick={() => setShowComposerEmoji((v) => !v)}
+                      >
+                        <Smile className="h-5 w-5" />
+                      </IconButton>
+
+                      <Button
+                        size="icon"
+                        disabled={
+                          sending ||
+                          (!draft.trim() && !attachedFile) ||
+                          Boolean(canManageInquiries && !selectedCitizenId)
+                        }
+                        onClick={() => void handleSendMessage()}
+                        title="Send message"
+                        aria-label="Send message"
+                        className="h-9 w-9 shrink-0 rounded-md"
+                      >
+                        <Send className="h-4 w-4" />
+                      </Button>
+
+                      <AnimatePresence>
+                        {showComposerEmoji && (
+                          <div className="absolute bottom-full right-0 z-30 mb-2">
+                            <EmojiPicker
+                              onSelect={(em) => setDraft((prev) => `${prev}${em}`)}
+                              onClose={() => setShowComposerEmoji(false)}
+                            />
+                          </div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </>
+                )}
+
+                {/* Typing indicator sits under the composer, as in Discord */}
+                <div className="flex h-6 items-center px-1 text-xs text-neutral-600" aria-live="polite">
+                  <AnimatePresence mode="wait">
+                    {activeTyping.length > 0 && (
+                      <motion.div
+                        key={activeTyping.map((t) => t.userId).join('-')}
+                        initial={{opacity: 0}}
+                        animate={{opacity: 1}}
+                        exit={{opacity: 0}}
+                        transition={{duration: 0.12}}
+                        className="flex items-center gap-2"
+                      >
+                        <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                          {[0, 1, 2].map((dot) => (
+                            <motion.span
+                              key={dot}
+                              animate={{y: [0, -2, 0], opacity: [0.4, 1, 0.4]}}
+                              transition={{duration: 0.9, repeat: Infinity, delay: dot * 0.16}}
+                              className="h-1.5 w-1.5 rounded-full bg-neutral-500"
+                            />
+                          ))}
+                        </span>
+                        <span className="truncate">
+                          <span className="font-semibold text-black">
+                            {activeTyping.map((t) => t.userName).join(', ')}
+                          </span>{' '}
+                          {activeTyping.length === 1 ? 'is' : 'are'} typing…
+                        </span>
                       </motion.div>
                     )}
                   </AnimatePresence>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setAttachedFile(f);
-                      e.target.value = '';
-                    }}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    title="Attach photo, video, audio, or document"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-500 transition hover:bg-neutral-200/70 hover:text-red-600"
-                  >
-                    <Paperclip className="h-5 w-5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleVoiceRecord()}
-                    title={recording ? 'Stop recording voice note' : 'Record voice note'}
-                    className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 transition ${
-                      recording
-                        ? 'bg-red-100 text-red-700'
-                        : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-red-600'
-                    }`}
-                  >
-                    {recording ? (
-                      <>
-                        <Square className="h-4 w-4 fill-current" />
-                        <span className="font-mono text-xs tabular-nums">{recordingSeconds}s</span>
-                      </>
-                    ) : (
-                      <Mic className="h-5 w-5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const spacer = draft && !draft.endsWith(' ') ? ' ' : '';
-                      const next = `${draft}${spacer}@`;
-                      setDraft(next);
-                      setMentionTrigger({
-                        startIndex: next.length - 1,
-                        endIndex: next.length,
-                        query: '',
-                      });
-                      window.setTimeout(() => {
-                        composerRef.current?.focus();
-                      }, 0);
-                    }}
-                    title="Mention a user (@)"
-                    className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-500 transition hover:bg-neutral-200/70 hover:text-red-600 sm:flex"
-                  >
-                    <AtSign className="h-4 w-4" />
-                  </button>
-
-                  <textarea
-                    ref={composerRef}
-                    rows={1}
-                    value={draft}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDraft(val);
-                      detectMentionTrigger(val, e.target.selectionStart);
-                      if (activeChannel) {
-                        const targetCid =
-                          user.role === 'citizen' ? user.id : selectedCitizenId;
-                        if (val.trim().length > 0) {
-                          sendTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
-                        } else {
-                          stopTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
-                        }
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      // Enter confirms text in input-method editors; it isn't "send".
-                      if (e.nativeEvent.isComposing) return;
-                      if (mentionTrigger && filteredMentions.length > 0) {
-                        if (e.key === 'ArrowDown') {
-                          e.preventDefault();
-                          setMentionHighlightIdx((idx) => (idx + 1) % filteredMentions.length);
-                          return;
-                        }
-                        if (e.key === 'ArrowUp') {
-                          e.preventDefault();
-                          setMentionHighlightIdx(
-                            (idx) =>
-                              (idx - 1 + filteredMentions.length) % filteredMentions.length,
-                          );
-                          return;
-                        }
-                        if (e.key === 'Enter' || e.key === 'Tab') {
-                          e.preventDefault();
-                          // The list can shrink while open, so keep the index in range.
-                          handleSelectMention(
-                            filteredMentions[
-                              Math.min(mentionHighlightIdx, filteredMentions.length - 1)
-                            ],
-                          );
-                          return;
-                        }
-                        if (e.key === 'Escape') {
-                          e.preventDefault();
-                          setMentionTrigger(null);
-                          return;
-                        }
-                      }
-
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleSendMessage();
-                      }
-                    }}
-                    placeholder={
-                      activeChannel?.isGeneral
-                        ? 'Message #general'
-                        : canManageInquiries && selectedInquiry
-                          ? `Reply to ${selectedInquiry.citizenName}`
-                          : canManageInquiries && !selectedCitizenId
-                            ? 'Choose a client, or type @'
-                            : 'Message privately'
-                    }
-                    className="max-h-32 min-h-[40px] min-w-0 flex-1 resize-none bg-transparent py-2 text-sm text-black placeholder-neutral-400 focus:outline-none"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => setShowComposerEmoji((v) => !v)}
-                    title="Insert emoji"
-                    className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-neutral-600 transition hover:bg-neutral-200/70 hover:text-black sm:flex"
-                  >
-                    <Smile className="h-5 w-5" />
-                  </button>
-
-                  <Button
-                    size="icon"
-                    disabled={
-                      sending ||
-                      (!draft.trim() && !attachedFile) ||
-                      Boolean(canManageInquiries && !selectedCitizenId)
-                    }
-                    onClick={() => void handleSendMessage()}
-                    title="Send message"
-                    className="h-10 w-10 rounded-xl"
-                  >
-                    <Send className="h-4 w-4" />
-                  </Button>
-
-                  <AnimatePresence>
-                    {showComposerEmoji && (
-                      <div className="absolute right-0 bottom-14 z-30">
-                        <EmojiPicker
-                          onSelect={(em) => setDraft((prev) => `${prev}${em}`)}
-                          onClose={() => setShowComposerEmoji(false)}
-                        />
-                      </div>
-                    )}
-                  </AnimatePresence>
                 </div>
-              </>
-            )}
-          </div>
+              </div>
             </div>
+
+            {sidePanelOpen && sidePanel}
           </div>
         </main>
       </div>
 
-      {/* Discover & Add Huduma Departments Modal (Reusable Dialog) */}
+      {/* Discover & add departments */}
       <Dialog
         open={showDiscoverDepts}
         onOpenChange={setShowDiscoverDepts}
         maxWidthClassName="max-w-2xl"
       >
         <DialogHeader onClose={() => setShowDiscoverDepts(false)}>
-          <DialogTitle>Huduma Service Departments</DialogTitle>
+          <DialogTitle>Huduma service departments</DialogTitle>
           <DialogDescription>
-            Add departments to start private personal chats or view their public desk page.
+            Add departments to start private chats or view their public desk page.
           </DialogDescription>
         </DialogHeader>
 
         <div className="border-b border-neutral-200 px-6 py-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
             <Input
               type="search"
               value={discoverQuery}
               onChange={(e) => setDiscoverQuery(e.target.value)}
-              placeholder="Search departments by name, code, counter, or service..."
+              placeholder="Search by name, code, counter or service"
+              aria-label="Search departments"
               className="py-2 pl-9"
             />
           </div>
@@ -2750,86 +3241,74 @@ export const ChatWorkspacePage: React.FC = () => {
 
         <DialogBody className="divide-y divide-neutral-200 p-0">
           {discoverResults.map((dept) => (
-              <div
-                key={dept.id}
-                className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition hover:bg-neutral-50"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  {dept.logoUrl ? (
-                    <img
-                      src={dept.logoUrl}
-                      alt={dept.name}
-                      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
-                      <Building2 className="h-4 w-4" />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-sm font-bold text-black">
-                        {dept.name}
-                      </span>
-                      <span className="font-mono text-[11px] font-semibold text-red-600">
-                        {dept.shortCode}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">
-                      {dept.description}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-neutral-500">
-                      {dept.counterNumber && (
-                        <span>
-                          Counter {dept.counterNumber.replace(/^counter\s+/i, '')}
-                        </span>
-                      )}
-                      {dept.officeLocation && <span>{dept.officeLocation}</span>}
-                      <Link
-                        to="/departments/$slug"
-                        params={{slug: dept.slug}}
-                        onClick={() => setShowDiscoverDepts(false)}
-                        className="font-semibold text-red-600 hover:underline"
-                      >
-                        Public Desk Page &rarr;
-                      </Link>
-                    </div>
+            <div
+              key={dept.id}
+              className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition hover:bg-neutral-50"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                {dept.logoUrl ? (
+                  <img
+                    src={dept.logoUrl}
+                    alt=""
+                    className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                    <Building2 className="h-4 w-4" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-sm font-bold text-black">{dept.name}</span>
+                    <span className="font-mono text-[11px] font-semibold text-red-600">{dept.shortCode}</span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">{dept.description}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-neutral-500">
+                    {dept.counterNumber && <span>Counter {dept.counterNumber.replace(/^counter\s+/i, '')}</span>}
+                    {dept.officeLocation && <span>{dept.officeLocation}</span>}
+                    <Link
+                      to="/departments/$slug"
+                      params={{slug: dept.slug}}
+                      onClick={() => setShowDiscoverDepts(false)}
+                      className="font-semibold text-red-600 hover:underline"
+                    >
+                      Public desk page &rarr;
+                    </Link>
                   </div>
                 </div>
-
-                <Button
-                  size="sm"
-                  variant={dept.isJoined ? 'outline' : 'primary'}
-                  disabled={togglingDeptSlug === dept.slug || !isOnline}
-                  onClick={() => void handleToggleDepartmentMembership(dept)}
-                >
-                  {dept.isJoined ? (
-                    <>
-                      <X className="h-3.5 w-3.5 text-red-600" />
-                      <span>Remove</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add to Chats</span>
-                    </>
-                  )}
-                </Button>
               </div>
-            ))}
+
+              <Button
+                size="sm"
+                variant={dept.isJoined ? 'outline' : 'primary'}
+                disabled={togglingDeptSlug === dept.slug || !isOnline}
+                onClick={() => void handleToggleDepartmentMembership(dept)}
+              >
+                {dept.isJoined ? (
+                  <>
+                    <X className="h-3.5 w-3.5 text-red-600" />
+                    <span>Remove</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add to chats</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          ))}
           {availableDepartments.length === 0 ? (
             <div className="p-8 text-center text-xs text-neutral-600">
               No department desks have been registered at this Huduma Centre yet.
             </div>
           ) : discoverResults.length === 0 ? (
-            <div className="p-8 text-center text-xs text-neutral-600">
-              No departments match your search.
-            </div>
+            <div className="p-8 text-center text-xs text-neutral-600">No departments match your search.</div>
           ) : null}
         </DialogBody>
       </Dialog>
 
-      {/* Image Lightbox Modal */}
+      {/* Image lightbox */}
       <Dialog
         open={Boolean(lightboxImage)}
         onOpenChange={(open) => {
@@ -2854,7 +3333,84 @@ export const ChatWorkspacePage: React.FC = () => {
         )}
       </Dialog>
 
-      {/* Sender-Only Media / Message Delete Confirmation Modal */}
+      {contextMenu && (() => {
+        const model = buildContextMenu(contextMenu);
+        return (
+          <MessageContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            items={model.items}
+            quickReactions={model.quick}
+            onReact={(em) => void handleToggleReaction(contextMenu.msg.id, em)}
+            onClose={() => setContextMenu(null)}
+          />
+        );
+      })()}
+
+      {/* External link confirmation */}
+      <Dialog
+        open={Boolean(pendingLink)}
+        onOpenChange={(open) => {
+          if (!open) setPendingLink(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {pendingLink && (
+          <>
+            <DialogHeader onClose={() => setPendingLink(null)}>
+              <DialogTitle>Leaving Huduma Hub</DialogTitle>
+              <DialogDescription>
+                This link opens another website. Only continue if you trust it. Officers will never
+                ask for your password or PIN on another site.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-3">
+              <div className="break-all rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs text-neutral-800">
+                {pendingLink}
+              </div>
+              <label className="flex items-center gap-2 text-sm text-neutral-700">
+                <input
+                  type="checkbox"
+                  checked={trustHost}
+                  onChange={(e) => setTrustHost(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                />
+                <span>
+                  Don’t ask again for{' '}
+                  <span className="font-semibold">
+                    {(() => {
+                      try {
+                        return new URL(pendingLink).hostname;
+                      } catch {
+                        return 'this site';
+                      }
+                    })()}
+                  </span>
+                </span>
+              </label>
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setPendingLink(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void copyToClipboard(pendingLink, 'Link copied.')}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy link</span>
+              </Button>
+              <Button size="sm" onClick={confirmOpenLink}>
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Open link</span>
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
+
+      {/* Delete confirmation */}
       <Dialog
         open={Boolean(deleteConfirm)}
         onOpenChange={(open) => {
@@ -2867,17 +3423,17 @@ export const ChatWorkspacePage: React.FC = () => {
             <DialogHeader onClose={() => !deletingTarget && setDeleteConfirm(null)}>
               <DialogTitle>
                 {deleteConfirm.mode === 'media'
-                  ? 'Delete Uploaded Media?'
+                  ? 'Delete uploaded media?'
                   : deleteConfirm.mode === 'moderate'
                     ? `Remove message from ${deleteConfirm.msg.senderName}?`
-                    : 'Delete Your Message?'}
+                    : 'Delete your message?'}
               </DialogTitle>
               <DialogDescription>
                 {deleteConfirm.mode === 'media'
-                  ? 'This permanently deletes the uploaded file from backend storage. Only you as the sender can perform this action.'
+                  ? 'This permanently deletes the uploaded file from storage. Only you, as the sender, can do this.'
                   : deleteConfirm.mode === 'moderate'
-                    ? 'This permanently removes the message from the chatroom for everyone.'
-                    : 'This permanently deletes your message and any attached media file from the chatroom and backend storage.'}
+                    ? 'This permanently removes the message from the chat for everyone.'
+                    : 'This permanently deletes your message and any attached media from the chat and from storage.'}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -2896,7 +3452,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 onClick={() => void handleConfirmDelete()}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>{deletingTarget ? 'Deleting...' : 'Confirm Delete'}</span>
+                <span>{deletingTarget ? 'Deleting…' : 'Delete'}</span>
               </Button>
             </DialogFooter>
           </>

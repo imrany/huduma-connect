@@ -157,8 +157,13 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data;
 }
 
+type LinkPreview = { url: string; title?: string|null; description?: string|null;
+  imageUrl?: string|null; siteName?: string|null};
+
 export const api = {
   getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
+  
+ getLinkPreview: (url: string) => request<LinkPreview | null>(`/api/link-preview?url=${encodeURIComponent(url)}`),
 
   claimAdmin: (form: FormData) =>
     apiFetch<{
