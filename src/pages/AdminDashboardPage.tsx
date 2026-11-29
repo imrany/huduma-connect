@@ -86,6 +86,7 @@ import {
   type UserRole,
 } from '../lib/api.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
@@ -379,6 +380,9 @@ export const AdminDashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline, emailSupported} = useHuduma();
   const toast = useToast();
+  const backNav = useGoBack('/channels/general', 'chat', {
+    isAuthenticated: Boolean(user),
+  });
 
   // Remember the open section, so coming back from a poster or chat doesn't reset it.
   const [tabRaw, setTab] = usePersistedInput('communications', {storageKey: 'admin-tab'});
@@ -1139,9 +1143,9 @@ export const AdminDashboardPage: React.FC = () => {
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         {/* Back button replaces the navbar */}
         <div className="flex items-center justify-between gap-3">
-          <Button variant="ghost" size="sm" onClick={() => openRoom('general')}>
+          <Button variant="ghost" size="sm" onClick={backNav.goBack}>
             <ArrowLeft className="h-4 w-4" />
-            <span>Back to chat</span>
+            <span>{backNav.label}</span>
           </Button>
 
           <DropdownMenu

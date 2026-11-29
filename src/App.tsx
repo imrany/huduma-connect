@@ -9,11 +9,13 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import {motion, MotionConfig} from 'motion/react';
+import {useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
+import {recordVisitedRoute} from './lib/navigationHistory.ts';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
@@ -25,6 +27,7 @@ import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
+import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
 
@@ -61,7 +64,17 @@ function IndexRedirect() {
 
 function AnimatedRootShell() {
   const pathname = useRouterState({select: (s) => s.location.pathname});
-  const topRouteKey = pathname.startsWith('/channels/') ? '/channels' : pathname;
+  const href = useRouterState({select: (s) => s.location.href});
+  const lastRecordedHrefRef = useRef<string | null>(null);
+  if (lastRecordedHrefRef.current !== href) {
+    recordVisitedRoute(href);
+    lastRecordedHrefRef.current = href;
+  }
+  const topRouteKey = pathname.endsWith('/rules')
+    ? pathname
+    : pathname.startsWith('/channels/')
+      ? '/channels'
+      : pathname;
 
   return (
     <>
@@ -184,6 +197,12 @@ const channelRoute = createRoute({
   component: ChatWorkspacePage,
 });
 
+const channelRulesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/channels/$channelId/rules',
+  component: RoomRulesPage,
+});
+
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
@@ -248,6 +267,7 @@ const routeTree = rootRoute.addChildren([
   termsRoute,
   departmentPublicRoute,
   channelRoute,
+  channelRulesRoute,
   adminRoute,
   settingsRoute,
   departmentSettingsRoute,

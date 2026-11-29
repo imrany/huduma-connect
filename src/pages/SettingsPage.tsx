@@ -51,6 +51,7 @@ import {
   type ThemeMode,
 } from '../lib/api.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {
   isNotificationSoundEnabled,
   playNotificationSound,
@@ -226,6 +227,9 @@ export const SettingsPage: React.FC = () => {
     logout,
   } = useHuduma();
   const toast = useToast();
+  const backNav = useGoBack('/channels/general', 'channels', {
+    isAuthenticated: Boolean(user),
+  });
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const syncedUserId = useRef<number | null>(null);
 
@@ -778,13 +782,9 @@ export const SettingsPage: React.FC = () => {
         className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void navigate({to: '/channels/$channelId', params: {channelId: 'general'}})}
-          >
+          <Button variant="ghost" size="sm" onClick={backNav.goBack}>
             <ArrowLeft className="h-4 w-4" />
-            <span>Back to channels</span>
+            <span>{backNav.label}</span>
           </Button>
           <PWAInstallButton />
         </div>

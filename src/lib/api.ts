@@ -472,6 +472,7 @@ export const api = {
         name: string;
         shortCode: string;
         description: string;
+        rules?: string;
         companyEmail: string | null;
         companyPhone: string | null;
         officeLocation: string | null;
@@ -543,6 +544,15 @@ export const api = {
     apiFetch<{department: CachedChannel}>(`/api/departments/${slug}/settings`, {
       method: 'PATCH',
       body: form,
+    }),
+
+  getChannelRules: (slug: string) =>
+    apiFetch<{channel: CachedChannel}>(`/api/channels/${slug}/rules`),
+
+  updateChannelRules: (slug: string, body: {description: string; rules: string}) =>
+    apiFetch<{channel: CachedChannel}>(`/api/channels/${slug}/rules`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
     }),
 
   getInquiries: (slug: string) =>

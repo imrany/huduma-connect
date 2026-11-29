@@ -28,6 +28,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
@@ -180,6 +181,14 @@ export const RegisterPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
+  const backNav = useGoBack(
+    user ? '/channels/general' : '/centre',
+    user ? 'workspace' : bootstrap?.branding?.centerName || 'home',
+    {
+      isAuthenticated: Boolean(user),
+      centreName: bootstrap?.branding?.centerName,
+    },
+  );
 
   const initialMode: RegisterMode = searchParams?.mode === 'department' ? 'department' : 'citizen';
   const [mode, setMode] = useState<RegisterMode>(initialMode);
@@ -951,14 +960,14 @@ export const RegisterPage: React.FC = () => {
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-8 lg:py-12">
         {!inGate && (
-          <Link
-            to={user ? '/channels/$channelId' : '/'}
-            params={user ? {channelId: 'general'} : undefined}
+          <button
+            type="button"
+            onClick={backNav.goBack}
             className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>{user ? 'Back to workspace' : 'Back to home'}</span>
-          </Link>
+            <span>{backNav.label}</span>
+          </button>
         )}
 
         {!inGate && !deptSignupDisabled && !user && (

@@ -6,6 +6,7 @@ export interface CachedChannel {
   name: string;
   shortCode: string;
   description: string;
+  rules?: string;
   companyEmail?: string | null;
   companyPhone?: string | null;
   registrationNumber?: string | null;

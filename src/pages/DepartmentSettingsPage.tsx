@@ -12,6 +12,7 @@ import {
   MapPin,
   QrCode,
   Save,
+  ScrollText,
   Search,
   Trash2,
   UserCheck,
@@ -45,6 +46,7 @@ import {
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 
@@ -70,6 +72,10 @@ export const DepartmentSettingsPage: React.FC = () => {
   }, [channelsData?.channels, user]);
 
   const [selectedSlug, setSelectedSlug] = useState<string>('');
+  const backNav = useGoBack(`/channels/${selectedSlug || 'general'}`, 'Room', {
+    isAuthenticated: Boolean(user),
+    ignorePathnames: selectedSlug ? [`/channels/${selectedSlug}/rules`] : [],
+  });
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -368,18 +374,9 @@ export const DepartmentSettingsPage: React.FC = () => {
         {/* Back button at top, followed by title and desk actions */}
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void navigate({
-                  to: '/channels/$channelId',
-                  params: {channelId: selectedSlug || 'general'},
-                })
-              }
-            >
+            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to Room</span>
+              <span>{backNav.label}</span>
             </Button>
             <PWAInstallButton />
           </div>
@@ -549,6 +546,16 @@ export const DepartmentSettingsPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                {dept && (
+                  <Link
+                    to="/channels/$channelId/rules"
+                    params={{channelId: dept.slug}}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 hover:text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 dark:hover:text-white"
+                  >
+                    <ScrollText className="h-3.5 w-3.5" />
+                    <span>Edit room rules &amp; description</span>
+                  </Link>
+                )}
               </div>
             </motion.section>
 

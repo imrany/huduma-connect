@@ -35,6 +35,7 @@ export function initDatabase() {
       name TEXT NOT NULL,
       short_code TEXT NOT NULL,
       description TEXT NOT NULL,
+      rules TEXT NOT NULL DEFAULT '',
       company_email TEXT,
       company_phone TEXT,
       registration_number TEXT,
@@ -194,6 +195,8 @@ export function initDatabase() {
   `);
 
   // Safe migrations for existing columns
+  ensureColumn('departments', 'description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('departments', 'rules', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('departments', 'company_email', 'TEXT');
   ensureColumn('departments', 'company_phone', 'TEXT');
   ensureColumn('departments', 'registration_number', 'TEXT');

@@ -17,6 +17,7 @@ import {Select} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {downloadPosterPng} from '../lib/posterCanvas.ts';
 import {
   buildPosterRenderData,
@@ -52,6 +53,18 @@ export const PosterStudioPage: React.FC = () => {
   const [selectedDeptSlug, setSelectedDeptSlug] = useState<string>('');
   const [downloadingPng, setDownloadingPng] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fallbackBackSlug =
+    isDeptOfficer && departments.length > 0
+      ? (departments.find((d) => d.id === user?.departmentId) || departments[0])?.slug || 'general'
+      : selectedDeptSlug || 'general';
+  const backNav = useGoBack(
+    isCentreLeadership ? '/admin' : `/channels/${fallbackBackSlug}`,
+    isCentreLeadership ? 'Admin Console' : 'Room',
+    {
+      isAuthenticated: Boolean(user),
+      ignorePathnames: ['/poster/edit'],
+    },
+  );
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -174,20 +187,9 @@ export const PosterStudioPage: React.FC = () => {
       <main className="mx-auto max-w-5xl px-6 py-8 sm:py-10 print:max-w-none print:p-0">
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800 print:hidden">
           <div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void navigate({
-                  to: isCentreLeadership ? '/admin' : '/channels/$channelId',
-                  params: isCentreLeadership
-                    ? undefined
-                    : {channelId: activeDept?.slug || 'general'},
-                })
-              }
-            >
+            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
               <ArrowLeft className="h-4 w-4" />
-              <span>{isCentreLeadership ? 'Back to Monitor' : 'Back to Room'}</span>
+              <span>{backNav.label}</span>
             </Button>
           </div>
 

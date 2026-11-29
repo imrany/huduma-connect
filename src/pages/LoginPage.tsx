@@ -27,6 +27,7 @@ import {KENYA_HUDUMA_CENTRES} from '../data/hudumaCentres.ts';
 import {api, setAuthToken, type BootstrapStatus, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
@@ -188,6 +189,15 @@ export const LoginPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
+  const isFirstRunSetupEarly = Boolean(bootstrap && !bootstrap.hasAdmin);
+  const backNav = useGoBack(
+    isFirstRunSetupEarly ? '/info' : '/centre',
+    isFirstRunSetupEarly ? 'About System' : bootstrap?.branding?.centerName || 'home',
+    {
+      isAuthenticated: Boolean(user),
+      centreName: bootstrap?.branding?.centerName,
+    },
+  );
 
   // UI position is persisted too, so a reload puts people back where they were.
   const [loginMethodRaw, setLoginMethodRaw] = usePersistedInput('password', {
@@ -893,10 +903,10 @@ export const LoginPage: React.FC = () => {
           </button>
         ) : (
           !pendingRecoveryGate && (
-            <Link to={isFirstRunSetup ? '/info' : '/'} className={backCls}>
+            <button type="button" onClick={backNav.goBack} className={backCls}>
               <ArrowLeft className="h-4 w-4" />
-              <span>{isFirstRunSetup ? 'Back to About System' : 'Back to home'}</span>
-            </Link>
+              <span>{backNav.label}</span>
+            </button>
           )
         )}
 

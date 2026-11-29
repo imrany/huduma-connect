@@ -1,0 +1,186 @@
+import {useQueryClient} from '@tanstack/react-query';
+import {useRouter, useRouterState} from '@tanstack/react-router';
+import {useCallback, useMemo} from 'react';
+import type {CachedChannel} from './offlineDb.ts';
+
+const STORAGE_KEY = 'huduma-nav-history';
+const MAX_HISTORY = 30;
+
+let memoryHistory: string[] = [];
+
+function normalizePathname(href: string): string {
+  const idx = href.search(/[?#]/);
+  return idx === -1 ? href : href.slice(0, idx) || '/';
+}
+
+function readStack(): string[] {
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return memoryHistory;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const clean = parsed.filter((item): item is string => typeof item === 'string' && item.startsWith('/'));
+      memoryHistory = clean;
+      return clean;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return memoryHistory;
+}
+
+function writeStack(next: string[]): void {
+  const trimmed = next.slice(-MAX_HISTORY);
+  memoryHistory = trimmed;
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function isProtectedPathname(pathname: string): boolean {
+  return (
+    pathname === '/admin' ||
+    pathname === '/settings' ||
+    pathname === '/department-settings' ||
+    pathname.startsWith('/channels') ||
+    pathname.startsWith('/poster')
+  );
+}
+
+export function recordVisitedRoute(href: string): void {
+  if (!href || !href.startsWith('/')) return;
+  const pathname = normalizePathname(href);
+  if (pathname === '/') return;
+
+  const stack = [...readStack()];
+  if (stack[stack.length - 1] === href) return;
+  if (stack.length >= 2 && stack[stack.length - 2] === href) {
+    stack.pop();
+    writeStack(stack);
+    return;
+  }
+  stack.push(href);
+  writeStack(stack);
+}
+
+function popStackTo(targetHref: string): void {
+  const stack = [...readStack()];
+  const idx = stack.lastIndexOf(targetHref);
+  if (idx >= 0) {
+    writeStack(stack.slice(0, idx + 1));
+  }
+}
+
+function titleFromSlug(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+export function describeRouteLabel(
+  href: string,
+  options?: {centreName?: string; channels?: CachedChannel[]},
+): string {
+  const pathname = normalizePathname(href);
+  if (pathname === '/admin') return 'Admin Console';
+  if (pathname === '/settings') return 'Settings';
+  if (pathname === '/department-settings') return 'Desk Settings';
+  if (pathname === '/poster/edit') return 'Edit Poster';
+  if (pathname === '/poster') return 'Poster';
+  if (pathname === '/info') return 'About System';
+  if (pathname === '/centre') return options?.centreName || 'Huduma Centre';
+  if (pathname === '/login') return 'Sign In';
+  if (pathname === '/register') return 'Registration';
+  if (pathname === '/privacy') return 'Privacy Policy';
+  if (pathname === '/terms') return 'Terms of Service';
+
+  const rulesMatch = /^\/channels\/([^/]+)\/rules$/.exec(pathname);
+  if (rulesMatch) {
+    const slug = decodeURIComponent(rulesMatch[1]);
+    if (slug === 'general') return '#general Rules';
+    const ch = options?.channels?.find((c) => c.slug === slug);
+    return `${ch?.name || titleFromSlug(slug)} Rules`;
+  }
+
+  const channelMatch = /^\/channels\/([^/]+)$/.exec(pathname);
+  if (channelMatch) {
+    const slug = decodeURIComponent(channelMatch[1]);
+    if (slug === 'general') return '#general';
+    const ch = options?.channels?.find((c) => c.slug === slug);
+    return ch?.name || titleFromSlug(slug);
+  }
+
+  const deptMatch = /^\/departments\/([^/]+)$/.exec(pathname);
+  if (deptMatch) {
+    const slug = decodeURIComponent(deptMatch[1]);
+    const ch = options?.channels?.find((c) => c.slug === slug);
+    return ch?.name || titleFromSlug(slug);
+  }
+
+  return 'previous page';
+}
+
+export function useGoBack(
+  fallbackHref: string,
+  fallbackLabel: string,
+  options?: {
+    isAuthenticated?: boolean;
+    centreName?: string;
+    ignorePathnames?: string[];
+  },
+) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const currentHref = useRouterState({select: (s) => s.location.href});
+  const currentPathname = normalizePathname(currentHref);
+
+  const cachedChannels = useMemo(() => {
+    const entries = queryClient.getQueriesData<{channels?: CachedChannel[]}>({
+      queryKey: ['channels'],
+    });
+    for (const [, value] of entries) {
+      if (value?.channels?.length) return value.channels;
+    }
+    return undefined;
+  }, [queryClient]);
+
+  const previousHref = useMemo(() => {
+    const stack = readStack();
+    const ignoreSet = new Set(options?.ignorePathnames || []);
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      const candidate = stack[i];
+      const candidatePath = normalizePathname(candidate);
+      if (candidatePath === '/' || candidatePath === currentPathname) continue;
+      if (ignoreSet.has(candidatePath)) continue;
+      if (!options?.isAuthenticated && isProtectedPathname(candidatePath)) continue;
+      return candidate;
+    }
+    return null;
+  }, [currentPathname, options?.isAuthenticated, options?.ignorePathnames]);
+
+  const targetHref = previousHref || fallbackHref;
+  const label = previousHref
+    ? `Back to ${describeRouteLabel(previousHref, {
+        centreName: options?.centreName,
+        channels: cachedChannels,
+      })}`
+    : `Back to ${fallbackLabel}`;
+
+  const goBack = useCallback(() => {
+    if (previousHref) {
+      popStackTo(previousHref);
+    }
+    void router.navigate({href: targetHref});
+  }, [previousHref, router, targetHref]);
+
+  return {
+    targetHref,
+    hasPrevious: Boolean(previousHref),
+    label,
+    goBack,
+  };
+}

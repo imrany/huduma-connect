@@ -39,6 +39,7 @@ import {
   staggerContainer,
   staggerItem,
 } from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 
 export const DepartmentPublicPage: React.FC = () => {
   const navigate = useNavigate();
@@ -56,6 +57,10 @@ export const DepartmentPublicPage: React.FC = () => {
     queryKey: ['public-department', slug, user?.id],
     queryFn: () => api.getPublicDepartment(slug),
     retry: 1,
+  });
+  const backNav = useGoBack('/centre', data?.branding?.centerName || 'Huduma Centre', {
+    isAuthenticated: Boolean(user),
+    centreName: data?.branding?.centerName,
   });
 
   const dept = data?.department;
@@ -146,13 +151,14 @@ export const DepartmentPublicPage: React.FC = () => {
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
         <div className="mb-6">
-          <Link
-            to="/centre"
+          <button
+            type="button"
+            onClick={backNav.goBack}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to {branding?.centerName || 'Huduma Centre'}</span>
-          </Link>
+            <span>{backNav.label}</span>
+          </button>
         </div>
 
         {isLoading ? (

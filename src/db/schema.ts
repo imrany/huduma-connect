@@ -10,6 +10,7 @@ export const departments = sqliteTable('departments', {
   name: text('name').notNull(),
   shortCode: text('short_code').notNull(),
   description: text('description').notNull(),
+  rules: text('rules').notNull().default(''),
   companyEmail: text('company_email'),
   companyPhone: text('company_phone'),
   registrationNumber: text('registration_number'),

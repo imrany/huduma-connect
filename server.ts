@@ -2513,6 +2513,7 @@ async function startServer() {
         name: dept.name,
         shortCode: dept.shortCode,
         description: dept.description,
+        rules: dept.rules,
         companyEmail: dept.companyEmail,
         companyPhone: dept.companyPhone,
         registrationNumber: dept.registrationNumber,
@@ -2901,6 +2902,7 @@ async function startServer() {
         name?: string;
         shortCode?: string;
         description?: string;
+        rules?: string;
         companyEmail?: string;
         companyPhone?: string;
         officeLocation?: string;
@@ -2919,7 +2921,10 @@ async function startServer() {
         updates.shortCode = body.shortCode.trim().toUpperCase().slice(0, 6);
       }
       if (typeof body.description === 'string' && body.description.trim()) {
-        updates.description = body.description.trim().slice(0, 300);
+        updates.description = body.description.trim().slice(0, 600);
+      }
+      if (typeof body.rules === 'string') {
+        updates.rules = body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000);
       }
       if (typeof body.companyEmail === 'string') {
         const clean = body.companyEmail.trim().toLowerCase();
@@ -2971,6 +2976,109 @@ async function startServer() {
 
       const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
       res.json({department: updated});
+    },
+  );
+
+  // Fetch room rules & description for #general or a department room
+  app.get(
+    '/api/channels/:slug/rules',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || (!dept.isGeneral && !dept.isApproved && user.role !== 'admin')) {
+        res.status(404).json({error: 'Room not found'});
+        return;
+      }
+      if (!dept.isGeneral && user.role === 'department' && user.departmentId !== dept.id) {
+        res.status(403).json({
+          error: 'Department officers can only view #general and their own department room.',
+        });
+        return;
+      }
+
+      res.json({
+        channel: {
+          ...dept,
+          isBlocked: Boolean(dept.isBlocked),
+        },
+      });
+    },
+  );
+
+  // Update room rules & description (admin for #general or any department; assigned department manager for their department)
+  app.patch(
+    '/api/channels/:slug/rules',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept) {
+        res.status(404).json({error: 'Room not found'});
+        return;
+      }
+
+      if (user.role === 'citizen' || user.role === 'manager') {
+        res.status(403).json({
+          error: 'Only centre administrators or assigned department desk managers can edit room rules and descriptions.',
+        });
+        return;
+      }
+
+      if (dept.isGeneral) {
+        if (user.role !== 'admin') {
+          res.status(403).json({
+            error: 'Only the centre administrator can update #general rules and description.',
+          });
+          return;
+        }
+      } else {
+        if (user.role === 'department' && user.departmentId !== dept.id) {
+          res.status(403).json({
+            error: 'You can only edit rules and description for your own department room.',
+          });
+          return;
+        }
+        if (!dept.isApproved && user.role !== 'admin') {
+          res.status(403).json({
+            error: 'This department desk is awaiting approval by the centre administrator.',
+          });
+          return;
+        }
+        if (dept.isBlocked && user.role !== 'admin') {
+          res.status(403).json({
+            error: 'This department room is currently blocked by the centre administrator.',
+          });
+          return;
+        }
+      }
+
+      const body = req.body as {description?: unknown; rules?: unknown};
+      if (typeof body.description !== 'string' || typeof body.rules !== 'string') {
+        res.status(400).json({error: 'Both description and rules text fields are required.'});
+        return;
+      }
+
+      const cleanDescription = body.description.trim().slice(0, 600);
+      const cleanRules = body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000);
+
+      db.update(departments)
+        .set({
+          description: cleanDescription,
+          rules: cleanRules,
+        })
+        .where(eq(departments.id, dept.id))
+        .run();
+
+      broadcastDepartmentUpdated(dept.id);
+
+      const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
+      res.json({
+        channel: {
+          ...updated,
+          isBlocked: Boolean(updated.isBlocked),
+        },
+      });
     },
   );
 

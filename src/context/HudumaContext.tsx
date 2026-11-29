@@ -458,6 +458,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['channels']});
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['department-settings']});
+            void queryClient.invalidateQueries({queryKey: ['channel-rules']});
+            void queryClient.invalidateQueries({queryKey: ['public-department']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (payload.type === 'config:updated') {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});

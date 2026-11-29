@@ -26,6 +26,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {SPRING_SNAPPY} from '../lib/motion.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 import {
   buildPosterRenderData,
   getPosterDefaults,
@@ -68,6 +69,13 @@ export const PosterEditPage: React.FC = () => {
   const [resettingConfig, setResettingConfig] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fallbackPosterHref =
+    posterMode === 'department' && (selectedDeptSlug || departments[0]?.slug)
+      ? `/poster?type=department&dept=${encodeURIComponent(selectedDeptSlug || departments[0].slug)}`
+      : '/poster?type=centre';
+  const backNav = useGoBack(fallbackPosterHref, 'Poster', {
+    isAuthenticated: Boolean(user),
+  });
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -180,13 +188,7 @@ export const PosterEditPage: React.FC = () => {
   });
 
   const backToPoster = () => {
-    void navigate({
-      to: '/poster',
-      search:
-        posterMode === 'department' && activeDept
-          ? {type: 'department', dept: activeDept.slug}
-          : {type: 'centre'},
-    });
+    backNav.goBack();
   };
 
   const handleCopyUrl = async () => {
@@ -254,7 +256,7 @@ export const PosterEditPage: React.FC = () => {
           <div>
             <Button type="button" variant="ghost" size="sm" onClick={backToPoster}>
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to Poster</span>
+              <span>{backNav.label}</span>
             </Button>
           </div>
 

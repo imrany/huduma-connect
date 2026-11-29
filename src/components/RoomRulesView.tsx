@@ -1,0 +1,312 @@
+import {Link} from '@tanstack/react-router';
+import {
+  BookOpen,
+  Clock,
+  ExternalLink,
+  Hash,
+  MapPin,
+  Pencil,
+  ScrollText,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
+import React, {useEffect} from 'react';
+import type {AppBranding, UserProfile} from '../lib/api.ts';
+import type {CachedChannel} from '../lib/offlineDb.ts';
+import {DepartmentIcon} from './DepartmentIcon.tsx';
+import {CentreLogo} from './HudumaLogo.tsx';
+import {Button} from './ui/button.tsx';
+
+export function canEditRoomRules(
+  user: Pick<UserProfile, 'role' | 'departmentId'> | null | undefined,
+  room: Pick<CachedChannel, 'id' | 'isGeneral' | 'isBlocked'> | null | undefined,
+): boolean {
+  if (!user || !room) return false;
+  if (user.role === 'admin') return true;
+  if (!room.isGeneral && user.role === 'department') {
+    return user.departmentId === room.id && !room.isBlocked;
+  }
+  return false;
+}
+
+export function parseRoomRules(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.replace(/^(?:\d+[.)]\s*|[-*•]\s+)/, '').trim())
+    .filter(Boolean);
+}
+
+export const RoomRulesContent: React.FC<{
+  channel: Pick<
+    CachedChannel,
+    | 'id'
+    | 'slug'
+    | 'name'
+    | 'shortCode'
+    | 'description'
+    | 'rules'
+    | 'logoUrl'
+    | 'iconName'
+    | 'accentColor'
+    | 'isGeneral'
+    | 'counterNumber'
+    | 'floorWing'
+    | 'officeLocation'
+    | 'serviceHours'
+  >;
+  branding?: AppBranding | null;
+}> = ({channel, branding}) => {
+  const accent = !channel.isGeneral && channel.accentColor ? channel.accentColor : '#DC2626';
+  const centreName = branding?.centerName || 'Huduma Hub';
+  const rulesList = parseRoomRules(channel.rules);
+  const deskLocation = [
+    channel.counterNumber ? `Counter ${channel.counterNumber.replace(/^counter\s+/i, '')}` : '',
+    channel.floorWing || '',
+    channel.officeLocation || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start gap-3.5">
+        <div
+          className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+          style={
+            !channel.isGeneral && !channel.logoUrl
+              ? {borderColor: accent, color: accent}
+              : undefined
+          }
+        >
+          {channel.isGeneral ? (
+            <CentreLogo
+              logoUrl={channel.logoUrl || branding?.logoUrl}
+              centerName={centreName}
+              alt={centreName}
+              size="md"
+              framed={false}
+              className="h-full w-full border-0"
+            />
+          ) : channel.logoUrl ? (
+            <img src={channel.logoUrl} alt={channel.name} className="h-full w-full object-cover" />
+          ) : (
+            <DepartmentIcon name={channel.iconName} className="h-5 w-5" />
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-display text-lg font-bold text-black dark:text-white">
+              {channel.isGeneral ? '#general' : channel.name}
+            </h3>
+            {!channel.isGeneral && channel.shortCode ? (
+              <span
+                className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
+                style={{backgroundColor: accent}}
+              >
+                {channel.shortCode}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                <Hash className="h-2.5 w-2.5" />
+                Reception
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+            {channel.isGeneral
+              ? `${centreName} public reception lobby`
+              : `${centreName} · Service desk room`}
+          </p>
+        </div>
+      </div>
+
+      {!channel.isGeneral && (deskLocation || channel.serviceHours) && (
+        <div
+          className="space-y-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+          style={{borderLeftColor: accent, borderLeftWidth: '3px'}}
+        >
+          {deskLocation && (
+            <div className="flex items-start gap-2">
+              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
+              <span>{deskLocation}</span>
+            </div>
+          )}
+          {channel.serviceHours && (
+            <div className="flex items-start gap-2">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
+              <span>{channel.serviceHours}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <section aria-labelledby="room-description-heading">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+          <BookOpen className="h-3.5 w-3.5" aria-hidden />
+          <h4 id="room-description-heading">Room Description</h4>
+        </div>
+        <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-sm leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200">
+          {channel.description?.trim() ? (
+            <p className="whitespace-pre-wrap">{channel.description.trim()}</p>
+          ) : (
+            <p className="italic text-neutral-500 dark:text-neutral-400">
+              No description has been set for this room yet.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section aria-labelledby="room-rules-heading">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            <ScrollText className="h-3.5 w-3.5" aria-hidden />
+            <h4 id="room-rules-heading">Chatroom Rules &amp; Guidelines</h4>
+          </div>
+          {rulesList.length > 0 && (
+            <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+              {rulesList.length} {rulesList.length === 1 ? 'rule' : 'rules'}
+            </span>
+          )}
+        </div>
+
+        {rulesList.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-neutral-300 bg-white px-4 py-6 text-center dark:border-neutral-700 dark:bg-neutral-900/40">
+            <ShieldCheck
+              className="mx-auto h-6 w-6 text-neutral-400 dark:text-neutral-500"
+              aria-hidden
+            />
+            <p className="mt-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              No specific rules have been posted yet.
+            </p>
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+              Keep conversations respectful, concise, and relevant to Huduma services.
+            </p>
+          </div>
+        ) : (
+          <ol className="space-y-2.5">
+            {rulesList.map((rule, index) => (
+              <li
+                key={`${index}-${rule.slice(0, 18)}`}
+                className="flex items-start gap-3 rounded-xl border border-neutral-200 bg-white px-3.5 py-3 text-sm leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+              >
+                <span
+                  className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-bold text-white"
+                  style={{backgroundColor: accent}}
+                >
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap">{rule}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export const RoomRulesDrawer: React.FC<{
+  channel: CachedChannel | null;
+  branding?: AppBranding | null;
+  canEdit: boolean;
+  onClose: () => void;
+}> = ({channel, branding, canEdit, onClose}) => {
+  useEffect(() => {
+    if (!channel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [channel, onClose]);
+
+  return (
+    <AnimatePresence>
+      {channel && (
+        <motion.div
+          initial={{opacity: 0}}
+          animate={{opacity: 1}}
+          exit={{opacity: 0}}
+          transition={{duration: 0.16}}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+        >
+          <motion.aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${channel.isGeneral ? '#general' : channel.name} rules and description`}
+            initial={{x: '100%'}}
+            animate={{x: 0}}
+            exit={{x: '100%'}}
+            transition={{duration: 0.22, ease: [0.22, 1, 0.36, 1]}}
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-full max-w-md flex-col border-l border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  Room Information
+                </div>
+                <h2 className="truncate font-display text-base font-bold text-black dark:text-white">
+                  {channel.isGeneral ? '#general' : channel.name} · Rules &amp; Description
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close rules panel"
+                className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              <RoomRulesContent channel={channel} branding={branding} />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-neutral-200 bg-neutral-50 px-5 py-3.5 dark:border-neutral-800 dark:bg-neutral-900/70">
+              {canEdit ? (
+                <>
+                  <Link
+                    to="/channels/$channelId/rules"
+                    params={{channelId: channel.slug}}
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit rules &amp; description</span>
+                  </Link>
+                  <a
+                    href={`/channels/${encodeURIComponent(channel.slug)}/rules`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                  >
+                    <span>New tab</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </>
+              ) : (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {channel.isGeneral
+                    ? 'Managed by the Huduma Centre administrator.'
+                    : `Managed by ${channel.name} desk officers and the centre administrator.`}
+                </p>
+              )}
+              <Button variant="outline" size="sm" onClick={onClose}>
+                Close
+              </Button>
+            </div>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

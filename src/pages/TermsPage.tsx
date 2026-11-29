@@ -4,13 +4,20 @@ import {ArrowLeft} from 'lucide-react';
 import React from 'react';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
 
 export const TermsPage: React.FC = () => {
+  const {user} = useHuduma();
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
+  });
+  const backNav = useGoBack('/info', 'About System', {
+    isAuthenticated: Boolean(user),
+    centreName: bootstrap?.branding?.centerName,
   });
 
   const branding = bootstrap?.branding;
@@ -24,13 +31,14 @@ export const TermsPage: React.FC = () => {
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-12">
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-4">
-            <Link
-              to="/info"
+            <button
+              type="button"
+              onClick={backNav.goBack}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Back to About System</span>
-            </Link>
+              <span>{backNav.label}</span>
+            </button>
             {!isFirstRunSetup && bootstrap?.hasAdmin && (
               <Link
                 to="/centre"

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   AtSign,
   Bell,
+  BookOpen,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -50,6 +51,7 @@ import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
@@ -779,6 +781,7 @@ export const ChatWorkspacePage: React.FC = () => {
     y: number;
     dept: CachedChannel;
   } | null>(null);
+  const [rulesDrawerChannel, setRulesDrawerChannel] = useState<CachedChannel | null>(null);
   const [deptActionConfirm, setDeptActionConfirm] = useState<{
     dept: Pick<CachedChannel, 'id' | 'slug' | 'name'>;
     action: 'clear-chats' | 'leave';
@@ -1921,11 +1924,20 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const openCitizenDeptMenu = (e: React.MouseEvent<HTMLElement>, dept: CachedChannel) => {
-    if (user.role !== 'citizen' || dept.isGeneral) return;
+  const openRoomMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    room: CachedChannel,
+    anchorToElement = false,
+  ) => {
     e.preventDefault();
+    e.stopPropagation();
     setContextMenu(null);
-    setDeptMenu({x: e.clientX, y: e.clientY, dept});
+    if (anchorToElement) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setDeptMenu({x: rect.left, y: rect.bottom + 4, dept: room});
+      return;
+    }
+    setDeptMenu({x: e.clientX, y: e.clientY, dept: room});
   };
 
   const handleConfirmDeptAction = async () => {
@@ -1986,6 +1998,14 @@ export const ChatWorkspacePage: React.FC = () => {
       (user.role === 'admin' ||
         (user.role === 'department' && user.departmentId === activeChannel.id)),
   );
+  const canEditActiveRoomRules = canEditRoomRules(user, activeChannel);
+  const liveRulesDrawerChannel = useMemo(
+    () =>
+      rulesDrawerChannel
+        ? channels.find((c) => c.id === rulesDrawerChannel.id) || rulesDrawerChannel
+        : null,
+    [rulesDrawerChannel, channels],
+  );
   const canRequestPoster =
     user.role === 'admin' ||
     user.role === 'manager' ||
@@ -2032,68 +2052,97 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const workspaceMenu = ({close}: {close: () => void}) => (
     <>
-      {inDept && activeChannel && (
+      {activeChannel && (
         <>
-          <DropdownMenuLabel>{activeChannel.name}</DropdownMenuLabel>
+          <DropdownMenuLabel>
+            {activeChannel.isGeneral ? '#general' : activeChannel.name}
+          </DropdownMenuLabel>
           <DropdownMenuItem
-            icon={<ExternalLink className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
+            icon={<BookOpen className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
             onClick={() => {
               close();
-              void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}});
+              setRulesDrawerChannel(activeChannel);
             }}
           >
-            Public desk profile
+            View rules &amp; description
           </DropdownMenuItem>
-          {canEditActiveDesk && (
+          {canEditActiveRoomRules && (
             <DropdownMenuItem
-              icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
+              icon={<Pencil className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
               onClick={() => {
                 close();
                 void navigate({
-                  to: '/department-settings',
-                  search: {dept: activeChannel.slug},
+                  to: '/channels/$channelId/rules',
+                  params: {channelId: activeChannel.slug},
                 });
               }}
             >
-              Desk settings
+              Edit rules &amp; description
             </DropdownMenuItem>
           )}
-          {canRequestPoster && (
-            <DropdownMenuItem
-              icon={<QrCode className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-              onClick={() => {
-                close();
-                void navigate({
-                  to: '/poster',
-                  search: {type: 'department', dept: activeChannel.slug},
-                });
-              }}
-            >
-              Request QR poster
-            </DropdownMenuItem>
-          )}
-          {user.role === 'citizen' && (
+          {inDept && (
             <>
               <DropdownMenuItem
-                danger
-                icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
+                icon={<ExternalLink className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                 onClick={() => {
                   close();
-                  setDeptActionConfirm({dept: activeChannel, action: 'clear-chats'});
+                  void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}});
                 }}
               >
-                Delete my chats
+                Public desk profile
               </DropdownMenuItem>
-              <DropdownMenuItem
-                danger
-                icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
-                onClick={() => {
-                  close();
-                  setDeptActionConfirm({dept: activeChannel, action: 'leave'});
-                }}
-              >
-                Remove from my chats
-              </DropdownMenuItem>
+              {canEditActiveDesk && (
+                <DropdownMenuItem
+                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
+                  onClick={() => {
+                    close();
+                    void navigate({
+                      to: '/department-settings',
+                      search: {dept: activeChannel.slug},
+                    });
+                  }}
+                >
+                  Desk settings
+                </DropdownMenuItem>
+              )}
+              {canRequestPoster && (
+                <DropdownMenuItem
+                  icon={<QrCode className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
+                  onClick={() => {
+                    close();
+                    void navigate({
+                      to: '/poster',
+                      search: {type: 'department', dept: activeChannel.slug},
+                    });
+                  }}
+                >
+                  Request QR poster
+                </DropdownMenuItem>
+              )}
+              {user.role === 'citizen' && (
+                <>
+                  <DropdownMenuItem
+                    danger
+                    icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
+                    onClick={() => {
+                      close();
+                      setDeptActionConfirm({dept: activeChannel, action: 'clear-chats'});
+                    }}
+                  >
+                    Delete my chats
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    danger
+                    icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
+                    onClick={() => {
+                      close();
+                      setDeptActionConfirm({dept: activeChannel, action: 'leave'});
+                    }}
+                  >
+                    Remove from my chats
+                  </DropdownMenuItem>
+                </>
+              )}
             </>
           )}
           <DropdownMenuSeparator />
@@ -2176,26 +2225,47 @@ export const ChatWorkspacePage: React.FC = () => {
     trailing?: React.ReactNode,
     onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void,
     accentColor?: string,
+    onChevronClick?: (e: React.MouseEvent<HTMLButtonElement>) => void,
+    menuOpen?: boolean,
   ) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-      aria-current={active ? 'page' : undefined}
-      style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
-      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
-        active
-          ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
-          : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
-      }`}
-    >
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {trailing}
-    </button>
+    <div key={key} className="group/row relative flex w-full items-center">
+      <button
+        type="button"
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        aria-current={active ? 'page' : undefined}
+        style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
+          onChevronClick ? 'pr-7' : ''
+        } ${
+          active
+            ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+            : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
+        }`}
+      >
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {trailing}
+      </button>
+      {onChevronClick && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChevronClick(e);
+          }}
+          aria-label={`${label} options`}
+          title={`${label} options`}
+          className={`absolute right-1.5 flex h-6 w-6 items-center justify-center rounded text-neutral-500 transition hover:bg-neutral-300/70 hover:text-black focus:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(hover:none)]:opacity-100 ${
+            menuOpen ? 'opacity-100' : 'opacity-0'
+          } ${FOCUS_RING}`}
+        >
+          <ChevronDown className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
   );
 
   const conversationsPanel =
@@ -2358,9 +2428,10 @@ export const ChatWorkspacePage: React.FC = () => {
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
           <RailButton
-            label={generalChannel ? `${centreName} · #general` : 'Home'}
+            label={generalChannel ? `${centreName} · #general (right-click for options)` : 'Home'}
             active={Boolean(activeChannel?.isGeneral)}
             onClick={() => openChannel('general')}
+            onContextMenu={generalChannel ? (e) => openRoomMenu(e, generalChannel) : undefined}
           >
             <CentreLogo
               logoUrl={generalChannel?.logoUrl || branding?.logoUrl}
@@ -2377,16 +2448,12 @@ export const ChatWorkspacePage: React.FC = () => {
           {departmentChannels.map((ch) => (
             <RailButton
               key={ch.id}
-              label={
-                user.role === 'citizen'
-                  ? `${ch.name} (right-click for options)`
-                  : ch.name
-              }
+              label={`${ch.name} (right-click for options)`}
               active={activeChannel?.slug === ch.slug}
               accentColor={ch.accentColor || '#DC2626'}
               badge={user.role !== 'citizen' ? ch.openInquiries : 0}
               onClick={() => openChannel(ch.slug)}
-              onContextMenu={(e) => openCitizenDeptMenu(e, ch)}
+              onContextMenu={(e) => openRoomMenu(e, ch)}
             >
               {ch.logoUrl ? (
                 <img src={ch.logoUrl} alt="" className="h-full w-full object-cover" />
@@ -2478,8 +2545,10 @@ export const ChatWorkspacePage: React.FC = () => {
                     <Lock className="h-4 w-4" style={deptAccent ? {color: deptAccent} : undefined} />,
                     'Private chat',
                     undefined,
-                    (e) => openCitizenDeptMenu(e, activeChannel),
+                    (e) => openRoomMenu(e, activeChannel),
                     deptAccent || undefined,
+                    (e) => openRoomMenu(e, activeChannel, true),
+                    deptMenu?.dept.id === activeChannel.id,
                   )}
                   <p className="px-2 pt-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     Only you and this desk’s officers can see this conversation.
@@ -2502,6 +2571,10 @@ export const ChatWorkspacePage: React.FC = () => {
                       {generalChannel.messageCount}
                     </span>
                   ) : null,
+                  (e) => openRoomMenu(e, generalChannel),
+                  undefined,
+                  (e) => openRoomMenu(e, generalChannel, true),
+                  deptMenu?.dept.id === generalChannel.id,
                 )}
 
               <CategoryHeader
@@ -2566,8 +2639,10 @@ export const ChatWorkspacePage: React.FC = () => {
                         Blocked
                       </span>
                     ) : null,
-                    (e) => openCitizenDeptMenu(e, ch),
+                    (e) => openRoomMenu(e, ch),
                     ch.accentColor || undefined,
+                    (e) => openRoomMenu(e, ch, true),
+                    deptMenu?.dept.id === ch.id,
                   ),
                 )
               )}
@@ -3040,7 +3115,10 @@ export const ChatWorkspacePage: React.FC = () => {
                     </p>
                   </>
                 ) : (
-                  <>
+                  <div
+                    onContextMenu={(e) => openRoomMenu(e, activeChannel)}
+                    className="group/header-room flex min-w-0 items-center gap-2"
+                  >
                     {activeChannel.logoUrl && !activeChannel.isGeneral ? (
                       <img
                         src={activeChannel.logoUrl}
@@ -3063,6 +3141,17 @@ export const ChatWorkspacePage: React.FC = () => {
                     <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
                       {activeChannel.isGeneral ? 'general' : activeChannel.name}
                     </h1>
+                    <button
+                      type="button"
+                      onClick={(e) => openRoomMenu(e, activeChannel, true)}
+                      aria-label={`${activeChannel.isGeneral ? '#general' : activeChannel.name} options`}
+                      title="Room options (rules & description)"
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 transition hover:bg-neutral-200/70 hover:text-black focus:opacity-100 group-hover/header-room:opacity-100 group-focus-within/header-room:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white [@media(hover:none)]:opacity-100 ${
+                        deptMenu?.dept.id === activeChannel.id ? 'opacity-100' : 'opacity-0'
+                      } ${FOCUS_RING}`}
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
                     {!activeChannel.isGeneral && activeChannel.shortCode && (
                       <span
                         className="hidden shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold text-white sm:inline"
@@ -3077,14 +3166,19 @@ export const ChatWorkspacePage: React.FC = () => {
                       </span>
                     )}
                     <span className="mx-1 hidden h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
-                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 dark:text-neutral-400 md:block">
+                    <button
+                      type="button"
+                      onClick={() => setRulesDrawerChannel(activeChannel)}
+                      title={activeChannel.description || 'View rules & description'}
+                      className="hidden min-w-0 truncate text-left text-sm text-neutral-500 transition hover:text-black md:block dark:text-neutral-400 dark:hover:text-white"
+                    >
                       {canManageInquiries
                         ? `All conversations · ${inquiries.length} ${inquiries.length === 1 ? 'client' : 'clients'}`
                         : user.role === 'citizen' && !activeChannel.isGeneral
                           ? `Private chat with ${activeChannel.name} officers`
-                          : activeChannel.description}
-                    </p>
-                  </>
+                          : activeChannel.description || 'View rules & description'}
+                    </button>
+                  </div>
                 ))}
             </div>
 
@@ -3156,6 +3250,16 @@ export const ChatWorkspacePage: React.FC = () => {
               >
                 {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
               </IconButton>
+
+              {activeChannel && (
+                <IconButton
+                  label="Room rules & description"
+                  active={liveRulesDrawerChannel?.id === activeChannel.id}
+                  onClick={() => setRulesDrawerChannel(activeChannel)}
+                >
+                  <BookOpen className="h-4 w-4" />
+                </IconButton>
+              )}
 
               <IconButton
                 label={
@@ -3265,12 +3369,37 @@ export const ChatWorkspacePage: React.FC = () => {
                           : `Welcome to ${activeChannel?.name}`}
                     </h2>
                     <p className="mt-1.5 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
-                      {activeChannel?.isGeneral
-                        ? 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
-                        : user.role === 'citizen'
-                          ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
-                          : 'No messages in this conversation yet.'}
+                      {activeChannel?.description?.trim()
+                        ? activeChannel.description
+                        : activeChannel?.isGeneral
+                          ? 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
+                          : user.role === 'citizen'
+                            ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
+                            : 'No messages in this conversation yet.'}
                     </p>
+                    {activeChannel && !selectedInquiry && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setRulesDrawerChannel(activeChannel)}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          <span>View rules &amp; description</span>
+                        </Button>
+                        {canEditActiveRoomRules && (
+                          <Link
+                            to="/channels/$channelId/rules"
+                            params={{channelId: activeChannel.slug}}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 hover:text-black dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>Edit rules &amp; description</span>
+                          </Link>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   messageRows.map(({msg, newDay, grouped}) => {
@@ -4342,50 +4471,106 @@ export const ChatWorkspacePage: React.FC = () => {
         );
       })()}
 
-      {/* Citizen department context menu */}
-      {deptMenu && (
-        <MessageContextMenu
-          x={deptMenu.x}
-          y={deptMenu.y}
-          ariaLabel={`${deptMenu.dept.name} options`}
-          items={[
-            {
-              id: 'open-dept',
-              label: `Open ${deptMenu.dept.shortCode} chat`,
-              icon: <MessageSquare />,
-              onSelect: () => openChannel(deptMenu.dept.slug),
-            },
-            {
-              id: 'public-dept',
-              label: 'Public desk page',
-              icon: <ExternalLink />,
-              onSelect: () =>
-                void navigate({
-                  to: '/departments/$slug',
-                  params: {slug: deptMenu.dept.slug},
-                }),
-            },
+      {/* Room context menu (#general and departments) */}
+      {deptMenu && (() => {
+        const room = deptMenu.dept;
+        const canEditThisRoom = canEditRoomRules(user, room);
+        const canEditThisDesk =
+          !room.isGeneral &&
+          (user.role === 'admin' ||
+            (user.role === 'department' && user.departmentId === room.id));
+        const items: MenuEntry[] = [
+          {
+            id: 'open-room',
+            label: room.isGeneral ? 'Open #general' : `Open ${room.shortCode} chat`,
+            icon: <MessageSquare />,
+            onSelect: () => openChannel(room.slug),
+          },
+          {
+            id: 'view-rules',
+            label: 'View rules & description',
+            icon: <BookOpen />,
+            onSelect: () => setRulesDrawerChannel(room),
+          },
+        ];
+
+        if (canEditThisRoom) {
+          items.push({
+            id: 'edit-rules',
+            label: 'Edit rules & description',
+            icon: <Pencil />,
+            onSelect: () =>
+              void navigate({
+                to: '/channels/$channelId/rules',
+                params: {channelId: room.slug},
+              }),
+          });
+        }
+
+        if (!room.isGeneral) {
+          items.push({
+            id: 'public-dept',
+            label: 'Public desk page',
+            icon: <ExternalLink />,
+            onSelect: () =>
+              void navigate({
+                to: '/departments/$slug',
+                params: {slug: room.slug},
+              }),
+          });
+        }
+
+        if (canEditThisDesk) {
+          items.push({
+            id: 'desk-settings',
+            label: 'Desk settings',
+            icon: <Settings />,
+            onSelect: () =>
+              void navigate({
+                to: '/department-settings',
+                search: {dept: room.slug},
+              }),
+          });
+        }
+
+        if (!room.isGeneral && user.role === 'citizen') {
+          items.push(
             {id: 'sep-dept', separator: true},
             {
               id: 'clear-my-chats',
               label: 'Delete my chats',
               danger: true,
               icon: <Trash2 />,
-              onSelect: () =>
-                setDeptActionConfirm({dept: deptMenu.dept, action: 'clear-chats'}),
+              onSelect: () => setDeptActionConfirm({dept: room, action: 'clear-chats'}),
             },
             {
               id: 'leave-dept',
               label: 'Remove & delete chats',
               danger: true,
               icon: <LogOut />,
-              onSelect: () =>
-                setDeptActionConfirm({dept: deptMenu.dept, action: 'leave'}),
+              onSelect: () => setDeptActionConfirm({dept: room, action: 'leave'}),
             },
-          ]}
-          onClose={() => setDeptMenu(null)}
-        />
-      )}
+          );
+        }
+
+        return (
+          <MessageContextMenu
+            x={deptMenu.x}
+            y={deptMenu.y}
+            ariaLabel={`${room.isGeneral ? '#general' : room.name} options`}
+            items={items}
+            onClose={() => setDeptMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Room rules & description slide-over side panel */}
+      <RoomRulesDrawer
+        channel={liveRulesDrawerChannel}
+        branding={branding}
+        canEdit={canEditRoomRules(user, liveRulesDrawerChannel)}
+        onClose={() => setRulesDrawerChannel(null)}
+      />
 
       {/* Citizen department clear/leave confirmation dialog */}
       <Dialog
