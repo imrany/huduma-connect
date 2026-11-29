@@ -138,6 +138,12 @@ function roleBadge(role: string): string | null {
   return null;
 }
 
+/** Department initials (first 2 chars of short code) for officer message badges. */
+function deptInitials(shortCode: string): string {
+  const cleaned = (shortCode || '').trim().toUpperCase();
+  return cleaned.slice(0, 2) || 'DE';
+}
+
 function attachmentSummaryLabel(
   attachmentType?: string | null,
   attachmentName?: string | null,
@@ -546,6 +552,93 @@ const MessageContextMenu: React.FC<{
   );
 };
 
+/** Custom voice-note player with play/pause, seek bar, and duration. */
+const VoiceNotePlayer: React.FC<{
+  src: string;
+  name: string;
+  onDelete?: () => void;
+}> = ({src, name, onDelete}) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const fmt = (s: number) => {
+    if (!s || Number.isNaN(s)) return '0:00';
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+  };
+
+  const toggle = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+    } else {
+      void el.play();
+    }
+  };
+
+  return (
+    <div className="mt-1.5 flex max-w-xs items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-2.5 pr-3">
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="metadata"
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime);
+          setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0);
+        }}
+        onEnded={() => { setPlaying(false); setProgress(0); setCurrentTime(0); }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? 'Pause' : 'Play'}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400"
+      >
+        {playing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div
+          className="relative h-1.5 cursor-pointer rounded-full bg-neutral-200"
+          onClick={(e) => {
+            const el = audioRef.current;
+            if (!el || !el.duration) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            el.currentTime = ((e.clientX - rect.left) / rect.width) * el.duration;
+          }}
+        >
+          <div
+            className="absolute left-0 top-0 h-full rounded-full bg-red-600"
+            style={{width: `${progress * 100}%`}}
+          />
+        </div>
+        <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-neutral-500 tabular-nums">
+          <span>{fmt(currentTime)}</span>
+          <span className="truncate px-1 text-neutral-400">{name}</span>
+          <span>{fmt(duration)}</span>
+        </div>
+      </div>
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label="Delete voice note"
+          className="shrink-0 rounded p-1 text-red-600 hover:bg-red-50"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const ChatWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -572,7 +665,9 @@ export const ChatWorkspacePage: React.FC = () => {
   const [discoverQuery, setDiscoverQuery] = useState('');
   const [togglingDeptSlug, setTogglingDeptSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = usePersistedInput('', {
+    storageKey: `huduma-draft-${routeSlug}:${selectedCitizenId ?? 'all'}`,
+  });
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
@@ -2172,13 +2267,11 @@ export const ChatWorkspacePage: React.FC = () => {
       )}
 
       {msg.attachmentUrl && msg.attachmentType === 'audio' && (
-        <div className="mt-1.5 max-w-sm rounded-lg border border-neutral-200 bg-neutral-50 p-2.5">
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-neutral-600">
-            <span className="truncate font-medium">Voice note · {msg.attachmentName}</span>
-            {mediaDelete(msg, 'Delete')}
-          </div>
-          <audio controls src={msg.attachmentUrl} className="h-9 w-full" />
-        </div>
+        <VoiceNotePlayer
+          src={msg.attachmentUrl}
+          name={msg.attachmentName || 'voice note'}
+          onDelete={msg.senderId === user.id && msg.id > 0 ? () => setDeleteConfirm({msg, mode: 'media'}) : undefined}
+        />
       )}
 
       {msg.attachmentUrl && msg.attachmentType === 'document' && (
@@ -2691,10 +2784,19 @@ export const ChatWorkspacePage: React.FC = () => {
                                     className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
                                       msg.senderRole === 'manager'
                                         ? 'bg-neutral-200 text-neutral-700'
-                                        : 'bg-red-100 text-red-700'
+                                        : msg.senderRole === 'department' && activeChannel?.accentColor
+                                          ? 'text-white'
+                                          : 'bg-red-100 text-red-700'
                                     }`}
+                                    style={
+                                      msg.senderRole === 'department' && activeChannel?.accentColor
+                                        ? {backgroundColor: activeChannel.accentColor}
+                                        : undefined
+                                    }
                                   >
-                                    {badge}
+                                    {msg.senderRole === 'department' && activeChannel?.shortCode
+                                      ? deptInitials(activeChannel.shortCode)
+                                      : badge}
                                   </span>
                                 )}
                                 <time
