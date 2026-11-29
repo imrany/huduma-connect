@@ -194,7 +194,6 @@ export const PosterEditPage: React.FC = () => {
   const handleCopyUrl = async () => {
     await navigator.clipboard.writeText(posterData.scanTargetUrl);
     setCopiedUrl(true);
-    toast.success('QR destination link copied to clipboard.');
     window.setTimeout(() => setCopiedUrl(false), 2000);
   };
 
@@ -210,7 +209,6 @@ export const PosterEditPage: React.FC = () => {
         showContactFooter,
       });
       await queryClient.invalidateQueries({queryKey: ['poster-config', targetKey]});
-      toast.success('Poster text and layout settings saved.');
       if (goBackAfterSave) {
         backToPoster();
       }
@@ -236,7 +234,6 @@ export const PosterEditPage: React.FC = () => {
       setCustomPlacementSubtitle(defaults.placementSubtitle);
       setShowContactFooter(defaults.showContactFooter);
       setConfirmResetOpen(false);
-      toast.info('Poster restored to default details.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reset poster settings';
       setErrorMsg(msg);

@@ -158,7 +158,6 @@ export const PosterStudioPage: React.FC = () => {
           ? `huduma-${activeDept.slug}-counter-poster.png`
           : 'huduma-centre-entrance-poster.png';
       await downloadPosterPng(posterData, fileSlug);
-      toast.success(`Downloaded ${fileSlug}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to export poster image';
       setErrorMsg(msg);

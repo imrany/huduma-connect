@@ -1261,7 +1261,6 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       await subscribeToWebPush();
       setPushActive(true);
-      toast.success('Web Push alerts enabled on this device.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to enable push notifications';
       setSendError(msg);
@@ -1408,10 +1407,9 @@ export const ChatWorkspacePage: React.FC = () => {
     }, 1800);
   };
 
-  const copyToClipboard = async (text: string, done: string) => {
+  const copyToClipboard = async (text: string, _done?: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(done);
     } catch {
       toast.error('Could not copy to the clipboard.');
     }
@@ -1650,7 +1648,6 @@ export const ChatWorkspacePage: React.FC = () => {
       void queryClient.invalidateQueries({queryKey: ['inquiries']});
       setEditingMsgId(null);
       setEditingDraft('');
-      toast.success('Message updated.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update message');
     } finally {
@@ -1665,13 +1662,10 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       if (deleteConfirm.mode === 'media') {
         await api.deleteMessageMedia(deleteConfirm.msg.id);
-        toast.info('Uploaded media deleted.');
       } else if (deleteConfirm.mode === 'moderate') {
         await api.deleteMessage(deleteConfirm.msg.id);
-        toast.info('Message removed.');
       } else {
         await api.deleteMyMessage(deleteConfirm.msg.id);
-        toast.info('Message deleted.');
       }
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
@@ -1909,11 +1903,6 @@ export const ChatWorkspacePage: React.FC = () => {
       await queryClient.invalidateQueries({queryKey: ['inquiries']});
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
-      toast.success(
-        status === 'resolved'
-          ? 'Inquiry marked as resolved.'
-          : 'Inquiry reopened.',
-      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to update inquiry status';
       setSendError(msg);
@@ -1931,7 +1920,6 @@ export const ChatWorkspacePage: React.FC = () => {
     try {
       await api.joinDepartment(dept.slug);
       fireCelebrationConfetti();
-      toast.success(`Added ${dept.name} to your chats.`);
       await queryClient.invalidateQueries({queryKey: ['channels']});
       await queryClient.invalidateQueries({queryKey: ['public-department']});
       setShowDiscoverDepts(false);
@@ -1989,15 +1977,9 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptActionBusy(true);
     try {
       if (action === 'clear-chats') {
-        const res = await api.deleteMyDepartmentChats(dept.slug);
-        toast.info(
-          res.deletedMessages
-            ? `Deleted ${res.deletedMessages} message${res.deletedMessages === 1 ? '' : 's'} in ${dept.name}.`
-            : `No personal messages to delete in ${dept.name}.`,
-        );
+        await api.deleteMyDepartmentChats(dept.slug);
       } else {
         await api.leaveDepartment(dept.slug);
-        toast.info(`Removed ${dept.name} and deleted your personal chats.`);
       }
       setDeptActionConfirm(null);
       await Promise.all([

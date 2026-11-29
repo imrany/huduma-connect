@@ -588,7 +588,6 @@ export const RegisterPage: React.FC = () => {
         acceptedTerms: true,
       });
       fireCelebrationConfetti();
-      toast.success('Citizen account created.');
       clearSavedInputs();
 
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
@@ -759,7 +758,6 @@ export const RegisterPage: React.FC = () => {
       pullContactFromAccount(res.user, overwritePreviousContact);
       const msg = `Verified ${res.user.name}. Account details pulled for department setup.`;
       setNotice(msg);
-      toast.success(msg, {title: 'Account verified'});
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
@@ -924,10 +922,6 @@ export const RegisterPage: React.FC = () => {
         if (user && linkedOfficer && linkedOfficer.id === user.id) {
           logout();
         }
-        toast.info(
-          res.message || `${createdDeptName} registration submitted and awaiting centre approval.`,
-          {title: 'Pending centre approval'},
-        );
         if (res.recoveryCodes && res.recoveryCodes.length > 0 && linkedOfficer) {
           setPendingRecoveryGate({
             pendingApproval: true,
@@ -943,7 +937,6 @@ export const RegisterPage: React.FC = () => {
         return;
       }
 
-      toast.success(`${createdDeptName} desk registered.`);
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setPendingRecoveryGate({
           token: res.token,

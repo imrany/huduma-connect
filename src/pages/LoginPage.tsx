@@ -566,7 +566,6 @@ export const LoginPage: React.FC = () => {
       void queryClient.invalidateQueries({queryKey: ['channels']});
 
       fireCelebrationConfetti();
-      toast.success(`${res.branding.centerName} is live and administrator account created.`);
       clearSavedInputs();
       setAppLogoFile(null);
       setAppLogoPreview(null);
@@ -627,7 +626,6 @@ export const LoginPage: React.FC = () => {
         }
       }
 
-      toast.success(`Welcome back, ${res.user.name}.`);
       clearSavedInputs();
       signInWithSession(res.token, res.user);
       if (searchParams?.returnTo === 'register-department') {
@@ -673,7 +671,6 @@ export const LoginPage: React.FC = () => {
       setRecoveryEmailSent(true);
       setEmailStepRaw('2');
       setNotice(res.message);
-      toast.info(res.message, {title: 'Reset code sent'});
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not send the reset code';
       setError(msg);
@@ -719,7 +716,6 @@ export const LoginPage: React.FC = () => {
               newPassword: newResetPassword,
             });
       setNotice(res.message);
-      toast.success(res.message, {title: 'Password reset'});
       setLoginMethod('password');
       resetRecoverySteps();
       setPassword('');

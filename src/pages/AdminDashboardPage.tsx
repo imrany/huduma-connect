@@ -643,17 +643,16 @@ export const AdminDashboardPage: React.FC = () => {
     ]);
   };
 
-  /** Shared busy state and toasts for every change made from this page. */
+  /** Shared busy state and error toasts for changes made from this page. */
   const runAction = async (
     key: string,
     task: () => Promise<string>,
     fallback: string,
-    tone: 'success' | 'info' | 'warning' = 'success',
+    _tone: 'success' | 'info' | 'warning' = 'success',
   ) => {
     setBusyKeys((prev) => new Set(prev).add(key));
     try {
-      const message = await task();
-      toast[tone](message);
+      await task();
       return true;
     } catch (err) {
       toast.error(errorText(err, fallback));
@@ -803,7 +802,6 @@ export const AdminDashboardPage: React.FC = () => {
                         try {
                           await api.deleteMessage(row.id);
                           await refetch();
-                          toast.info('Message removed.');
                         } catch (err) {
                           toast.error(errorText(err, 'Unable to remove message'));
                         }
@@ -1213,7 +1211,6 @@ export const AdminDashboardPage: React.FC = () => {
       resetDeptFormDraft();
       setShowDeptForm(false);
       await refreshAll();
-      toast.success(`${createdDeptName} room created and is now active.`);
 
       if (res.recoveryCodes && res.recoveryCodes.length > 0 && createdOfficerEmail) {
         setCopiedDeptCodes(false);
@@ -3902,7 +3899,6 @@ export const AdminDashboardPage: React.FC = () => {
                 onClick={() => {
                   void navigator.clipboard.writeText(deptRecoveryNotice.codes.join('\n')).then(() => {
                     setCopiedDeptCodes(true);
-                    toast.success('Recovery codes copied.');
                   });
                 }}
               >

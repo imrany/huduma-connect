@@ -392,7 +392,6 @@ export const SettingsPage: React.FC = () => {
       await api.uploadAvatar(file);
       await refreshUser();
       await invalidateAvatarQueries();
-      toast.success(user.avatarUrl ? 'Profile photo replaced.' : 'Profile photo added.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not upload your photo. Try again.'));
     } finally {
@@ -406,7 +405,6 @@ export const SettingsPage: React.FC = () => {
       await api.deleteAvatar();
       await refreshUser();
       await invalidateAvatarQueries();
-      toast.info('Profile photo removed.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not remove your photo. Try again.'));
     } finally {
@@ -439,7 +437,6 @@ export const SettingsPage: React.FC = () => {
       });
       if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
       await refreshUser();
-      toast.success('Profile saved.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not save your profile. Try again.'));
     } finally {
@@ -470,7 +467,6 @@ export const SettingsPage: React.FC = () => {
       setShowPhoneRequestForm(false);
       await queryClient.invalidateQueries({queryKey: ['phone-change-requests', user.id]});
       await queryClient.invalidateQueries({queryKey: ['admin-overview']});
-      toast.success('Phone number change request sent for administrator approval.');
     } catch (err) {
       setRequestedPhoneError(failMessage(err, 'Could not submit phone change request.'));
     } finally {
@@ -484,7 +480,6 @@ export const SettingsPage: React.FC = () => {
       await api.cancelPhoneChangeRequest(requestId);
       await queryClient.invalidateQueries({queryKey: ['phone-change-requests', user.id]});
       await queryClient.invalidateQueries({queryKey: ['admin-overview']});
-      toast.info('Phone number change request cancelled.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not cancel request.'));
     } finally {
@@ -509,7 +504,6 @@ export const SettingsPage: React.FC = () => {
     try {
       await api.updatePreferences({emailNotifications: next});
       await refreshUser();
-      toast.success(next ? 'Email notifications on.' : 'Email notifications off.');
     } catch (err) {
       setEmailNotifications(!next);
       toast.error(failMessage(err, 'Could not update email notifications.'));
@@ -523,12 +517,10 @@ export const SettingsPage: React.FC = () => {
         await unsubscribeFromWebPush();
         await api.updatePreferences({pushNotifications: false});
         setPushSubscribed(false);
-        toast.info('Push notifications off on this device.');
       } else {
         await subscribeToWebPush();
         await api.updatePreferences({pushNotifications: true});
         setPushSubscribed(true);
-        toast.success('Push notifications on for this device.');
       }
       await refreshUser();
     } catch (err) {
@@ -555,7 +547,6 @@ export const SettingsPage: React.FC = () => {
     setSoundEnabled(next);
     setNotificationSoundEnabled(next);
     if (next) playNotificationSound('success', true);
-    toast[next ? 'success' : 'info'](next ? 'Sounds on.' : 'Sounds muted.', {silent: true});
   };
 
   /* ----- Offline cache ----- */
@@ -563,7 +554,6 @@ export const SettingsPage: React.FC = () => {
   const handleConfirmClearCache = async () => {
     setShowClearCacheConfirm(false);
     await clearAllOfflineCache();
-    toast.info('Local cache cleared.');
   };
 
   /* ----- Security ----- */
@@ -582,11 +572,10 @@ export const SettingsPage: React.FC = () => {
     }
     setSecuritySaving(true);
     try {
-      const res = await api.changePassword({currentPassword, newPassword});
+      await api.changePassword({currentPassword, newPassword});
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      toast.success(res.message);
     } catch (err) {
       setPasswordError(failMessage(err, 'Could not update your password. Check your current password.'));
     } finally {
@@ -602,7 +591,6 @@ export const SettingsPage: React.FC = () => {
       setRecoveryEmail(res.recoveryEmail);
       setRecoveryPassword('');
       await refreshUser();
-      toast.success('Recovery email saved.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not save the recovery email.'));
     } finally {
@@ -618,7 +606,6 @@ export const SettingsPage: React.FC = () => {
       setFreshRecoveryCodes(res.recoveryCodes);
       setRemainingCodes(res.remainingRecoveryCodes);
       setRecoveryPassword('');
-      toast.success('New recovery codes generated. Save them now.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not generate recovery codes.'));
     } finally {
@@ -667,7 +654,6 @@ export const SettingsPage: React.FC = () => {
       setPasscodeValue('');
       setPasscodePassword('');
       await refreshUser();
-      toast.success(res.hasPasscode ? 'Quick-login passcode saved.' : 'Quick-login passcode removed.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not update the passcode.'));
     } finally {
@@ -747,18 +733,13 @@ export const SettingsPage: React.FC = () => {
     setDeleting(true);
     try {
       const transferId = verifiedTransferUser?.id || (selectedTransferUserId ? Number(selectedTransferUserId) : undefined);
-      const res = await api.deleteMyAccount({
+      await api.deleteMyAccount({
         currentPassword: deletePassword,
         ...(transferId ? {transferToUserId: transferId} : {}),
         ...(!transferId && transferIdentifier.trim()
           ? {transferToIdentifier: transferIdentifier.trim()}
           : {}),
       });
-      toast.info(
-        res.transferredTo
-          ? `Role transferred to ${res.transferredTo} and your account was deleted.`
-          : 'Your account was deleted.',
-      );
       logout();
       void navigate({to: '/login'});
     } catch (err) {

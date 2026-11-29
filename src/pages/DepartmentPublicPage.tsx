@@ -99,7 +99,6 @@ export const DepartmentPublicPage: React.FC = () => {
       } else {
         const msg = 'Only citizen accounts join department service rooms for personal inquiries.';
         setActionErr(msg);
-        toast.info(msg);
       }
       return;
     }
@@ -112,7 +111,6 @@ export const DepartmentPublicPage: React.FC = () => {
       await queryClient.invalidateQueries({queryKey: ['channels']});
       const msg = `${dept.name} has been added to your personal chats.`;
       setActionMsg(msg);
-      toast.success(msg);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to join department';
       setActionErr(msg);
@@ -135,7 +133,6 @@ export const DepartmentPublicPage: React.FC = () => {
       setConfirmLeaveOpen(false);
       const msg = `${dept.name} and your personal chat messages were removed from your list.`;
       setActionMsg(msg);
-      toast.info(msg);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to update membership';
       setActionErr(msg);

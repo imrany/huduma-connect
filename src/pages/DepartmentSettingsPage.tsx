@@ -235,7 +235,6 @@ export const DepartmentSettingsPage: React.FC = () => {
       fireCelebrationConfetti();
       const msg = 'Department counter number, location, and desk details updated.';
       setStatusMsg(msg);
-      toast.success(msg);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save department settings';
       setErrorMsg(msg);
@@ -274,7 +273,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       }
       setAddingManager(true);
       try {
-        const res = await api.addDepartmentManager(selectedSlug, {
+        await api.addDepartmentManager(selectedSlug, {
           mode: 'existing',
           identifier: existingIdentifier.trim(),
         });
@@ -285,7 +284,6 @@ export const DepartmentSettingsPage: React.FC = () => {
           queryClient.invalidateQueries({queryKey: ['channels']}),
           queryClient.invalidateQueries({queryKey: ['admin-overview']}),
         ]);
-        toast.success(`${res.user.name} is now a manager for ${name || selectedSlug}.`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Unable to attach desk manager.');
       } finally {
@@ -311,7 +309,7 @@ export const DepartmentSettingsPage: React.FC = () => {
 
     setAddingManager(true);
     try {
-      const res = await api.addDepartmentManager(selectedSlug, {
+      await api.addDepartmentManager(selectedSlug, {
         mode: 'new',
         name: newMgrName.trim(),
         email: newMgrEmail.trim(),
@@ -330,7 +328,6 @@ export const DepartmentSettingsPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['channels']}),
         queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       ]);
-      toast.success(`Created officer account for ${res.user.name}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to create desk manager.');
     } finally {
@@ -348,7 +345,6 @@ export const DepartmentSettingsPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['channels']}),
         queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       ]);
-      toast.info(`Removed ${managerToRemove.name} from ${name || selectedSlug} desk managers.`);
       setManagerToRemove(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to remove desk manager.');

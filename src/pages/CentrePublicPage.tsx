@@ -187,7 +187,6 @@ export const CentrePublicPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(centreJoinUrl);
       setCopiedJoinUrl(true);
-      toast.success('Check-in link copied.');
       window.setTimeout(() => setCopiedJoinUrl(false), 2000);
     } catch {
       toast.error('Could not copy the link. Copy it from the address bar instead.');
@@ -211,7 +210,6 @@ export const CentrePublicPage: React.FC = () => {
       try {
         await api.uploadCentreHeroImage(file);
         await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-        toast.success('Hero image updated.');
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Could not update the hero image.');
       } finally {
@@ -227,7 +225,6 @@ export const CentrePublicPage: React.FC = () => {
     try {
       await api.removeCentreHeroImage();
       await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-      toast.info('Hero image removed.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove the hero image.');
     } finally {

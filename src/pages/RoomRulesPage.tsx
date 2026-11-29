@@ -133,9 +133,6 @@ export const RoomRulesPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       ]);
       setSavedBanner(true);
-      toast.success(
-        `Updated rules & description for ${channel.isGeneral ? '#general' : channel.name}.`,
-      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to save room rules';
       setErrorMsg(msg);
