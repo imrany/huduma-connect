@@ -503,6 +503,7 @@ function hydrateMessages(
       clientTempId: r.clientTempId,
       status: r.status,
       createdAt: r.createdAt,
+      editedAt: r.editedAt ?? null,
       reactions: msgReactions ? Array.from(msgReactions.values()) : [],
     };
   });
@@ -637,6 +638,8 @@ async function startServer() {
       res.status(404).json({error: 'Logo not found'});
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.sendFile(resolvedPath);
   });
 
@@ -709,6 +712,12 @@ async function startServer() {
     '/api/auth/claim-admin',
     logoUpload.single('logo'),
     async (req: Request, res: Response) => {
+      const cleanupUploadedLogo = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
       try {
         const body = req.body as {
           appName?: string;
@@ -734,19 +743,22 @@ async function startServer() {
             .where(eq(users.role, 'admin'))
             .get()?.count || 0;
 
-        if (configuredPasscode) {
-          if (!body.passcode || body.passcode !== configuredPasscode) {
-            res.status(403).json({error: 'Invalid administrator setup passcode'});
-            return;
-          }
-        } else if (adminCount > 0) {
+        if (adminCount > 0) {
+          cleanupUploadedLogo();
           res.status(409).json({
             error: 'Initial setup has already been completed. Please sign in.',
           });
           return;
         }
 
+        if (configuredPasscode && (!body.passcode || body.passcode !== configuredPasscode)) {
+          cleanupUploadedLogo();
+          res.status(403).json({error: 'Invalid administrator setup passcode'});
+          return;
+        }
+
         if (!isAcceptedTerms(body.acceptedTerms)) {
+          cleanupUploadedLogo();
           res.status(400).json({error: 'You must accept the Terms & Conditions to continue.'});
           return;
         }
@@ -763,6 +775,7 @@ async function startServer() {
         const password = body.password || '';
 
         if (!cleanCenterName || !cleanLocation) {
+          cleanupUploadedLogo();
           res.status(400).json({
             error: 'Provide the Huduma Centre branch name and physical location.',
           });
@@ -777,6 +790,7 @@ async function startServer() {
           !cleanNationalId ||
           !password
         ) {
+          cleanupUploadedLogo();
           res.status(400).json({
             error:
               'Administrator full name, email, valid recovery email, phone number, ID number, and password are required.',
@@ -784,29 +798,40 @@ async function startServer() {
           return;
         }
 
+        if (cleanSupportEmail && !cleanSupportEmail.includes('@')) {
+          cleanupUploadedLogo();
+          res.status(400).json({error: 'Provide a valid official support email address.'});
+          return;
+        }
+
         const phoneCheck = validateKenyanPhone(rawPhone);
         if (!phoneCheck.valid) {
+          cleanupUploadedLogo();
           res.status(400).json({error: phoneCheck.error});
           return;
         }
 
         const supportPhoneCheck = validateKenyanPhone(rawSupportPhone || phoneCheck.normalized);
         if (!supportPhoneCheck.valid) {
+          cleanupUploadedLogo();
           res.status(400).json({error: `Support phone: ${supportPhoneCheck.error}`});
           return;
         }
 
         const cleanPhone = phoneCheck.normalized;
         const cleanSupportPhone = supportPhoneCheck.normalized;
+        const effectiveSupportEmail = cleanSupportEmail || cleanEmail;
 
         const strength = evaluatePasswordStrength(password);
         if (!strength.valid) {
+          cleanupUploadedLogo();
           res.status(400).json({error: strength.error});
           return;
         }
 
         const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
         if (duplicate) {
+          cleanupUploadedLogo();
           res.status(409).json({error: `An account with this ${duplicate} already exists.`});
           return;
         }
@@ -815,14 +840,14 @@ async function startServer() {
         setAppConfigValue('app_name', 'Huduma Hub');
         setAppConfigValue('center_name', cleanCenterName);
         setAppConfigValue('center_location', cleanLocation);
-        setAppConfigValue('support_email', cleanSupportEmail || cleanEmail);
+        setAppConfigValue('support_email', effectiveSupportEmail);
         setAppConfigValue('support_phone', cleanSupportPhone);
         if (logoUrl) {
           setAppConfigValue('app_logo_url', logoUrl);
         }
 
         const now = new Date().toISOString();
-        // Ensure #general public reception room exists
+        // Ensure #general public reception room exists and stays synced with Huduma Centre branding
         const existingGeneral = getDepartmentBySlug('general');
         if (!existingGeneral) {
           db.insert(departments)
@@ -831,7 +856,7 @@ async function startServer() {
               name: 'General Lobby',
               shortCode: 'GEN',
               description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
-              companyEmail: cleanSupportEmail || cleanEmail,
+              companyEmail: effectiveSupportEmail,
               companyPhone: cleanSupportPhone,
               officeLocation: cleanLocation,
               logoUrl: logoUrl || null,
@@ -842,6 +867,18 @@ async function startServer() {
               createdAt: now,
             })
             .run();
+        } else {
+          db.update(departments)
+            .set({
+              description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
+              companyEmail: effectiveSupportEmail,
+              companyPhone: cleanSupportPhone,
+              officeLocation: cleanLocation,
+              ...(logoUrl ? {logoUrl} : {}),
+            })
+            .where(eq(departments.id, existingGeneral.id))
+            .run();
+          broadcastDepartmentUpdated(existingGeneral.id);
         }
 
         const passwordHash = await hashPassword(password);
@@ -868,6 +905,7 @@ async function startServer() {
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
         const token = createAccessToken(inserted.id);
         setSessionCookie(res, token);
+        broadcastConfigUpdated();
         res.status(201).json({
           token,
           user: serializeUser(inserted),
@@ -875,6 +913,7 @@ async function startServer() {
           recoveryCodes: generatedRecoveryCodes,
         });
       } catch (err) {
+        cleanupUploadedLogo();
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Failed to complete initial setup',
         });
@@ -3957,6 +3996,93 @@ async function startServer() {
         });
       }
       res.json({ok: true, deletedMessage: true});
+    },
+  );
+
+  // Sender-only message text editing
+  app.patch(
+    '/api/messages/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager') {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot edit messages.',
+        });
+        return;
+      }
+      if (user.isBlocked) {
+        res.status(403).json({error: 'Your account is blocked from sending or editing messages.'});
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId) || msgId <= 0) {
+        res.status(400).json({error: 'Invalid message ID'});
+        return;
+      }
+
+      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+
+      if (msg.senderId !== user.id) {
+        res.status(403).json({
+          error: 'Only the original sender can edit this message.',
+        });
+        return;
+      }
+
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+      if (!dept.isGeneral && (!dept.isApproved || dept.isBlocked)) {
+        res.status(403).json({
+          error: 'Messages cannot be edited while this department room is inactive or blocked.',
+        });
+        return;
+      }
+
+      const rawContent = (req.body as {content?: unknown})?.content;
+      if (typeof rawContent !== 'string') {
+        res.status(400).json({error: 'Message text must be a string.'});
+        return;
+      }
+      const nextContent = rawContent.trim();
+      if (nextContent.length > 4000) {
+        res.status(400).json({error: 'Message text cannot exceed 4,000 characters.'});
+        return;
+      }
+      if (!nextContent && !msg.attachmentUrl) {
+        res.status(400).json({
+          error: 'Message text cannot be empty. Delete the message instead.',
+        });
+        return;
+      }
+
+      if (nextContent === msg.content) {
+        const [hydrated] = hydrateMessages([msg], dept.slug);
+        res.json({message: hydrated});
+        return;
+      }
+
+      const editedAt = new Date().toISOString();
+      const updated = db
+        .update(messages)
+        .set({content: nextContent, editedAt})
+        .where(eq(messages.id, msg.id))
+        .returning()
+        .get();
+
+      const [hydrated] = hydrateMessages([updated], dept.slug);
+      if (hydrated) {
+        broadcastMessageUpdated(hydrated, dept.isGeneral);
+      }
+      res.json({message: hydrated});
     },
   );
 

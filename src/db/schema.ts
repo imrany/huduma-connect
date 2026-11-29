@@ -79,6 +79,7 @@ export const messages = sqliteTable(
     clientTempId: text('client_temp_id'),
     status: text('status').$type<InquiryStatus>().notNull().default('open'),
     createdAt: text('created_at').notNull(),
+    editedAt: text('edited_at'),
   },
   (table) => [
     uniqueIndex('messages_sender_temp_idx').on(table.senderId, table.clientTempId),

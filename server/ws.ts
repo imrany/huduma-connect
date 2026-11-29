@@ -50,6 +50,7 @@ export interface HydratedMessage {
   clientTempId: string | null;
   status: 'open' | 'resolved';
   createdAt: string;
+  editedAt?: string | null;
   reactions: Array<{
     emoji: string;
     count: number;

@@ -392,9 +392,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 if (!old) return old;
                 return {
                   ...old,
-                  messages: old.messages.map((m) =>
-                    m.id === updated.id ? updated : m,
-                  ),
+                  messages: old.messages.map((m) => {
+                    if (m.id === updated.id) return updated;
+                    if (m.replyTo?.id === updated.id) {
+                      return {
+                        ...m,
+                        replyTo: {...m.replyTo, content: updated.content},
+                      };
+                    }
+                    return m;
+                  }),
                 };
               },
             );

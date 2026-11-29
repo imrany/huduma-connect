@@ -2567,13 +2567,13 @@ export const AdminDashboardPage: React.FC = () => {
                               Huduma Centre logo
                             </div>
                             <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                              Displayed on the #general chatroom hub icon and the centre public page.
+                              Displayed on the public centre page, #general chatroom, and centre QR posters.
                             </p>
                           </div>
                           <input
                             ref={centreLogoInputRef}
                             type="file"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
                             onChange={(e) => void handleUploadCentreLogo(e)}
                             className="sr-only"
                             aria-label="Upload Huduma Centre logo"

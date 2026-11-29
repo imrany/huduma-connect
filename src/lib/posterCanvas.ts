@@ -108,22 +108,39 @@ export async function downloadPosterPng(
 
   // Logo + Header row
   const logoSize = 152;
-  const resolvedLogoSrc =
-    data.logoUrl || (data.mode === 'centre' ? '/assets/aistudio/favicon_0_f18c4a3b.png' : null);
-  const logoImg = resolvedLogoSrc ? await loadImage(resolvedLogoSrc) : null;
+  const logoImg = data.logoUrl ? await loadImage(data.logoUrl) : null;
   if (logoImg) {
     ctx.save();
     drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);
     ctx.clip();
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(padX, y, logoSize, logoSize);
-    const pad = data.logoUrl ? 0 : 14;
-    ctx.drawImage(logoImg, padX + pad, y + pad, logoSize - pad * 2, logoSize - pad * 2);
+    ctx.drawImage(logoImg, padX, y, logoSize, logoSize);
     ctx.restore();
     ctx.strokeStyle = '#E5E5E5';
     ctx.lineWidth = 3;
     drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);
     ctx.stroke();
+  } else if (data.mode === 'centre') {
+    ctx.save();
+    drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);
+    ctx.clip();
+    ctx.fillStyle = '#15803D';
+    ctx.fillRect(padX, y, logoSize, logoSize);
+    ctx.fillStyle = '#DC2626';
+    ctx.fillRect(padX, y, logoSize, 8);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(22, 101, 52, 0.6)';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 48px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(data.fallbackCode.slice(0, 4), padX + logoSize / 2, y + logoSize / 2 + 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   } else {
     ctx.fillStyle = accent;
     drawRoundedRect(ctx, padX, y, logoSize, logoSize, 24);

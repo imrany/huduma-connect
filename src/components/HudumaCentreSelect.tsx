@@ -121,6 +121,15 @@ export const HudumaCentreSelect: React.FC<HudumaCentreSelectProps> = ({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (filteredCentres.length > 0) {
+                      onChange(filteredCentres[0].label);
+                      setOpen(false);
+                    }
+                  }
+                }}
                 placeholder="Search Huduma Centre, county, or road..."
                 className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-8 pl-8 text-xs text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-500"
               />

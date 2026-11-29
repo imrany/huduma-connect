@@ -1,4 +1,4 @@
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, Navigate, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   ArrowLeft,
@@ -13,16 +13,18 @@ import {
   Mail,
   QrCode,
   ShieldAlert,
+  Trash2,
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {KENYA_HUDUMA_CENTRES} from '../data/hudumaCentres.ts';
-import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
+import {api, setAuthToken, type BootstrapStatus, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
@@ -179,6 +181,7 @@ export const LoginPage: React.FC = () => {
   };
   const {user, isOnline, emailSupported, signInWithSession} = useHuduma();
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -245,6 +248,9 @@ export const LoginPage: React.FC = () => {
   const [supportPhone, setSupportPhone] = usePersistedInput('', {storageKey: 'login-supportPhone'});
   const [appLogoFile, setAppLogoFile] = useState<File | null>(null);
   const [appLogoPreview, setAppLogoPreview] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const skipAutoRedirectRef = useRef(false);
+  const [highestSetupStep, setHighestSetupStep] = useState<SetupStep>(setupStep);
   const [adminPasscode, setAdminPasscode] = useState('');
   const adminPasscodeVis = usePasswordVisibility();
 
@@ -297,12 +303,26 @@ export const LoginPage: React.FC = () => {
         ? 2
         : 1;
 
+  // Guard setup step so reloading on a cleared or partial session never strands users on Step 2/3.
+  const step1Ready = Boolean(
+    appName.trim() &&
+      centerLocation.trim() &&
+      supportEmail.trim().includes('@') &&
+      validateKenyanPhone(supportPhone).valid,
+  );
+  const effectiveSetupStep: SetupStep = !step1Ready ? 1 : setupStep;
+  const reachableSetupStep: SetupStep = !step1Ready
+    ? 1
+    : (Math.min(3, Math.max(2, highestSetupStep, effectiveSetupStep)) as SetupStep);
+
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token: string;
     user: UserProfile;
     targetChannel: string;
     codes: string[];
     title: string;
+    centerName?: string;
+    logoUrl?: string | null;
   } | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
@@ -323,7 +343,7 @@ export const LoginPage: React.FC = () => {
   }, [searchParams?.pendingDept]);
 
   useEffect(() => {
-    if (!user || submitting || pendingRecoveryGate) return;
+    if (!user || submitting || pendingRecoveryGate || skipAutoRedirectRef.current) return;
     if (searchParams?.returnTo === 'register-department') {
       void navigate({
         to: '/register',
@@ -391,12 +411,31 @@ export const LoginPage: React.FC = () => {
 
   const handleFilePreview = (file: File | undefined) => {
     if (!file) return;
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
+    const lowerName = file.name.toLowerCase();
+    if (!file.type.startsWith('image/') || !allowedExts.some((ext) => lowerName.endsWith(ext))) {
+      fail('Choose a PNG, JPG, WEBP, or SVG logo image.', 'Unsupported image format');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      fail('Huduma Centre logo must be 5 MB or smaller.', 'File too large');
+      return;
+    }
+    setError(null);
     setAppLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') setAppLogoPreview(reader.result);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRemoveLogo = () => {
+    setAppLogoFile(null);
+    setAppLogoPreview(null);
+    if (logoInputRef.current) {
+      logoInputRef.current.value = '';
+    }
   };
 
   const resetFeedback = () => {
@@ -425,18 +464,30 @@ export const LoginPage: React.FC = () => {
 
   const goToStep = (step: SetupStep) => {
     setSetupStep(step);
+    setHighestSetupStep((prev) => (step > prev ? step : prev));
     resetFeedback();
+  };
+
+  const handleUseSupportContactForAdmin = () => {
+    if (supportEmail.trim()) setEmail(supportEmail.trim());
+    if (supportPhone.trim()) setPhone(supportPhone.trim());
+    resetFeedback();
+    toast.info('Administrator contact populated from centre support details.');
   };
 
   const handleNextSetupStep = () => {
     setError(null);
-    if (setupStep === 1) {
-      if (!appName.trim() || !centerLocation.trim() || !supportEmail.trim() || !supportPhone.trim()) {
-        setError('Complete the centre location, name, email and phone before continuing.');
+    if (effectiveSetupStep === 1) {
+      if (!centerLocation.trim()) {
+        fail('Select your Huduma Centre location before continuing.');
+        return;
+      }
+      if (!appName.trim() || !supportEmail.trim() || !supportPhone.trim()) {
+        fail('Complete the centre name, official support email, and support phone before continuing.');
         return;
       }
       if (!supportEmail.includes('@')) {
-        setError('Enter a valid support email address.');
+        fail('Enter a valid support email address.');
         return;
       }
       const check = validateKenyanPhone(supportPhone);
@@ -445,15 +496,17 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setSupportPhone(check.normalized);
-      setSetupStep(2);
+      goToStep(2);
       return;
     }
-    if (setupStep === 2) setSetupStep(3);
+    if (effectiveSetupStep === 2) {
+      goToStep(3);
+    }
   };
 
   const handleInitialSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (setupStep < 3) {
+    if (effectiveSetupStep < 3) {
       handleNextSetupStep();
       return;
     }
@@ -486,25 +539,40 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     try {
       const form = new FormData();
-      form.append('centerName', appName);
-      form.append('appName', appName);
-      form.append('centerLocation', centerLocation);
-      form.append('supportEmail', supportEmail);
+      form.append('centerName', appName.trim());
+      form.append('appName', appName.trim());
+      form.append('centerLocation', centerLocation.trim());
+      form.append('supportEmail', supportEmail.trim());
       form.append('supportPhone', supportPhoneCheck.normalized);
-      form.append('name', fullName);
-      form.append('email', email);
+      form.append('name', fullName.trim());
+      form.append('email', email.trim());
       if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
       form.append('phone', adminPhoneCheck.normalized);
-      form.append('nationalId', nationalId);
+      form.append('nationalId', nationalId.trim());
       form.append('password', password);
       form.append('acceptedTerms', 'true');
       if (adminPasscode) form.append('passcode', adminPasscode);
       if (appLogoFile) form.append('logo', appLogoFile);
 
       const res = await api.claimAdmin(form);
+      queryClient.setQueryData<BootstrapStatus | undefined>(['bootstrap-status'], (old) =>
+        old
+          ? {
+              ...old,
+              hasAdmin: true,
+              branding: res.branding,
+            }
+          : old,
+      );
+      void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      void queryClient.invalidateQueries({queryKey: ['channels']});
+
       fireCelebrationConfetti();
-      toast.success('Centre configured and administrator account created.');
+      toast.success(`${res.branding.centerName} is live and administrator account created.`);
       clearSavedInputs();
+      setAppLogoFile(null);
+      setAppLogoPreview(null);
+      setHighestSetupStep(1);
       setSubmitting(false);
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setPendingRecoveryGate({
@@ -513,6 +581,8 @@ export const LoginPage: React.FC = () => {
           targetChannel: 'general',
           codes: res.recoveryCodes,
           title: 'Save administrator recovery codes',
+          centerName: res.branding.centerName,
+          logoUrl: res.branding.logoUrl,
         });
       } else {
         signInWithSession(res.token, res.user);
@@ -736,11 +806,18 @@ export const LoginPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleConfirmRecoveryGate = () => {
+  const handleConfirmRecoveryGate = (destination: 'workspace' | 'admin' = 'workspace') => {
     if (!pendingRecoveryGate) return;
     const {token, user: createdUser, targetChannel} = pendingRecoveryGate;
+    skipAutoRedirectRef.current = true;
     setPendingRecoveryGate(null);
     signInWithSession(token, createdUser);
+    void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+    void queryClient.invalidateQueries({queryKey: ['channels']});
+    if (destination === 'admin') {
+      void navigate({to: '/admin'});
+      return;
+    }
     void navigate({to: '/channels/$channelId', params: {channelId: targetChannel}});
   };
 
@@ -816,9 +893,9 @@ export const LoginPage: React.FC = () => {
           </button>
         ) : (
           !pendingRecoveryGate && (
-            <Link to="/" className={backCls}>
+            <Link to={isFirstRunSetup ? '/info' : '/'} className={backCls}>
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to home</span>
+              <span>{isFirstRunSetup ? 'Back to About System' : 'Back to home'}</span>
             </Link>
           )
         )}
@@ -833,28 +910,31 @@ export const LoginPage: React.FC = () => {
                 Set up your Huduma service hub.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Configure your centre identity and primary administrator account to launch the
-                workspace.
+                Configure your centre identity, Huduma Centre logo, and primary administrator
+                account to launch the workspace.
               </p>
             </div>
             <nav aria-label="Setup progress" className="flex shrink-0 items-center gap-1.5 pt-3.5">
-              {([1, 2, 3] as const).map((step) => (
-                <button
-                  key={step}
-                  type="button"
-                  disabled={step >= setupStep}
-                  onClick={() => goToStep(step)}
-                  aria-label={`Step ${step} of 3${step < setupStep ? ', go back' : ''}`}
-                  aria-current={step === setupStep ? 'step' : undefined}
-                  className={`h-2 rounded-full transition-all ${
-                    step === setupStep
-                      ? 'w-8 bg-red-600'
-                      : step < setupStep
-                        ? 'w-4 cursor-pointer bg-red-200 hover:bg-red-300 dark:bg-red-900 dark:hover:bg-red-800'
-                        : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
-                  }`}
-                />
-              ))}
+              {([1, 2, 3] as const).map((step) => {
+                const disabled = step === effectiveSetupStep || step > reachableSetupStep;
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => goToStep(step)}
+                    aria-label={`Step ${step} of 3${step <= reachableSetupStep && step !== effectiveSetupStep ? ', jump to step' : ''}`}
+                    aria-current={step === effectiveSetupStep ? 'step' : undefined}
+                    className={`h-2 rounded-full transition-all ${
+                      step === effectiveSetupStep
+                        ? 'w-8 bg-red-600'
+                        : step < effectiveSetupStep || step <= reachableSetupStep
+                          ? 'w-4 cursor-pointer bg-red-200 hover:bg-red-300 dark:bg-red-900 dark:hover:bg-red-800'
+                          : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
+                    }`}
+                  />
+                );
+              })}
             </nav>
           </div>
         )}
@@ -912,6 +992,25 @@ export const LoginPage: React.FC = () => {
         <AnimatePresence mode="wait">
           {pendingRecoveryGate ? (
             <motion.div key="recovery-codes-gate" {...pageAnim} className="space-y-6">
+              {pendingRecoveryGate.centerName && (
+                <div className="flex items-center gap-3.5 rounded-xl border border-neutral-200 bg-neutral-50/80 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900">
+                  <CentreLogo
+                    logoUrl={pendingRecoveryGate.logoUrl}
+                    centerName={pendingRecoveryGate.centerName}
+                    size="md"
+                    framed
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      Centre ready
+                    </div>
+                    <div className="truncate text-sm font-bold text-neutral-900 dark:text-white">
+                      {pendingRecoveryGate.centerName}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
                   <ShieldAlert className="h-5 w-5" />
@@ -958,10 +1057,23 @@ export const LoginPage: React.FC = () => {
                   <Download className="h-3.5 w-3.5" />
                   <span>Download .txt</span>
                 </button>
-                <button type="button" onClick={handleConfirmRecoveryGate} className={`${primaryBtn} ml-auto`}>
-                  <span>I’ve saved my codes. Enter workspace</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
+                <div className="ml-auto flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmRecoveryGate('admin')}
+                    className={outlineBtn}
+                  >
+                    <span>Open Admin Console</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmRecoveryGate('workspace')}
+                    className={primaryBtn}
+                  >
+                    <span>I’ve saved my codes. Enter workspace</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </motion.div>
           ) : isFirstRunSetup ? (
@@ -972,7 +1084,7 @@ export const LoginPage: React.FC = () => {
               className="space-y-7"
             >
               <AnimatePresence mode="wait">
-                {setupStep === 1 && (
+                {effectiveSetupStep === 1 && (
                   <motion.div key="setup-step-1" {...stepAnim} className="space-y-5">
                     <div>
                       <h2 className="font-display text-2xl font-bold text-black dark:text-white">
@@ -1025,82 +1137,125 @@ export const LoginPage: React.FC = () => {
 
                     <div className="flex justify-end pt-2">
                       <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                        <span>Continue to emblem</span>
+                        <span>Continue to centre logo</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>
                     </div>
                   </motion.div>
                 )}
 
-                {setupStep === 2 && (
+                {effectiveSetupStep === 2 && (
                   <motion.div key="setup-step-2" {...stepAnim} className="space-y-5">
                     <div>
                       <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">02.</span> Centre emblem &amp; preview
+                        <span className="text-red-600 dark:text-red-400">02.</span> Huduma Centre logo
                       </h2>
                       <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Upload an official logo or emblem for the top bar and server rail. You can
-                        skip this and add one later.
+                        Upload the official emblem for your Huduma Centre. This becomes the Huduma
+                        Centre logo on the public centre page, #general lobby, Admin Console, and
+                        printable QR posters.
                       </p>
                     </div>
 
-                    <Field label="Centre logo (optional, PNG/JPG/WEBP/SVG)">
+                    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                      <CentreLogo
+                        logoUrl={appLogoPreview}
+                        centerName={appName || 'Huduma Centre'}
+                        size="lg"
+                        framed
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                          Live Huduma Centre logo preview
+                        </div>
+                        <div className="mt-0.5 truncate text-base font-bold text-black dark:text-white">
+                          {appName || 'Huduma Centre'}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
+                          {centerLocation} · {supportEmail} · {supportPhone}
+                        </div>
+                      </div>
+                      {appLogoPreview && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveLogo}
+                          className={`${outlineBtn} px-3 py-1.5 text-xs`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <Field label="Huduma Centre logo (optional, PNG/JPG/WEBP/SVG up to 5 MB)">
                       {(id) => (
                         <label
                           htmlFor={id}
                           className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-4 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-red-500"
                         >
-                          {appLogoPreview ? (
-                            <img src={appLogoPreview} alt="Centre logo preview" className="h-12 w-12 rounded-lg object-cover" />
-                          ) : (
-                            <ImagePlus className="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-                          )}
-                          <div>
-                            <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                              {appLogoFile ? appLogoFile.name : 'Choose a centre emblem'}
+                          <ImagePlus className="h-6 w-6 shrink-0 text-neutral-400 dark:text-neutral-500" />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                              {appLogoFile ? appLogoFile.name : 'Choose a Huduma Centre logo'}
                             </div>
                             <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                              Shown in the workspace rail and portal header
+                              {appLogoFile
+                                ? 'Click to replace, or remove above to use the default Huduma Centre crest.'
+                                : 'Leave blank to use the default Huduma Centre crest — you can change it anytime in Admin Console.'}
                             </div>
                           </div>
-                          <input id={id} type="file" accept="image/*" className="sr-only" onChange={(e) => handleFilePreview(e.target.files?.[0])} />
+                          <input
+                            ref={logoInputRef}
+                            id={id}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                            className="sr-only"
+                            onChange={(e) => handleFilePreview(e.target.files?.[0])}
+                          />
                         </label>
                       )}
                     </Field>
 
-                    <dl className="grid gap-x-6 gap-y-1 border-t border-neutral-200 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 sm:grid-cols-[auto_1fr]">
-                      <dt className="font-semibold text-neutral-900 dark:text-white">Centre</dt>
-                      <dd>{appName}</dd>
-                      <dt className="font-semibold text-neutral-900 dark:text-white">Location</dt>
-                      <dd>{centerLocation}</dd>
-                      <dt className="font-semibold text-neutral-900 dark:text-white">Support</dt>
-                      <dd>
-                        {supportEmail}, {supportPhone}
-                      </dd>
-                    </dl>
-
-                    <div className="flex items-center justify-between pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                       <button type="button" onClick={() => goToStep(1)} className={outlineBtn}>
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
                       </button>
-                      <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                        <span>Continue to admin account</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        {!appLogoFile && (
+                          <button type="button" onClick={() => goToStep(3)} className={outlineBtn}>
+                            <span>Skip for now</span>
+                          </button>
+                        )}
+                        <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
+                          <span>Continue to admin account</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   </motion.div>
                 )}
 
-                {setupStep === 3 && (
+                {effectiveSetupStep === 3 && (
                   <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
-                    <div>
-                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
-                      </h2>
-                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Create your administrator login to launch the hub and manage departments.
-                      </p>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                          <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
+                        </h2>
+                        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                          Create your administrator login to launch the hub and manage departments.
+                        </p>
+                      </div>
+                      {(supportEmail.trim() || supportPhone.trim()) && (
+                        <button
+                          type="button"
+                          onClick={handleUseSupportContactForAdmin}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                        >
+                          <span>Use centre support contact</span>
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">

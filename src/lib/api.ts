@@ -597,6 +597,12 @@ export const api = {
     );
   },
 
+  editMessage: (messageId: number, content: string) =>
+    apiFetch<{message: ChatMessage}>(`/api/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({content}),
+    }),
+
   deleteMessageMedia: (messageId: number) =>
     apiFetch<{ok: boolean; deletedMessage: boolean; message?: ChatMessage}>(
       `/api/messages/${messageId}/media`,

@@ -733,7 +733,7 @@ export const InfoPage: React.FC = () => {
                     Ready to launch your Huduma Centre service hub?
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                    Set up your branch identity, emblem, and primary administrator account to
+                    Set up your branch identity, Huduma Centre logo, and primary administrator account to
                     activate the public directory, #general lobby, and department desks.
                   </p>
                 </div>

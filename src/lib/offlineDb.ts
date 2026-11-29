@@ -72,6 +72,7 @@ export interface ChatMessage {
   clientTempId: string | null;
   status: 'open' | 'resolved';
   createdAt: string;
+  editedAt?: string | null;
   reactions: ChatReaction[];
   pendingOffline?: boolean;
 }

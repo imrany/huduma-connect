@@ -28,6 +28,7 @@ import {
   Mic,
   MoreHorizontal,
   Paperclip,
+  Pencil,
   Plus,
   QrCode,
   Reply,
@@ -760,6 +761,10 @@ export const ChatWorkspacePage: React.FC = () => {
     mode: 'media' | 'message' | 'moderate';
   } | null>(null);
   const [actionsMsgId, setActionsMsgId] = useState<number | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
+  const [editingDraft, setEditingDraft] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [deletingTarget, setDeletingTarget] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -806,6 +811,25 @@ export const ChatWorkspacePage: React.FC = () => {
   const conversationKey = `${routeSlug}:${selectedCitizenId}`;
   const conversationKeyRef = useRef(conversationKey);
   conversationKeyRef.current = conversationKey;
+
+  useEffect(() => {
+    setEditingMsgId(null);
+    setEditingDraft('');
+  }, [conversationKey]);
+
+  useEffect(() => {
+    if (!editingMsgId) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = editTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingMsgId]);
 
   const clearRecordTimer = () => {
     if (recordTimerRef.current) {
@@ -1509,6 +1533,9 @@ export const ChatWorkspacePage: React.FC = () => {
         {id: 'react', label: 'Add reaction', icon: <Smile />, onSelect: () => setReactionTargetMsgId(msg.id)},
         {id: 'reply', label: 'Reply', icon: <Reply />, onSelect: () => handleStartReply(msg)},
       );
+      if (isOwn) {
+        items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
+      }
     }
     if (msg.content) {
       items.push({id: 'copy-text', label: 'Copy text', icon: <Copy />, onSelect: () => void copyToClipboard(msg.content, 'Text copied.')});
@@ -1542,6 +1569,72 @@ export const ChatWorkspacePage: React.FC = () => {
     if (destructive.length > 0) items.push({id: 'sep-danger', separator: true}, ...destructive);
 
     return {items, quick: canInteract ? QUICK_REACTIONS.slice(0, 4) : undefined};
+  };
+
+  const handleStartEdit = (msg: ChatMessage) => {
+    if (isReadOnlyManager || isDeptBlocked || msg.senderId !== user.id || msg.id <= 0) return;
+    setActionsMsgId(null);
+    setReactionTargetMsgId(null);
+    setContextMenu(null);
+    setEditingMsgId(msg.id);
+    setEditingDraft(msg.content || '');
+  };
+
+  const handleCancelEdit = () => {
+    if (savingEdit) return;
+    setEditingMsgId(null);
+    setEditingDraft('');
+  };
+
+  const handleSaveEdit = async (msg: ChatMessage) => {
+    if (savingEdit || msg.id <= 0) return;
+    const next = editingDraft.trim();
+    if (!next && !msg.attachmentUrl) {
+      toast.warning('Message text cannot be empty. Use delete if you want to remove it.');
+      return;
+    }
+    if (next === (msg.content || '').trim()) {
+      setEditingMsgId(null);
+      setEditingDraft('');
+      return;
+    }
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to save message edits.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await api.editMessage(msg.id, next);
+      queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+        {queryKey: ['messages']},
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            messages: old.messages.map((m) => {
+              if (m.id === msg.id) return res.message;
+              if (m.replyTo?.id === msg.id) {
+                return {
+                  ...m,
+                  replyTo: {...m.replyTo, content: res.message.content},
+                };
+              }
+              return m;
+            }),
+          };
+        },
+      );
+      void queryClient.invalidateQueries({queryKey: ['messages']});
+      void queryClient.invalidateQueries({queryKey: ['channels']});
+      void queryClient.invalidateQueries({queryKey: ['inquiries']});
+      setEditingMsgId(null);
+      setEditingDraft('');
+      toast.success('Message updated.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update message');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -3351,7 +3444,63 @@ export const ChatWorkspacePage: React.FC = () => {
                               </div>
                             )}
 
-                            {msg.content && (
+                            {editingMsgId === msg.id ? (
+                              <div className="mt-1.5 space-y-2 rounded-lg border border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
+                                <textarea
+                                  ref={editTextareaRef}
+                                  value={editingDraft}
+                                  disabled={savingEdit}
+                                  rows={1}
+                                  aria-label="Edit message text"
+                                  placeholder={msg.attachmentUrl ? 'Add or edit caption text...' : 'Edit message text...'}
+                                  onChange={(e) => {
+                                    setEditingDraft(e.target.value);
+                                    e.currentTarget.style.height = 'auto';
+                                    e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      handleCancelEdit();
+                                    } else if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      void handleSaveEdit(msg);
+                                    }
+                                  }}
+                                  className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder-neutral-500"
+                                />
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                  <span>
+                                    <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
+                                      Esc
+                                    </kbd>{' '}
+                                    to cancel ·{' '}
+                                    <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
+                                      Enter
+                                    </kbd>{' '}
+                                    to save
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={savingEdit}
+                                      onClick={handleCancelEdit}
+                                      className="rounded px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={savingEdit || !isOnline}
+                                      onClick={() => void handleSaveEdit(msg)}
+                                      className="rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                    >
+                                      {savingEdit ? 'Saving…' : 'Save'}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : msg.content ? (
                               <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
                                 {renderMessageText(
                                   msg.content,
@@ -3364,13 +3513,28 @@ export const ChatWorkspacePage: React.FC = () => {
                                       params: {slug},
                                     }),
                                 )}
+                                {msg.editedAt && (
+                                  <span
+                                    title={`Edited ${formatTime(msg.editedAt)}`}
+                                    className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                                  >
+                                    (edited)
+                                  </span>
+                                )}
                                 {grouped && msg.pendingOffline && (
                                   <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
                                     Queued offline
                                   </span>
                                 )}
                               </p>
-                            )}
+                            ) : msg.editedAt ? (
+                              <span
+                                title={`Edited ${formatTime(msg.editedAt)}`}
+                                className="select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                              >
+                                (edited)
+                              </span>
+                            ) : null}
 
                             {renderAttachment(msg)}
 
@@ -3415,7 +3579,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             )}
                           </div>
 
-                          {canAct && (
+                          {canAct && editingMsgId !== msg.id && (
                             <>
                               <button
                                 type="button"
@@ -3463,6 +3627,15 @@ export const ChatWorkspacePage: React.FC = () => {
                                     >
                                       <Reply className="h-4 w-4" />
                                     </IconButton>
+                                    {isOwn && (
+                                      <IconButton
+                                        label="Edit text"
+                                        className="h-7 w-7"
+                                        onClick={() => handleStartEdit(msg)}
+                                      >
+                                        <Pencil className="h-4 w-4" />
+                                      </IconButton>
+                                    )}
                                   </>
                                 )}
                                 {canManageInquiries &&

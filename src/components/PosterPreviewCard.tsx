@@ -3,7 +3,7 @@ import {motion} from 'motion/react';
 import React from 'react';
 import {FAST_TRANSITION} from '../lib/motion.ts';
 import type {PosterRenderData} from '../lib/posterCanvas.ts';
-import {HudumaLogo} from './HudumaLogo.tsx';
+import {CentreLogo} from './HudumaLogo.tsx';
 import {QrCodeSvg} from './QrCodeSvg.tsx';
 
 interface PosterPreviewCardProps {
@@ -41,7 +41,7 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
                 className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover sm:h-24 sm:w-24"
               />
             ) : data.mode === 'centre' ? (
-              <HudumaLogo alt={data.title} size="xl" />
+              <CentreLogo centerName={data.title} alt={data.title} size="xl" framed />
             ) : (
               <div
                 style={{backgroundColor: accent}}
