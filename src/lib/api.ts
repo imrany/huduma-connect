@@ -321,7 +321,6 @@ export const api = {
     apiFetch<{
       user: UserProfile;
       linkToken: string;
-      token?: string;
     }>('/api/auth/verify-department-account', {
       method: 'POST',
       body: JSON.stringify(body),

@@ -76,7 +76,8 @@ const PasswordInput: React.FC<{
   minLength?: number;
   maxLength?: number;
   noun?: string;
-}> = ({id, vis, value, onChange, placeholder, autoComplete, required = true, mono, minLength, maxLength, noun = 'password'}) => (
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+}> = ({id, vis, value, onChange, placeholder, autoComplete, required = true, mono, minLength, maxLength, noun = 'password', onKeyDown}) => (
   <div className="relative">
     <input
       id={id}
@@ -87,6 +88,7 @@ const PasswordInput: React.FC<{
       maxLength={maxLength}
       autoComplete={autoComplete}
       onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
       placeholder={placeholder}
       className={`${inputCls} pr-11 ${mono ? 'font-mono tracking-widest' : ''}`}
     />
@@ -169,6 +171,46 @@ const NumberedTitle: React.FC<{n: string; children: React.ReactNode}> = ({n, chi
     <span className="text-red-600 dark:text-red-400">{n}.</span> {children}
   </>
 );
+
+const VERIFIED_DEPT_ACCOUNT_STORAGE_KEY = 'reg-verifiedDeptAccount';
+
+type VerifiedDeptAccountState = {
+  user: UserProfile;
+  linkToken: string;
+};
+
+function readVerifiedDeptAccount(): VerifiedDeptAccountState | null {
+  try {
+    const raw = window.sessionStorage.getItem(VERIFIED_DEPT_ACCOUNT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<VerifiedDeptAccountState> | null;
+    if (
+      parsed &&
+      typeof parsed.linkToken === 'string' &&
+      parsed.linkToken.startsWith('dlt_') &&
+      parsed.user &&
+      typeof parsed.user.id === 'number' &&
+      typeof parsed.user.email === 'string'
+    ) {
+      return {user: parsed.user, linkToken: parsed.linkToken};
+    }
+  } catch {
+    // Ignore storage errors or malformed payloads
+  }
+  return null;
+}
+
+function writeVerifiedDeptAccount(value: VerifiedDeptAccountState | null): void {
+  try {
+    if (!value) {
+      window.sessionStorage.removeItem(VERIFIED_DEPT_ACCOUNT_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(VERIFIED_DEPT_ACCOUNT_STORAGE_KEY, JSON.stringify(value));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
@@ -261,29 +303,62 @@ export const RegisterPage: React.FC = () => {
   const [existingAuthMethod, setExistingAuthMethod] = useState<'password' | 'passcode'>('password');
   const [existingPasscode, setExistingPasscode] = useState('');
   const existingPasscodeVis = usePasswordVisibility();
-  const [verifiedExistingAccount, setVerifiedExistingAccount] = useState<{
-    user: UserProfile;
-    linkToken: string;
-  } | null>(null);
+  const [verifiedExistingAccount, setVerifiedExistingAccountState] = useState<VerifiedDeptAccountState | null>(
+    () => readVerifiedDeptAccount(),
+  );
+  const setVerifiedExistingAccount = (value: VerifiedDeptAccountState | null) => {
+    setVerifiedExistingAccountState(value);
+    writeVerifiedDeptAccount(value);
+  };
   const [pulledCurrentProfile, setPulledCurrentProfile] = useState<UserProfile | null>(null);
-  const [useDifferentAccount, setUseDifferentAccount] = useState(false);
+  const [useDifferentAccountRaw, setUseDifferentAccountRaw] = usePersistedInput('', {
+    storageKey: 'reg-useDifferentAccount',
+  });
+  const useDifferentAccount = useDifferentAccountRaw === '1';
+  const setUseDifferentAccount = (v: boolean) => setUseDifferentAccountRaw(v ? '1' : '');
   const [inlineAuthOpen, setInlineAuthOpen] = useState(false);
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const autoPulledUserIdRef = useRef<number | null>(null);
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
 
-  // A chosen file can't survive a reload, so later steps are only valid while a logo is selected.
-  const deptStep: 1 | 2 | 3 =
-    !deptLogoFile || (deptStepRaw !== '2' && deptStepRaw !== '3')
-      ? 1
-      : deptStepRaw === '3'
-        ? 3
-        : 2;
-
   const deptSignupMode = bootstrap?.departmentSignupMode || 'open';
   const deptSignupDisabled = deptSignupMode === 'disabled';
   const deptSignupRestricted = deptSignupMode === 'restricted';
+
+  const brandingCenterLocation =
+    bootstrap?.branding?.centerLocation?.trim() || bootstrap?.branding?.centerName?.trim() || '';
+  const resolvedDeptLocation = brandingCenterLocation || officeLocation.trim();
+  const deptStep1Ready = Boolean(
+    deptLogoFile &&
+    deptName.trim() &&
+    deptCode.trim() &&
+    deptCode.trim().toUpperCase() !== 'GEN' &&
+    deptDesc.trim() &&
+    (!deptSignupRestricted || deptSignupCode.trim()),
+  );
+  const deptStep2Ready = Boolean(
+    deptStep1Ready &&
+    companyEmail.includes('@') &&
+    validateKenyanPhone(companyPhone).valid &&
+    resolvedDeptLocation,
+  );
+
+  // A chosen file can't survive a reload, and each step requires earlier fields to be valid.
+  const deptStep: 1 | 2 | 3 =
+    deptStepRaw === '3' && deptStep2Ready
+      ? 3
+      : (deptStepRaw === '2' || deptStepRaw === '3') && deptStep1Ready
+        ? 2
+        : 1;
+
+  // Reset stale persisted step after reload (when logo file is gone) so picking a logo won't jump ahead.
+  useEffect(() => {
+    if (!deptLogoFile && deptStepRaw !== '1') {
+      setDeptStepRaw('1');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const currentUserEligibleForDept = Boolean(
     user && user.role !== 'admin' && !(user.role === 'department' && user.departmentId),
@@ -414,6 +489,7 @@ export const RegisterPage: React.FC = () => {
       setFloorWing,
       setDeptSignupCode,
       setExistingIdentifier,
+      setUseDifferentAccountRaw,
       setAcceptedTermsRaw,
     ].forEach((set) => set(''));
     setCitizenStepRaw('1');
@@ -422,8 +498,10 @@ export const RegisterPage: React.FC = () => {
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);
-    setUseDifferentAccount(false);
     setInlineAuthOpen(false);
+    setDeptLogoFile(null);
+    setDeptLogoPreview(null);
+    autoPulledUserIdRef.current = null;
     setAccentColor('#DC2626');
   };
 
@@ -603,6 +681,10 @@ export const RegisterPage: React.FC = () => {
         setError('Fill in the department name, short code and services description.');
         return;
       }
+      if (deptCode.trim().toUpperCase() === 'GEN') {
+        setError('Short code GEN is reserved for the #general lobby.');
+        return;
+      }
       if (!deptLogoFile) {
         setError('Upload your department or company logo to continue.');
         return;
@@ -658,21 +740,24 @@ export const RegisterPage: React.FC = () => {
 
     setVerifyingAccount(true);
     try {
+      const previousAccount = activeDeptAccount;
       const res = await api.verifyDepartmentAccount({
         identifier: ident,
         ...(existingAuthMethod === 'passcode' ? {passcode: cred} : {password: cred}),
       });
-      if (res.token && (!user || user.id === res.user.id)) {
-        signInWithSession(res.token, res.user);
-      }
       setVerifiedExistingAccount({user: res.user, linkToken: res.linkToken});
       setUseDifferentAccount(false);
       setDeptUserMode('existing');
       setExistingPassword('');
       setExistingPasscode('');
       setInlineAuthOpen(false);
-      pullContactFromAccount(res.user);
-      const msg = `Authenticated as ${res.user.name}. Account details pulled for department setup.`;
+      const overwritePreviousContact = Boolean(
+        previousAccount &&
+          previousAccount.id !== res.user.id &&
+          companyEmail.trim() === previousAccount.email,
+      );
+      pullContactFromAccount(res.user, overwritePreviousContact);
+      const msg = `Verified ${res.user.name}. Account details pulled for department setup.`;
       setNotice(msg);
       toast.success(msg, {title: 'Account verified'});
     } catch (err) {
@@ -681,6 +766,14 @@ export const RegisterPage: React.FC = () => {
       toast.error(msg);
     } finally {
       setVerifyingAccount(false);
+    }
+  };
+
+  const handleInlineAuthKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      void handleVerifyExistingAccount();
     }
   };
 
@@ -698,16 +791,40 @@ export const RegisterPage: React.FC = () => {
       return;
     }
     if (deptSignupRestricted && !deptSignupCode.trim()) {
+      goToDeptStep(1);
       fail('A department authorization code is required.');
       return;
     }
+    if (!deptName.trim() || !deptCode.trim() || !deptDesc.trim()) {
+      goToDeptStep(1);
+      fail('Fill in the department name, short code and services description.');
+      return;
+    }
+    if (deptCode.trim().toUpperCase() === 'GEN') {
+      goToDeptStep(1);
+      fail('Short code GEN is reserved for the #general lobby.');
+      return;
+    }
     if (!deptLogoFile) {
+      goToDeptStep(1);
       fail('Upload your department or company logo.');
+      return;
+    }
+    const lockedLocation = (effectiveCenterLocation || officeLocation).trim();
+    if (!companyEmail.trim() || !companyEmail.includes('@')) {
+      goToDeptStep(2);
+      fail('Enter a valid official department email.');
       return;
     }
     const companyPhoneCheck = validateKenyanPhone(companyPhone);
     if (!companyPhoneCheck.valid) {
+      goToDeptStep(2);
       fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
+      return;
+    }
+    if (!lockedLocation) {
+      goToDeptStep(2);
+      fail('Enter the Huduma Centre office location.');
       return;
     }
     let normalizedOfficerPhone = '';
@@ -746,15 +863,13 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    const lockedLocation = effectiveCenterLocation || officeLocation;
-
     setSubmitting(true);
     try {
       const form = new FormData();
-      form.append('departmentName', deptName);
-      form.append('shortCode', deptCode);
-      form.append('description', deptDesc);
-      form.append('companyEmail', companyEmail);
+      form.append('departmentName', deptName.trim());
+      form.append('shortCode', deptCode.trim());
+      form.append('description', deptDesc.trim());
+      form.append('companyEmail', companyEmail.trim());
       form.append('companyPhone', companyPhoneCheck.normalized);
       form.append('officeLocation', lockedLocation);
       form.append('counterNumber', counterNumber);
@@ -767,17 +882,16 @@ export const RegisterPage: React.FC = () => {
           form.append('existingLinkToken', verifiedExistingAccount.linkToken);
         } else if (activeDeptAccount && currentUserEligibleForDept && !useDifferentAccount) {
           form.append('useCurrentSession', 'true');
+        } else if (existingAuthMethod === 'passcode') {
+          const verifiedRes = await api.verifyDepartmentAccount({
+            identifier: existingIdentifier.trim(),
+            passcode: existingPasscode.trim(),
+          });
+          setVerifiedExistingAccount({user: verifiedRes.user, linkToken: verifiedRes.linkToken});
+          form.append('existingLinkToken', verifiedRes.linkToken);
         } else {
-          if (existingAuthMethod === 'passcode') {
-            const verifiedRes = await api.verifyDepartmentAccount({
-              identifier: existingIdentifier.trim(),
-              passcode: existingPasscode.trim(),
-            });
-            form.append('existingLinkToken', verifiedRes.linkToken);
-          } else {
-            form.append('existingIdentifier', existingIdentifier.trim());
-            form.append('existingPassword', existingPassword);
-          }
+          form.append('existingIdentifier', existingIdentifier.trim());
+          form.append('existingPassword', existingPassword);
         }
       } else {
         form.append('name', fullName);
@@ -833,6 +947,12 @@ export const RegisterPage: React.FC = () => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Department registration failed';
+      if (/verification expired|re-verify/i.test(msg)) {
+        setVerifiedExistingAccount(null);
+      } else if (/session expired/i.test(msg)) {
+        setVerifiedExistingAccount(null);
+        setUseDifferentAccount(true);
+      }
       setError(msg);
       toast.error(msg);
       setSubmitting(false);
@@ -1366,19 +1486,34 @@ export const RegisterPage: React.FC = () => {
                           Switch account
                         </button>
                       </div>
-                    ) : user && !currentUserEligibleForDept ? (
-                      <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-                        Signed in as{' '}
-                        <span className="font-semibold text-black dark:text-white">{user.name}</span>{' '}
-                        ({user.role === 'admin' ? 'Administrator' : 'Desk officer'}). You can link a different eligible account or create a new officer account in Step 3.
-                      </div>
                     ) : (
                       <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-neutral-700 dark:text-neutral-300">
-                            Already have a Huduma Hub account? Authenticate first to pull your details automatically.
+                            {user && !currentUserEligibleForDept ? (
+                              <>
+                                Signed in as{' '}
+                                <span className="font-semibold text-black dark:text-white">{user.name}</span>{' '}
+                                ({user.role === 'admin' ? 'Administrator' : 'Desk officer'}). Verify another eligible user account to link it, or create a new officer account in Step 3.
+                              </>
+                            ) : (
+                              'Already have a Huduma Hub account? Authenticate first to pull your details automatically.'
+                            )}
                           </span>
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-3">
+                            {currentUserEligibleForDept && useDifferentAccount && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUseDifferentAccount(false);
+                                  setInlineAuthOpen(false);
+                                  resetFeedback();
+                                }}
+                                className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+                              >
+                                Use signed-in account ({user?.name})
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1387,18 +1522,20 @@ export const RegisterPage: React.FC = () => {
                               }}
                               className="font-semibold text-red-600 hover:underline dark:text-red-400"
                             >
-                              {inlineAuthOpen ? 'Hide sign in' : 'Sign in & pull details'}
+                              {inlineAuthOpen ? 'Hide sign in' : 'Verify & pull account'}
                             </button>
-                            <Link
-                              to="/login"
-                              search={{
-                                ...(loginSearch || {}),
-                                returnTo: 'register-department',
-                              }}
-                              className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
-                            >
-                              Open login page
-                            </Link>
+                            {!user && (
+                              <Link
+                                to="/login"
+                                search={{
+                                  ...(loginSearch || {}),
+                                  returnTo: 'register-department',
+                                }}
+                                className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                              >
+                                Open login page
+                              </Link>
+                            )}
                           </div>
                         </div>
 
@@ -1437,6 +1574,7 @@ export const RegisterPage: React.FC = () => {
                                     type="text"
                                     value={existingIdentifier}
                                     onChange={(e) => setExistingIdentifier(e.target.value)}
+                                    onKeyDown={handleInlineAuthKeyDown}
                                     placeholder="name@example.com, +254..., or ID"
                                     className={inputCls}
                                   />
@@ -1450,6 +1588,7 @@ export const RegisterPage: React.FC = () => {
                                       vis={existingPasscodeVis}
                                       value={existingPasscode}
                                       onChange={setExistingPasscode}
+                                      onKeyDown={handleInlineAuthKeyDown}
                                       required={false}
                                       minLength={4}
                                       maxLength={12}
@@ -1468,6 +1607,7 @@ export const RegisterPage: React.FC = () => {
                                       vis={existingPasswordVis}
                                       value={existingPassword}
                                       onChange={setExistingPassword}
+                                      onKeyDown={handleInlineAuthKeyDown}
                                       required={false}
                                       placeholder="Enter password"
                                       autoComplete="current-password"
@@ -1798,6 +1938,7 @@ export const RegisterPage: React.FC = () => {
                                   required
                                   value={existingIdentifier}
                                   onChange={(e) => setExistingIdentifier(e.target.value)}
+                                  onKeyDown={handleInlineAuthKeyDown}
                                   placeholder="officer@agency.go.ke, +254..., or ID"
                                   className={inputCls}
                                 />
@@ -1811,6 +1952,7 @@ export const RegisterPage: React.FC = () => {
                                     vis={existingPasscodeVis}
                                     value={existingPasscode}
                                     onChange={setExistingPasscode}
+                                    onKeyDown={handleInlineAuthKeyDown}
                                     minLength={4}
                                     maxLength={12}
                                     mono
@@ -1828,6 +1970,7 @@ export const RegisterPage: React.FC = () => {
                                     vis={existingPasswordVis}
                                     value={existingPassword}
                                     onChange={setExistingPassword}
+                                    onKeyDown={handleInlineAuthKeyDown}
                                     placeholder="Verify existing password"
                                     autoComplete="current-password"
                                   />

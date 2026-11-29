@@ -1106,23 +1106,10 @@ async function startServer() {
         return;
       }
 
-      // Check if caller already has an active session for another user (e.g. admin assisting setup)
-      const {token: currentReqToken} = extractRequestToken(req);
-      const currentPayload = currentReqToken ? verifyAccessToken(currentReqToken) : null;
-      const currentUser = currentPayload ? loadUserById(currentPayload.uid) : null;
-      const shouldIssueSession = !currentUser || currentUser.id === matched.id;
-
-      let sessionToken: string | undefined;
-      if (shouldIssueSession) {
-        sessionToken = createAccessToken(matched.id);
-        setSessionCookie(res, sessionToken);
-      }
-
       const linkToken = createDepartmentLinkToken(matched.id);
       res.json({
         user: serializeUser(matched),
         linkToken,
-        ...(sessionToken ? {token: sessionToken} : {}),
       });
     } catch (err) {
       res.status(500).json({
@@ -1154,6 +1141,7 @@ async function startServer() {
           existingLinkToken?: string;
           existingIdentifier?: string;
           existingPassword?: string;
+          existingPasscode?: string;
           name?: string;
           email?: string;
           recoveryEmail?: string;
@@ -1234,6 +1222,12 @@ async function startServer() {
           return;
         }
 
+        if (shortCode === 'GEN') {
+          deleteOldLogoFile(uploadedLogoUrl);
+          res.status(400).json({error: 'Short code GEN is reserved for the #general lobby.'});
+          return;
+        }
+
         const companyPhoneCheck = validateKenyanPhone(rawCompanyPhone);
         if (!companyPhoneCheck.valid) {
           deleteOldLogoFile(uploadedLogoUrl);
@@ -1276,10 +1270,14 @@ async function startServer() {
 
         if (userMode === 'existing') {
           const linkToken = (body.existingLinkToken || '').trim();
+          const explicitCurrentSession =
+            body.useCurrentSession === true || body.useCurrentSession === 'true';
           const wantsCurrentSession =
-            body.useCurrentSession === true ||
-            body.useCurrentSession === 'true' ||
-            (!linkToken && !body.existingIdentifier && !body.existingPassword);
+            explicitCurrentSession ||
+            (!linkToken &&
+              !body.existingIdentifier &&
+              !body.existingPassword &&
+              !body.existingPasscode);
 
           if (linkToken) {
             const linkedUid = verifyDepartmentLinkToken(linkToken);
@@ -1314,6 +1312,12 @@ async function startServer() {
             if (currentSessionPayload && currentSessionPayload.uid === matched.id) {
               usedCurrentSession = true;
             }
+          } else if (explicitCurrentSession && !currentSessionPayload) {
+            deleteOldLogoFile(uploadedLogoUrl);
+            res.status(401).json({
+              error: 'Your signed-in session expired. Sign in again or verify your credentials below.',
+            });
+            return;
           } else if (wantsCurrentSession && currentSessionPayload) {
             const matched =
               db.select().from(users).where(eq(users.id, currentSessionPayload.uid)).get() ?? null;
@@ -1341,10 +1345,12 @@ async function startServer() {
           } else {
             const ident = (body.existingIdentifier || '').trim();
             const pass = body.existingPassword || '';
-            if (!ident || !pass) {
+            const rawPasscode = (body.existingPasscode || '').trim();
+            if (!ident || (!pass && !rawPasscode)) {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(400).json({
-                error: 'Sign in or enter your existing email, phone, or ID number and password.',
+                error:
+                  'Sign in or enter your existing email, phone, or ID number and password or passcode.',
               });
               return;
             }
@@ -1368,10 +1374,16 @@ async function startServer() {
               });
               return;
             }
-            const valid = await verifyPassword(pass, matched.passwordHash);
+            const valid = rawPasscode
+              ? Boolean(matched.passcodeHash && (await verifyPassword(rawPasscode, matched.passcodeHash)))
+              : await verifyPassword(pass, matched.passwordHash);
             if (!valid) {
               deleteOldLogoFile(uploadedLogoUrl);
-              res.status(401).json({error: 'Account password verification failed.'});
+              res.status(401).json({
+                error: rawPasscode
+                  ? 'Invalid quick-login passcode or account identifier.'
+                  : 'Account password verification failed.',
+              });
               return;
             }
             existingUserRow = matched;
@@ -1489,6 +1501,7 @@ async function startServer() {
               .set({
                 role: 'department',
                 departmentId: insertedDept.id,
+                pendingRestoreRole: existingUserRow.role,
                 avatarColor: accentColor,
               })
               .where(eq(users.id, existingUserRow.id))
@@ -1651,14 +1664,11 @@ async function startServer() {
         .select()
         .from(users)
         .where(
-          and(
-            eq(users.role, 'citizen'),
-            or(
-              eq(users.email, cleanLower),
-              eq(users.phone, rawIdentifier),
-              ...(phoneLookup.valid ? [eq(users.phone, phoneLookup.normalized)] : []),
-              eq(users.nationalId, rawIdentifier),
-            ),
+          or(
+            eq(users.email, cleanLower),
+            eq(users.phone, rawIdentifier),
+            ...(phoneLookup.valid ? [eq(users.phone, phoneLookup.normalized)] : []),
+            eq(users.nationalId, rawIdentifier),
           ),
         )
         .get();
@@ -1679,6 +1689,21 @@ async function startServer() {
       if (userRow.isBlocked) {
         res.status(403).json({
           error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+
+      if (userRow.role === 'department' && !isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error:
+            'Your department desk registration is pending approval by the centre administrator or manager.',
+        });
+        return;
+      }
+
+      if (userRow.role !== 'citizen') {
+        res.status(403).json({
+          error: 'Quick login passcode is available for citizen accounts only. Sign in with email and password.',
         });
         return;
       }
@@ -5300,6 +5325,11 @@ async function startServer() {
         .returning()
         .get();
 
+      db.update(users)
+        .set({pendingRestoreRole: null})
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
+        .run();
+
       const assignedOfficers = db
         .select()
         .from(users)
@@ -5365,14 +5395,31 @@ async function startServer() {
 
       const branding = getBrandingPayload();
       for (const officer of pendingOfficers) {
-        void sendEmailNotification({
-          to: officer.email,
-          subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
-          text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration and the pending desk has been removed.`,
-          html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
-        });
-        deleteOldAvatarFile(officer.avatarUrl);
-        db.delete(users).where(eq(users.id, officer.id)).run();
+        if (officer.pendingRestoreRole === 'citizen' || officer.pendingRestoreRole === 'manager') {
+          db.update(users)
+            .set({
+              role: officer.pendingRestoreRole,
+              departmentId: null,
+              pendingRestoreRole: null,
+            })
+            .where(eq(users.id, officer.id))
+            .run();
+          void sendEmailNotification({
+            to: officer.email,
+            subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
+            text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration. Your previous ${officer.pendingRestoreRole} account remains active.`,
+            html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration. Your previous account access remains active.</p>`,
+          });
+        } else {
+          void sendEmailNotification({
+            to: officer.email,
+            subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
+            text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration and the pending desk has been removed.`,
+            html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
+          });
+          deleteOldAvatarFile(officer.avatarUrl);
+          db.delete(users).where(eq(users.id, officer.id)).run();
+        }
       }
 
       deleteOldLogoFile(dept.logoUrl);

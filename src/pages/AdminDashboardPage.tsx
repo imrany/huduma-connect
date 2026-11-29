@@ -1032,13 +1032,15 @@ export const AdminDashboardPage: React.FC = () => {
     }
 
     let managerPhoneNormalized = '';
+    let resolvedCandidate = deptManagerCandidate;
     if (deptManagerMode === 'existing') {
-      if (!deptManagerCandidate && !deptManagerIdentifier.trim()) {
+      if (!resolvedCandidate && matchingExistingUsers.length === 1) {
+        resolvedCandidate = matchingExistingUsers[0];
+        selectExistingManager(resolvedCandidate);
+      }
+      if (!resolvedCandidate && !deptManagerIdentifier.trim()) {
         fail('Select an existing user or enter their email, phone, or ID to attach as desk manager.');
         return;
-      }
-      if (!deptManagerCandidate && matchingExistingUsers.length === 1) {
-        selectExistingManager(matchingExistingUsers[0]);
       }
     } else if (deptManagerMode === 'new') {
       if (
@@ -1099,9 +1101,9 @@ export const AdminDashboardPage: React.FC = () => {
       form.append('managerMode', deptManagerMode);
 
       if (deptManagerMode === 'existing') {
-        if (deptManagerCandidate) {
-          form.append('managerUserId', String(deptManagerCandidate.id));
-          form.append('managerIdentifier', deptManagerCandidate.email);
+        if (resolvedCandidate) {
+          form.append('managerUserId', String(resolvedCandidate.id));
+          form.append('managerIdentifier', resolvedCandidate.email);
         } else {
           form.append('managerIdentifier', deptManagerIdentifier.trim());
         }
@@ -1117,7 +1119,7 @@ export const AdminDashboardPage: React.FC = () => {
       const res = await api.createDepartment(form);
       const createdDeptName = res.department?.name || cleanName;
       const createdOfficerEmail =
-        deptManagerMode === 'new' ? deptManagerNew.email.trim() : deptManagerCandidate?.email || '';
+        deptManagerMode === 'new' ? deptManagerNew.email.trim() : resolvedCandidate?.email || '';
 
       resetDeptFormDraft();
       setShowDeptForm(false);
