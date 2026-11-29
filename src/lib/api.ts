@@ -271,6 +271,7 @@ export interface LookupUserCandidate {
   nationalId: string;
   role: UserRole;
   departmentId: number | null;
+  departmentName?: string | null;
 }
 
 export type LinkPreview = {
@@ -742,7 +743,7 @@ export const api = {
     ),
 
   createDepartment: (form: FormData) =>
-    apiFetch<{department: CachedChannel}>('/api/admin/departments', {
+    apiFetch<{department: CachedChannel; recoveryCodes?: string[]}>('/api/admin/departments', {
       method: 'POST',
       body: form,
     }),

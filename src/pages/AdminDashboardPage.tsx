@@ -22,9 +22,11 @@ import {
   Ban,
   Bell,
   Building2,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -89,7 +91,7 @@ import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
-import {usePersistedInput} from '../lib/usePersistedInput.ts';
+import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const ADMIN_TABS = [
   {id: 'communications', label: 'Messages', icon: MessageSquare},
@@ -138,8 +140,32 @@ const EMPTY_DEPT = {
   companyPhone: '',
   officeLocation: '',
   counterNumber: '',
+  floorWing: '',
+  serviceHours: '',
+  servicesOffered: '',
+  rules: '',
   accentColor: '#059669',
 };
+
+const EMPTY_DEPT_MANAGER_NEW = {
+  name: '',
+  email: '',
+  phone: '',
+  nationalId: '',
+  password: '',
+  confirmPassword: '',
+};
+
+function readSessionJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return fallback;
+    return {...fallback, ...(JSON.parse(raw) as Partial<T>)};
+  } catch {
+    return fallback;
+  }
+}
 
 const EMPTY_STAFF = {
   name: '',
@@ -394,23 +420,94 @@ export const AdminDashboardPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  // Desks + attached officer
-  const [showDeptForm, setShowDeptForm] = useState(false);
-  const [deptForm, setDeptForm] = useState(EMPTY_DEPT);
+  // Desks + attached officer (persisted across reloads, excluding passwords and files)
+  const [showDeptFormRaw, setShowDeptFormRaw] = usePersistedInput('', {
+    storageKey: 'admin-add-dept-open',
+    debounceMs: 50,
+  });
+  const showDeptForm = showDeptFormRaw === '1';
+  const setShowDeptForm = (next: boolean | ((prev: boolean) => boolean)) => {
+    setShowDeptFormRaw((prev) => {
+      const prevBool = prev === '1';
+      const resolved = typeof next === 'function' ? next(prevBool) : next;
+      return resolved ? '1' : '';
+    });
+  };
+  const [deptForm, setDeptForm] = useState(() => readSessionJson('admin-add-dept-form', EMPTY_DEPT));
   const [deptLogo, setDeptLogo] = useState<File | null>(null);
-  const [deptManagerMode, setDeptManagerMode] = useState<'existing' | 'new'>('existing');
-  const [deptManagerIdentifier, setDeptManagerIdentifier] = useState('');
+  const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
+  const [deptManagerModeRaw, setDeptManagerModeRaw] = usePersistedInput('existing', {
+    storageKey: 'admin-add-dept-mgr-mode',
+    debounceMs: 50,
+  });
+  const deptManagerMode: 'existing' | 'new' = deptManagerModeRaw === 'new' ? 'new' : 'existing';
+  const setDeptManagerMode = (m: 'existing' | 'new') => setDeptManagerModeRaw(m);
+  const [deptManagerIdentifier, setDeptManagerIdentifier] = usePersistedInput('', {
+    storageKey: 'admin-add-dept-mgr-ident',
+  });
   const [deptManagerCandidate, setDeptManagerCandidate] = useState<LookupUserCandidate | null>(null);
   const [deptManagerLookupError, setDeptManagerLookupError] = useState('');
   const [deptManagerLookupBusy, setDeptManagerLookupBusy] = useState(false);
-  const [deptManagerNew, setDeptManagerNew] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    nationalId: '',
-    password: '',
-    confirmPassword: '',
-  });
+  const [deptManagerNew, setDeptManagerNew] = useState(() => ({
+    ...EMPTY_DEPT_MANAGER_NEW,
+    ...readSessionJson('admin-add-dept-mgr-new', {
+      name: '',
+      email: '',
+      phone: '',
+      nationalId: '',
+    }),
+  }));
+  const deptManagerPasswordVis = usePasswordVisibility();
+  const deptManagerConfirmVis = usePasswordVisibility();
+  const [deptFormError, setDeptFormError] = useState<string | null>(null);
+  const [deptRecoveryNotice, setDeptRecoveryNotice] = useState<{
+    deptName: string;
+    officerEmail: string;
+    codes: string[];
+  } | null>(null);
+  const [copiedDeptCodes, setCopiedDeptCodes] = useState(false);
+  const deptFormRef = useRef<HTMLFormElement | null>(null);
+  const deptNameInputRef = useRef<HTMLInputElement | null>(null);
+  const deptLogoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('admin-add-dept-form', JSON.stringify(deptForm));
+    } catch {
+      // ignore quota errors
+    }
+  }, [deptForm]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        'admin-add-dept-mgr-new',
+        JSON.stringify({
+          name: deptManagerNew.name,
+          email: deptManagerNew.email,
+          phone: deptManagerNew.phone,
+          nationalId: deptManagerNew.nationalId,
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    deptManagerNew.name,
+    deptManagerNew.email,
+    deptManagerNew.phone,
+    deptManagerNew.nationalId,
+  ]);
+
+  useEffect(() => {
+    if (!deptLogo) {
+      setDeptLogoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(deptLogo);
+    setDeptLogoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [deptLogo]);
 
   // Users
   const [showStaffForm, setShowStaffForm] = useState(false);
@@ -712,13 +809,91 @@ export const AdminDashboardPage: React.FC = () => {
   const editProfile = (patch: Partial<typeof savedProfile>) =>
     setProfileDraft({...profile, ...patch});
 
-  const editDept = (patch: Partial<typeof EMPTY_DEPT>) =>
+  const editDept = (patch: Partial<typeof EMPTY_DEPT>) => {
+    setDeptFormError(null);
     setDeptForm((prev) => ({...prev, ...patch}));
+  };
   const editStaff = (patch: Partial<typeof EMPTY_STAFF>) =>
     setStaffForm((prev) => ({...prev, ...patch}));
   const editBroadcast = (patch: Partial<typeof broadcast>) => {
     setBroadcast((prev) => ({...prev, ...patch}));
     setConfirmBroadcast(false);
+  };
+
+  const eligibleExistingUsers = useMemo(
+    () => allUsers.filter((u) => u.role !== 'admin' && !u.isBlocked),
+    [allUsers],
+  );
+
+  const matchingExistingUsers = useMemo(() => {
+    const q = deptManagerIdentifier.trim().toLowerCase();
+    const list = q
+      ? eligibleExistingUsers.filter((u) =>
+          [u.name, u.email, u.phone, u.nationalId].some((v) =>
+            v?.toLowerCase().includes(q),
+          ),
+        )
+      : eligibleExistingUsers;
+    return list.slice(0, 6);
+  }, [eligibleExistingUsers, deptManagerIdentifier]);
+
+  const selectExistingManager = (u: {
+    id: number;
+    name: string;
+    email: string;
+    phone: string;
+    nationalId: string;
+    role: UserRole;
+    departmentId: number | null;
+    departmentName?: string | null;
+  }) => {
+    const deptName =
+      u.departmentName ??
+      (u.departmentId ? nonGeneralDepts.find((d) => d.id === u.departmentId)?.name ?? null : null);
+    setDeptManagerCandidate({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      phone: u.phone,
+      nationalId: u.nationalId,
+      role: u.role,
+      departmentId: u.departmentId,
+      departmentName: deptName,
+    });
+    setDeptManagerIdentifier(u.email);
+    setDeptManagerLookupError('');
+    setDeptFormError(null);
+  };
+
+  const resetDeptFormDraft = () => {
+    setDeptForm(EMPTY_DEPT);
+    setDeptLogo(null);
+    if (deptLogoInputRef.current) deptLogoInputRef.current.value = '';
+    setDeptManagerMode(eligibleExistingUsers.length > 0 ? 'existing' : 'new');
+    setDeptManagerIdentifier('');
+    setDeptManagerCandidate(null);
+    setDeptManagerLookupError('');
+    setDeptManagerNew(EMPTY_DEPT_MANAGER_NEW);
+    setDeptFormError(null);
+    try {
+      window.sessionStorage.removeItem('admin-add-dept-form');
+      window.sessionStorage.removeItem('admin-add-dept-mgr-new');
+      window.sessionStorage.removeItem('admin-add-dept-mgr-ident');
+    } catch {
+      // ignore
+    }
+  };
+
+  const openDeptFormPanel = () => {
+    setDeptFormError(null);
+    if (!showDeptForm && eligibleExistingUsers.length === 0) {
+      setDeptManagerMode('new');
+    }
+    setShowDeptForm(true);
+    window.setTimeout(() => {
+      deptFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      deptNameInputRef.current?.focus({preventScroll: true});
+    }, 60);
   };
 
   const openRoom = (slug: string) =>
@@ -760,9 +935,23 @@ export const AdminDashboardPage: React.FC = () => {
   const handleLookupDeptManager = async () => {
     const q = deptManagerIdentifier.trim();
     if (!q) {
-      setDeptManagerLookupError('Enter an email, phone number, or National ID.');
+      setDeptManagerLookupError('Enter a name, email, phone number, or National ID.');
       return;
     }
+
+    const ql = q.toLowerCase();
+    const localExact = eligibleExistingUsers.find(
+      (u) =>
+        u.email.toLowerCase() === ql ||
+        u.phone === q ||
+        u.nationalId === q ||
+        u.name.toLowerCase() === ql,
+    );
+    if (localExact) {
+      selectExistingManager(localExact);
+      return;
+    }
+
     setDeptManagerLookupBusy(true);
     setDeptManagerLookupError('');
     setDeptManagerCandidate(null);
@@ -772,25 +961,84 @@ export const AdminDashboardPage: React.FC = () => {
         setDeptManagerLookupError('Primary administrators cannot be assigned as desk officers.');
         return;
       }
-      setDeptManagerCandidate(res.user);
+      selectExistingManager(res.user);
     } catch (err) {
+      if (matchingExistingUsers.length === 1) {
+        selectExistingManager(matchingExistingUsers[0]);
+        return;
+      }
       setDeptManagerLookupError(errorText(err, 'No matching active user found.'));
     } finally {
       setDeptManagerLookupBusy(false);
     }
   };
 
+  const handleDeptLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) {
+      setDeptLogo(null);
+      return;
+    }
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
+    const lowerName = file.name.toLowerCase();
+    const validExt = allowedExts.some((ext) => lowerName.endsWith(ext));
+    if (!validExt || (!file.type.startsWith('image/') && !lowerName.endsWith('.svg'))) {
+      const msg = 'Department logo must be a PNG, JPG, WEBP, or SVG image.';
+      setDeptFormError(msg);
+      toast.warning(msg);
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = 'Department logo must be under 5 MB.';
+      setDeptFormError(msg);
+      toast.warning(msg);
+      e.target.value = '';
+      return;
+    }
+    setDeptFormError(null);
+    setDeptLogo(file);
+  };
+
   const handleCreateDepartment = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const formElement = e.currentTarget;
+    setDeptFormError(null);
+
+    const fail = (msg: string) => {
+      setDeptFormError(msg);
+      toast.warning(msg);
+    };
+
+    const cleanName = deptForm.name.trim();
+    const cleanCode = deptForm.shortCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6);
+    const cleanDesc = deptForm.description.trim();
+    if (!cleanName || !cleanCode || !cleanDesc) {
+      fail('Department name, short code, and description are required.');
+      return;
+    }
+    if (cleanCode === 'GEN') {
+      fail('Short code GEN is reserved for the #general lobby.');
+      return;
+    }
+    const cleanCompanyEmail = deptForm.companyEmail.trim();
+    if (cleanCompanyEmail && !cleanCompanyEmail.includes('@')) {
+      fail('Enter a valid official department email address.');
+      return;
+    }
     const phone = checkPhone(deptForm.companyPhone);
-    if (phone === null) return;
+    if (phone === null) {
+      setDeptFormError('Enter a valid Kenyan phone number (or leave blank).');
+      return;
+    }
 
     let managerPhoneNormalized = '';
     if (deptManagerMode === 'existing') {
-      if (!deptManagerIdentifier.trim()) {
-        toast.warning('Enter the email, phone, or ID of the user to attach as desk manager.');
+      if (!deptManagerCandidate && !deptManagerIdentifier.trim()) {
+        fail('Select an existing user or enter their email, phone, or ID to attach as desk manager.');
         return;
+      }
+      if (!deptManagerCandidate && matchingExistingUsers.length === 1) {
+        selectExistingManager(matchingExistingUsers[0]);
       }
     } else if (deptManagerMode === 'new') {
       if (
@@ -799,66 +1047,102 @@ export const AdminDashboardPage: React.FC = () => {
         !deptManagerNew.phone.trim() ||
         !deptManagerNew.nationalId.trim()
       ) {
-        toast.warning('Fill in all desk manager account fields.');
+        fail('Fill in all desk manager account fields.');
+        return;
+      }
+      if (!deptManagerNew.email.trim().includes('@')) {
+        fail('Enter a valid email address for the desk manager.');
         return;
       }
       const checkedManagerPhone = checkPhone(deptManagerNew.phone);
       if (!checkedManagerPhone) {
-        if (checkedManagerPhone === '') toast.warning('Enter the desk manager’s phone number.');
+        if (checkedManagerPhone === '') {
+          fail('Enter the desk manager’s phone number.');
+        } else {
+          setDeptFormError('Enter a valid Kenyan phone number for the desk manager.');
+        }
         return;
       }
       managerPhoneNormalized = checkedManagerPhone;
       const strength = evaluatePasswordStrength(deptManagerNew.password);
       if (!strength.valid) {
-        toast.warning(strength.error || 'Choose a stronger password for the desk manager.');
+        fail(strength.error || 'Choose a stronger password for the desk manager.');
         return;
       }
       if (deptManagerNew.password !== deptManagerNew.confirmPassword) {
-        toast.warning('Desk manager passwords do not match.');
+        fail('Desk manager passwords do not match.');
         return;
       }
     }
 
-    await runAction(
-      'create-dept',
-      async () => {
-        const form = new FormData();
-        Object.entries({...deptForm, companyPhone: phone}).forEach(([key, value]) =>
-          form.append(key, value),
-        );
-        form.append('managerMode', deptManagerMode);
-        if (deptManagerMode === 'existing') {
+    setBusyKeys((prev) => new Set(prev).add('create-dept'));
+    try {
+      const form = new FormData();
+      form.append('name', cleanName);
+      form.append('shortCode', cleanCode);
+      form.append('description', cleanDesc);
+      form.append('companyEmail', cleanCompanyEmail);
+      form.append('companyPhone', phone);
+      form.append(
+        'officeLocation',
+        deptForm.officeLocation.trim() || data?.branding?.centerLocation || '',
+      );
+      form.append('counterNumber', deptForm.counterNumber.trim());
+      form.append('floorWing', deptForm.floorWing.trim());
+      form.append(
+        'serviceHours',
+        deptForm.serviceHours.trim() || data?.branding?.serviceHours || '',
+      );
+      form.append('servicesOffered', deptForm.servicesOffered.trim());
+      form.append('rules', deptForm.rules.trim());
+      form.append('accentColor', deptForm.accentColor);
+      form.append('managerMode', deptManagerMode);
+
+      if (deptManagerMode === 'existing') {
+        if (deptManagerCandidate) {
+          form.append('managerUserId', String(deptManagerCandidate.id));
+          form.append('managerIdentifier', deptManagerCandidate.email);
+        } else {
           form.append('managerIdentifier', deptManagerIdentifier.trim());
-        } else if (deptManagerMode === 'new') {
-          form.append('managerName', deptManagerNew.name.trim());
-          form.append('managerEmail', deptManagerNew.email.trim());
-          form.append('managerPhone', managerPhoneNormalized);
-          form.append('managerNationalId', deptManagerNew.nationalId.trim());
-          form.append('managerPassword', deptManagerNew.password);
         }
-        if (deptLogo) form.append('logo', deptLogo);
-        await api.createDepartment(form);
-        setDeptForm(EMPTY_DEPT);
-        setDeptLogo(null);
-        setDeptManagerMode('existing');
-        setDeptManagerIdentifier('');
-        setDeptManagerCandidate(null);
-        setDeptManagerLookupError('');
-        setDeptManagerNew({
-          name: '',
-          email: '',
-          phone: '',
-          nationalId: '',
-          password: '',
-          confirmPassword: '',
+      } else if (deptManagerMode === 'new') {
+        form.append('managerName', deptManagerNew.name.trim());
+        form.append('managerEmail', deptManagerNew.email.trim());
+        form.append('managerPhone', managerPhoneNormalized);
+        form.append('managerNationalId', deptManagerNew.nationalId.trim());
+        form.append('managerPassword', deptManagerNew.password);
+      }
+      if (deptLogo) form.append('logo', deptLogo);
+
+      const res = await api.createDepartment(form);
+      const createdDeptName = res.department?.name || cleanName;
+      const createdOfficerEmail =
+        deptManagerMode === 'new' ? deptManagerNew.email.trim() : deptManagerCandidate?.email || '';
+
+      resetDeptFormDraft();
+      setShowDeptForm(false);
+      await refreshAll();
+      toast.success(`${createdDeptName} room created and is now active.`);
+
+      if (res.recoveryCodes && res.recoveryCodes.length > 0 && createdOfficerEmail) {
+        setCopiedDeptCodes(false);
+        setDeptRecoveryNotice({
+          deptName: createdDeptName,
+          officerEmail: createdOfficerEmail,
+          codes: res.recoveryCodes,
         });
-        formElement.reset(); // also clears the file input
-        setShowDeptForm(false);
-        await refreshAll();
-        return 'New department room created.';
-      },
-      'Failed to create department',
-    );
+      }
+    } catch (err) {
+      const message = errorText(err, 'Failed to create department');
+      setDeptFormError(message);
+      toast.error(message);
+    } finally {
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete('create-dept');
+        return next;
+      });
+    }
   };
 
   const handleCreateStaff = async (e: React.FormEvent) => {
@@ -1503,58 +1787,229 @@ export const AdminDashboardPage: React.FC = () => {
                   </section>
                 )}
 
-                {isPrimaryAdmin && showDeptForm && (
-                  <Section title="Add a department room">
-                    <form onSubmit={(e) => void handleCreateDepartment(e)} className="pt-5">
+                <Section
+                  title="Active service desks"
+                  description={data ? `${approvedDepts.length} registered` : undefined}
+                  actions={
+                    isPrimaryAdmin && (
+                      <button
+                        type="button"
+                        aria-expanded={showDeptForm}
+                        onClick={() => {
+                          if (showDeptForm) {
+                            setShowDeptForm(false);
+                            setDeptFormError(null);
+                          } else {
+                            openDeptFormPanel();
+                          }
+                        }}
+                        className={showDeptForm ? ROW_NEUTRAL : `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+                      >
+                        {showDeptForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                        <span>{showDeptForm ? 'Close form' : 'Add department'}</span>
+                      </button>
+                    )
+                  }
+                >
+                  {isPrimaryAdmin && showDeptForm && (
+                    <form
+                      ref={deptFormRef}
+                      onSubmit={(e) => void handleCreateDepartment(e)}
+                      className="border-b border-neutral-200 py-6 dark:border-neutral-800"
+                    >
+                      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-display text-sm font-semibold text-black dark:text-white">
+                            Add a department room
+                          </h3>
+                          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                            Creates an active service desk, public page, QR poster target, and links its desk manager.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={resetDeptFormDraft}
+                          className={ROW_NEUTRAL}
+                        >
+                          Reset draft
+                        </button>
+                      </div>
+
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <Field label="Department name" className="lg:col-span-3">
-                          <Input required value={deptForm.name} onChange={(e) => editDept({name: e.target.value})} className={FIELD} />
+                        <Field label="Department name *" className="lg:col-span-3">
+                          <Input
+                            ref={deptNameInputRef}
+                            required
+                            placeholder="e.g. Kenya Revenue Authority"
+                            value={deptForm.name}
+                            onChange={(e) => editDept({name: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
-                        <Field label="Short code">
-                          <Input required maxLength={6} placeholder="e.g. KRA" value={deptForm.shortCode} onChange={(e) => editDept({shortCode: e.target.value.toUpperCase()})} className={FIELD} />
+                        <Field label="Short code *">
+                          <Input
+                            required
+                            maxLength={6}
+                            placeholder="e.g. KRA"
+                            value={deptForm.shortCode}
+                            onChange={(e) =>
+                              editDept({
+                                shortCode: e.target.value
+                                  .toUpperCase()
+                                  .replace(/[^A-Z0-9-]/g, '')
+                                  .slice(0, 6),
+                              })
+                            }
+                            className={FIELD}
+                          />
                         </Field>
-                        <Field label="Description" className="sm:col-span-2 lg:col-span-4">
-                          <Input required value={deptForm.description} onChange={(e) => editDept({description: e.target.value})} className={FIELD} />
+                        <Field label="Description *" className="sm:col-span-2 lg:col-span-4">
+                          <Input
+                            required
+                            placeholder="What services citizens receive at this desk"
+                            value={deptForm.description}
+                            onChange={(e) => editDept({description: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
                         <Field label="Official email (optional)" className="lg:col-span-2">
-                          <Input type="email" value={deptForm.companyEmail} onChange={(e) => editDept({companyEmail: e.target.value})} className={FIELD} />
+                          <Input
+                            type="email"
+                            placeholder="desk@agency.go.ke"
+                            value={deptForm.companyEmail}
+                            onChange={(e) => editDept({companyEmail: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
                         <Field label="Phone (optional)">
-                          <Input type="tel" placeholder="+254 7XX XXX XXX" value={deptForm.companyPhone} onChange={(e) => editDept({companyPhone: e.target.value})} className={FIELD} />
+                          <Input
+                            type="tel"
+                            placeholder="+254 7XX XXX XXX"
+                            value={deptForm.companyPhone}
+                            onChange={(e) => editDept({companyPhone: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
                         <Field label="Counter number (optional)">
-                          <Input value={deptForm.counterNumber} onChange={(e) => editDept({counterNumber: e.target.value})} className={FIELD} />
+                          <Input
+                            placeholder="e.g. Counter 4"
+                            value={deptForm.counterNumber}
+                            onChange={(e) => editDept({counterNumber: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
-                        <Field label="Branch / location (optional)" className="lg:col-span-3">
-                          <Input value={deptForm.officeLocation} onChange={(e) => editDept({officeLocation: e.target.value})} className={FIELD} />
+                        <Field label="Floor / wing (optional)">
+                          <Input
+                            placeholder="e.g. Ground Floor, Wing B"
+                            value={deptForm.floorWing}
+                            onChange={(e) => editDept({floorWing: e.target.value})}
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="Branch / location (optional)" className="lg:col-span-2">
+                          <Input
+                            placeholder={data?.branding?.centerLocation || 'Main Huduma Centre'}
+                            value={deptForm.officeLocation}
+                            onChange={(e) => editDept({officeLocation: e.target.value})}
+                            className={FIELD}
+                          />
                         </Field>
                         <Field label="Accent colour">
-                          <input type="color" value={deptForm.accentColor} onChange={(e) => editDept({accentColor: e.target.value})} className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900" />
+                          <input
+                            type="color"
+                            value={deptForm.accentColor}
+                            onChange={(e) => editDept({accentColor: e.target.value})}
+                            className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                          />
                         </Field>
-                        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-600 focus-within:border-red-600 hover:border-red-500 dark:border-neutral-700 dark:text-neutral-400 sm:col-span-2 lg:col-span-4">
-                          <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
-                          <span className="truncate">
-                            {deptLogo ? deptLogo.name : 'Upload department logo (optional)'}
-                          </span>
-                          <input type="file" accept="image/*" className="sr-only" onChange={(e) => setDeptLogo(e.target.files?.[0] || null)} />
-                        </label>
+                        <Field label="Service hours (optional)" className="lg:col-span-2">
+                          <Input
+                            placeholder={data?.branding?.serviceHours || DEFAULT_HOURS}
+                            value={deptForm.serviceHours}
+                            onChange={(e) => editDept({serviceHours: e.target.value})}
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="Services offered (optional)" className="lg:col-span-2">
+                          <Input
+                            placeholder="e.g. PIN registration, Tax compliance, Returns"
+                            value={deptForm.servicesOffered}
+                            onChange={(e) => editDept({servicesOffered: e.target.value})}
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="Room rules (optional)" className="sm:col-span-2 lg:col-span-4">
+                          <Textarea
+                            rows={2}
+                            placeholder="Guidelines citizens see when viewing this room's rules & description"
+                            value={deptForm.rules}
+                            onChange={(e) => editDept({rules: e.target.value})}
+                            className={FIELD}
+                          />
+                        </Field>
+
+                        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+                          {deptLogoPreview ? (
+                            <img
+                              src={deptLogoPreview}
+                              alt="Selected department logo"
+                              className="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden
+                              style={{backgroundColor: deptForm.accentColor || '#059669'}}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
+                            >
+                              {deptForm.shortCode || 'DESK'}
+                            </span>
+                          )}
+                          <label className="flex min-w-[220px] flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2.5 text-xs text-neutral-600 focus-within:border-red-600 hover:border-red-500 dark:border-neutral-700 dark:text-neutral-400">
+                            <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
+                            <span className="truncate">
+                              {deptLogo
+                                ? `${deptLogo.name} (${Math.max(1, Math.round(deptLogo.size / 1024))} KB)`
+                                : 'Upload department logo (optional — PNG, JPG, WEBP, SVG under 5 MB)'}
+                            </span>
+                            <input
+                              ref={deptLogoInputRef}
+                              type="file"
+                              accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"
+                              className="sr-only"
+                              onChange={handleDeptLogoChange}
+                            />
+                          </label>
+                          {deptLogo && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeptLogo(null);
+                                if (deptLogoInputRef.current) deptLogoInputRef.current.value = '';
+                              }}
+                              className={ROW_DANGER}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>Remove logo</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Desk Manager assignment */}
                       <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <h3 className="text-sm font-semibold text-black dark:text-white">
-                              Required desk manager / officer account
-                            </h3>
+                            <h4 className="text-sm font-semibold text-black dark:text-white">
+                              Desk manager / officer account *
+                            </h4>
                             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                              Every department desk must be linked to a registered user or new officer account.
+                              Link an existing user account or create a new department officer for this desk.
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {(
                               [
-                                {id: 'existing', label: 'Existing user'},
+                                {id: 'existing', label: `Existing user (${eligibleExistingUsers.length})`},
                                 {id: 'new', label: 'Create new officer'},
                               ] as const
                             ).map((opt) => (
@@ -1564,7 +2019,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 onClick={() => {
                                   setDeptManagerMode(opt.id);
                                   setDeptManagerLookupError('');
-                                  setDeptManagerCandidate(null);
+                                  setDeptFormError(null);
                                 }}
                                 className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${FOCUS_RING} ${
                                   deptManagerMode === opt.id
@@ -1580,46 +2035,136 @@ export const AdminDashboardPage: React.FC = () => {
 
                         {deptManagerMode === 'existing' && (
                           <div className="mt-4 space-y-3">
-                            <div className="flex flex-wrap items-end gap-2">
-                              <Field label="User email, phone, or National ID" className="min-w-[240px] flex-1">
-                                <Input
-                                  value={deptManagerIdentifier}
-                                  onChange={(e) => {
-                                    setDeptManagerIdentifier(e.target.value);
-                                    setDeptManagerCandidate(null);
-                                    setDeptManagerLookupError('');
+                            {eligibleExistingUsers.length === 0 ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-amber-500 pl-3 text-xs text-neutral-700 dark:text-neutral-300">
+                                <span>
+                                  No citizen or officer accounts exist yet to attach. Create a new officer account for this desk instead.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeptManagerMode('new');
+                                    setDeptFormError(null);
                                   }}
-                                  placeholder="officer@agency.go.ke, +2547..., or ID"
-                                  className={FIELD}
-                                />
-                              </Field>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                disabled={deptManagerLookupBusy || !isOnline}
-                                onClick={() => void handleLookupDeptManager()}
-                              >
-                                {deptManagerLookupBusy ? 'Searching…' : 'Find user'}
-                              </Button>
-                            </div>
+                                  className={ROW_NEUTRAL}
+                                >
+                                  Switch to Create new officer
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex flex-wrap items-end gap-2">
+                                  <Field label="Search by name, email, phone, or National ID" className="min-w-[240px] flex-1">
+                                    <Input
+                                      value={deptManagerIdentifier}
+                                      onChange={(e) => {
+                                        setDeptManagerIdentifier(e.target.value);
+                                        setDeptManagerCandidate(null);
+                                        setDeptManagerLookupError('');
+                                        setDeptFormError(null);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          void handleLookupDeptManager();
+                                        }
+                                      }}
+                                      placeholder="Type a name, email, +2547..., or ID"
+                                      className={FIELD}
+                                    />
+                                  </Field>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={deptManagerLookupBusy || !isOnline}
+                                    onClick={() => void handleLookupDeptManager()}
+                                  >
+                                    {deptManagerLookupBusy ? 'Searching…' : 'Find user'}
+                                  </Button>
+                                </div>
+
+                                {!deptManagerCandidate && matchingExistingUsers.length > 0 && (
+                                  <div className="border-t border-neutral-200 dark:border-neutral-800">
+                                    <div className="py-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                      {deptManagerIdentifier.trim()
+                                        ? `Matching accounts (${matchingExistingUsers.length})`
+                                        : `Available accounts (${eligibleExistingUsers.length}) — click to assign`}
+                                    </div>
+                                    <ul className="max-h-48 divide-y divide-neutral-100 overflow-y-auto dark:divide-neutral-800">
+                                      {matchingExistingUsers.map((candidate) => {
+                                        const currentDeptName = candidate.departmentId
+                                          ? nonGeneralDepts.find((d) => d.id === candidate.departmentId)?.name
+                                          : null;
+                                        return (
+                                          <li key={candidate.id}>
+                                            <button
+                                              type="button"
+                                              onClick={() => selectExistingManager(candidate)}
+                                              className={`flex w-full items-center justify-between gap-3 py-2 text-left text-xs transition hover:bg-neutral-50 dark:hover:bg-neutral-900/60 ${FOCUS_RING}`}
+                                            >
+                                              <div className="min-w-0">
+                                                <div className="truncate font-semibold text-black dark:text-white">
+                                                  {candidate.name}
+                                                </div>
+                                                <div className="truncate text-neutral-500 dark:text-neutral-400">
+                                                  {candidate.email}
+                                                  {candidate.phone ? ` · ${candidate.phone}` : ''}
+                                                  {` · ${ROLE_LABELS[candidate.role] || candidate.role}`}
+                                                  {currentDeptName ? ` (${currentDeptName})` : ''}
+                                                </div>
+                                              </div>
+                                              <span className="shrink-0 font-medium text-red-600 dark:text-red-400">
+                                                Select
+                                              </span>
+                                            </button>
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  </div>
+                                )}
+                              </>
+                            )}
+
                             {deptManagerLookupError && (
                               <p className="text-xs font-medium text-red-600 dark:text-red-400">
                                 {deptManagerLookupError}
                               </p>
                             )}
+
                             {deptManagerCandidate && (
-                              <div className="flex items-start gap-2.5 border-l-2 border-emerald-600 pl-3 text-xs">
-                                <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                                <div>
-                                  <div className="font-semibold text-black dark:text-white">
-                                    {deptManagerCandidate.name}
-                                  </div>
-                                  <div className="text-neutral-600 dark:text-neutral-400">
-                                    {maskValue(deptManagerCandidate.email, 'email')} ·{' '}
-                                    {maskValue(deptManagerCandidate.phone, 'phone')} · Current role:{' '}
-                                    {ROLE_LABELS[deptManagerCandidate.role] || deptManagerCandidate.role}
+                              <div className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-emerald-600 pl-3 text-xs">
+                                <div className="flex items-start gap-2.5">
+                                  <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                                  <div>
+                                    <div className="font-semibold text-black dark:text-white">
+                                      Selected: {deptManagerCandidate.name}
+                                    </div>
+                                    <div className="text-neutral-600 dark:text-neutral-400">
+                                      {maskValue(deptManagerCandidate.email, 'email')}
+                                      {deptManagerCandidate.phone
+                                        ? ` · ${maskValue(deptManagerCandidate.phone, 'phone')}`
+                                        : ''}
+                                      {` · Current role: ${ROLE_LABELS[deptManagerCandidate.role] || deptManagerCandidate.role}`}
+                                    </div>
+                                    {deptManagerCandidate.departmentId && (
+                                      <div className="mt-0.5 font-medium text-amber-700 dark:text-amber-400">
+                                        Currently assigned to{' '}
+                                        {deptManagerCandidate.departmentName || 'another department'} — creating this room will move them here.
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeptManagerCandidate(null);
+                                    setDeptManagerIdentifier('');
+                                  }}
+                                  className={ROW_NEUTRAL}
+                                >
+                                  Change
+                                </button>
                               </div>
                             )}
                           </div>
@@ -1627,62 +2172,108 @@ export const AdminDashboardPage: React.FC = () => {
 
                         {deptManagerMode === 'new' && (
                           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                            <Field label="Officer full name">
+                            <Field label="Officer full name *">
                               <Input
                                 required
+                                autoComplete="off"
                                 value={deptManagerNew.name}
-                                onChange={(e) => setDeptManagerNew((p) => ({...p, name: e.target.value}))}
+                                onChange={(e) => {
+                                  setDeptFormError(null);
+                                  setDeptManagerNew((p) => ({...p, name: e.target.value}));
+                                }}
                                 className={FIELD}
                               />
                             </Field>
-                            <Field label="Officer email">
+                            <Field label="Officer email *">
                               <Input
                                 type="email"
                                 required
+                                autoComplete="off"
                                 value={deptManagerNew.email}
-                                onChange={(e) => setDeptManagerNew((p) => ({...p, email: e.target.value}))}
+                                onChange={(e) => {
+                                  setDeptFormError(null);
+                                  setDeptManagerNew((p) => ({...p, email: e.target.value}));
+                                }}
                                 className={FIELD}
                               />
                             </Field>
-                            <Field label="Officer phone (+254)">
+                            <Field label="Officer phone (+254) *">
                               <Input
                                 type="tel"
                                 required
                                 placeholder="+254 7XX XXX XXX"
                                 value={deptManagerNew.phone}
-                                onChange={(e) => setDeptManagerNew((p) => ({...p, phone: e.target.value}))}
+                                onChange={(e) => {
+                                  setDeptFormError(null);
+                                  setDeptManagerNew((p) => ({...p, phone: e.target.value}));
+                                }}
                                 className={FIELD}
                               />
                             </Field>
-                            <Field label="Officer National / Staff ID">
+                            <Field label="Officer National / Staff ID *">
                               <Input
                                 required
                                 value={deptManagerNew.nationalId}
-                                onChange={(e) => setDeptManagerNew((p) => ({...p, nationalId: e.target.value}))}
+                                onChange={(e) => {
+                                  setDeptFormError(null);
+                                  setDeptManagerNew((p) => ({...p, nationalId: e.target.value}));
+                                }}
                                 className={FIELD}
                               />
                             </Field>
-                            <Field label="Officer password">
-                              <Input
-                                type="password"
-                                required
-                                autoComplete="new-password"
-                                value={deptManagerNew.password}
-                                onChange={(e) => setDeptManagerNew((p) => ({...p, password: e.target.value}))}
-                                className={FIELD}
-                              />
+                            <Field label="Officer password *">
+                              <div className="relative">
+                                <Input
+                                  type={deptManagerPasswordVis.type}
+                                  required
+                                  autoComplete="new-password"
+                                  value={deptManagerNew.password}
+                                  onChange={(e) => {
+                                    setDeptFormError(null);
+                                    setDeptManagerNew((p) => ({...p, password: e.target.value}));
+                                  }}
+                                  className={`${FIELD} pr-10`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={deptManagerPasswordVis.toggle}
+                                  aria-label={deptManagerPasswordVis.visible ? 'Hide password' : 'Show password'}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+                                >
+                                  {deptManagerPasswordVis.visible ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </Field>
-                            <Field label="Confirm password">
-                              <Input
-                                type="password"
-                                required
-                                autoComplete="new-password"
-                                value={deptManagerNew.confirmPassword}
-                                onChange={(e) =>
-                                  setDeptManagerNew((p) => ({...p, confirmPassword: e.target.value}))
-                                }
-                                className={FIELD}
-                              />
+                            <Field label="Confirm password *">
+                              <div className="relative">
+                                <Input
+                                  type={deptManagerConfirmVis.type}
+                                  required
+                                  autoComplete="new-password"
+                                  value={deptManagerNew.confirmPassword}
+                                  onChange={(e) => {
+                                    setDeptFormError(null);
+                                    setDeptManagerNew((p) => ({...p, confirmPassword: e.target.value}));
+                                  }}
+                                  className={`${FIELD} pr-10`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={deptManagerConfirmVis.toggle}
+                                  aria-label={deptManagerConfirmVis.visible ? 'Hide confirm password' : 'Show confirm password'}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+                                >
+                                  {deptManagerConfirmVis.visible ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </Field>
                             {deptManagerNew.password && (
                               <div className="sm:col-span-2">
@@ -1696,35 +2287,49 @@ export const AdminDashboardPage: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="mt-5 flex justify-end">
+                      {deptFormError && (
+                        <div
+                          role="alert"
+                          className="mt-4 border-l-2 border-red-600 pl-3 text-xs font-medium text-red-700 dark:text-red-400"
+                        >
+                          {deptFormError}
+                        </div>
+                      )}
+
+                      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isBusy('create-dept')}
+                          onClick={() => {
+                            setShowDeptForm(false);
+                            setDeptFormError(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
                         <Button type="submit" disabled={isBusy('create-dept') || !isOnline}>
-                          {isBusy('create-dept') ? 'Adding…' : 'Add room'}
+                          {isBusy('create-dept') ? 'Adding room…' : 'Add room'}
                         </Button>
                       </div>
                     </form>
-                  </Section>
-                )}
+                  )}
 
-                <Section
-                  title="Active service desks"
-                  description={data ? `${approvedDepts.length} registered` : undefined}
-                  actions={
-                    isPrimaryAdmin && (
-                      <button
-                        type="button"
-                        aria-expanded={showDeptForm}
-                        onClick={() => setShowDeptForm((v) => !v)}
-                        className={ROW_NEUTRAL}
-                      >
-                        {showDeptForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                        <span>{showDeptForm ? 'Close form' : 'Add department'}</span>
-                      </button>
-                    )
-                  }
-                >
                   {loadingOr(
                     approvedDepts.length === 0 ? (
-                      <EmptyState>No active departments yet.</EmptyState>
+                      <EmptyState>
+                        <p>No active departments yet.</p>
+                        {isPrimaryAdmin && !showDeptForm && (
+                          <button
+                            type="button"
+                            onClick={openDeptFormPanel}
+                            className={`mt-3 ${ROW_NEUTRAL}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Add department room</span>
+                          </button>
+                        )}
+                      </EmptyState>
                     ) : (
                       <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
                         {approvedDepts.map((d) => (
@@ -2961,6 +3566,54 @@ export const AdminDashboardPage: React.FC = () => {
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{isBusy('user-delete') ? 'Deleting…' : 'Delete account'}</span>
               </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
+
+      {/* Officer recovery codes after creating a new desk manager */}
+      <Dialog
+        open={Boolean(deptRecoveryNotice)}
+        onOpenChange={(open) => {
+          if (!open) setDeptRecoveryNotice(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {deptRecoveryNotice && (
+          <>
+            <DialogHeader onClose={() => setDeptRecoveryNotice(null)}>
+              <DialogTitle>{deptRecoveryNotice.deptName} desk created</DialogTitle>
+              <DialogDescription>
+                One-time recovery codes for the new officer account ({deptRecoveryNotice.officerEmail}). Save or share securely.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-900 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
+                {deptRecoveryNotice.codes.map((code) => (
+                  <div key={code} className="select-all rounded bg-white px-2 py-1 text-center dark:bg-neutral-950">
+                    {code}
+                  </div>
+                ))}
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(deptRecoveryNotice.codes.join('\n')).then(() => {
+                    setCopiedDeptCodes(true);
+                    toast.success('Recovery codes copied.');
+                  });
+                }}
+              >
+                {copiedDeptCodes ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedDeptCodes ? 'Copied' : 'Copy codes'}</span>
+              </Button>
+              <Button type="button" size="sm" onClick={() => setDeptRecoveryNotice(null)}>
+                Done
+              </Button>
             </DialogFooter>
           </>
         )}

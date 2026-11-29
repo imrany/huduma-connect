@@ -4956,6 +4956,13 @@ async function startServer() {
       res.status(403).json({error: 'Primary administrator accounts cannot be assigned to a desk.'});
       return;
     }
+    const assignedDept = target.departmentId
+      ? db
+          .select({name: departments.name})
+          .from(departments)
+          .where(eq(departments.id, target.departmentId))
+          .get()
+      : null;
     res.json({
       user: {
         id: target.id,
@@ -4965,6 +4972,7 @@ async function startServer() {
         nationalId: target.nationalId,
         role: target.role,
         departmentId: target.departmentId,
+        departmentName: assignedDept?.name || null,
       },
     });
   });
@@ -4976,11 +4984,18 @@ async function startServer() {
     requireAdmin,
     logoUpload.single('logo'),
     async (req: AuthenticatedRequest, res: Response) => {
+      const cleanupLogo = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
       try {
         const body = req.body as {
           name?: string;
           shortCode?: string;
           description?: string;
+          rules?: string;
           companyEmail?: string;
           companyPhone?: string;
           officeLocation?: string;
@@ -4990,6 +5005,7 @@ async function startServer() {
           servicesOffered?: string;
           accentColor?: string;
           managerMode?: string;
+          managerUserId?: string;
           managerIdentifier?: string;
           managerName?: string;
           managerEmail?: string;
@@ -4998,18 +5014,22 @@ async function startServer() {
           managerPassword?: string;
         };
 
-        const cleanupLogo = () => {
-          if (req.file) {
-            deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
-          }
-        };
-
-        const cleanName = (body.name || '').trim();
-        const cleanCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
-        const cleanDesc = (body.description || '').trim();
+        const cleanName = (body.name || '').trim().slice(0, 120);
+        const cleanCode = (body.shortCode || '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, '')
+          .slice(0, 6);
+        const cleanDesc = (body.description || '').trim().slice(0, 600);
+        const cleanRules = (body.rules || '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
         if (!cleanName || !cleanCode || !cleanDesc) {
           cleanupLogo();
           res.status(400).json({error: 'Department name, short code, and description are required.'});
+          return;
+        }
+        if (cleanCode === 'GEN') {
+          cleanupLogo();
+          res.status(400).json({error: 'Short code GEN is reserved for the #general lobby.'});
           return;
         }
 
@@ -5026,7 +5046,16 @@ async function startServer() {
         const existing = getDepartmentBySlug(slug);
         if (existing) {
           cleanupLogo();
-          res.status(409).json({error: 'A department channel with this slug already exists.'});
+          res.status(409).json({
+            error: `A department room named "${existing.name}" already uses "${slug}". Choose a different name.`,
+          });
+          return;
+        }
+
+        const cleanCompanyEmail = (body.companyEmail || '').trim().toLowerCase();
+        if (cleanCompanyEmail && (!cleanCompanyEmail.includes('@') || cleanCompanyEmail.length > 160)) {
+          cleanupLogo();
+          res.status(400).json({error: 'Enter a valid official department email address.'});
           return;
         }
 
@@ -5068,16 +5097,23 @@ async function startServer() {
         } | null = null;
 
         if (managerMode === 'existing') {
+          const rawUserId = Number(body.managerUserId);
           const ident = (body.managerIdentifier || '').trim();
-          if (!ident) {
+          let matched: typeof users.$inferSelect | null = null;
+          if (Number.isInteger(rawUserId) && rawUserId > 0) {
+            matched = db.select().from(users).where(eq(users.id, rawUserId)).get() ?? null;
+          }
+          if (!matched && ident) {
+            matched = findUserByIdentifier(ident);
+          }
+          if (!matched && !ident && !(Number.isInteger(rawUserId) && rawUserId > 0)) {
             cleanupLogo();
-            res.status(400).json({error: 'Enter the user email, phone, or ID to attach as manager.'});
+            res.status(400).json({error: 'Select an existing user or enter their email, phone, or ID.'});
             return;
           }
-          const matched = findUserByIdentifier(ident);
           if (!matched || matched.isBlocked) {
             cleanupLogo();
-            res.status(404).json({error: 'No active user account matches that identifier.'});
+            res.status(404).json({error: 'No active user account matches that selection.'});
             return;
           }
           if (matched.role === 'admin') {
@@ -5087,10 +5123,10 @@ async function startServer() {
           }
           existingManagerRow = matched;
         } else if (managerMode === 'new') {
-          const mName = (body.managerName || '').trim();
+          const mName = (body.managerName || '').trim().slice(0, 80);
           const mEmail = (body.managerEmail || '').trim().toLowerCase();
           const rawMPhone = (body.managerPhone || '').trim();
-          const mId = (body.managerNationalId || '').trim();
+          const mId = (body.managerNationalId || '').trim().slice(0, 40);
           const mPass = body.managerPassword || '';
 
           if (!mName || !mEmail.includes('@') || !rawMPhone || !mId || !mPass) {
@@ -5127,10 +5163,15 @@ async function startServer() {
           };
         }
 
+        const branding = getBrandingPayload();
+        const resolvedOfficeLocation =
+          (body.officeLocation || '').trim().slice(0, 160) || branding.centerLocation || null;
+        const resolvedServiceHours =
+          (body.serviceHours || '').trim().slice(0, 120) || branding.serviceHours || '';
         const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
         const now = new Date().toISOString();
 
-        const created = db.transaction((tx) => {
+        const {createdDept, createdUser} = db.transaction((tx) => {
           const deptRow = tx
             .insert(departments)
             .values({
@@ -5138,14 +5179,15 @@ async function startServer() {
               name: cleanName,
               shortCode: cleanCode,
               description: cleanDesc,
-              companyEmail: (body.companyEmail || '').trim().toLowerCase() || null,
+              rules: cleanRules,
+              companyEmail: cleanCompanyEmail || null,
               companyPhone: normalizedCompanyPhone,
               registrationNumber: null,
-              officeLocation: (body.officeLocation || '').trim() || null,
-              counterNumber: (body.counterNumber || '').trim(),
-              floorWing: (body.floorWing || '').trim(),
-              serviceHours: (body.serviceHours || '').trim(),
-              servicesOffered: (body.servicesOffered || '').trim(),
+              officeLocation: resolvedOfficeLocation,
+              counterNumber: (body.counterNumber || '').trim().slice(0, 80),
+              floorWing: (body.floorWing || '').trim().slice(0, 80),
+              serviceHours: resolvedServiceHours,
+              servicesOffered: (body.servicesOffered || '').trim().slice(0, 1000),
               logoUrl,
               iconName: 'building',
               accentColor,
@@ -5157,6 +5199,7 @@ async function startServer() {
             .returning()
             .get();
 
+          let insertedOfficer: typeof users.$inferSelect | null = null;
           if (existingManagerRow) {
             tx.update(users)
               .set({
@@ -5167,14 +5210,15 @@ async function startServer() {
               .where(eq(users.id, existingManagerRow.id))
               .run();
           } else if (newManagerValues) {
-            tx.insert(users)
+            insertedOfficer = tx
+              .insert(users)
               .values({
                 name: newManagerValues.name,
                 email: newManagerValues.email,
                 recoveryEmail: newManagerValues.email,
                 phone: newManagerValues.phone,
                 nationalId: newManagerValues.nationalId,
-                location: (body.officeLocation || '').trim(),
+                location: resolvedOfficeLocation || '',
                 passwordHash: newManagerValues.passwordHash,
                 role: 'department',
                 departmentId: deptRow.id,
@@ -5183,18 +5227,46 @@ async function startServer() {
                 pushNotifications: true,
                 createdAt: now,
               })
-              .run();
+              .returning()
+              .get();
           }
 
-          return deptRow;
+          return {createdDept: deptRow, createdUser: insertedOfficer};
         });
 
-        broadcastDepartmentUpdated(created.id);
-        res.status(201).json({department: created});
-      } catch (err) {
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to create department',
+        let recoveryCodes: string[] | undefined;
+        if (createdUser) {
+          recoveryCodes = await generateRecoveryCodesForUser(createdUser.id, 6);
+          void sendEmailNotification({
+            to: createdUser.email,
+            subject: `[${branding.appName}] Assigned as Desk Officer: ${createdDept.name}`,
+            text: `Hello ${createdUser.name}, an administrator created the ${createdDept.name} (${createdDept.shortCode}) desk and assigned you as its officer on ${branding.appName}.`,
+            html: `<p>Hello <strong>${createdUser.name}</strong>,</p><p>An administrator created the <strong>${createdDept.name} (${createdDept.shortCode})</strong> desk and assigned you as its department officer on <strong>${branding.appName}</strong>.</p>`,
+          });
+        } else if (existingManagerRow) {
+          void sendEmailNotification({
+            to: existingManagerRow.email,
+            subject: `[${branding.appName}] Assigned to Department Desk: ${createdDept.name}`,
+            text: `Hello ${existingManagerRow.name}, an administrator assigned your account to manage ${createdDept.name} (${createdDept.shortCode}) on ${branding.appName}.`,
+            html: `<p>Hello <strong>${existingManagerRow.name}</strong>,</p><p>An administrator assigned your account as desk officer for <strong>${createdDept.name} (${createdDept.shortCode})</strong> on <strong>${branding.appName}</strong>.</p>`,
+          });
+        }
+
+        broadcastDepartmentUpdated(createdDept.id);
+        res.status(201).json({
+          department: createdDept,
+          ...(recoveryCodes ? {recoveryCodes} : {}),
         });
+      } catch (err) {
+        cleanupLogo();
+        const message = err instanceof Error ? err.message : 'Failed to create department';
+        if (/UNIQUE constraint failed/i.test(message)) {
+          res.status(409).json({
+            error: 'A department or officer account with those unique details already exists.',
+          });
+          return;
+        }
+        res.status(500).json({error: message});
       }
     },
   );
