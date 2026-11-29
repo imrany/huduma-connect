@@ -62,12 +62,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from '../components/ui/dropdown-menu.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -144,12 +138,6 @@ function roleBadge(role: string): string | null {
   if (role === 'manager') return 'Manager';
   if (role === 'department') return 'Officer';
   return null;
-}
-
-/** Department initials (first 2 chars of short code) for officer message badges. */
-function deptInitials(shortCode: string): string {
-  const cleaned = (shortCode || '').trim().toUpperCase();
-  return cleaned.slice(0, 2) || 'DE';
 }
 
 function attachmentSummaryLabel(
@@ -498,6 +486,7 @@ const LinkPreviewCard: React.FC<{
 
 type MenuEntry =
   | {id: string; label: string; icon?: React.ReactNode; danger?: boolean; onSelect: () => void}
+  | {id: string; heading: string}
   | {id: string; separator: true};
 
 /** Discord-style context menu: quick reactions on top, actions below, icons on the right. */
@@ -507,9 +496,21 @@ const MessageContextMenu: React.FC<{
   quickReactions?: string[];
   onReact?: (emoji: string) => void;
   items: MenuEntry[];
+  footer?: React.ReactNode;
+  ignoreOutsideSelector?: string;
   onClose: () => void;
   ariaLabel?: string;
-}> = ({x, y, quickReactions, onReact, items, onClose, ariaLabel = 'Message actions'}) => {
+}> = ({
+  x,
+  y,
+  quickReactions,
+  onReact,
+  items,
+  footer,
+  ignoreOutsideSelector,
+  onClose,
+  ariaLabel = 'Message actions',
+}) => {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState({left: x, top: y});
 
@@ -545,7 +546,9 @@ const MessageContextMenu: React.FC<{
       els[next].focus();
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const target = e.target as Element | null;
+      if (ignoreOutsideSelector && target?.closest(ignoreOutsideSelector)) return;
+      if (!ref.current?.contains(target)) onClose();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -559,7 +562,7 @@ const MessageContextMenu: React.FC<{
       window.removeEventListener('resize', onClose);
       window.removeEventListener('blur', onClose);
     };
-  }, [onClose]);
+  }, [onClose, ignoreOutsideSelector]);
 
   return (
     <div
@@ -595,6 +598,13 @@ const MessageContextMenu: React.FC<{
       {items.map((item) =>
         'separator' in item ? (
           <div key={item.id} role="separator" className="mx-2 my-1 h-px bg-neutral-200 dark:bg-neutral-800" />
+        ) : 'heading' in item ? (
+          <div
+            key={item.id}
+            className="px-3 py-1 text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500"
+          >
+            {item.heading}
+          </div>
         ) : (
           <button
             key={item.id}
@@ -615,6 +625,7 @@ const MessageContextMenu: React.FC<{
           </button>
         ),
       )}
+      {footer}
     </div>
   );
 };
@@ -781,6 +792,10 @@ export const ChatWorkspacePage: React.FC = () => {
     y: number;
     dept: CachedChannel;
   } | null>(null);
+  const [workspaceContextMenu, setWorkspaceContextMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const [rulesDrawerChannel, setRulesDrawerChannel] = useState<CachedChannel | null>(null);
   const [deptActionConfirm, setDeptActionConfirm] = useState<{
     dept: Pick<CachedChannel, 'id' | 'slug' | 'name'>;
@@ -871,6 +886,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setContextMenu(null);
+    setWorkspaceContextMenu(null);
   };
 
   const selectCitizen = (citizenId: number | null) => {
@@ -1486,6 +1502,8 @@ export const ChatWorkspacePage: React.FC = () => {
       sel && sel.anchorNode && e.currentTarget.contains(sel.anchorNode) ? sel.toString().trim() : '';
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
+    setDeptMenu(null);
+    setWorkspaceContextMenu(null);
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -1935,12 +1953,34 @@ export const ChatWorkspacePage: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     setContextMenu(null);
+    setWorkspaceContextMenu(null);
     if (anchorToElement) {
       const rect = e.currentTarget.getBoundingClientRect();
       setDeptMenu({x: rect.left, y: rect.bottom + 4, dept: room});
       return;
     }
     setDeptMenu({x: e.clientX, y: e.clientY, dept: room});
+  };
+
+  const openWorkspaceMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    anchorToHeader = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setDeptMenu(null);
+    if (anchorToHeader) {
+      if (workspaceContextMenu) {
+        setWorkspaceContextMenu(null);
+        return;
+      }
+      const headerEl = e.currentTarget.closest<HTMLElement>('[data-workspace-header]');
+      const rect = (headerEl || e.currentTarget).getBoundingClientRect();
+      setWorkspaceContextMenu({x: rect.left + 8, y: rect.bottom + 4});
+      return;
+    }
+    setWorkspaceContextMenu({x: e.clientX, y: e.clientY});
   };
 
   const handleConfirmDeptAction = async () => {
@@ -2061,169 +2101,135 @@ export const ChatWorkspacePage: React.FC = () => {
 
   /* ---------- Menus ---------- */
 
-  const workspaceMenu = ({close}: {close: () => void}) => (
-    <>
-      {activeChannel && (
-        <>
-          <DropdownMenuLabel>
-            {activeChannel.isGeneral ? '#general' : activeChannel.name}
-          </DropdownMenuLabel>
-          <DropdownMenuItem
-            icon={<BookOpen className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-            onClick={() => {
-              close();
-              setRulesDrawerChannel(activeChannel);
-            }}
-          >
-            View rules &amp; description
-          </DropdownMenuItem>
-          {canEditActiveRoomRules && (
-            <DropdownMenuItem
-              icon={<Pencil className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-              onClick={() => {
-                close();
-                void navigate({
-                  to: '/channels/$channelId/rules',
-                  params: {channelId: activeChannel.slug},
-                });
-              }}
-            >
-              Edit rules &amp; description
-            </DropdownMenuItem>
-          )}
-          {inDept && (
-            <>
-              <DropdownMenuItem
-                icon={<ExternalLink className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                onClick={() => {
-                  close();
-                  void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}});
-                }}
-              >
-                Public desk profile
-              </DropdownMenuItem>
-              {canEditActiveDesk && (
-                <DropdownMenuItem
-                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({
-                      to: '/department-settings',
-                      search: {dept: activeChannel.slug},
-                    });
-                  }}
-                >
-                  Desk settings
-                </DropdownMenuItem>
-              )}
-              {canRequestPoster && (
-                <DropdownMenuItem
-                  icon={<QrCode className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({
-                      to: '/poster',
-                      search: {type: 'department', dept: activeChannel.slug},
-                    });
-                  }}
-                >
-                  Request QR poster
-                </DropdownMenuItem>
-              )}
-              {user.role === 'citizen' && (
-                <>
-                  <DropdownMenuItem
-                    danger
-                    icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
-                    onClick={() => {
-                      close();
-                      setDeptActionConfirm({dept: activeChannel, action: 'clear-chats'});
-                    }}
-                  >
-                    Delete my chats
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    danger
-                    icon={<Trash2 className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
-                    onClick={() => {
-                      close();
-                      setDeptActionConfirm({dept: activeChannel, action: 'leave'});
-                    }}
-                  >
-                    Remove from my chats
-                  </DropdownMenuItem>
-                </>
-              )}
-            </>
-          )}
-          <DropdownMenuSeparator />
-        </>
-      )}
-      <DropdownMenuLabel>{centreName}</DropdownMenuLabel>
-      {isAdminOrManager && (
-        <DropdownMenuItem
-          icon={<Shield className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-          onClick={() => {
-            close();
-            void navigate({to: '/admin'});
-          }}
-        >
-          Admin console
-        </DropdownMenuItem>
-      )}
-      {!inDept && canRequestPoster && (
-        <DropdownMenuItem
-          icon={<QrCode className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-          onClick={() => {
-            close();
-            void navigate({to: '/poster', search: {type: 'centre'}});
-          }}
-        >
-          Centre QR poster
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem
-        icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-        onClick={() => {
-          close();
-          void navigate({to: '/centre'});
-        }}
-      >
-        Huduma Centre directory
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        icon={<Info className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-        onClick={() => {
-          close();
-          void navigate({to: '/info'});
-        }}
-      >
-        System info
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        icon={<Settings className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-        onClick={() => {
-          close();
-          void navigate({to: '/settings'});
-        }}
-      >
-        Account settings
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        danger
-        icon={<LogOut className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />}
-        onClick={() => {
-          close();
-          setSignOutConfirmOpen(true);
-        }}
-      >
-        Sign out
-      </DropdownMenuItem>
-      <div className="px-2 py-1">
-        <PWAInstallButton />
-      </div>
-    </>
-  );
+  const buildWorkspaceContextMenuItems = (): MenuEntry[] => {
+    const items: MenuEntry[] = [];
+    if (activeChannel) {
+      items.push(
+        {
+          id: 'hdr-active-channel',
+          heading: activeChannel.isGeneral ? '#general' : activeChannel.name,
+        },
+        {
+          id: 'ws-view-rules',
+          label: 'View rules & description',
+          icon: <BookOpen />,
+          onSelect: () => setRulesDrawerChannel(activeChannel),
+        },
+      );
+      if (canEditActiveRoomRules) {
+        items.push({
+          id: 'ws-edit-rules',
+          label: 'Edit rules & description',
+          icon: <Pencil />,
+          onSelect: () =>
+            void navigate({
+              to: '/channels/$channelId/rules',
+              params: {channelId: activeChannel.slug},
+            }),
+        });
+      }
+      if (inDept) {
+        items.push({
+          id: 'ws-public-desk',
+          label: 'Public desk profile',
+          icon: <ExternalLink />,
+          onSelect: () =>
+            void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}}),
+        });
+        if (canEditActiveDesk) {
+          items.push({
+            id: 'ws-desk-settings',
+            label: 'Desk settings',
+            icon: <Building2 />,
+            onSelect: () =>
+              void navigate({
+                to: '/department-settings',
+                search: {dept: activeChannel.slug},
+              }),
+          });
+        }
+        if (canRequestPoster) {
+          items.push({
+            id: 'ws-dept-poster',
+            label: 'Request QR poster',
+            icon: <QrCode />,
+            onSelect: () =>
+              void navigate({
+                to: '/poster',
+                search: {type: 'department', dept: activeChannel.slug},
+              }),
+          });
+        }
+        if (user.role === 'citizen') {
+          items.push(
+            {
+              id: 'ws-clear-chats',
+              label: 'Delete my chats',
+              danger: true,
+              icon: <Trash2 />,
+              onSelect: () => setDeptActionConfirm({dept: activeChannel, action: 'clear-chats'}),
+            },
+            {
+              id: 'ws-leave-dept',
+              label: 'Remove from my chats',
+              danger: true,
+              icon: <Trash2 />,
+              onSelect: () => setDeptActionConfirm({dept: activeChannel, action: 'leave'}),
+            },
+          );
+        }
+      }
+      items.push({id: 'sep-ws-centre', separator: true});
+    }
+
+    items.push({id: 'hdr-centre', heading: centreName});
+    if (isAdminOrManager) {
+      items.push({
+        id: 'ws-admin-console',
+        label: 'Admin console',
+        icon: <Shield />,
+        onSelect: () => void navigate({to: '/admin'}),
+      });
+    }
+    if (!inDept && canRequestPoster) {
+      items.push({
+        id: 'ws-centre-poster',
+        label: 'Centre QR poster',
+        icon: <QrCode />,
+        onSelect: () => void navigate({to: '/poster', search: {type: 'centre'}}),
+      });
+    }
+    items.push(
+      {
+        id: 'ws-centre-directory',
+        label: 'Huduma Centre directory',
+        icon: <Building2 />,
+        onSelect: () => void navigate({to: '/centre'}),
+      },
+      {
+        id: 'ws-system-info',
+        label: 'System info',
+        icon: <Info />,
+        onSelect: () => void navigate({to: '/info'}),
+      },
+      {
+        id: 'ws-account-settings',
+        label: 'Account settings',
+        icon: <Settings />,
+        onSelect: () => void navigate({to: '/settings'}),
+      },
+      {id: 'sep-ws-signout', separator: true},
+      {
+        id: 'ws-sign-out',
+        label: 'Sign out',
+        danger: true,
+        icon: <LogOut />,
+        onSelect: () => setSignOutConfirmOpen(true),
+      },
+    );
+
+    return items;
+  };
 
   /* ---------- Sidebar ---------- */
 
@@ -2484,33 +2490,36 @@ export const ChatWorkspacePage: React.FC = () => {
 
       {/* Channel sidebar */}
       <div className="flex w-60 flex-1 flex-col bg-neutral-50 dark:bg-neutral-950">
-        <div className="[&>div]:block [&>div]:w-full">
-          <DropdownMenu
-            align="right"
-            label="Workspace menu"
-            menuClassName="w-60"
-            trigger={({open, toggle}) => (
-              <button
-                type="button"
-                onClick={toggle}
-                aria-expanded={open}
-                aria-haspopup="menu"
-                style={deptAccent ? {borderTopColor: deptAccent, borderTopWidth: '2px'} : undefined}
-                className={`flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 px-4 text-left transition hover:bg-neutral-100 dark:border-neutral-800 dark:hover:bg-neutral-900 ${FOCUS_RING}`}
-              >
-                <span className="truncate font-display text-[15px] font-bold text-black dark:text-white">
-                  {inDept && activeChannel ? activeChannel.name : centreName}
-                </span>
-                {open ? (
-                  <X className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
-                )}
-              </button>
-            )}
+        <div
+          data-workspace-header
+          onContextMenu={(e) => openWorkspaceMenu(e, false)}
+          style={deptAccent ? {borderTopColor: deptAccent, borderTopWidth: '2px'} : undefined}
+          title="Right-click or click the arrow for workspace options"
+          className="flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-2.5 select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80"
+        >
+          <span className="min-w-0 truncate font-display text-[15px] font-bold text-black dark:text-white">
+            {inDept && activeChannel ? activeChannel.name : centreName}
+          </span>
+          <button
+            type="button"
+            data-workspace-menu-toggle
+            onClick={(e) => openWorkspaceMenu(e, true)}
+            aria-expanded={Boolean(workspaceContextMenu)}
+            aria-haspopup="menu"
+            aria-label="Workspace menu"
+            title="Workspace menu"
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-200/80 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${
+              workspaceContextMenu
+                ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                : ''
+            } ${FOCUS_RING}`}
           >
-            {workspaceMenu}
-          </DropdownMenu>
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-150 ${
+                workspaceContextMenu ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-2 pb-3">
@@ -3537,24 +3546,15 @@ export const ChatWorkspacePage: React.FC = () => {
                                       Department
                                     </span>
                                   </>
-                                ) : badge ? (
+                                ) : badge && msg.senderRole !== 'department' ? (
                                   <span
                                     className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
                                       msg.senderRole === 'manager'
                                         ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                                        : msg.senderRole === 'department' && officerAccentColor
-                                          ? 'text-white'
-                                          : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                                        : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
                                     }`}
-                                    style={
-                                      msg.senderRole === 'department' && officerAccentColor
-                                        ? {backgroundColor: officerAccentColor}
-                                        : undefined
-                                    }
                                   >
-                                    {msg.senderRole === 'department' && officerShortCode
-                                      ? deptInitials(officerShortCode)
-                                      : badge}
+                                    {badge}
                                   </span>
                                 ) : null}
                                 <time
@@ -3894,7 +3894,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             role="radio"
                             aria-checked={effectiveReplyAsDept}
                             onClick={() => setReplyIdentity('department')}
-                            className={`inline-flex min-h-[30px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
+                            className={`inline-flex min-h-[34px] min-w-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
                               effectiveReplyAsDept
                                 ? 'bg-white text-black shadow-xs ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700'
                                 : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -3904,13 +3904,13 @@ export const ChatWorkspacePage: React.FC = () => {
                               <img
                                 src={myManagedDepartment.logoUrl}
                                 alt=""
-                                className="h-4 w-4 shrink-0 rounded object-cover"
+                                className="h-5 w-5 shrink-0 rounded object-cover"
                               />
                             ) : (
                               <span
                                 aria-hidden
                                 style={{backgroundColor: myManagedDepartment.accentColor || '#059669'}}
-                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-[8px] font-bold text-white"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-bold leading-none text-white"
                               >
                                 {myManagedDepartment.shortCode.slice(0, 2)}
                               </span>
@@ -3924,7 +3924,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             role="radio"
                             aria-checked={!effectiveReplyAsDept}
                             onClick={() => setReplyIdentity('personal')}
-                            className={`inline-flex min-h-[30px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
+                            className={`inline-flex min-h-[34px] min-w-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
                               !effectiveReplyAsDept
                                 ? 'bg-white text-black shadow-xs ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700'
                                 : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -3934,11 +3934,13 @@ export const ChatWorkspacePage: React.FC = () => {
                               name={user.name}
                               color={user.avatarColor}
                               src={user.avatarUrl}
-                              size="xs"
-                              className="h-4 w-4 shrink-0 text-[8px]"
+                              size="2xs"
                             />
-                            <span className="max-w-[140px] truncate sm:max-w-[180px]">
-                              {user.name} (Personal)
+                            <span className="max-w-[160px] truncate sm:max-w-[200px]">
+                              {user.name}{' '}
+                              <span className="font-normal text-neutral-500 dark:text-neutral-400">
+                                (Personal)
+                              </span>
                             </span>
                           </button>
                         </div>
@@ -4589,6 +4591,19 @@ export const ChatWorkspacePage: React.FC = () => {
           />
         );
       })()}
+
+      {/* Workspace / centre context menu (right-click header or click chevron down) */}
+      {workspaceContextMenu && (
+        <MessageContextMenu
+          x={workspaceContextMenu.x}
+          y={workspaceContextMenu.y}
+          ariaLabel={`${inDept && activeChannel ? activeChannel.name : centreName} menu`}
+          ignoreOutsideSelector="[data-workspace-menu-toggle]"
+          items={buildWorkspaceContextMenuItems()}
+          footer={<div className="px-2 pt-1 empty:hidden"><PWAInstallButton /></div>}
+          onClose={() => setWorkspaceContextMenu(null)}
+        />
+      )}
 
       {/* Room rules & description slide-over side panel */}
       <RoomRulesDrawer

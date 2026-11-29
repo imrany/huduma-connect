@@ -8,18 +8,17 @@ import {
   Download,
   Eye,
   EyeOff,
-  ImagePlus,
   KeyRound,
   Mail,
   QrCode,
   ShieldAlert,
-  Trash2,
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -258,7 +257,6 @@ export const LoginPage: React.FC = () => {
   const [supportPhone, setSupportPhone] = usePersistedInput('', {storageKey: 'login-supportPhone'});
   const [appLogoFile, setAppLogoFile] = useState<File | null>(null);
   const [appLogoPreview, setAppLogoPreview] = useState<string | null>(null);
-  const logoInputRef = useRef<HTMLInputElement | null>(null);
   const skipAutoRedirectRef = useRef(false);
   const [highestSetupStep, setHighestSetupStep] = useState<SetupStep>(setupStep);
   const [adminPasscode, setAdminPasscode] = useState('');
@@ -423,12 +421,12 @@ export const LoginPage: React.FC = () => {
     if (!file) return;
     const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
     const lowerName = file.name.toLowerCase();
-    if (!file.type.startsWith('image/') || !allowedExts.some((ext) => lowerName.endsWith(ext))) {
-      fail('Choose a PNG, JPG, WEBP, or SVG logo image.', 'Unsupported image format');
+    if ((file.type && !file.type.startsWith('image/')) || !allowedExts.some((ext) => lowerName.endsWith(ext))) {
+      fail('Choose a PNG, JPG, WEBP, or SVG emblem image.', 'Unsupported image format');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      fail('Huduma Centre logo must be 5 MB or smaller.', 'File too large');
+      fail('Huduma Centre emblem must be 5 MB or smaller.', 'File too large');
       return;
     }
     setError(null);
@@ -443,9 +441,6 @@ export const LoginPage: React.FC = () => {
   const handleRemoveLogo = () => {
     setAppLogoFile(null);
     setAppLogoPreview(null);
-    if (logoInputRef.current) {
-      logoInputRef.current.value = '';
-    }
   };
 
   const resetFeedback = () => {
@@ -476,13 +471,6 @@ export const LoginPage: React.FC = () => {
     setSetupStep(step);
     setHighestSetupStep((prev) => (step > prev ? step : prev));
     resetFeedback();
-  };
-
-  const handleUseSupportContactForAdmin = () => {
-    if (supportEmail.trim()) setEmail(supportEmail.trim());
-    if (supportPhone.trim()) setPhone(supportPhone.trim());
-    resetFeedback();
-    toast.info('Administrator contact populated from centre support details.');
   };
 
   const handleNextSetupStep = () => {
@@ -816,7 +804,7 @@ export const LoginPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleConfirmRecoveryGate = (destination: 'workspace' | 'admin' = 'workspace') => {
+  const handleConfirmRecoveryGate = () => {
     if (!pendingRecoveryGate) return;
     const {token, user: createdUser, targetChannel} = pendingRecoveryGate;
     skipAutoRedirectRef.current = true;
@@ -824,10 +812,6 @@ export const LoginPage: React.FC = () => {
     signInWithSession(token, createdUser);
     void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
     void queryClient.invalidateQueries({queryKey: ['channels']});
-    if (destination === 'admin') {
-      void navigate({to: '/admin'});
-      return;
-    }
     void navigate({to: '/channels/$channelId', params: {channelId: targetChannel}});
   };
 
@@ -920,7 +904,7 @@ export const LoginPage: React.FC = () => {
                 Set up your Huduma service hub.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Configure your centre identity, Huduma Centre logo, and primary administrator
+                Configure your centre identity, Huduma Centre emblem, and primary administrator
                 account to launch the workspace.
               </p>
             </div>
@@ -1067,23 +1051,14 @@ export const LoginPage: React.FC = () => {
                   <Download className="h-3.5 w-3.5" />
                   <span>Download .txt</span>
                 </button>
-                <div className="ml-auto flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmRecoveryGate('admin')}
-                    className={outlineBtn}
-                  >
-                    <span>Open Admin Console</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmRecoveryGate('workspace')}
-                    className={primaryBtn}
-                  >
-                    <span>I’ve saved my codes. Enter workspace</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleConfirmRecoveryGate}
+                  className={`${primaryBtn} ml-auto`}
+                >
+                  <span>I’ve saved my codes. Enter workspace</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
             </motion.div>
           ) : isFirstRunSetup ? (
@@ -1147,7 +1122,7 @@ export const LoginPage: React.FC = () => {
 
                     <div className="flex justify-end pt-2">
                       <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                        <span>Continue to centre logo</span>
+                        <span>Continue to centre emblem</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>
                     </div>
@@ -1157,17 +1132,16 @@ export const LoginPage: React.FC = () => {
                 {effectiveSetupStep === 2 && (
                   <motion.div key="setup-step-2" {...stepAnim} className="space-y-5">
                     <div>
-                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">02.</span> Huduma Centre logo
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
+                        <span className="text-red-600 dark:text-red-400">02.</span> Huduma Centre emblem
                       </h2>
                       <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Upload the official emblem for your Huduma Centre. This becomes the Huduma
-                        Centre logo on the public centre page, #general lobby, Admin Console, and
-                        printable QR posters.
+                        Upload the official emblem for your Huduma Centre. It appears on the public
+                        centre page, #general lobby, Admin Console, and printable QR posters.
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                    <div className="flex items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
                       <CentreLogo
                         logoUrl={appLogoPreview}
                         centerName={appName || 'Huduma Centre'}
@@ -1175,56 +1149,30 @@ export const LoginPage: React.FC = () => {
                         framed
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                          Live Huduma Centre logo preview
+                        <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                          {appLogoPreview ? 'Live emblem preview' : 'Default Huduma crest preview'}
                         </div>
                         <div className="mt-0.5 truncate text-base font-bold text-black dark:text-white">
                           {appName || 'Huduma Centre'}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
-                          {centerLocation} · {supportEmail} · {supportPhone}
+                          {[centerLocation, supportEmail, supportPhone].filter(Boolean).join(' · ')}
                         </div>
                       </div>
-                      {appLogoPreview && (
-                        <button
-                          type="button"
-                          onClick={handleRemoveLogo}
-                          className={`${outlineBtn} px-3 py-1.5 text-xs`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Remove</span>
-                        </button>
-                      )}
                     </div>
 
-                    <Field label="Huduma Centre logo (optional, PNG/JPG/WEBP/SVG up to 5 MB)">
-                      {(id) => (
-                        <label
-                          htmlFor={id}
-                          className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-4 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-red-500"
-                        >
-                          <ImagePlus className="h-6 w-6 shrink-0 text-neutral-400 dark:text-neutral-500" />
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                              {appLogoFile ? appLogoFile.name : 'Choose a Huduma Centre logo'}
-                            </div>
-                            <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                              {appLogoFile
-                                ? 'Click to replace, or remove above to use the default Huduma Centre crest.'
-                                : 'Leave blank to use the default Huduma Centre crest — you can change it anytime in Admin Console.'}
-                            </div>
-                          </div>
-                          <input
-                            ref={logoInputRef}
-                            id={id}
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                            className="sr-only"
-                            onChange={(e) => handleFilePreview(e.target.files?.[0])}
-                          />
-                        </label>
-                      )}
-                    </Field>
+                    <ImagePickerDropzone
+                      label="Huduma Centre emblem (optional, PNG, JPG, WEBP, SVG up to 5 MB)"
+                      file={appLogoFile}
+                      previewUrl={appLogoPreview}
+                      previewAlt={`${appName || 'Huduma Centre'} emblem preview`}
+                      emptyTitle="Choose a Huduma Centre emblem"
+                      emptyDescription="Drag & drop an image, paste, or click to browse. Leave blank to use the default Huduma Centre crest."
+                      filledDescription="Click, paste, or drag & drop a new image to replace, or remove to use the default crest."
+                      onSelectFile={handleFilePreview}
+                      onRemove={handleRemoveLogo}
+                      onError={(msg) => fail(msg, 'Emblem upload')}
+                    />
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                       <button type="button" onClick={() => goToStep(1)} className={outlineBtn}>
@@ -1248,24 +1196,13 @@ export const LoginPage: React.FC = () => {
 
                 {effectiveSetupStep === 3 && (
                   <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                          <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
-                        </h2>
-                        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                          Create your administrator login to launch the hub and manage departments.
-                        </p>
-                      </div>
-                      {(supportEmail.trim() || supportPhone.trim()) && (
-                        <button
-                          type="button"
-                          onClick={handleUseSupportContactForAdmin}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
-                        >
-                          <span>Use centre support contact</span>
-                        </button>
-                      )}
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
+                      </h2>
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Create your administrator login to launch the hub and manage departments.
+                      </p>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">

@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  ImagePlus,
   MapPin,
   QrCode,
   Save,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -720,23 +720,35 @@ export const DepartmentSettingsPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      Update Department Logo
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-                      <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" />
-                      <span className="truncate">
-                        {logoFile ? logoFile.name : 'Choose a new logo image'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleLogoChange(e.target.files?.[0])}
-                      />
-                    </label>
-                  </div>
+                  <ImagePickerDropzone
+                    className="sm:col-span-2"
+                    label="Department logo"
+                    file={logoFile}
+                    previewUrl={logoPreview}
+                    previewAlt={`${name || 'Department'} logo preview`}
+                    emptyTitle="Choose a department logo"
+                    emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG up to 5 MB)."
+                    savedTitle="Current department logo"
+                    filledDescription={
+                      logoFile
+                        ? 'Click, paste, or drag & drop to replace, or remove to revert before saving.'
+                        : 'Click, paste, or drag & drop a new image to replace the current department logo.'
+                    }
+                    canRemove={Boolean(logoFile)}
+                    removeLabel="Revert"
+                    onSelectFile={(picked) => {
+                      setErrorMsg(null);
+                      handleLogoChange(picked);
+                    }}
+                    onRemove={() => {
+                      setLogoFile(null);
+                      setLogoPreview(dept?.logoUrl || null);
+                    }}
+                    onError={(msg) => {
+                      setErrorMsg(msg);
+                      toast.warning(msg);
+                    }}
+                  />
                 </div>
 
                 <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5 dark:border-neutral-800">

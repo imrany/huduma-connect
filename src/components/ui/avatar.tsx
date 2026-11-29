@@ -5,12 +5,13 @@ interface UserAvatarProps {
   name: string;
   color?: string;
   src?: string | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg';
   online?: boolean;
   className?: string;
 }
 
 const SIZE_MAP = {
+  '2xs': 'h-5 w-5 text-[9px] leading-none',
   xs: 'h-6 w-6 text-[10px]',
   sm: 'h-8 w-8 text-xs',
   md: 'h-9 w-9 text-xs',

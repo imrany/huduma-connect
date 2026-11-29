@@ -22,6 +22,7 @@ import {
   Ban,
   Bell,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -30,7 +31,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  ImagePlus,
   Info,
   Lock,
   Mail,
@@ -55,6 +55,7 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -468,7 +469,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [copiedDeptCodes, setCopiedDeptCodes] = useState(false);
   const deptFormRef = useRef<HTMLFormElement | null>(null);
   const deptNameInputRef = useRef<HTMLInputElement | null>(null);
-  const deptLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
@@ -519,6 +519,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [revealedUserIds, setRevealedUserIds] = useState<ReadonlySet<number>>(new Set());
   const [revealedPhoneRequestIds, setRevealedPhoneRequestIds] = useState<ReadonlySet<number>>(new Set());
   const centreLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const [centreEmblemDragging, setCentreEmblemDragging] = useState(false);
 
   // Broadcast
   const [broadcast, setBroadcast] = useState({title: '', content: '', sendEmail: true});
@@ -868,7 +869,6 @@ export const AdminDashboardPage: React.FC = () => {
   const resetDeptFormDraft = () => {
     setDeptForm(EMPTY_DEPT);
     setDeptLogo(null);
-    if (deptLogoInputRef.current) deptLogoInputRef.current.value = '';
     setDeptManagerMode(eligibleExistingUsers.length > 0 ? 'existing' : 'new');
     setDeptManagerIdentifier('');
     setDeptManagerCandidate(null);
@@ -973,29 +973,7 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleDeptLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    if (!file) {
-      setDeptLogo(null);
-      return;
-    }
-    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
-    const lowerName = file.name.toLowerCase();
-    const validExt = allowedExts.some((ext) => lowerName.endsWith(ext));
-    if (!validExt || (!file.type.startsWith('image/') && !lowerName.endsWith('.svg'))) {
-      const msg = 'Department logo must be a PNG, JPG, WEBP, or SVG image.';
-      setDeptFormError(msg);
-      toast.warning(msg);
-      e.target.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      const msg = 'Department logo must be under 5 MB.';
-      setDeptFormError(msg);
-      toast.warning(msg);
-      e.target.value = '';
-      return;
-    }
+  const handleDeptLogoFile = (file: File) => {
     setDeptFormError(null);
     setDeptLogo(file);
   };
@@ -1283,12 +1261,17 @@ export const AdminDashboardPage: React.FC = () => {
     });
   };
 
-  const handleUploadCentreLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleUploadCentreLogo = async (file: File | undefined) => {
+    if (!file || isBusy('centre-logo') || !isOnline) return;
+    const lowerName = file.name.toLowerCase();
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
+    const hasAllowedExt = allowedExts.some((ext) => lowerName.endsWith(ext));
+    if (!hasAllowedExt || (file.type && !file.type.startsWith('image/'))) {
+      toast.warning('Choose a PNG, JPG, WEBP, or SVG emblem image.');
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) {
-      toast.warning('Choose a centre logo under 5 MB.');
+      toast.warning('Choose a centre emblem under 5 MB.');
       return;
     }
     await runAction(
@@ -1299,9 +1282,9 @@ export const AdminDashboardPage: React.FC = () => {
           old ? {...old, branding: {...old.branding, ...res.branding}} : old,
         );
         await refreshAll();
-        return 'Huduma Centre logo updated.';
+        return 'Huduma Centre emblem updated.';
       },
-      'Failed to upload centre logo',
+      'Failed to upload centre emblem',
     );
   };
 
@@ -1314,9 +1297,9 @@ export const AdminDashboardPage: React.FC = () => {
           old ? {...old, branding: {...old.branding, ...res.branding}} : old,
         );
         await refreshAll();
-        return 'Huduma Centre custom logo removed.';
+        return 'Huduma Centre custom emblem removed.';
       },
-      'Failed to remove centre logo',
+      'Failed to remove centre emblem',
       'info',
     );
 
@@ -1950,51 +1933,22 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                         </Field>
 
-                        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
-                          {deptLogoPreview ? (
-                            <img
-                              src={deptLogoPreview}
-                              alt="Selected department logo"
-                              className="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
-                            />
-                          ) : (
-                            <span
-                              aria-hidden
-                              style={{backgroundColor: deptForm.accentColor || '#059669'}}
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
-                            >
-                              {deptForm.shortCode || 'DESK'}
-                            </span>
-                          )}
-                          <label className="flex min-w-[220px] flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2.5 text-xs text-neutral-600 focus-within:border-red-600 hover:border-red-500 dark:border-neutral-700 dark:text-neutral-400">
-                            <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
-                            <span className="truncate">
-                              {deptLogo
-                                ? `${deptLogo.name} (${Math.max(1, Math.round(deptLogo.size / 1024))} KB)`
-                                : 'Upload department logo (optional — PNG, JPG, WEBP, SVG under 5 MB)'}
-                            </span>
-                            <input
-                              ref={deptLogoInputRef}
-                              type="file"
-                              accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"
-                              className="sr-only"
-                              onChange={handleDeptLogoChange}
-                            />
-                          </label>
-                          {deptLogo && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeptLogo(null);
-                                if (deptLogoInputRef.current) deptLogoInputRef.current.value = '';
-                              }}
-                              className={ROW_DANGER}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              <span>Remove logo</span>
-                            </button>
-                          )}
-                        </div>
+                        <ImagePickerDropzone
+                          className="sm:col-span-2 lg:col-span-4"
+                          label="Department logo (optional)"
+                          file={deptLogo}
+                          previewUrl={deptLogoPreview}
+                          previewAlt="Selected department logo"
+                          emptyTitle="Upload department logo (optional)"
+                          emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG under 5 MB)."
+                          filledDescription="Click, paste, or drag & drop a new image to replace."
+                          onSelectFile={handleDeptLogoFile}
+                          onRemove={() => setDeptLogo(null)}
+                          onError={(msg) => {
+                            setDeptFormError(msg);
+                            toast.warning(msg);
+                          }}
+                        />
                       </div>
 
                       {/* Desk Manager assignment */}
@@ -3165,59 +3119,109 @@ export const AdminDashboardPage: React.FC = () => {
                   >
                     {loadingOr(
                       <div className="space-y-6 pt-5">
-                        {/* Huduma Centre logo (powers #general chatroom and centre page) */}
-                        <div className="flex flex-wrap items-center gap-4 border-b border-neutral-200 pb-5 dark:border-neutral-800">
-                          <CentreLogo
-                            logoUrl={data?.branding?.logoUrl}
-                            centerName={profile.centerName}
-                            size="lg"
-                            framed
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-black dark:text-white">
-                              Huduma Centre logo
-                            </div>
-                            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                              Displayed on the public centre page, #general chatroom, and centre QR posters.
-                            </p>
-                          </div>
-                          <input
-                            ref={centreLogoInputRef}
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                            onChange={(e) => void handleUploadCentreLogo(e)}
-                            className="sr-only"
-                            aria-label="Upload Huduma Centre logo"
-                          />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
+                        {/* Huduma Centre emblem (powers #general chatroom and centre page) */}
+                        <div className="border-b border-neutral-200 pb-6 dark:border-neutral-800">
+                          <div className="flex flex-wrap items-center gap-4">
+                            <input
+                              ref={centreLogoInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg"
+                              onChange={(e) => {
+                                const chosen = e.target.files?.[0];
+                                e.target.value = '';
+                                void handleUploadCentreLogo(chosen);
+                              }}
+                              className="sr-only"
+                              aria-label="Upload Huduma Centre emblem"
+                            />
+                            <button
                               type="button"
-                              variant="outline"
-                              size="sm"
                               disabled={isBusy('centre-logo') || !isOnline}
                               onClick={() => centreLogoInputRef.current?.click()}
+                              onDragEnter={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (!isBusy('centre-logo') && isOnline) setCentreEmblemDragging(true);
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (!isBusy('centre-logo') && isOnline && !centreEmblemDragging) {
+                                  setCentreEmblemDragging(true);
+                                }
+                              }}
+                              onDragLeave={(e) => {
+                                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                  setCentreEmblemDragging(false);
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setCentreEmblemDragging(false);
+                                if (isBusy('centre-logo') || !isOnline) return;
+                                void handleUploadCentreLogo(e.dataTransfer.files?.[0]);
+                              }}
+                              aria-label={
+                                data?.branding?.logoUrl
+                                  ? 'Change Huduma Centre emblem (click or drop an image)'
+                                  : 'Upload Huduma Centre emblem (click or drop an image)'
+                              }
+                              className={`group relative rounded-2xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40 disabled:cursor-not-allowed disabled:opacity-60 ${
+                                centreEmblemDragging
+                                  ? 'ring-2 ring-red-500 ring-offset-2 ring-offset-white dark:ring-offset-neutral-950'
+                                  : ''
+                              }`}
                             >
-                              <ImagePlus className="h-3.5 w-3.5" />
-                              <span>
-                                {isBusy('centre-logo')
-                                  ? 'Uploading…'
-                                  : data?.branding?.logoUrl
-                                    ? 'Change logo'
-                                    : 'Upload logo'}
-                              </span>
-                            </Button>
-                            {data?.branding?.logoUrl && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={isBusy('centre-logo') || !isOnline}
-                                onClick={() => void handleRemoveCentreLogo()}
+                              <CentreLogo
+                                logoUrl={data?.branding?.logoUrl}
+                                centerName={profile.centerName}
+                                size="lg"
+                                framed
+                              />
+                              <span
+                                aria-hidden
+                                className={`absolute inset-0 flex items-center justify-center rounded-2xl bg-black/45 text-white transition ${
+                                  isBusy('centre-logo') || centreEmblemDragging
+                                    ? 'opacity-100'
+                                    : 'opacity-0 group-hover:opacity-100'
+                                }`}
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Remove</span>
-                              </Button>
-                            )}
+                                <Camera className="h-4 w-4" />
+                              </span>
+                              <span
+                                aria-hidden
+                                className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 shadow-xs transition group-hover:border-red-500 group-hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:group-hover:border-red-500 dark:group-hover:text-red-400"
+                              >
+                                <Camera className="h-2.5 w-2.5" />
+                              </span>
+                            </button>
+
+                            <div className="min-w-0 flex-1 basis-52">
+                              <div className="text-sm font-semibold text-black dark:text-white">
+                                Huduma Centre emblem
+                              </div>
+                              <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                Displayed on the public centre page, #general chatroom, and centre QR posters.
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
+                                <span>
+                                  {isBusy('centre-logo')
+                                    ? 'Uploading emblem…'
+                                    : 'Click or drop an image on the emblem to update'}
+                                </span>
+                                {data?.branding?.logoUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy('centre-logo') || !isOnline}
+                                    onClick={() => void handleRemoveCentreLogo()}
+                                    className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-red-600 disabled:opacity-50 dark:text-neutral-400 dark:decoration-neutral-700 dark:hover:text-red-400"
+                                  >
+                                    Remove emblem
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </div>
 

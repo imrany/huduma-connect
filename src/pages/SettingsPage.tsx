@@ -242,6 +242,7 @@ export const SettingsPage: React.FC = () => {
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarDragging, setAvatarDragging] = useState(false);
 
   // Notifications
   const [emailNotifications, setEmailNotifications] = useState(user?.emailNotifications ?? true);
@@ -373,10 +374,15 @@ export const SettingsPage: React.FC = () => {
 
   /* ----- Profile ----- */
 
-  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleAvatarSelected = async (file: File | undefined) => {
+    if (!file || uploadingAvatar || !isOnline) return;
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const lowerName = file.name.toLowerCase();
+    const validExt = allowedExts.some((ext) => lowerName.endsWith(ext));
+    if ((file.type && !file.type.startsWith('image/')) || !validExt) {
+      toast.warning('Choose a PNG, JPG, WEBP, or GIF image.');
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) {
       toast.warning('Choose a photo under 5 MB.');
       return;
@@ -805,7 +811,68 @@ export const SettingsPage: React.FC = () => {
             description="How you appear to officers and other people in Huduma Hub. Sensitive numbers are masked until you reveal them."
           >
             <div className="flex flex-wrap items-center gap-4">
-              <UserAvatar name={name || user.name} color={avatarColor} src={user.avatarUrl} size="lg" />
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleAvatarSelected(chosen);
+                }}
+                className="sr-only"
+                aria-label="Upload profile photo"
+              />
+              <button
+                type="button"
+                disabled={uploadingAvatar || !isOnline}
+                onClick={() => avatarInputRef.current?.click()}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!uploadingAvatar && isOnline) setAvatarDragging(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!uploadingAvatar && isOnline && !avatarDragging) setAvatarDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setAvatarDragging(false);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setAvatarDragging(false);
+                  if (uploadingAvatar || !isOnline) return;
+                  void handleAvatarSelected(e.dataTransfer.files?.[0]);
+                }}
+                aria-label={user.avatarUrl ? 'Change profile photo (click or drop an image)' : 'Upload profile photo (click or drop an image)'}
+                className={`group relative rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40 disabled:cursor-not-allowed disabled:opacity-60 ${
+                  avatarDragging
+                    ? 'ring-2 ring-red-500 ring-offset-2 ring-offset-white dark:ring-offset-neutral-950'
+                    : ''
+                }`}
+              >
+                <UserAvatar name={name || user.name} color={avatarColor} src={user.avatarUrl} size="lg" />
+                <span
+                  aria-hidden
+                  className={`absolute inset-0 flex items-center justify-center rounded-full bg-black/45 text-white transition ${
+                    uploadingAvatar || avatarDragging ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <Camera className="h-4 w-4" />
+                </span>
+                <span
+                  aria-hidden
+                  className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-700 shadow-xs transition group-hover:border-red-500 group-hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:group-hover:border-red-500 dark:group-hover:text-red-400"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </span>
+              </button>
+
               <div className="min-w-0 flex-1 basis-48">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-medium">
@@ -821,40 +888,23 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 </div>
                 <div className="text-sm text-neutral-600 dark:text-neutral-400">{roleLabel}</div>
-              </div>
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={(e) => void handleAvatarSelected(e)}
-                className="hidden"
-                aria-label="Upload profile photo"
-              />
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={uploadingAvatar || !isOnline}
-                  onClick={() => avatarInputRef.current?.click()}
-                >
-                  <Camera className="h-3.5 w-3.5" />
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
                   <span>
-                    {uploadingAvatar ? 'Uploading…' : user.avatarUrl ? 'Change photo' : 'Add photo'}
+                    {uploadingAvatar
+                      ? 'Uploading photo…'
+                      : 'Click or drop an image on your avatar to update'}
                   </span>
-                </Button>
-                {user.avatarUrl && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={uploadingAvatar || !isOnline}
-                    onClick={() => void handleRemoveAvatar()}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove</span>
-                  </Button>
-                )}
+                  {user.avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar || !isOnline}
+                      onClick={() => void handleRemoveAvatar()}
+                      className="font-medium text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
+                    >
+                      Remove photo
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 

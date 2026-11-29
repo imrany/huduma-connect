@@ -217,9 +217,25 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
   });
 
-  const data = (await res.json().catch(() => ({}))) as {error?: string} & T;
+  if (res.status === 204) {
+    return {} as T;
+  }
+
+  const rawText = await res.text();
+  let data: ({error?: string} & T) | null = null;
+  if (rawText.trim()) {
+    try {
+      data = JSON.parse(rawText) as {error?: string} & T;
+    } catch {
+      data = null;
+    }
+  }
+
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('Unexpected response from server. Please refresh and try again.');
   }
   return data;
 }
@@ -331,8 +347,8 @@ export const api = {
       token?: string;
       pendingApproval?: boolean;
       message?: string;
-      user: UserProfile;
-      department: CachedChannel;
+      user?: UserProfile;
+      department?: CachedChannel;
       recoveryCodes?: string[];
     }>('/api/auth/register-department', {
       method: 'POST',

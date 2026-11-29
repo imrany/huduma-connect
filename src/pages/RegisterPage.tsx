@@ -9,7 +9,6 @@ import {
   Download,
   Eye,
   EyeOff,
-  ImagePlus,
   KeyRound,
   Lock,
   Plus,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
@@ -905,45 +905,59 @@ export const RegisterPage: React.FC = () => {
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
 
       const res = await api.registerDepartment(form);
+      if (!res || (!res.department && !res.pendingApproval && !res.user)) {
+        throw new Error('Unexpected response from server while submitting department registration.');
+      }
+
+      const createdDept = res.department;
+      const createdDeptName = createdDept?.name || deptName.trim() || 'Department';
+      const createdDeptCode =
+        createdDept?.shortCode || deptCode.trim().toUpperCase() || 'DESK';
+      const createdDeptSlug = createdDept?.slug || '';
+      const linkedOfficer = res.user ?? activeDeptAccount ?? undefined;
+
       fireCelebrationConfetti();
       clearSavedInputs();
       setSubmitting(false);
 
-      if (res.pendingApproval || !res.token) {
-        if (user && res.user.id === user.id) {
+      if (res.pendingApproval || !res.token || !linkedOfficer) {
+        if (user && linkedOfficer && linkedOfficer.id === user.id) {
           logout();
         }
         toast.info(
-          res.message || `${res.department.name} registration submitted and awaiting centre approval.`,
+          res.message || `${createdDeptName} registration submitted and awaiting centre approval.`,
           {title: 'Pending centre approval'},
         );
-        if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        if (res.recoveryCodes && res.recoveryCodes.length > 0 && linkedOfficer) {
           setPendingRecoveryGate({
             pendingApproval: true,
-            pendingDepartmentName: res.department.name,
-            user: res.user,
+            pendingDepartmentName: createdDeptName,
+            user: linkedOfficer,
             targetChannel: 'general',
             codes: res.recoveryCodes,
-            title: `Save ${res.department.shortCode} officer recovery codes`,
+            title: `Save ${createdDeptCode} officer recovery codes`,
           });
         } else {
-          void navigate({to: '/login', search: {pendingDept: res.department.name}});
+          void navigate({to: '/login', search: {pendingDept: createdDeptName}});
         }
         return;
       }
 
-      toast.success(`${res.department.name} desk registered.`);
+      toast.success(`${createdDeptName} desk registered.`);
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setPendingRecoveryGate({
           token: res.token,
-          user: res.user,
-          targetChannel: res.department.slug,
+          user: linkedOfficer,
+          targetChannel: createdDeptSlug || 'general',
           codes: res.recoveryCodes,
-          title: `Save ${res.department.shortCode} officer recovery codes`,
+          title: `Save ${createdDeptCode} officer recovery codes`,
         });
       } else {
-        signInWithSession(res.token, res.user);
-        void navigate({to: '/channels/$channelId', params: {channelId: res.department.slug}});
+        signInWithSession(res.token, linkedOfficer);
+        void navigate({
+          to: '/channels/$channelId',
+          params: {channelId: createdDeptSlug || 'general'},
+        });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Department registration failed';
@@ -1661,24 +1675,22 @@ export const RegisterPage: React.FC = () => {
                         {(id) => <input id={id} type="text" required value={deptDesc} onChange={(e) => setDeptDesc(e.target.value)} placeholder="Describe the citizen services handled in this room" className={inputCls} />}
                       </Field>
 
-                      <Field label="Department / company logo (required)" className="sm:col-span-2">
-                        {(id) => (
-                          <label
-                            htmlFor={id}
-                            className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-3 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-red-500"
-                          >
-                            {deptLogoPreview ? (
-                              <img src={deptLogoPreview} alt="Department logo preview" className="h-11 w-11 rounded-lg object-cover" />
-                            ) : (
-                              <ImagePlus className="h-5 w-5 text-neutral-400 dark:text-neutral-500" aria-hidden />
-                            )}
-                            <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                              {deptLogoFile ? deptLogoFile.name : 'Upload official logo (PNG, JPG, WEBP, SVG)'}
-                            </span>
-                            <input id={id} type="file" accept="image/*" className="sr-only" onChange={(e) => handleFilePreview(e.target.files?.[0])} />
-                          </label>
-                        )}
-                      </Field>
+                      <ImagePickerDropzone
+                        className="sm:col-span-2"
+                        label="Department / company logo (required)"
+                        file={deptLogoFile}
+                        previewUrl={deptLogoPreview}
+                        previewAlt="Department logo preview"
+                        emptyTitle="Upload official department logo"
+                        emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG up to 5 MB)."
+                        filledDescription="Click, paste, or drag & drop a new image to replace."
+                        onSelectFile={handleFilePreview}
+                        onRemove={() => {
+                          setDeptLogoFile(null);
+                          setDeptLogoPreview(null);
+                        }}
+                        onError={(msg) => fail(msg, 'Invalid department logo')}
+                      />
                     </div>
 
                     <div className="flex items-center justify-between pt-2">
