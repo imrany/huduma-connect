@@ -8,6 +8,8 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   CornerUpLeft,
@@ -21,6 +23,7 @@ import {
   Image as ImageIcon,
   Info,
   Link2,
+  Loader2,
   Lock,
   LogOut,
   MapPin,
@@ -29,7 +32,9 @@ import {
   Mic,
   MoreHorizontal,
   Paperclip,
+  Pause,
   Pencil,
+  Play,
   Plus,
   QrCode,
   Reply,
@@ -41,6 +46,7 @@ import {
   Smile,
   Square,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -84,6 +90,7 @@ import {
   getOutboxMessages,
   type CachedChannel,
   type ChatMessage,
+  type MessageAttachment,
 } from '../lib/offlineDb.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
@@ -140,17 +147,63 @@ function roleBadge(role: string): string | null {
   return null;
 }
 
+const MAX_MESSAGE_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_MESSAGE_MEDIA_COUNT = 10;
+
+type LocalMediaKind = 'image' | 'video' | 'audio' | 'document';
+
+function inferLocalAttachmentKind(file: File): LocalMediaKind {
+  const mime = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  if (mime.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp)$/.test(name)) {
+    return 'image';
+  }
+  if (mime.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi|3gp)$/.test(name)) {
+    return 'video';
+  }
+  if (
+    mime.startsWith('audio/') ||
+    /\.(mp3|wav|ogg|opus|flac|weba|webm|m4a|aac)$/.test(name)
+  ) {
+    return 'audio';
+  }
+  return 'document';
+}
+
+function isAllowedUploadFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  if (
+    mime.startsWith('image/') ||
+    mime.startsWith('video/') ||
+    mime.startsWith('audio/') ||
+    mime === 'application/pdf' ||
+    mime === 'text/plain' ||
+    mime === 'text/csv' ||
+    mime.includes('wordprocessingml') ||
+    mime === 'application/msword'
+  ) {
+    return true;
+  }
+  return /\.(jpg|jpeg|png|gif|webp|mp3|wav|ogg|opus|flac|weba|webm|m4a|aac|mp4|mov|m4v|mkv|avi|3gp|pdf|txt|doc|docx|csv)$/.test(
+    name,
+  );
+}
+
 function attachmentSummaryLabel(
   attachmentType?: string | null,
   attachmentName?: string | null,
+  attachmentCount?: number,
 ): string {
+  if (attachmentCount && attachmentCount > 1) return `${attachmentCount} attachments`;
   if (attachmentType === 'image') return `Photo: ${attachmentName || 'image'}`;
   if (attachmentType === 'video') return `Video: ${attachmentName || 'video'}`;
   if (attachmentType === 'audio') return `Voice note: ${attachmentName || 'audio'}`;
   return `Attachment: ${attachmentName || 'file'}`;
 }
 
-const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const URL_PATTERN =
+  /\b(?:https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|ai|info|biz|co|me|tv|ke|go\.ke|co\.ke|ac\.ke|or\.ke|ne\.ke|sc\.ke)(?:\/[^\s<>"']*)?)/gi;
 
 /** Splits trailing punctuation off a matched URL so "see https://x.go.ke." links correctly. */
 function cleanUrlMatch(raw: string): string {
@@ -167,7 +220,7 @@ function cleanUrlMatch(raw: string): string {
 
 /** Only http(s) links are ever made clickable. */
 function normalizeUrl(raw: string): string | null {
-  const withScheme = /^www\./i.test(raw) ? `https://${raw}` : raw;
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
   try {
     const u = new URL(withScheme);
     return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
@@ -179,6 +232,8 @@ function normalizeUrl(raw: string): string | null {
 function extractUrls(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(URL_PATTERN)) {
+    const start = m.index ?? 0;
+    if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
     const href = normalizeUrl(cleanUrlMatch(m[0]));
     if (href && !out.includes(href)) out.push(href);
   }
@@ -271,6 +326,7 @@ function renderMessageText(
   let last = 0;
   for (const m of text.matchAll(URL_PATTERN)) {
     const start = m.index ?? 0;
+    if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
     const shown = cleanUrlMatch(m[0]);
     const href = normalizeUrl(shown);
     if (!href) continue;
@@ -443,7 +499,7 @@ const LinkPreviewCard: React.FC<{
   }
 
   return (
-    <div className="group/preview relative mt-1.5 max-w-md overflow-hidden rounded-md border border-neutral-200 border-l-4 border-l-neutral-300 bg-neutral-50 p-3 pr-9 dark:border-neutral-800 dark:border-l-neutral-600 dark:bg-neutral-900">
+    <div className="group/preview relative mt-1.5 max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 p-3 pr-9 dark:border-neutral-800 dark:bg-neutral-900">
       <div className="text-xs text-neutral-500 dark:text-neutral-400">{data.siteName || host}</div>
       {data.title && (
         <button
@@ -477,6 +533,88 @@ const LinkPreviewCard: React.FC<{
         aria-label="Hide link preview"
         title="Hide preview"
         className={`absolute right-1.5 top-1.5 rounded p-1 text-neutral-400 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover/preview:opacity-100 dark:hover:bg-neutral-800 dark:hover:text-white [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+};
+
+const ComposerLinkPreviewCard: React.FC<{
+  url: string;
+  online: boolean;
+  onOpen: (url: string) => void;
+  onDismiss: () => void;
+}> = ({url, online, onOpen, onDismiss}) => {
+  const {data, isLoading} = useQuery({
+    queryKey: ['link-preview', url],
+    queryFn: () => fetchLinkPreview(url),
+    enabled: online,
+    staleTime: 1000 * 60 * 10,
+    retry: 1,
+  });
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [url]);
+
+  let host = '';
+  try {
+    host = new URL(data?.url || url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+
+  return (
+    <div className="flex items-start gap-3 border-b border-neutral-200 bg-neutral-100 px-3 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+      {data?.imageUrl && !imageFailed ? (
+        <img
+          src={data.imageUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
+          className="h-12 w-12 shrink-0 rounded border border-neutral-200 object-cover dark:border-neutral-700"
+        />
+      ) : (
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-neutral-200 bg-white text-sky-600 dark:border-neutral-700 dark:bg-neutral-950 dark:text-sky-400">
+          {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+          <span className="truncate font-medium">{data?.siteName || host}</span>
+          {isLoading && <span>· Loading preview…</span>}
+        </div>
+        {data?.title ? (
+          <button
+            type="button"
+            onClick={() => onOpen(url)}
+            className="block max-w-full truncate text-left text-xs font-semibold text-sky-700 hover:underline dark:text-sky-400"
+          >
+            {data.title}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onOpen(url)}
+            className="block max-w-full truncate text-left text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+          >
+            {url}
+          </button>
+        )}
+        {data?.description && (
+          <p className="mt-0.5 line-clamp-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+            {data.description}
+          </p>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss link preview"
+        title="Hide link preview"
+        className="shrink-0 rounded p-1 text-neutral-400 transition hover:bg-neutral-200 hover:text-black dark:hover:bg-neutral-800 dark:hover:text-white"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -630,87 +768,251 @@ const MessageContextMenu: React.FC<{
   );
 };
 
-/** Custom voice-note player with play/pause, seek bar, and duration. */
+/** Custom voice-note player with WebM Infinity-duration resolution, seek, speed, and single-active coordination. */
 const VoiceNotePlayer: React.FC<{
   src: string;
   name: string;
   accentColor?: string;
+  durationHint?: number;
+  compact?: boolean;
   onDelete?: () => void;
-}> = ({src, name, accentColor = '#DC2626', onDelete}) => {
+}> = ({src, name, accentColor = '#DC2626', durationHint = 0, compact = false, onDelete}) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playerIdRef = useRef(
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Math.random()}`,
+  );
+  const probingDurationRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(durationHint);
   const [currentTime, setCurrentTime] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  useEffect(() => {
+    probingDurationRef.current = false;
+    setPlaying(false);
+    setProgress(0);
+    setCurrentTime(0);
+    setDuration(durationHint > 0 && Number.isFinite(durationHint) ? durationHint : 0);
+    setPlaybackRate(1);
+    setAudioError(null);
+  }, [src, durationHint]);
+
+  useEffect(() => {
+    const onOtherAudioPlay = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail !== playerIdRef.current && audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    };
+    window.addEventListener('huduma-audio-play', onOtherAudioPlay);
+    return () => window.removeEventListener('huduma-audio-play', onOtherAudioPlay);
+  }, []);
 
   const fmt = (s: number) => {
-    if (!s || Number.isNaN(s)) return '0:00';
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
+    if (!Number.isFinite(s) || s <= 0) return '0:00';
+    const total = Math.floor(s);
+    const m = Math.floor(total / 60);
+    const sec = total % 60;
     return `${m}:${sec.toString().padStart(2, '0')}`;
   };
 
-  const toggle = () => {
+  const resolvedDuration =
+    Number.isFinite(duration) && duration > 0
+      ? duration
+      : durationHint > 0 && Number.isFinite(durationHint)
+        ? durationHint
+        : 0;
+
+  const toggle = async () => {
     const el = audioRef.current;
     if (!el) return;
+    setAudioError(null);
     if (playing) {
       el.pause();
-    } else {
-      void el.play();
+      return;
+    }
+    if (probingDurationRef.current) {
+      probingDurationRef.current = false;
+      try {
+        el.currentTime = 0;
+      } catch {
+        // ignore seek reset error
+      }
+    }
+    window.dispatchEvent(new CustomEvent('huduma-audio-play', {detail: playerIdRef.current}));
+    try {
+      el.playbackRate = playbackRate;
+      await el.play();
+    } catch {
+      setPlaying(false);
+      setAudioError('Unable to play audio in this browser.');
     }
   };
 
+  const cycleRate = () => {
+    const next: 1 | 1.5 | 2 = playbackRate === 1 ? 1.5 : playbackRate === 1.5 ? 2 : 1;
+    setPlaybackRate(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  };
+
+  const seekToRatio = (ratio: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : resolvedDuration;
+    if (!Number.isFinite(d) || d <= 0) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    el.currentTime = clamped * d;
+    setCurrentTime(el.currentTime);
+    setProgress(clamped);
+  };
+
   return (
-    <div className="mt-1.5 flex max-w-xs items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-2.5 pr-3 dark:border-neutral-800 dark:bg-neutral-900">
+    <div
+      className={`${
+        compact ? 'w-full max-w-xs' : 'mt-1.5 w-full max-w-xs'
+      } flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-2.5 pr-2.5 dark:border-neutral-800 dark:bg-neutral-900`}
+    >
       <audio
         ref={audioRef}
         src={src}
         preload="metadata"
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-        onTimeUpdate={(e) => {
-          setCurrentTime(e.currentTarget.currentTime);
-          setProgress(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0);
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            setDuration(el.duration);
+          } else if (el.duration === Infinity) {
+            // Recorded WebM/Opus streams omit duration headers until sought once to the end
+            probingDurationRef.current = true;
+            try {
+              el.currentTime = 1e101;
+            } catch {
+              probingDurationRef.current = false;
+            }
+          }
         }}
-        onEnded={() => { setPlaying(false); setProgress(0); setCurrentTime(0); }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setDuration(d);
+          }
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (probingDurationRef.current) {
+            if (Number.isFinite(el.duration) && el.duration > 0) {
+              probingDurationRef.current = false;
+              setDuration(el.duration);
+              try {
+                el.currentTime = 0;
+              } catch {
+                // ignore
+              }
+              setCurrentTime(0);
+              setProgress(0);
+            }
+            return;
+          }
+          const cur = el.currentTime;
+          const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : resolvedDuration;
+          if (Number.isFinite(el.duration) && el.duration > 0 && el.duration !== duration) {
+            setDuration(el.duration);
+          }
+          setCurrentTime(cur);
+          setProgress(d > 0 ? Math.min(1, cur / d) : 0);
+        }}
+        onEnded={() => {
+          if (probingDurationRef.current) return;
+          setPlaying(false);
+          setProgress(0);
+          setCurrentTime(0);
+        }}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onError={() => {
+          probingDurationRef.current = false;
+          setPlaying(false);
+          setAudioError('Audio file could not be loaded.');
+        }}
       />
       <button
         type="button"
-        onClick={toggle}
-        aria-label={playing ? 'Pause' : 'Play'}
+        onClick={() => void toggle()}
+        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
         style={{backgroundColor: accentColor}}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-red-400"
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:opacity-90 ${FOCUS_RING}`}
       >
-        {playing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
+        {playing ? (
+          <Pause className="h-4 w-4 fill-current" />
+        ) : (
+          <Play className="h-4 w-4 translate-x-px fill-current" />
+        )}
       </button>
       <div className="min-w-0 flex-1">
-        <div
-          className="relative h-1.5 cursor-pointer rounded-full bg-neutral-200 dark:bg-neutral-700"
-          onClick={(e) => {
-            const el = audioRef.current;
-            if (!el || !el.duration) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            el.currentTime = ((e.clientX - rect.left) / rect.width) * el.duration;
-          }}
-        >
+        {audioError ? (
+          <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
+            {audioError}
+          </div>
+        ) : (
           <div
-            className="absolute left-0 top-0 h-full rounded-full"
-            style={{width: `${progress * 100}%`, backgroundColor: accentColor}}
-          />
-        </div>
-        <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
-          <span>{fmt(currentTime)}</span>
+            role="slider"
+            tabIndex={0}
+            aria-label="Seek voice note"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(resolvedDuration)}
+            aria-valuenow={Math.round(currentTime)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                seekToRatio(progress + 0.1);
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                seekToRatio(progress - 0.1);
+              }
+            }}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width > 0) {
+                seekToRatio((e.clientX - rect.left) / rect.width);
+              }
+            }}
+            className={`relative flex h-4 cursor-pointer items-center ${FOCUS_RING}`}
+          >
+            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700">
+              <div
+                className="absolute left-0 top-0 h-full rounded-full transition-[width] duration-75"
+                style={{width: `${progress * 100}%`, backgroundColor: accentColor}}
+              />
+            </div>
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
+          <span>
+            {fmt(currentTime)}
+            {resolvedDuration > 0 ? ` / ${fmt(resolvedDuration)}` : ''}
+          </span>
           <span className="truncate px-1 text-neutral-400 dark:text-neutral-500">{name}</span>
-          <span>{fmt(duration)}</span>
+          <button
+            type="button"
+            onClick={cycleRate}
+            title="Playback speed"
+            className="shrink-0 rounded px-1 py-px font-mono text-[10px] font-semibold text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-800"
+          >
+            {playbackRate}×
+          </button>
         </div>
       </div>
       {onDelete && (
         <button
           type="button"
           onClick={onDelete}
-          aria-label="Delete voice note"
-          className="shrink-0 rounded p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+          aria-label="Remove voice note"
+          className="shrink-0 rounded p-1 text-neutral-500 hover:bg-red-50 hover:text-red-600 dark:text-neutral-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -718,6 +1020,52 @@ const VoiceNotePlayer: React.FC<{
     </div>
   );
 };
+
+type PendingAttachment = {
+  id: string;
+  file: File;
+  previewUrl: string;
+  kind: LocalMediaKind;
+  durationSec?: number;
+};
+
+type UploadingMessageState = {
+  clientTempId: string;
+  channelSlug: string;
+  citizenId: number | null;
+  content: string;
+  files: Array<{name: string; size: number; kind: LocalMediaKind}>;
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  sendAsDepartment: boolean;
+  senderDepartmentName?: string | null;
+  senderDepartmentShortCode?: string | null;
+  senderDepartmentLogoUrl?: string | null;
+  senderDepartmentAccentColor?: string | null;
+  replyTo?: ChatMessage | null;
+};
+
+function getMessageAttachments(msg: ChatMessage): MessageAttachment[] {
+  if (msg.attachments && msg.attachments.length > 0) return msg.attachments;
+  if (msg.attachmentUrl) {
+    return [
+      {
+        url: msg.attachmentUrl,
+        name: msg.attachmentName || 'attachment',
+        type: msg.attachmentType || 'document',
+        size: msg.attachmentSize || 0,
+      },
+    ];
+  }
+  return [];
+}
+
+function formatRecordingClock(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
 
 export const ChatWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
@@ -754,12 +1102,20 @@ export const ChatWorkspacePage: React.FC = () => {
   const [replyIdentity, setReplyIdentity] = usePersistedInput('department', {
     storageKey: `huduma-reply-identity-${user?.id ?? 'anon'}`,
   });
-  const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<PendingAttachment[]>([]);
+  const attachedFilesRef = useRef<PendingAttachment[]>([]);
+  attachedFilesRef.current = attachedFiles;
+  const [uploadingMessage, setUploadingMessage] = useState<UploadingMessageState | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
+  const [composerPreviewUrl, setComposerPreviewUrl] = useState<string | null>(null);
+  const [dismissedComposerUrls, setDismissedComposerUrls] = useState<ReadonlySet<string>>(new Set());
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
-  const [lightboxImage, setLightboxImage] = useState<{url: string; name: string} | null>(
-    null,
-  );
+  const [lightboxImage, setLightboxImage] = useState<{
+    items: Array<{url: string; name: string}>;
+    index: number;
+  } | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
   const [selectedRecipient, setSelectedRecipient] = useState<ChatParticipant | null>(null);
   const [mentionTrigger, setMentionTrigger] = useState<{
@@ -772,6 +1128,8 @@ export const ChatWorkspacePage: React.FC = () => {
   const [deleteConfirm, setDeleteConfirm] = useState<{
     msg: ChatMessage;
     mode: 'media' | 'message' | 'moderate';
+    assetId?: number;
+    assetName?: string;
   } | null>(null);
   const [actionsMsgId, setActionsMsgId] = useState<number | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
@@ -818,6 +1176,8 @@ export const ChatWorkspacePage: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+  const discardRecordingRef = useRef(false);
+  const recordStartedAtRef = useRef<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -834,6 +1194,25 @@ export const ChatWorkspacePage: React.FC = () => {
     setEditingMsgId(null);
     setEditingDraft('');
   }, [conversationKey]);
+
+  useEffect(() => {
+    const urls = extractUrls(draft);
+    const candidate = urls.find((u) => !dismissedComposerUrls.has(u)) || null;
+    if (!candidate) {
+      setComposerPreviewUrl(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setComposerPreviewUrl(candidate);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [draft, dismissedComposerUrls]);
+
+  useEffect(() => {
+    return () => {
+      attachedFilesRef.current.forEach((a) => URL.revokeObjectURL(a.previewUrl));
+    };
+  }, []);
 
   useEffect(() => {
     if (!editingMsgId) return;
@@ -856,15 +1235,92 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
+  const revokeAttachmentUrls = (items: PendingAttachment[]) => {
+    items.forEach((a) => URL.revokeObjectURL(a.previewUrl));
+  };
+
+  const clearPendingAttachments = () => {
+    setAttachedFiles((prev) => {
+      revokeAttachmentUrls(prev);
+      return [];
+    });
+  };
+
+  const removePendingAttachment = (id: string) => {
+    setAttachedFiles((prev) => {
+      const target = prev.find((a) => a.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((a) => a.id !== id);
+    });
+  };
+
+  const addPendingFiles = (incoming: File[], durationHints?: Record<string, number>) => {
+    if (incoming.length === 0) return;
+    const current = attachedFilesRef.current;
+    let runningCount = current.length;
+    let runningBytes = current.reduce((sum, item) => sum + item.file.size, 0);
+    const added: PendingAttachment[] = [];
+    const errors: string[] = [];
+
+    for (const file of incoming) {
+      if (!isAllowedUploadFile(file)) {
+        errors.push(`${file.name} is not a supported media or document type.`);
+        continue;
+      }
+      if (file.size <= 0) {
+        errors.push(`${file.name} is empty.`);
+        continue;
+      }
+      if (runningCount >= MAX_MESSAGE_MEDIA_COUNT) {
+        errors.push(`Maximum ${MAX_MESSAGE_MEDIA_COUNT} files can be sent in one message.`);
+        break;
+      }
+      if (runningBytes + file.size >= MAX_MESSAGE_MEDIA_BYTES) {
+        errors.push(`Total attachments per message must be less than 5 MB (${file.name} skipped).`);
+        continue;
+      }
+      runningCount += 1;
+      runningBytes += file.size;
+      const previewUrl = URL.createObjectURL(file);
+      const id =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      added.push({
+        id,
+        file,
+        previewUrl,
+        kind: inferLocalAttachmentKind(file),
+        durationSec: durationHints?.[file.name],
+      });
+    }
+
+    if (added.length > 0) {
+      setAttachedFiles((prev) => [...prev, ...added]);
+      if (errors.length === 0) setSendError(null);
+    }
+    if (errors.length > 0) {
+      const msg = errors[0];
+      setSendError(msg);
+      toast.warning(msg);
+    }
+  };
+
   /** Stops the microphone and throws the audio away. */
   const cancelRecording = () => {
+    discardRecordingRef.current = true;
     clearRecordTimer();
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = () => recorder.stream.getTracks().forEach((t) => t.stop());
-      recorder.stop();
+    if (recorder) {
+      if (recorder.state !== 'inactive') {
+        recorder.onstop = () => recorder.stream.getTracks().forEach((t) => t.stop());
+        recorder.stop();
+      } else {
+        recorder.stream.getTracks().forEach((t) => t.stop());
+      }
     }
+    audioChunksRef.current = [];
     setRecording(false);
     setRecordingSeconds(0);
   };
@@ -872,9 +1328,11 @@ export const ChatWorkspacePage: React.FC = () => {
   /** Anything half-written belongs to one conversation and must not follow the user. */
   const resetComposer = () => {
     setDraft('');
-    setAttachedFile(null);
+    clearPendingAttachments();
     cancelRecording();
     setShowComposerEmoji(false);
+    setDismissedComposerUrls(new Set());
+    setComposerPreviewUrl(null);
   };
 
   const resetConversationUi = () => {
@@ -1104,44 +1562,65 @@ export const ChatWorkspacePage: React.FC = () => {
             (selectedCitizenId === null || item.citizenId === selectedCitizenId) &&
             !fetched.some((m) => m.clientTempId === item.clientTempId),
         )
-        .map((item, idx) => ({
-          id: -(idx + 1),
-          channelId: item.channelId,
-          channelSlug: item.channelSlug,
-          senderId: item.senderId,
-          senderName: item.senderName,
-          senderRole: item.senderRole,
-          senderAvatarColor: item.senderAvatarColor,
-          senderAvatarUrl: item.senderAvatarUrl || null,
-          sendAsDepartment: item.sendAsDepartment,
-          senderDepartmentId: item.senderDepartmentId ?? null,
-          senderDepartmentName: item.senderDepartmentName ?? null,
-          senderDepartmentShortCode: item.senderDepartmentShortCode ?? null,
-          senderDepartmentLogoUrl: item.senderDepartmentLogoUrl ?? null,
-          senderDepartmentAccentColor: item.senderDepartmentAccentColor ?? null,
-          recipientId: item.recipientId ?? null,
-          citizenId: item.citizenId,
-          replyToMessageId: item.replyToMessageId ?? null,
-          replyTo: item.replyToPreview ?? null,
-          content: item.content,
-          attachmentUrl: null,
-          attachmentName: item.fileName || null,
-          attachmentType: item.fileType?.startsWith('image/')
-            ? 'image'
-            : item.fileType?.startsWith('video/')
-              ? 'video'
-              : item.fileType?.startsWith('audio/')
-                ? 'audio'
-                : item.fileName
-                  ? 'document'
-                  : null,
-          attachmentSize: item.fileBlob?.size || null,
-          clientTempId: item.clientTempId,
-          status: 'open',
-          createdAt: item.createdAt,
-          reactions: [],
-          pendingOffline: true,
-        }));
+        .map((item, idx) => {
+          const rawFiles =
+            item.files && item.files.length > 0
+              ? item.files
+              : item.fileName
+                ? [
+                    {
+                      blob: item.fileBlob as Blob,
+                      name: item.fileName,
+                      type: item.fileType || '',
+                    },
+                  ]
+                : [];
+          const mappedAttachments: MessageAttachment[] = rawFiles.map((f) => ({
+            url: '',
+            name: f.name,
+            type: f.type.startsWith('image/')
+              ? 'image'
+              : f.type.startsWith('video/')
+                ? 'video'
+                : f.type.startsWith('audio/')
+                  ? 'audio'
+                  : 'document',
+            size: f.blob?.size || 0,
+            mimeType: f.type || undefined,
+          }));
+
+          return {
+            id: -(idx + 1),
+            channelId: item.channelId,
+            channelSlug: item.channelSlug,
+            senderId: item.senderId,
+            senderName: item.senderName,
+            senderRole: item.senderRole,
+            senderAvatarColor: item.senderAvatarColor,
+            senderAvatarUrl: item.senderAvatarUrl || null,
+            sendAsDepartment: item.sendAsDepartment,
+            senderDepartmentId: item.senderDepartmentId ?? null,
+            senderDepartmentName: item.senderDepartmentName ?? null,
+            senderDepartmentShortCode: item.senderDepartmentShortCode ?? null,
+            senderDepartmentLogoUrl: item.senderDepartmentLogoUrl ?? null,
+            senderDepartmentAccentColor: item.senderDepartmentAccentColor ?? null,
+            recipientId: item.recipientId ?? null,
+            citizenId: item.citizenId,
+            replyToMessageId: item.replyToMessageId ?? null,
+            replyTo: item.replyToPreview ?? null,
+            content: item.content,
+            attachmentUrl: null,
+            attachmentName: mappedAttachments[0]?.name || item.fileName || null,
+            attachmentType: mappedAttachments[0]?.type || null,
+            attachmentSize: mappedAttachments[0]?.size || item.fileBlob?.size || null,
+            attachments: mappedAttachments,
+            clientTempId: item.clientTempId,
+            status: 'open',
+            createdAt: item.createdAt,
+            reactions: [],
+            pendingOffline: true,
+          };
+        });
 
       return {
         channel: activeChannel,
@@ -1204,9 +1683,15 @@ export const ChatWorkspacePage: React.FC = () => {
   useEffect(() => {
     const feed = feedRef.current;
     if (!feed) return;
-    if (!stickToBottomRef.current && lastMessage?.senderId !== user?.id) return;
+    if (
+      !stickToBottomRef.current &&
+      lastMessage?.senderId !== user?.id &&
+      !uploadingMessage
+    ) {
+      return;
+    }
     feed.scrollTo({top: feed.scrollHeight, behavior: 'smooth'});
-  }, [lastMessageKey, loadingMessages, activeChannel?.slug, selectedCitizenId]);
+  }, [lastMessageKey, loadingMessages, activeChannel?.slug, selectedCitizenId, uploadingMessage?.clientTempId]);
 
   // Open a copied message link: scroll to and flash the message once the feed has loaded.
   useEffect(() => {
@@ -1270,12 +1755,35 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const handleToggleVoiceRecord = async () => {
     if (recording) {
-      mediaRecorderRef.current?.stop();
-      setRecording(false);
+      discardRecordingRef.current = false;
       clearRecordTimer();
+      setRecording(false);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
       return;
     }
     if (recordStartingRef.current) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      const msg = 'Voice recording is not supported in this browser.';
+      setSendError(msg);
+      toast.error(msg);
+      return;
+    }
+    const usedBytes = attachedFilesRef.current.reduce((s, a) => s + a.file.size, 0);
+    if (attachedFilesRef.current.length >= MAX_MESSAGE_MEDIA_COUNT) {
+      const msg = `Remove an attachment before adding a voice note (max ${MAX_MESSAGE_MEDIA_COUNT} files).`;
+      setSendError(msg);
+      toast.warning(msg);
+      return;
+    }
+    if (usedBytes >= MAX_MESSAGE_MEDIA_BYTES - 1024) {
+      const msg = 'Not enough space under the 5 MB limit for a voice note.';
+      setSendError(msg);
+      toast.warning(msg);
+      return;
+    }
+
     recordStartingRef.current = true;
     const startedIn = conversationKeyRef.current;
 
@@ -1285,41 +1793,86 @@ export const ChatWorkspacePage: React.FC = () => {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+        'audio/ogg',
+      ];
       const chosenMime =
-        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+        typeof MediaRecorder.isTypeSupported === 'function'
           ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t))
           : undefined;
       const recorder = chosenMime
         ? new MediaRecorder(stream, {mimeType: chosenMime})
         : new MediaRecorder(stream);
       audioChunksRef.current = [];
+      discardRecordingRef.current = false;
+      recordStartedAtRef.current = Date.now();
 
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onerror = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearRecordTimer();
+        mediaRecorderRef.current = null;
+        audioChunksRef.current = [];
+        setRecording(false);
+        setRecordingSeconds(0);
+        const msg = 'Recording failed while capturing audio.';
+        setSendError(msg);
+        toast.error(msg);
       };
 
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const mime = recorder.mimeType || chosenMime || 'audio/webm';
-        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-        const blob = new Blob(audioChunksRef.current, {type: mime});
-        const file = new File([blob], `voice-note-${Date.now()}.${ext}`, {
-          type: mime,
-        });
-        setAttachedFile(file);
+        clearRecordTimer();
+        mediaRecorderRef.current = null;
+        setRecording(false);
+
+        const elapsedSec = Math.max(1, Math.round((Date.now() - recordStartedAtRef.current) / 1000));
         setRecordingSeconds(0);
+
+        if (discardRecordingRef.current || conversationKeyRef.current !== startedIn) {
+          audioChunksRef.current = [];
+          discardRecordingRef.current = false;
+          return;
+        }
+
+        const rawMime = recorder.mimeType || chosenMime || 'audio/webm';
+        const baseMime = rawMime.split(';')[0].trim() || 'audio/webm';
+        const ext = baseMime.includes('mp4') ? 'm4a' : baseMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(audioChunksRef.current, {type: baseMime});
+        audioChunksRef.current = [];
+
+        if (blob.size < 100) {
+          toast.warning('No audio was captured. Check your microphone and try again.');
+          return;
+        }
+
+        const fileName = `voice-note-${Date.now()}.${ext}`;
+        const file = new File([blob], fileName, {type: baseMime});
+        addPendingFiles([file], {[fileName]: elapsedSec});
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setRecording(true);
       setRecordingSeconds(0);
       recordTimerRef.current = window.setInterval(() => {
         setRecordingSeconds((s) => s + 1);
       }, 1000);
-    } catch {
-      const msg = 'Microphone permission is needed to record voice notes.';
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      const msg =
+        name === 'NotFoundError' || name === 'DevicesNotFoundError'
+          ? 'No microphone was detected on this device.'
+          : name === 'NotReadableError'
+            ? 'Microphone is busy in another application.'
+            : 'Microphone permission is needed to record voice notes.';
       setSendError(msg);
       toast.error(msg);
     } finally {
@@ -1563,13 +2116,25 @@ export const ChatWorkspacePage: React.FC = () => {
       const link = `${window.location.origin}/channels/${activeChannel.slug}#msg-${msg.id}`;
       items.push({id: 'copy-message-link', label: 'Copy message link', icon: <Link2 />, onSelect: () => void copyToClipboard(link, 'Message link copied.')});
     }
-    if (msg.attachmentUrl) {
-      const attachmentUrl = msg.attachmentUrl;
-      const attachmentName = msg.attachmentName || 'attachment';
+    const msgAttachments = getMessageAttachments(msg);
+    const uploadedAttachments = msgAttachments.filter((a) => Boolean(a.url));
+    const firstUploaded = uploadedAttachments[0];
+    if (firstUploaded) {
       items.push(
-        {id: 'download-attachment', label: 'Download media', icon: <Download />, onSelect: () => void downloadAttachment(attachmentUrl, attachmentName)},
-        {id: 'open-attachment', label: 'Open attachment', icon: <ExternalLink />, onSelect: () => openExternal(attachmentUrl)},
-        {id: 'copy-attachment', label: 'Copy attachment link', icon: <Link2 />, onSelect: () => void copyToClipboard(attachmentUrl, 'Attachment link copied.')},
+        {
+          id: 'download-attachment',
+          label: uploadedAttachments.length > 1 ? `Download media (${uploadedAttachments.length})` : 'Download media',
+          icon: <Download />,
+          onSelect: () => {
+            uploadedAttachments.forEach((att, index) => {
+              window.setTimeout(() => {
+                void downloadAttachment(att.url, att.name || `attachment-${index + 1}`);
+              }, index * 150);
+            });
+          },
+        },
+        {id: 'open-attachment', label: 'Open attachment', icon: <ExternalLink />, onSelect: () => openExternal(firstUploaded.url)},
+        {id: 'copy-attachment', label: 'Copy attachment link', icon: <Link2 />, onSelect: () => void copyToClipboard(firstUploaded.url, 'Attachment link copied.')},
       );
     }
     if (canManageInquiries && msg.citizenId && selectedCitizenId !== msg.citizenId) {
@@ -1578,11 +2143,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
     const destructive: MenuEntry[] = [];
     if (real && isOwn && !isReadOnlyManager) {
-      if (msg.attachmentUrl && msg.content) {
-        destructive.push({id: 'delete-media', label: 'Delete attachment', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'media'})});
+      if (uploadedAttachments.length > 0 && msg.content) {
+        destructive.push({
+          id: 'delete-media',
+          label: uploadedAttachments.length > 1 ? 'Delete all media' : 'Delete attachment',
+          danger: true,
+          icon: <Trash2 />,
+          onSelect: () => setDeleteConfirm({msg, mode: 'media'}),
+        });
       }
       destructive.push({id: 'delete', label: 'Delete message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'message'})});
-    } else if (real && !isOwn && user.role === 'admin' && !msg.attachmentUrl) {
+    } else if (real && !isOwn && user.role === 'admin' && uploadedAttachments.length === 0) {
       destructive.push({id: 'remove', label: 'Remove message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'moderate'})});
     }
     if (destructive.length > 0) items.push({id: 'sep-danger', separator: true}, ...destructive);
@@ -1608,7 +2179,8 @@ export const ChatWorkspacePage: React.FC = () => {
   const handleSaveEdit = async (msg: ChatMessage) => {
     if (savingEdit || msg.id <= 0) return;
     const next = editingDraft.trim();
-    if (!next && !msg.attachmentUrl) {
+    const hasMedia = getMessageAttachments(msg).length > 0;
+    if (!next && !hasMedia) {
       toast.warning('Message text cannot be empty. Use delete if you want to remove it.');
       return;
     }
@@ -1661,7 +2233,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setSendError(null);
     try {
       if (deleteConfirm.mode === 'media') {
-        await api.deleteMessageMedia(deleteConfirm.msg.id);
+        await api.deleteMessageMedia(deleteConfirm.msg.id, deleteConfirm.assetId);
       } else if (deleteConfirm.mode === 'moderate') {
         await api.deleteMessage(deleteConfirm.msg.id);
       } else {
@@ -1681,10 +2253,19 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!activeChannel || isReadOnlyManager || isDeptBlocked) return;
+    if (!activeChannel || isReadOnlyManager || isDeptBlocked || sending) return;
 
     const text = draft.trim();
-    if (!text && !attachedFile) return;
+    const filesToSend = attachedFiles;
+    if (!text && filesToSend.length === 0) return;
+
+    const totalMediaBytes = filesToSend.reduce((sum, item) => sum + item.file.size, 0);
+    if (totalMediaBytes >= MAX_MESSAGE_MEDIA_BYTES) {
+      const msg = 'Total attachments per message must be less than 5 MB.';
+      setSendError(msg);
+      toast.warning(msg);
+      return;
+    }
 
     if (
       !activeChannel.isGeneral &&
@@ -1727,6 +2308,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
     const replyIdToSend =
       replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null;
+    const replyAttachmentCount = replyToMessage ? getMessageAttachments(replyToMessage).length : 0;
     const replyPreviewToSave = replyToMessage
       ? {
           id: replyToMessage.id,
@@ -1739,6 +2321,7 @@ export const ChatWorkspacePage: React.FC = () => {
           content: replyToMessage.content,
           attachmentName: replyToMessage.attachmentName,
           attachmentType: replyToMessage.attachmentType,
+          attachmentCount: replyAttachmentCount || undefined,
         }
       : null;
 
@@ -1751,16 +2334,17 @@ export const ChatWorkspacePage: React.FC = () => {
         ? replyToMessage.senderId
         : null);
 
-    const fileToSend = attachedFile;
     const replyToRestore = replyToMessage;
     const recipientToRestore = selectedRecipient;
     const sentFrom = conversationKeyRef.current;
     setDraft('');
-    setAttachedFile(null);
+    setAttachedFiles([]);
     setReplyToMessage(null);
     setSelectedRecipient(null);
     setMentionTrigger(null);
     setShowComposerEmoji(false);
+    setDismissedComposerUrls(new Set());
+    setComposerPreviewUrl(null);
     stopTyping(activeChannel.id, activeChannel.isGeneral, targetCitizenId);
 
     const queueOffline = async () => {
@@ -1779,9 +2363,17 @@ export const ChatWorkspacePage: React.FC = () => {
         senderDepartmentLogoUrl: myManagedDepartment?.logoUrl ?? null,
         senderDepartmentAccentColor: myManagedDepartment?.accentColor ?? null,
         content: text,
-        fileBlob: fileToSend || undefined,
-        fileName: fileToSend?.name,
-        fileType: fileToSend?.type,
+        files:
+          filesToSend.length > 0
+            ? filesToSend.map((f) => ({
+                blob: f.file,
+                name: f.file.name,
+                type: f.file.type,
+              }))
+            : undefined,
+        fileBlob: filesToSend[0]?.file || undefined,
+        fileName: filesToSend[0]?.file.name,
+        fileType: filesToSend[0]?.file.type,
         senderId: user.id,
         senderName: user.name,
         senderRole: user.role,
@@ -1789,6 +2381,7 @@ export const ChatWorkspacePage: React.FC = () => {
         senderAvatarUrl: user.avatarUrl || null,
         createdAt: new Date().toISOString(),
       });
+      revokeAttachmentUrls(filesToSend);
       // The message is saved at this point, so a failed refresh must not count as a failed save.
       await Promise.allSettled([
         refreshOutboxCount(),
@@ -1800,12 +2393,13 @@ export const ChatWorkspacePage: React.FC = () => {
     const restoreUnsent = (reason: string) => {
       if (conversationKeyRef.current === sentFrom) {
         setDraft((current) => current || text);
-        setAttachedFile((current) => current || fileToSend);
+        setAttachedFiles((current) => (current.length > 0 ? current : filesToSend));
         setReplyToMessage((current) => current || replyToRestore);
         setSelectedRecipient((current) => current || recipientToRestore);
         setSendError(reason);
         toast.error(reason, {title: 'Message not sent'});
       } else {
+        revokeAttachmentUrls(filesToSend);
         toast.error(`${reason} Your message to the previous chat was not sent.`, {
           title: 'Message not sent',
         });
@@ -1831,6 +2425,29 @@ export const ChatWorkspacePage: React.FC = () => {
         return;
       }
 
+      if (filesToSend.length > 0) {
+        setUploadingMessage({
+          clientTempId,
+          channelSlug: activeChannel.slug,
+          citizenId: targetCitizenId,
+          content: text,
+          files: filesToSend.map((f) => ({
+            name: f.file.name,
+            size: f.file.size,
+            kind: f.kind,
+          })),
+          loadedBytes: 0,
+          totalBytes: totalMediaBytes,
+          percent: 0,
+          sendAsDepartment: sendAsDeptFlag,
+          senderDepartmentName: myManagedDepartment?.name ?? null,
+          senderDepartmentShortCode: myManagedDepartment?.shortCode ?? null,
+          senderDepartmentLogoUrl: myManagedDepartment?.logoUrl ?? null,
+          senderDepartmentAccentColor: myManagedDepartment?.accentColor ?? null,
+          replyTo: replyToRestore,
+        });
+      }
+
       let res: Awaited<ReturnType<typeof api.sendMessage>>;
       try {
         res = await api.sendMessage({
@@ -1841,8 +2458,22 @@ export const ChatWorkspacePage: React.FC = () => {
           replyToMessageId: replyIdToSend,
           sendAsDepartment: sendAsDeptFlag,
           clientTempId,
-          file: fileToSend || undefined,
-          fileName: fileToSend?.name,
+          files: filesToSend.map((f) => ({blob: f.file, name: f.file.name})),
+          onUploadProgress:
+            filesToSend.length > 0
+              ? (prog) => {
+                  setUploadingMessage((cur) =>
+                    cur && cur.clientTempId === clientTempId
+                      ? {
+                          ...cur,
+                          loadedBytes: prog.loaded,
+                          totalBytes: prog.total || totalMediaBytes,
+                          percent: prog.percent,
+                        }
+                      : cur,
+                  );
+                }
+              : undefined,
         });
       } catch (err) {
         if (isNetworkError(err)) {
@@ -1855,6 +2486,7 @@ export const ChatWorkspacePage: React.FC = () => {
         return;
       }
 
+      revokeAttachmentUrls(filesToSend);
       queryClient.setQueryData<{channel: CachedChannel; messages: ChatMessage[]}>(
         ['messages', activeChannel.slug, selectedCitizenId, user.id],
         (old) => {
@@ -1867,6 +2499,7 @@ export const ChatWorkspacePage: React.FC = () => {
       void queryClient.invalidateQueries({queryKey: ['inquiries']});
     } finally {
       setSending(false);
+      setUploadingMessage((cur) => (cur?.clientTempId === clientTempId ? null : cur));
     }
   };
 
@@ -2697,11 +3330,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
   /* ---------- Message pieces ---------- */
 
-  const mediaDelete = (msg: ChatMessage, label: string, compact = false) =>
+  const mediaDelete = (
+    msg: ChatMessage,
+    label: string,
+    compact = false,
+    assetId?: number,
+    assetName?: string,
+  ) =>
     msg.senderId === user.id && msg.id > 0 ? (
       <button
         type="button"
-        onClick={() => setDeleteConfirm({msg, mode: 'media'})}
+        onClick={() => setDeleteConfirm({msg, mode: 'media', assetId, assetName})}
         title={compact ? 'Delete attachment' : undefined}
         className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS_RING}`}
       >
@@ -2710,91 +3349,169 @@ export const ChatWorkspacePage: React.FC = () => {
       </button>
     ) : null;
 
-  const renderAttachment = (msg: ChatMessage) => (
-    <>
-      {msg.attachmentUrl && msg.attachmentType === 'image' && (
-        <div className="mt-1.5 inline-block max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
-          <button
-            type="button"
-            onClick={() =>
-              setLightboxImage({
-                url: msg.attachmentUrl!,
-                name: msg.attachmentName || 'Photo attachment',
-              })
-            }
-            className="block"
-          >
-            <img
-              src={msg.attachmentUrl}
-              alt={msg.attachmentName || 'Image attachment'}
-              referrerPolicy="no-referrer"
-              className="max-h-72 max-w-full object-contain"
-            />
-          </button>
-          {mediaDelete(msg, 'Delete media') && (
-            <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
-              <span className="truncate">{msg.attachmentName || 'Photo'}</span>
-              {mediaDelete(msg, 'Delete media')}
+  const renderAttachment = (msg: ChatMessage) => {
+    const attachments = getMessageAttachments(msg);
+    if (attachments.length === 0) return null;
+
+    if (msg.pendingOffline || attachments.every((a) => !a.url)) {
+      return (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {attachments.map((att, idx) => (
+            <div
+              key={`${att.name}-${idx}`}
+              className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+            >
+              <Paperclip className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[200px] truncate">{att.name}</span>
+              {att.size ? (
+                <span className="font-mono text-[11px] tabular-nums opacity-80">
+                  {formatBytes(att.size)}
+                </span>
+              ) : null}
+              <span className="opacity-75">(pending upload)</span>
             </div>
-          )}
+          ))}
         </div>
-      )}
+      );
+    }
 
-      {msg.attachmentUrl && msg.attachmentType === 'video' && (
-        <div className="mt-1.5 max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-800">
-          <video controls preload="metadata" playsInline src={msg.attachmentUrl} className="max-h-80 w-full" />
-          <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-            <span className="truncate font-medium text-black dark:text-white">
-              {msg.attachmentName || 'Video clip'}{' '}
-              {msg.attachmentSize ? `· ${formatBytes(msg.attachmentSize)}` : ''}
-            </span>
-            {mediaDelete(msg, 'Delete media')}
-          </div>
-        </div>
-      )}
+    const uploaded = attachments.filter((a) => Boolean(a.url));
+    const images = uploaded.filter((a) => a.type === 'image');
+    const videos = uploaded.filter((a) => a.type === 'video');
+    const audios = uploaded.filter((a) => a.type === 'audio');
+    const docs = uploaded.filter((a) => a.type === 'document');
+    const galleryItems = images.map((img) => ({
+      url: img.url,
+      name: img.name || 'Photo attachment',
+    }));
 
-      {msg.attachmentUrl && msg.attachmentType === 'audio' && (
-        <VoiceNotePlayer
-          src={msg.attachmentUrl}
-          name={msg.attachmentName || 'voice note'}
-          accentColor={deptAccent || '#DC2626'}
-          onDelete={
-            msg.senderId === user.id && msg.id > 0
-              ? () => setDeleteConfirm({msg, mode: 'media'})
-              : undefined
-          }
-        />
-      )}
-
-      {msg.attachmentUrl && msg.attachmentType === 'document' && (
-        <div className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
-          <a
-            href={msg.attachmentUrl}
-            download={msg.attachmentName || 'document'}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-w-0 items-center gap-3 hover:text-red-600 dark:hover:text-red-400"
-          >
-            <FileText className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-            <div className="min-w-0">
-              <div className="truncate font-medium">{msg.attachmentName || 'Document'}</div>
-              <div className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                {formatBytes(msg.attachmentSize)} · Click to open
+    return (
+      <div className="mt-1.5 space-y-2">
+        {images.length === 1 && (
+          <div className="inline-block max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
+            <button
+              type="button"
+              onClick={() => setLightboxImage({items: galleryItems, index: 0})}
+              className="block"
+            >
+              <img
+                src={images[0].url}
+                alt={images[0].name || 'Image attachment'}
+                referrerPolicy="no-referrer"
+                className="max-h-72 max-w-full object-contain"
+              />
+            </button>
+            {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name) && (
+              <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
+                <span className="truncate">{images[0].name || 'Photo'}</span>
+                {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name)}
               </div>
-            </div>
-          </a>
-          {mediaDelete(msg, 'Delete', true)}
-        </div>
-      )}
+            )}
+          </div>
+        )}
 
-      {!msg.attachmentUrl && msg.attachmentName && (
-        <div className="mt-1.5 inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
-          <Paperclip className="h-3.5 w-3.5" />
-          <span>{msg.attachmentName} (pending upload)</span>
-        </div>
-      )}
-    </>
-  );
+        {images.length > 1 && (
+          <div
+            className={`grid max-w-lg gap-1.5 ${
+              images.length >= 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'
+            }`}
+          >
+            {images.map((img, idx) => (
+              <div
+                key={img.id ?? `${img.url}-${idx}`}
+                className="group/tile relative aspect-[4/3] overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage({items: galleryItems, index: idx})}
+                  aria-label={`View ${img.name || `photo ${idx + 1}`}`}
+                  className="block h-full w-full"
+                >
+                  <img
+                    src={img.url}
+                    alt={img.name || `Image ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition duration-150 group-hover/tile:scale-[1.02]"
+                  />
+                </button>
+                {msg.senderId === user.id && msg.id > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteConfirm({msg, mode: 'media', assetId: img.id, assetName: img.name})
+                    }
+                    aria-label={`Delete ${img.name || 'image'}`}
+                    title="Delete image"
+                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/65 text-white opacity-0 transition hover:bg-red-600 group-hover/tile:opacity-100 focus:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {videos.map((vid, idx) => (
+          <div
+            key={vid.id ?? `${vid.url}-${idx}`}
+            className="max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-800"
+          >
+            <video controls preload="metadata" playsInline src={vid.url} className="max-h-80 w-full" />
+            <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+              <span className="truncate font-medium text-black dark:text-white">
+                {vid.name || 'Video clip'}
+                {vid.size ? ` · ${formatBytes(vid.size)}` : ''}
+              </span>
+              {mediaDelete(msg, 'Delete media', false, vid.id, vid.name)}
+            </div>
+          </div>
+        ))}
+
+        {audios.map((aud, idx) => (
+          <VoiceNotePlayer
+            key={aud.id ?? `${aud.url}-${idx}`}
+            src={aud.url}
+            name={aud.name || 'voice note'}
+            accentColor={deptAccent || '#DC2626'}
+            onDelete={
+              msg.senderId === user.id && msg.id > 0
+                ? () => setDeleteConfirm({msg, mode: 'media', assetId: aud.id, assetName: aud.name})
+                : undefined
+            }
+          />
+        ))}
+
+        {docs.length > 0 && (
+          <div className="flex flex-col items-start gap-1.5">
+            {docs.map((doc, idx) => (
+              <div
+                key={doc.id ?? `${doc.url}-${idx}`}
+                className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+              >
+                <a
+                  href={doc.url}
+                  download={doc.name || 'document'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-w-0 items-center gap-3 hover:text-red-600 dark:hover:text-red-400"
+                >
+                  <FileText className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{doc.name || 'Document'}</div>
+                    <div className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                      {formatBytes(doc.size)} · Click to open
+                    </div>
+                  </div>
+                </a>
+                {mediaDelete(msg, 'Delete', true, doc.id, doc.name)}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const hasOpenThreadControls = Boolean(canManageInquiries && selectedInquiry);
 
@@ -3060,7 +3777,54 @@ export const ChatWorkspacePage: React.FC = () => {
         </AnimatePresence>
 
         {/* Chat column */}
-        <main className="flex min-w-0 flex-1 flex-col bg-white dark:bg-neutral-950">
+        <main
+          onDragEnter={(e) => {
+            if (isReadOnlyManager || isDeptBlocked) return;
+            if (!e.dataTransfer?.types?.includes('Files')) return;
+            e.preventDefault();
+            dragDepthRef.current += 1;
+            setIsDraggingFiles(true);
+          }}
+          onDragOver={(e) => {
+            if (isReadOnlyManager || isDeptBlocked) return;
+            if (!e.dataTransfer?.types?.includes('Files')) return;
+            e.preventDefault();
+          }}
+          onDragLeave={(e) => {
+            if (isReadOnlyManager || isDeptBlocked) return;
+            if (!e.dataTransfer?.types?.includes('Files')) return;
+            dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+            if (dragDepthRef.current === 0) {
+              setIsDraggingFiles(false);
+            }
+          }}
+          onDrop={(e) => {
+            dragDepthRef.current = 0;
+            setIsDraggingFiles(false);
+            if (isReadOnlyManager || isDeptBlocked) return;
+            const dropped = Array.from(e.dataTransfer?.files || []);
+            if (dropped.length > 0) {
+              e.preventDefault();
+              addPendingFiles(dropped);
+            }
+          }}
+          className="relative flex min-w-0 flex-1 flex-col bg-white dark:bg-neutral-950"
+        >
+          {isDraggingFiles && (
+            <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-white/80 backdrop-blur-xs dark:bg-neutral-950/80 lg:absolute">
+              <div className="flex max-w-sm flex-col items-center rounded-xl border-2 border-dashed border-red-500 bg-white px-8 py-7 text-center shadow-lg dark:bg-neutral-900">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <Upload className="h-6 w-6" />
+                </div>
+                <p className="mt-3 font-display text-base font-bold text-black dark:text-white">
+                  Drop media or documents
+                </p>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Attach up to {MAX_MESSAGE_MEDIA_COUNT} files · Less than 5 MB total per message
+                </p>
+              </div>
+            </div>
+          )}
           {/* Channel header */}
           <header
             style={deptAccent ? {borderBottomColor: `${deptAccent}55`} : undefined}
@@ -3506,6 +4270,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     attachmentSummaryLabel(
                                       msg.replyTo.attachmentType,
                                       msg.replyTo.attachmentName,
+                                      msg.replyTo.attachmentCount,
                                     )}
                                 </span>
                               </button>
@@ -3574,7 +4339,11 @@ export const ChatWorkspacePage: React.FC = () => {
                                   disabled={savingEdit}
                                   rows={1}
                                   aria-label="Edit message text"
-                                  placeholder={msg.attachmentUrl ? 'Add or edit caption text...' : 'Edit message text...'}
+                                  placeholder={
+                                    getMessageAttachments(msg).length > 0
+                                      ? 'Add or edit caption text...'
+                                      : 'Edit message text...'
+                                  }
                                   onChange={(e) => {
                                     setEditingDraft(e.target.value);
                                     e.currentTarget.style.height = 'auto';
@@ -3775,7 +4544,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 {isOwn && !isReadOnlyManager && (
                                   <IconButton
                                     label={
-                                      msg.attachmentUrl
+                                      getMessageAttachments(msg).length > 0
                                         ? 'Delete message and uploaded media'
                                         : 'Delete message'
                                     }
@@ -3785,7 +4554,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     <Trash2 className="h-4 w-4" />
                                   </IconButton>
                                 )}
-                                {!isOwn && user.role === 'admin' && !msg.attachmentUrl && (
+                                {!isOwn && user.role === 'admin' && getMessageAttachments(msg).length === 0 && (
                                   <IconButton
                                     label="Remove message"
                                     className="h-7 w-7 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
@@ -3822,6 +4591,89 @@ export const ChatWorkspacePage: React.FC = () => {
                     );
                   })
                 )}
+
+                {uploadingMessage &&
+                  uploadingMessage.channelSlug === activeChannel?.slug &&
+                  (selectedCitizenId === null || uploadingMessage.citizenId === selectedCitizenId) && (
+                    <div
+                      aria-live="polite"
+                      className="mt-3.5 flex gap-4 bg-neutral-50/70 px-4 py-2 dark:bg-neutral-900/40"
+                    >
+                      <div className="w-10 shrink-0">
+                        {uploadingMessage.sendAsDepartment &&
+                        uploadingMessage.senderDepartmentName ? (
+                          uploadingMessage.senderDepartmentLogoUrl ? (
+                            <img
+                              src={uploadingMessage.senderDepartmentLogoUrl}
+                              alt=""
+                              className="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                backgroundColor:
+                                  uploadingMessage.senderDepartmentAccentColor || '#059669',
+                              }}
+                              className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
+                            >
+                              {uploadingMessage.senderDepartmentShortCode || 'DEPT'}
+                            </div>
+                          )
+                        ) : (
+                          <UserAvatar
+                            name={user.name}
+                            color={user.avatarColor}
+                            src={user.avatarUrl}
+                            size="md"
+                            className="mt-0.5"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[15px] font-semibold text-black dark:text-white">
+                            {uploadingMessage.sendAsDepartment &&
+                            uploadingMessage.senderDepartmentName
+                              ? uploadingMessage.senderDepartmentName
+                              : user.name}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span>
+                              Uploading media · {uploadingMessage.percent}%
+                            </span>
+                          </span>
+                        </div>
+                        {uploadingMessage.content && (
+                          <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-700 dark:text-neutral-300">
+                            {uploadingMessage.content}
+                          </p>
+                        )}
+                        <div className="mt-2 max-w-md rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="truncate font-medium text-black dark:text-white">
+                              {uploadingMessage.files.length === 1
+                                ? uploadingMessage.files[0].name
+                                : `Uploading ${uploadingMessage.files.length} files`}
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                              {formatBytes(uploadingMessage.loadedBytes)} /{' '}
+                              {formatBytes(uploadingMessage.totalBytes)}
+                            </span>
+                          </div>
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                            <div
+                              className="h-full rounded-full transition-[width] duration-150"
+                              style={{
+                                width: `${Math.max(4, uploadingMessage.percent)}%`,
+                                backgroundColor: deptAccent || '#DC2626',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {/* Composer */}
@@ -3938,335 +4790,550 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     )}
 
-                    {replyToMessage && (
-                      <div className="flex items-center justify-between gap-3 rounded-t-lg bg-neutral-200/70 px-3 py-1.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                        <span className="min-w-0 truncate">
-                          Replying to{' '}
-                          <span className="font-semibold text-black dark:text-white">
-                            {replyToMessage.sendAsDepartment && replyToMessage.senderDepartmentName
-                              ? `${replyToMessage.senderDepartmentName}${replyToMessage.senderDepartmentShortCode ? ` (${replyToMessage.senderDepartmentShortCode})` : ''}`
-                              : replyToMessage.senderName}
-                          </span>
-                          <span className="ml-2 text-neutral-500 dark:text-neutral-400">
-                            {replyToMessage.content ||
-                              attachmentSummaryLabel(
-                                replyToMessage.attachmentType,
-                                replyToMessage.attachmentName,
-                              )}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setReplyToMessage(null)}
-                          aria-label="Cancel reply"
-                          className="shrink-0 rounded-full p-0.5 text-neutral-500 hover:bg-neutral-300 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
+                    {(() => {
+                      const showComposerLinkPreview = Boolean(
+                        composerPreviewUrl && !dismissedComposerUrls.has(composerPreviewUrl),
+                      );
+                      const hasComposerTray = Boolean(
+                        replyToMessage || attachedFiles.length > 0 || showComposerLinkPreview,
+                      );
+                      const totalAttachedBytes = attachedFiles.reduce((s, f) => s + f.file.size, 0);
+                      const capacityPct = Math.min(
+                        100,
+                        Math.round((totalAttachedBytes / MAX_MESSAGE_MEDIA_BYTES) * 100),
+                      );
+                      const lightboxAttachedImages = attachedFiles
+                        .filter((f) => f.kind === 'image')
+                        .map((f) => ({url: f.previewUrl, name: f.file.name}));
 
-                    {attachedFile && (
-                      <div
-                        className={`flex items-center gap-3 bg-neutral-100 px-3 py-2 dark:bg-neutral-900 ${
-                          replyToMessage ? '' : 'rounded-t-lg'
-                        } border-b border-neutral-200 dark:border-neutral-800`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2 rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-950">
-                          {attachedFile.type.startsWith('image/') ? (
-                            <ImageIcon className="h-4 w-4 shrink-0 text-red-600" />
-                          ) : attachedFile.type.startsWith('video/') ? (
-                            <Film className="h-4 w-4 shrink-0 text-red-600" />
-                          ) : attachedFile.type.startsWith('audio/') ? (
-                            <Mic className="h-4 w-4 shrink-0 text-red-600" />
-                          ) : (
-                            <Paperclip className="h-4 w-4 shrink-0 text-red-600" />
-                          )}
-                          <span className="truncate font-medium text-black dark:text-white">
-                            {attachedFile.name}
-                          </span>
-                          <span className="font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
-                            {formatBytes(attachedFile.size)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setAttachedFile(null)}
-                            aria-label="Remove attachment"
-                            className="rounded p-0.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div
-                      className={`relative flex items-end gap-1 bg-neutral-100 px-2 py-1.5 focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-neutral-900 dark:focus-within:ring-neutral-700 ${
-                        replyToMessage || attachedFile ? 'rounded-b-lg' : 'rounded-lg'
-                      }`}
-                    >
-                      <AnimatePresence>
-                        {mentionTrigger && (
-                          <motion.div
-                            initial={{opacity: 0, y: 6}}
-                            animate={{opacity: 1, y: 0}}
-                            exit={{opacity: 0, y: 4}}
-                            transition={FAST_TRANSITION}
-                            className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
-                          >
-                            <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
-                              <span>
-                                Mention Department or Member in{' '}
-                                {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
+                      return (
+                        <>
+                          {replyToMessage && (
+                            <div className="flex items-center justify-between gap-3 rounded-t-lg border-b border-neutral-200/70 bg-neutral-200/70 px-3 py-1.5 text-xs text-neutral-600 dark:border-neutral-700/70 dark:bg-neutral-800 dark:text-neutral-300">
+                              <span className="min-w-0 truncate">
+                                Replying to{' '}
+                                <span className="font-semibold text-black dark:text-white">
+                                  {replyToMessage.sendAsDepartment && replyToMessage.senderDepartmentName
+                                    ? `${replyToMessage.senderDepartmentName}${replyToMessage.senderDepartmentShortCode ? ` (${replyToMessage.senderDepartmentShortCode})` : ''}`
+                                    : replyToMessage.senderName}
+                                </span>
+                                <span className="ml-2 text-neutral-500 dark:text-neutral-400">
+                                  {replyToMessage.content ||
+                                    attachmentSummaryLabel(
+                                      replyToMessage.attachmentType,
+                                      replyToMessage.attachmentName,
+                                      getMessageAttachments(replyToMessage).length,
+                                    )}
+                                </span>
                               </span>
-                              <span className="hidden font-mono text-[10px] normal-case text-neutral-400 sm:inline">
-                                ↑↓ navigate · Enter select
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setReplyToMessage(null)}
+                                aria-label="Cancel reply"
+                                className="shrink-0 rounded-full p-0.5 text-neutral-500 hover:bg-neutral-300 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
                             </div>
-                            <div className="max-h-56 overflow-y-auto p-1">
-                              {filteredMentions.length === 0 ? (
-                                <div className="px-3 py-3 text-xs text-neutral-500 dark:text-neutral-400">
-                                  No matching departments or users in this chat.
+                          )}
+
+                          {showComposerLinkPreview && composerPreviewUrl && (
+                            <div className={replyToMessage ? '' : 'overflow-hidden rounded-t-lg'}>
+                              <ComposerLinkPreviewCard
+                                url={composerPreviewUrl}
+                                online={isOnline}
+                                onOpen={handleOpenLink}
+                                onDismiss={() =>
+                                  setDismissedComposerUrls((prev) =>
+                                    new Set(prev).add(composerPreviewUrl),
+                                  )
+                                }
+                              />
+                            </div>
+                          )}
+
+                          {attachedFiles.length > 0 && (
+                            <div
+                              className={`border-b border-neutral-200 bg-neutral-100 px-3 py-2.5 dark:border-neutral-800 dark:bg-neutral-900 ${
+                                replyToMessage || showComposerLinkPreview ? '' : 'rounded-t-lg'
+                              }`}
+                            >
+                              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-black dark:text-white">
+                                    {attachedFiles.length}{' '}
+                                    {attachedFiles.length === 1 ? 'file' : 'files'} attached
+                                  </span>
+                                  <span>·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatBytes(totalAttachedBytes)} / 5 MB
+                                  </span>
+                                  <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800 sm:inline-block">
+                                    <span
+                                      className="block h-full rounded-full transition-[width]"
+                                      style={{
+                                        width: `${capacityPct}%`,
+                                        backgroundColor:
+                                          capacityPct > 85 ? '#DC2626' : deptAccent || '#059669',
+                                      }}
+                                    />
+                                  </span>
                                 </div>
-                              ) : (
-                                filteredMentions.map((option, idx) => {
-                                  const isSelectedRow = idx === mentionHighlightIdx;
-                                  if (option.kind === 'department') {
-                                    const d = option.dept;
-                                    return (
+                                <div className="flex items-center gap-2">
+                                  {attachedFiles.length < MAX_MESSAGE_MEDIA_COUNT &&
+                                    totalAttachedBytes < MAX_MESSAGE_MEDIA_BYTES - 1024 && (
                                       <button
-                                        key={`dept-${d.id}`}
                                         type="button"
-                                        onMouseDown={(ev) => {
-                                          ev.preventDefault();
-                                          handleSelectMention(option);
-                                        }}
-                                        className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
-                                          isSelectedRow
-                                            ? 'bg-neutral-100 dark:bg-neutral-800'
-                                            : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
-                                        }`}
+                                        onClick={() => fileInputRef.current?.click()}
+                                        className="font-semibold text-red-600 hover:underline dark:text-red-400"
                                       >
-                                        <div className="flex min-w-0 items-center gap-2.5">
-                                          {d.logoUrl ? (
-                                            <img
-                                              src={d.logoUrl}
-                                              alt={d.name}
-                                              className="h-6 w-6 shrink-0 rounded-md border border-neutral-200 object-cover dark:border-neutral-700"
-                                            />
-                                          ) : (
-                                            <div
-                                              style={{backgroundColor: d.accentColor || '#059669'}}
-                                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-bold text-white"
-                                            >
-                                              {d.shortCode}
-                                            </div>
-                                          )}
-                                          <div className="min-w-0">
-                                            <span
-                                              className="mr-1.5 font-mono text-xs font-bold"
-                                              style={{color: d.accentColor || '#059669'}}
-                                            >
-                                              @{d.shortCode}
-                                            </span>
-                                            <span className="truncate text-sm font-semibold text-black dark:text-white">
-                                              {d.name}
-                                            </span>
-                                          </div>
-                                        </div>
-                                        <span
-                                          style={{color: d.accentColor || '#059669'}}
-                                          className="shrink-0 text-[11px] font-semibold"
-                                        >
-                                          Department
-                                        </span>
+                                        + Add more
                                       </button>
+                                    )}
+                                  <button
+                                    type="button"
+                                    onClick={clearPendingAttachments}
+                                    className="font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                  >
+                                    Clear
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto">
+                                {attachedFiles.map((item) => {
+                                  if (item.kind === 'image') {
+                                    const imgIdx = lightboxAttachedImages.findIndex(
+                                      (i) => i.url === item.previewUrl,
+                                    );
+                                    return (
+                                      <div
+                                        key={item.id}
+                                        className="group/prev relative h-20 w-24 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-950"
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setLightboxImage({
+                                              items: lightboxAttachedImages,
+                                              index: Math.max(0, imgIdx),
+                                            })
+                                          }
+                                          aria-label={`Preview ${item.file.name}`}
+                                          className="block h-full w-full"
+                                        >
+                                          <img
+                                            src={item.previewUrl}
+                                            alt={item.file.name}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => removePendingAttachment(item.id)}
+                                          aria-label={`Remove ${item.file.name}`}
+                                          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                        <div className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white">
+                                          {formatBytes(item.file.size)}
+                                        </div>
+                                      </div>
                                     );
                                   }
-                                  const participant = option.participant;
-                                  return (
-                                    <button
-                                      key={`user-${participant.id}`}
-                                      type="button"
-                                      onMouseDown={(ev) => {
-                                        ev.preventDefault();
-                                        handleSelectMention(option);
-                                      }}
-                                      className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
-                                        isSelectedRow
-                                          ? 'bg-neutral-100 dark:bg-neutral-800'
-                                          : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
-                                      }`}
-                                    >
-                                      <div className="flex min-w-0 items-center gap-2.5">
-                                        <UserAvatar
-                                          name={participant.name}
-                                          color={participant.avatarColor}
-                                          src={participant.avatarUrl}
-                                          size="xs"
-                                          online={participant.isOnline}
+
+                                  if (item.kind === 'video') {
+                                    return (
+                                      <div
+                                        key={item.id}
+                                        className="relative flex w-44 shrink-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-700"
+                                      >
+                                        <video
+                                          src={item.previewUrl}
+                                          muted
+                                          preload="metadata"
+                                          className="h-14 w-full object-cover"
                                         />
-                                        <span className="truncate text-sm font-semibold text-black dark:text-white">
-                                          {participant.name}
-                                          {participant.id === user.id ? ' (you)' : ''}
-                                        </span>
+                                        <div className="flex items-center justify-between gap-1.5 bg-white px-2 py-1 text-[11px] dark:bg-neutral-950">
+                                          <span className="truncate font-medium text-black dark:text-white">
+                                            {item.file.name}
+                                          </span>
+                                          <span className="shrink-0 font-mono text-[10px] text-neutral-500 tabular-nums">
+                                            {formatBytes(item.file.size)}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => removePendingAttachment(item.id)}
+                                          aria-label={`Remove ${item.file.name}`}
+                                          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-red-600"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
                                       </div>
-                                      <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
-                                        {roleLabel(participant.role)} · Personal
-                                      </span>
-                                    </button>
+                                    );
+                                  }
+
+                                  if (item.kind === 'audio') {
+                                    return (
+                                      <div key={item.id} className="w-full max-w-xs shrink-0">
+                                        <VoiceNotePlayer
+                                          src={item.previewUrl}
+                                          name={item.file.name}
+                                          durationHint={item.durationSec}
+                                          accentColor={deptAccent || '#DC2626'}
+                                          compact
+                                          onDelete={() => removePendingAttachment(item.id)}
+                                        />
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      className="flex max-w-[230px] items-center gap-2 rounded-lg border border-neutral-200 bg-white px-2.5 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-950"
+                                    >
+                                      <FileText className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="truncate font-medium text-black dark:text-white">
+                                          {item.file.name}
+                                        </div>
+                                        <div className="font-mono text-[10px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                                          {formatBytes(item.file.size)}
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => removePendingAttachment(item.id)}
+                                        aria-label={`Remove ${item.file.name}`}
+                                        className="rounded p-0.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
                                   );
-                                })
-                              )}
+                                })}
+                              </div>
                             </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                          )}
 
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.csv"
-                        className="hidden"
-                        aria-label="Attach a file"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) setAttachedFile(f);
-                          e.target.value = '';
-                        }}
-                      />
+                          <div
+                            className={`relative flex items-end gap-1 bg-neutral-100 px-2 py-1.5 focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-neutral-900 dark:focus-within:ring-neutral-700 ${
+                              hasComposerTray ? 'rounded-b-lg' : 'rounded-lg'
+                            }`}
+                          >
+                            {uploadingMessage && (
+                              <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-neutral-200 dark:bg-neutral-800">
+                                <div
+                                  className="h-full transition-[width] duration-150"
+                                  style={{
+                                    width: `${Math.max(5, uploadingMessage.percent)}%`,
+                                    backgroundColor: deptAccent || '#DC2626',
+                                  }}
+                                />
+                              </div>
+                            )}
+                            <AnimatePresence>
+                              {mentionTrigger && (
+                                <motion.div
+                                  initial={{opacity: 0, y: 6}}
+                                  animate={{opacity: 1, y: 0}}
+                                  exit={{opacity: 0, y: 4}}
+                                  transition={FAST_TRANSITION}
+                                  className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
+                                >
+                                  <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+                                    <span>
+                                      Mention Department or Member in{' '}
+                                      {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
+                                    </span>
+                                    <span className="hidden font-mono text-[10px] normal-case text-neutral-400 sm:inline">
+                                      ↑↓ navigate · Enter select
+                                    </span>
+                                  </div>
+                                  <div className="max-h-56 overflow-y-auto p-1">
+                                    {filteredMentions.length === 0 ? (
+                                      <div className="px-3 py-3 text-xs text-neutral-500 dark:text-neutral-400">
+                                        No matching departments or users in this chat.
+                                      </div>
+                                    ) : (
+                                      filteredMentions.map((option, idx) => {
+                                        const isSelectedRow = idx === mentionHighlightIdx;
+                                        if (option.kind === 'department') {
+                                          const d = option.dept;
+                                          return (
+                                            <button
+                                              key={`dept-${d.id}`}
+                                              type="button"
+                                              onMouseDown={(ev) => {
+                                                ev.preventDefault();
+                                                handleSelectMention(option);
+                                              }}
+                                              className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
+                                                isSelectedRow
+                                                  ? 'bg-neutral-100 dark:bg-neutral-800'
+                                                  : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                                              }`}
+                                            >
+                                              <div className="flex min-w-0 items-center gap-2.5">
+                                                {d.logoUrl ? (
+                                                  <img
+                                                    src={d.logoUrl}
+                                                    alt={d.name}
+                                                    className="h-6 w-6 shrink-0 rounded-md border border-neutral-200 object-cover dark:border-neutral-700"
+                                                  />
+                                                ) : (
+                                                  <div
+                                                    style={{backgroundColor: d.accentColor || '#059669'}}
+                                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-bold text-white"
+                                                  >
+                                                    {d.shortCode}
+                                                  </div>
+                                                )}
+                                                <div className="min-w-0">
+                                                  <span
+                                                    className="mr-1.5 font-mono text-xs font-bold"
+                                                    style={{color: d.accentColor || '#059669'}}
+                                                  >
+                                                    @{d.shortCode}
+                                                  </span>
+                                                  <span className="truncate text-sm font-semibold text-black dark:text-white">
+                                                    {d.name}
+                                                  </span>
+                                                </div>
+                                              </div>
+                                              <span
+                                                style={{color: d.accentColor || '#059669'}}
+                                                className="shrink-0 text-[11px] font-semibold"
+                                              >
+                                                Department
+                                              </span>
+                                            </button>
+                                          );
+                                        }
+                                        const participant = option.participant;
+                                        return (
+                                          <button
+                                            key={`user-${participant.id}`}
+                                            type="button"
+                                            onMouseDown={(ev) => {
+                                              ev.preventDefault();
+                                              handleSelectMention(option);
+                                            }}
+                                            className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
+                                              isSelectedRow
+                                                ? 'bg-neutral-100 dark:bg-neutral-800'
+                                                : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                                            }`}
+                                          >
+                                            <div className="flex min-w-0 items-center gap-2.5">
+                                              <UserAvatar
+                                                name={participant.name}
+                                                color={participant.avatarColor}
+                                                src={participant.avatarUrl}
+                                                size="xs"
+                                                online={participant.isOnline}
+                                              />
+                                              <span className="truncate text-sm font-semibold text-black dark:text-white">
+                                                {participant.name}
+                                                {participant.id === user.id ? ' (you)' : ''}
+                                              </span>
+                                            </div>
+                                            <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
+                                              {roleLabel(participant.role)} · Personal
+                                            </span>
+                                          </button>
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
 
-                      <IconButton
-                        label="Attach a photo, video, audio file or document"
-                        className="h-9 w-9 rounded-full bg-neutral-300/60 text-neutral-600 hover:bg-neutral-300 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <Plus className="h-5 w-5" />
-                      </IconButton>
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              multiple
+                              accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.csv"
+                              className="hidden"
+                              aria-label="Attach photos, videos, audio files or documents"
+                              onChange={(e) => {
+                                const selected = Array.from(e.target.files || []);
+                                addPendingFiles(selected);
+                                e.target.value = '';
+                              }}
+                            />
 
-                      {recording ? (
-                        <div className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 px-2 text-sm font-medium text-red-700 dark:text-red-400">
-                          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" aria-hidden />
-                          <span>Recording voice note</span>
-                          <span className="font-mono tabular-nums">{recordingSeconds}s</span>
-                        </div>
-                      ) : (
-                        <textarea
-                          ref={composerRef}
-                          rows={1}
-                          value={draft}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDraft(val);
-                            detectMentionTrigger(val, e.target.selectionStart);
-                            if (activeChannel) {
-                              const targetCid = user.role === 'citizen' ? user.id : selectedCitizenId;
-                              if (val.trim().length > 0) {
-                                sendTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
-                              } else {
-                                stopTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                            <IconButton
+                              label="Attach photos, videos, audio files or documents"
+                              className="h-9 w-9 rounded-full bg-neutral-300/60 text-neutral-600 hover:bg-neutral-300 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                              onClick={() => fileInputRef.current?.click()}
+                            >
+                              <Plus className="h-5 w-5" />
+                            </IconButton>
+
+                            {recording ? (
+                              <div className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 px-2 text-sm font-medium text-red-700 dark:text-red-400">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-600" aria-hidden />
+                                  <span className="truncate">Recording voice note</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatRecordingClock(recordingSeconds)}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={cancelRecording}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-neutral-600 hover:bg-neutral-200 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Discard</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <textarea
+                                ref={composerRef}
+                                rows={1}
+                                value={draft}
+                                onPaste={(e) => {
+                                  const pastedFiles: File[] = [];
+                                  if (e.clipboardData?.files?.length) {
+                                    pastedFiles.push(...Array.from(e.clipboardData.files));
+                                  } else if (e.clipboardData?.items?.length) {
+                                    for (const item of Array.from(e.clipboardData.items)) {
+                                      if (item.kind === 'file') {
+                                        const f = item.getAsFile();
+                                        if (f) pastedFiles.push(f);
+                                      }
+                                    }
+                                  }
+                                  if (pastedFiles.length > 0) {
+                                    e.preventDefault();
+                                    addPendingFiles(pastedFiles);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setDraft(val);
+                                  detectMentionTrigger(val, e.target.selectionStart);
+                                  if (activeChannel) {
+                                    const targetCid = user.role === 'citizen' ? user.id : selectedCitizenId;
+                                    if (val.trim().length > 0) {
+                                      sendTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                                    } else {
+                                      stopTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                                    }
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  // Enter confirms text in input-method editors; it isn't "send".
+                                  if (e.nativeEvent.isComposing) return;
+                                  if (mentionTrigger && filteredMentions.length > 0) {
+                                    if (e.key === 'ArrowDown') {
+                                      e.preventDefault();
+                                      setMentionHighlightIdx((idx) => (idx + 1) % filteredMentions.length);
+                                      return;
+                                    }
+                                    if (e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      setMentionHighlightIdx(
+                                        (idx) => (idx - 1 + filteredMentions.length) % filteredMentions.length,
+                                      );
+                                      return;
+                                    }
+                                    if (e.key === 'Enter' || e.key === 'Tab') {
+                                      e.preventDefault();
+                                      // The list can shrink while open, so keep the index in range.
+                                      handleSelectMention(
+                                        filteredMentions[Math.min(mentionHighlightIdx, filteredMentions.length - 1)],
+                                      );
+                                      return;
+                                    }
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setMentionTrigger(null);
+                                      return;
+                                    }
+                                  }
+
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    void handleSendMessage();
+                                  }
+                                }}
+                                aria-label={composerPlaceholder}
+                                placeholder={composerPlaceholder}
+                                className="max-h-32 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-black placeholder-neutral-500 focus:outline-none dark:text-neutral-100 dark:placeholder-neutral-400"
+                              />
+                            )}
+
+                            {!recording && (
+                              <IconButton
+                                label="Mention someone"
+                                className="hidden h-9 w-9 sm:flex"
+                                onClick={() => {
+                                  const spacer = draft && !draft.endsWith(' ') ? ' ' : '';
+                                  const next = `${draft}${spacer}@`;
+                                  setDraft(next);
+                                  setMentionTrigger({
+                                    startIndex: next.length - 1,
+                                    endIndex: next.length,
+                                    query: '',
+                                  });
+                                  window.setTimeout(() => {
+                                    composerRef.current?.focus();
+                                  }, 0);
+                                }}
+                              >
+                                <AtSign className="h-5 w-5" />
+                              </IconButton>
+                            )}
+
+                            <IconButton
+                              label={recording ? 'Stop and attach voice note' : 'Record a voice note'}
+                              active={recording}
+                              className={`h-9 w-9 ${recording ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300' : ''}`}
+                              onClick={() => void handleToggleVoiceRecord()}
+                            >
+                              {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+                            </IconButton>
+
+                            {!recording && (
+                              <IconButton
+                                label="Insert emoji"
+                                className="hidden h-9 w-9 sm:flex"
+                                onClick={() => setShowComposerEmoji((v) => !v)}
+                              >
+                                <Smile className="h-5 w-5" />
+                              </IconButton>
+                            )}
+
+                            <Button
+                              size="icon"
+                              disabled={
+                                sending ||
+                                (!draft.trim() && attachedFiles.length === 0) ||
+                                Boolean(canManageInquiries && !selectedCitizenId)
                               }
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            // Enter confirms text in input-method editors; it isn't "send".
-                            if (e.nativeEvent.isComposing) return;
-                            if (mentionTrigger && filteredMentions.length > 0) {
-                              if (e.key === 'ArrowDown') {
-                                e.preventDefault();
-                                setMentionHighlightIdx((idx) => (idx + 1) % filteredMentions.length);
-                                return;
+                              onClick={() => void handleSendMessage()}
+                              title="Send message"
+                              aria-label="Send message"
+                              style={
+                                deptAccent
+                                  ? {backgroundColor: deptAccent, borderColor: deptAccent}
+                                  : undefined
                               }
-                              if (e.key === 'ArrowUp') {
-                                e.preventDefault();
-                                setMentionHighlightIdx(
-                                  (idx) => (idx - 1 + filteredMentions.length) % filteredMentions.length,
-                                );
-                                return;
-                              }
-                              if (e.key === 'Enter' || e.key === 'Tab') {
-                                e.preventDefault();
-                                // The list can shrink while open, so keep the index in range.
-                                handleSelectMention(
-                                  filteredMentions[Math.min(mentionHighlightIdx, filteredMentions.length - 1)],
-                                );
-                                return;
-                              }
-                              if (e.key === 'Escape') {
-                                e.preventDefault();
-                                setMentionTrigger(null);
-                                return;
-                              }
-                            }
-
-                            if (e.key === 'Enter' && !e.shiftKey) {
-                              e.preventDefault();
-                              void handleSendMessage();
-                            }
-                          }}
-                          aria-label={composerPlaceholder}
-                          placeholder={composerPlaceholder}
-                          className="max-h-32 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-black placeholder-neutral-500 focus:outline-none dark:text-neutral-100 dark:placeholder-neutral-400"
-                        />
-                      )}
-
-                      <IconButton
-                        label="Mention someone"
-                        className="hidden h-9 w-9 sm:flex"
-                        onClick={() => {
-                          const spacer = draft && !draft.endsWith(' ') ? ' ' : '';
-                          const next = `${draft}${spacer}@`;
-                          setDraft(next);
-                          setMentionTrigger({
-                            startIndex: next.length - 1,
-                            endIndex: next.length,
-                            query: '',
-                          });
-                          window.setTimeout(() => {
-                            composerRef.current?.focus();
-                          }, 0);
-                        }}
-                      >
-                        <AtSign className="h-5 w-5" />
-                      </IconButton>
-
-                      <IconButton
-                        label={recording ? 'Stop recording' : 'Record a voice note'}
-                        active={recording}
-                        className={`h-9 w-9 ${recording ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300' : ''}`}
-                        onClick={() => void handleToggleVoiceRecord()}
-                      >
-                        {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
-                      </IconButton>
-
-                      <IconButton
-                        label="Insert emoji"
-                        className="hidden h-9 w-9 sm:flex"
-                        onClick={() => setShowComposerEmoji((v) => !v)}
-                      >
-                        <Smile className="h-5 w-5" />
-                      </IconButton>
-
-                      <Button
-                        size="icon"
-                        disabled={
-                          sending ||
-                          (!draft.trim() && !attachedFile) ||
-                          Boolean(canManageInquiries && !selectedCitizenId)
-                        }
-                        onClick={() => void handleSendMessage()}
-                        title="Send message"
-                        aria-label="Send message"
-                        style={
-                          deptAccent
-                            ? {backgroundColor: deptAccent, borderColor: deptAccent}
-                            : undefined
-                        }
-                        className="h-9 w-9 shrink-0 rounded-md text-white hover:opacity-90"
-                      >
-                        <Send className="h-4 w-4" />
-                      </Button>
-
+                              className="h-9 w-9 shrink-0 rounded-md text-white hover:opacity-90"
+                            >
+                              {sending ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Send className="h-4 w-4" />
+                              )}
+                            </Button>
                       <AnimatePresence>
                         {showComposerEmoji && (
                           <div className="absolute bottom-full right-0 z-30 mb-2">
@@ -4278,6 +5345,9 @@ export const ChatWorkspacePage: React.FC = () => {
                         )}
                       </AnimatePresence>
                     </div>
+                          </>
+                        );
+                      })()}
                   </>
                 )}
 
@@ -4439,7 +5509,7 @@ export const ChatWorkspacePage: React.FC = () => {
         </DialogBody>
       </Dialog>
 
-      {/* Image lightbox — close button only, no header */}
+      {/* Image lightbox — close button + multi-image navigation */}
       <Dialog
         open={Boolean(lightboxImage)}
         onOpenChange={(open) => {
@@ -4447,24 +5517,79 @@ export const ChatWorkspacePage: React.FC = () => {
         }}
         maxWidthClassName="max-w-4xl"
       >
-        {lightboxImage && (
-          <DialogBody className="relative flex items-center justify-center bg-black p-0">
-            <button
-              type="button"
-              onClick={() => setLightboxImage(null)}
-              aria-label="Close"
-              className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition hover:bg-black/60 focus:outline-none focus:ring-2 focus:ring-white/50"
+        {lightboxImage && lightboxImage.items[lightboxImage.index] && (() => {
+          const total = lightboxImage.items.length;
+          const activeItem = lightboxImage.items[lightboxImage.index];
+          return (
+            <DialogBody
+              className="relative flex items-center justify-center bg-black p-0 focus:outline-none"
+              onKeyDown={(e) => {
+                if (total <= 1) return;
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  setLightboxImage((cur) =>
+                    cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
+                  );
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  setLightboxImage((cur) =>
+                    cur
+                      ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
+                      : null,
+                  );
+                }
+              }}
             >
-              <X className="h-5 w-5" />
-            </button>
-            <img
-              src={lightboxImage.url}
-              alt={lightboxImage.name}
-              referrerPolicy="no-referrer"
-              className="max-h-[85vh] w-auto rounded-lg object-contain"
-            />
-          </DialogBody>
-        )}
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close"
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              {total > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous image"
+                    onClick={() =>
+                      setLightboxImage((cur) =>
+                        cur
+                          ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
+                          : null,
+                      )
+                    }
+                    className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next image"
+                    onClick={() =>
+                      setLightboxImage((cur) =>
+                        cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
+                      )
+                    }
+                    className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                  <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 font-mono text-xs text-white backdrop-blur-md tabular-nums">
+                    {lightboxImage.index + 1} / {total}
+                  </div>
+                </>
+              )}
+              <img
+                src={activeItem.url}
+                alt={activeItem.name}
+                referrerPolicy="no-referrer"
+                className="max-h-[85vh] w-auto rounded-lg object-contain"
+              />
+            </DialogBody>
+          );
+        })()}
       </Dialog>
 
       {contextMenu && (() => {
@@ -4758,7 +5883,11 @@ export const ChatWorkspacePage: React.FC = () => {
             <DialogHeader onClose={() => !deletingTarget && setDeleteConfirm(null)}>
               <DialogTitle>
                 {deleteConfirm.mode === 'media'
-                  ? 'Delete uploaded media?'
+                  ? deleteConfirm.assetName
+                    ? `Delete ${deleteConfirm.assetName}?`
+                    : getMessageAttachments(deleteConfirm.msg).length > 1
+                      ? 'Delete all uploaded media?'
+                      : 'Delete uploaded media?'
                   : deleteConfirm.mode === 'moderate'
                     ? `Remove message from ${
                         deleteConfirm.msg.sendAsDepartment && deleteConfirm.msg.senderDepartmentName
@@ -4769,7 +5898,9 @@ export const ChatWorkspacePage: React.FC = () => {
               </DialogTitle>
               <DialogDescription>
                 {deleteConfirm.mode === 'media'
-                  ? 'This permanently deletes the uploaded file from storage. Only you, as the sender, can do this.'
+                  ? deleteConfirm.assetId
+                    ? 'This permanently deletes this attachment from storage. Only you, as the sender, can do this.'
+                    : 'This permanently deletes the uploaded files from storage. Only you, as the sender, can do this.'
                   : deleteConfirm.mode === 'moderate'
                     ? 'This permanently removes the message from the chat for everyone.'
                     : 'This permanently deletes your message and any attached media from the chat and from storage.'}

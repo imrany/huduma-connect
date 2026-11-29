@@ -32,6 +32,15 @@ export interface ChatReaction {
   userIds: number[];
 }
 
+export interface MessageAttachment {
+  id?: number;
+  url: string;
+  name: string;
+  type: string;
+  size: number | null;
+  mimeType?: string;
+}
+
 export interface ReplyPreview {
   id: number;
   senderId: number;
@@ -43,6 +52,7 @@ export interface ReplyPreview {
   content: string;
   attachmentName: string | null;
   attachmentType: string | null;
+  attachmentCount?: number;
 }
 
 export interface ChatMessage {
@@ -70,12 +80,19 @@ export interface ChatMessage {
   attachmentName: string | null;
   attachmentType: string | null;
   attachmentSize: number | null;
+  attachments?: MessageAttachment[];
   clientTempId: string | null;
   status: 'open' | 'resolved';
   createdAt: string;
   editedAt?: string | null;
   reactions: ChatReaction[];
   pendingOffline?: boolean;
+}
+
+export interface OutboxFileEntry {
+  blob: Blob;
+  name: string;
+  type: string;
 }
 
 export interface OutboxItem {
@@ -93,6 +110,7 @@ export interface OutboxItem {
   senderDepartmentLogoUrl?: string | null;
   senderDepartmentAccentColor?: string | null;
   content: string;
+  files?: OutboxFileEntry[];
   fileBlob?: Blob;
   fileName?: string;
   fileType?: string;

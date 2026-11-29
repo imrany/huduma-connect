@@ -599,6 +599,8 @@ export const api = {
     clientTempId?: string;
     file?: Blob;
     fileName?: string;
+    files?: Array<{blob: Blob; name?: string}>;
+    onUploadProgress?: (progress: {loaded: number; total: number; percent: number}) => void;
   }) => {
     const form = new FormData();
     form.append('content', params.content);
@@ -611,9 +613,75 @@ export const api = {
       form.append('sendAsDepartment', String(params.sendAsDepartment));
     }
     if (params.clientTempId) form.append('clientTempId', params.clientTempId);
-    if (params.file) {
-      form.append('attachment', params.file, params.fileName || 'attachment');
+
+    const attachedList =
+      params.files && params.files.length > 0
+        ? params.files
+        : params.file
+          ? [{blob: params.file, name: params.fileName || 'attachment'}]
+          : [];
+
+    for (const entry of attachedList) {
+      form.append('attachments', entry.blob, entry.name || 'attachment');
     }
+
+    if (params.onUploadProgress && typeof XMLHttpRequest !== 'undefined') {
+      return new Promise<{message: ChatMessage; deduplicated?: boolean}>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/channels/${params.slug}/messages`, true);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        if (inMemoryToken) {
+          xhr.setRequestHeader('Authorization', `Bearer ${inMemoryToken}`);
+        }
+
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const percent = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+            params.onUploadProgress?.({
+              loaded: ev.loaded,
+              total: ev.total,
+              percent,
+            });
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed: ({error?: string} & {message: ChatMessage; deduplicated?: boolean}) | null =
+            null;
+          if (xhr.responseText?.trim()) {
+            try {
+              parsed = JSON.parse(xhr.responseText) as {
+                error?: string;
+                message: ChatMessage;
+                deduplicated?: boolean;
+              };
+            } catch {
+              parsed = null;
+            }
+          }
+          if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === 'object') {
+            params.onUploadProgress?.({loaded: 1, total: 1, percent: 100});
+            resolve(parsed);
+            return;
+          }
+          reject(new Error(parsed?.error || `Request failed (${xhr.status})`));
+        };
+
+        xhr.onerror = () => {
+          reject(new TypeError('Failed to fetch'));
+        };
+        xhr.ontimeout = () => {
+          reject(new TypeError('Request timed out'));
+        };
+        xhr.onabort = () => {
+          reject(new Error('Upload cancelled'));
+        };
+
+        xhr.send(form);
+      });
+    }
+
     return apiFetch<{message: ChatMessage; deduplicated?: boolean}>(
       `/api/channels/${params.slug}/messages`,
       {
@@ -629,13 +697,15 @@ export const api = {
       body: JSON.stringify({content}),
     }),
 
-  deleteMessageMedia: (messageId: number) =>
-    apiFetch<{ok: boolean; deletedMessage: boolean; message?: ChatMessage}>(
-      `/api/messages/${messageId}/media`,
+  deleteMessageMedia: (messageId: number, assetId?: number) => {
+    const query = typeof assetId === 'number' ? `?assetId=${assetId}` : '';
+    return apiFetch<{ok: boolean; deletedMessage: boolean; message?: ChatMessage}>(
+      `/api/messages/${messageId}/media${query}`,
       {
         method: 'DELETE',
       },
-    ),
+    );
+  },
 
   deleteMyMessage: (messageId: number) =>
     apiFetch<{ok: boolean}>(`/api/messages/${messageId}`, {

@@ -53,6 +53,7 @@ import {
   disconnectUserSockets,
   getOnlineUserIds,
   type HydratedMessage,
+  type MessageAttachment,
   type ReplyPreview,
 } from './server/ws.ts';
 import {
@@ -124,6 +125,8 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const MAX_MESSAGE_MEDIA_BYTES = 5 * 1024 * 1024;
+
 const ALLOWED_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
@@ -133,6 +136,9 @@ const ALLOWED_EXTENSIONS = new Set([
   '.mp3',
   '.wav',
   '.ogg',
+  '.opus',
+  '.flac',
+  '.weba',
   '.webm',
   '.m4a',
   '.aac',
@@ -162,7 +168,8 @@ const upload = multer({
     },
   }),
   limits: {
-    fileSize: 50 * 1024 * 1024,
+    fileSize: MAX_MESSAGE_MEDIA_BYTES - 1,
+    files: 10,
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
@@ -305,7 +312,7 @@ function inferAttachmentKind(mimetype: string, originalname: string): Attachment
   }
   if (
     mime.startsWith('audio/') ||
-    ['.mp3', '.wav', '.ogg', '.webm', '.m4a', '.aac'].includes(ext)
+    ['.mp3', '.wav', '.ogg', '.opus', '.flac', '.weba', '.webm', '.m4a', '.aac'].includes(ext)
   ) {
     return 'audio';
   }
@@ -443,6 +450,34 @@ function hydrateMessages(
     entry.userIds.push(rx.userId);
   }
 
+  const allAssetMessageIds = Array.from(new Set([...messageIds, ...Array.from(replyIds)]));
+  const assetRows =
+    allAssetMessageIds.length > 0
+      ? db
+          .select()
+          .from(mediaAssets)
+          .where(inArray(mediaAssets.messageId, allAssetMessageIds))
+          .all()
+          .sort((a, b) => a.id - b.id)
+      : [];
+
+  const assetMap = new Map<number, MessageAttachment[]>();
+  for (const asset of assetRows) {
+    let list = assetMap.get(asset.messageId);
+    if (!list) {
+      list = [];
+      assetMap.set(asset.messageId, list);
+    }
+    list.push({
+      id: asset.id,
+      url: signUploadFilename(asset.storageFilename),
+      name: asset.originalName,
+      type: asset.mediaKind,
+      size: asset.sizeBytes,
+      mimeType: asset.mimeType,
+    });
+  }
+
   return rows.map((r) => {
     const sender = userMap.get(r.senderId);
     const senderDept =
@@ -457,6 +492,24 @@ function hydrateMessages(
         ? deptMap.get(parentSender.departmentId)
         : undefined;
     const parentAsDept = Boolean(parent?.sendAsDepartment && parentDept);
+    const parentAssets = parent ? assetMap.get(parent.id) || [] : [];
+    const parentAttachmentCount =
+      parentAssets.length > 0 ? parentAssets.length : parent?.attachmentUrl ? 1 : 0;
+
+    const msgAttachments = assetMap.get(r.id) || [];
+    const attachments: MessageAttachment[] =
+      msgAttachments.length > 0
+        ? msgAttachments
+        : r.attachmentUrl
+          ? [
+              {
+                url: r.attachmentUrl,
+                name: r.attachmentName || 'attachment',
+                type: r.attachmentType || 'document',
+                size: r.attachmentSize ?? null,
+              },
+            ]
+          : [];
 
     const replyTo: ReplyPreview | null = parent
       ? {
@@ -472,6 +525,7 @@ function hydrateMessages(
           content: parent.content,
           attachmentName: parent.attachmentName,
           attachmentType: parent.attachmentType,
+          attachmentCount: parentAttachmentCount,
         }
       : null;
 
@@ -496,10 +550,11 @@ function hydrateMessages(
       replyToMessageId: r.replyToMessageId ?? null,
       replyTo,
       content: r.content,
-      attachmentUrl: r.attachmentUrl,
-      attachmentName: r.attachmentName,
-      attachmentType: r.attachmentType,
-      attachmentSize: r.attachmentSize,
+      attachmentUrl: attachments[0]?.url ?? r.attachmentUrl,
+      attachmentName: attachments[0]?.name ?? r.attachmentName,
+      attachmentType: attachments[0]?.type ?? r.attachmentType,
+      attachmentSize: attachments[0]?.size ?? r.attachmentSize,
+      attachments,
       clientTempId: r.clientTempId,
       status: r.status,
       createdAt: r.createdAt,
@@ -3475,21 +3530,69 @@ async function startServer() {
     },
   );
 
-  // Post a message (supports text, replyToMessageId, recipientId, photo/video/voice-note/document)
+  // Post a message (supports text, replyToMessageId, recipientId, and multiple attachments < 5 MB total)
+  const uploadChannelAttachments = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    upload.fields([
+      {name: 'attachments', maxCount: 10},
+      {name: 'attachment', maxCount: 1},
+    ])(req, res, (err: unknown) => {
+      if (!err) {
+        next();
+        return;
+      }
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          res.status(400).json({error: 'Total media upload size must be less than 5 MB.'});
+          return;
+        }
+        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+          res.status(400).json({error: 'You can upload up to 10 files per message (under 5 MB total).'});
+          return;
+        }
+      }
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to process uploaded files.',
+      });
+    });
+  };
+
   app.post(
     '/api/channels/:slug/messages',
     requireAuth,
-    upload.single('attachment'),
+    uploadChannelAttachments,
     async (req: AuthenticatedRequest, res: Response) => {
+      const fileMap = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
+      const uploadedFiles: Express.Multer.File[] = [
+        ...(fileMap.attachments || []),
+        ...(fileMap.attachment || []),
+      ];
+      const cleanupUploadedFiles = () => {
+        for (const f of uploadedFiles) {
+          try {
+            if (f.path && fs.existsSync(f.path)) {
+              fs.unlinkSync(f.path);
+            }
+          } catch {
+            // ignore cleanup error
+          }
+        }
+      };
+
       try {
         const user = req.user!;
         const dept = getDepartmentBySlug(String(req.params.slug));
         if (!dept) {
+          cleanupUploadedFiles();
           res.status(404).json({error: 'Channel not found'});
           return;
         }
 
         if (!dept.isGeneral && !dept.isApproved) {
+          cleanupUploadedFiles();
           res.status(403).json({
             error:
               'This department desk is awaiting approval by the centre administrator or manager.',
@@ -3498,6 +3601,7 @@ async function startServer() {
         }
 
         if (user.role === 'manager') {
+          cleanupUploadedFiles();
           res.status(403).json({
             error: 'Read-only manager accounts are strictly for monitoring and cannot send messages.',
           });
@@ -3505,6 +3609,7 @@ async function startServer() {
         }
 
         if (!dept.isGeneral && dept.isBlocked) {
+          cleanupUploadedFiles();
           res.status(403).json({
             error: 'This department room is currently blocked by the centre administrator.',
           });
@@ -3516,8 +3621,18 @@ async function startServer() {
           user.role === 'department' &&
           user.departmentId !== dept.id
         ) {
+          cleanupUploadedFiles();
           res.status(403).json({
             error: 'Department officers can only post in #general or their own department room.',
+          });
+          return;
+        }
+
+        const totalUploadedBytes = uploadedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+        if (totalUploadedBytes >= MAX_MESSAGE_MEDIA_BYTES) {
+          cleanupUploadedFiles();
+          res.status(400).json({
+            error: 'Total media upload size must be less than 5 MB.',
           });
           return;
         }
@@ -3527,9 +3642,9 @@ async function startServer() {
           typeof req.body.clientTempId === 'string' && req.body.clientTempId.trim()
             ? req.body.clientTempId.trim()
             : null;
-        const file = req.file;
 
-        if (!content && !file) {
+        if (!content && uploadedFiles.length === 0) {
+          cleanupUploadedFiles();
           res.status(400).json({error: 'Message text or attachment is required.'});
           return;
         }
@@ -3546,6 +3661,7 @@ async function startServer() {
             )
             .get();
           if (existing) {
+            cleanupUploadedFiles();
             const [hydrated] = hydrateMessages([existing], dept.slug);
             res.status(200).json({message: hydrated, deduplicated: true});
             return;
@@ -3559,6 +3675,7 @@ async function startServer() {
           } else {
             const rawCitizenId = Number(req.body.citizenId);
             if (!Number.isFinite(rawCitizenId) || rawCitizenId <= 0) {
+              cleanupUploadedFiles();
               res.status(400).json({
                 error: 'Select a citizen inquiry thread to reply in a private department room.',
               });
@@ -3570,6 +3687,7 @@ async function startServer() {
               .where(eq(users.id, rawCitizenId))
               .get();
             if (!targetCitizen) {
+              cleanupUploadedFiles();
               res.status(404).json({error: 'Selected citizen was not found.'});
               return;
             }
@@ -3670,12 +3788,13 @@ async function startServer() {
               : false
           : false;
 
-        const attachmentUrl = file ? signUploadFilename(file.filename) : null;
-        const attachmentName = file ? file.originalname : null;
-        const attachmentType = file
-          ? inferAttachmentKind(file.mimetype, file.originalname)
+        const primaryFile = uploadedFiles[0];
+        const attachmentUrl = primaryFile ? signUploadFilename(primaryFile.filename) : null;
+        const attachmentName = primaryFile ? primaryFile.originalname : null;
+        const attachmentType = primaryFile
+          ? inferAttachmentKind(primaryFile.mimetype, primaryFile.originalname)
           : null;
-        const attachmentSize = file ? file.size : null;
+        const attachmentSize = primaryFile ? primaryFile.size : null;
 
         const now = new Date().toISOString();
         const inserted = db
@@ -3699,7 +3818,8 @@ async function startServer() {
           .returning()
           .get();
 
-        if (file && attachmentType) {
+        for (const uploaded of uploadedFiles) {
+          const mediaKind = inferAttachmentKind(uploaded.mimetype, uploaded.originalname);
           db.insert(mediaAssets)
             .values({
               messageId: inserted.id,
@@ -3707,11 +3827,11 @@ async function startServer() {
               senderId: user.id,
               recipientId: resolvedRecipientId,
               citizenId: targetCitizenId,
-              mediaKind: attachmentType,
-              storageFilename: file.filename,
-              originalName: file.originalname,
-              mimeType: file.mimetype || 'application/octet-stream',
-              sizeBytes: file.size,
+              mediaKind,
+              storageFilename: uploaded.filename,
+              originalName: uploaded.originalname,
+              mimeType: uploaded.mimetype || 'application/octet-stream',
+              sizeBytes: uploaded.size,
               createdAt: now,
             })
             .run();
@@ -3742,7 +3862,11 @@ async function startServer() {
         broadcastNewMessage(hydrated, dept.isGeneral);
 
         void (async () => {
-          const previewText = content || `Sent attachment: ${attachmentName}`;
+          const previewText =
+            content ||
+            (uploadedFiles.length > 1
+              ? `Sent ${uploadedFiles.length} attachments`
+              : `Sent attachment: ${attachmentName}`);
           const senderDisplayName =
             sendAsDepartment && senderDeptRow
               ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
@@ -3957,6 +4081,7 @@ async function startServer() {
 
         res.status(201).json({message: hydrated});
       } catch (err) {
+        cleanupUploadedFiles();
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Failed to send message',
         });
@@ -3984,6 +4109,21 @@ async function startServer() {
     if (!fs.existsSync(resolvedPath)) {
       res.status(404).json({error: 'Attachment not found'});
       return;
+    }
+
+    const asset = db
+      .select({mimeType: mediaAssets.mimeType, mediaKind: mediaAssets.mediaKind})
+      .from(mediaAssets)
+      .where(eq(mediaAssets.storageFilename, filename))
+      .get();
+
+    if (asset?.mimeType && asset.mimeType !== 'application/octet-stream') {
+      const baseMime = asset.mimeType.split(';')[0]?.trim();
+      if (baseMime) {
+        res.type(baseMime);
+      }
+    } else if (asset?.mediaKind === 'audio' && filename.toLowerCase().endsWith('.webm')) {
+      res.type('audio/webm');
     }
 
     res.sendFile(resolvedPath);
@@ -4068,7 +4208,7 @@ async function startServer() {
     },
   );
 
-  // Sender-only multimedia deletion (removes physical file + media_assets record)
+  // Sender-only multimedia deletion (supports deleting a single ?assetId=... or all media on a message)
   app.delete(
     '/api/messages/:id/media',
     requireAuth,
@@ -4101,7 +4241,61 @@ async function startServer() {
       }
 
       const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
-      unlinkMediaForMessage(msg.id);
+      const rawAssetId = req.query.assetId ? Number(req.query.assetId) : null;
+
+      if (rawAssetId && Number.isFinite(rawAssetId)) {
+        const targetAsset = db
+          .select()
+          .from(mediaAssets)
+          .where(and(eq(mediaAssets.id, rawAssetId), eq(mediaAssets.messageId, msg.id)))
+          .get();
+        if (!targetAsset) {
+          res.status(404).json({error: 'Attachment not found on this message.'});
+          return;
+        }
+        const safeName = path.basename(targetAsset.storageFilename || '');
+        if (safeName) {
+          const resolvedPath = path.resolve(uploadsDir, safeName);
+          if (resolvedPath.startsWith(uploadsDir + path.sep) && fs.existsSync(resolvedPath)) {
+            try {
+              fs.unlinkSync(resolvedPath);
+            } catch {
+              // ignore filesystem error
+            }
+          }
+        }
+        db.delete(mediaAssets).where(eq(mediaAssets.id, targetAsset.id)).run();
+
+        const remaining = db
+          .select()
+          .from(mediaAssets)
+          .where(eq(mediaAssets.messageId, msg.id))
+          .all()
+          .sort((a, b) => a.id - b.id);
+
+        if (remaining.length > 0) {
+          const nextPrimary = remaining[0];
+          const updated = db
+            .update(messages)
+            .set({
+              attachmentUrl: signUploadFilename(nextPrimary.storageFilename),
+              attachmentName: nextPrimary.originalName,
+              attachmentType: nextPrimary.mediaKind,
+              attachmentSize: nextPrimary.sizeBytes,
+            })
+            .where(eq(messages.id, msg.id))
+            .returning()
+            .get();
+          const [hydrated] = hydrateMessages([updated], dept?.slug);
+          if (dept && hydrated) {
+            broadcastMessageUpdated(hydrated, dept.isGeneral);
+          }
+          res.json({ok: true, deletedMessage: false, message: hydrated});
+          return;
+        }
+      } else {
+        unlinkMediaForMessage(msg.id);
+      }
 
       if (msg.content.trim().length > 0) {
         const updated = db
@@ -4195,7 +4389,16 @@ async function startServer() {
         res.status(400).json({error: 'Message text cannot exceed 4,000 characters.'});
         return;
       }
-      if (!nextContent && !msg.attachmentUrl) {
+      const hasLinkedMedia =
+        Boolean(msg.attachmentUrl) ||
+        Boolean(
+          db
+            .select({id: mediaAssets.id})
+            .from(mediaAssets)
+            .where(eq(mediaAssets.messageId, msg.id))
+            .get(),
+        );
+      if (!nextContent && !hasLinkedMedia) {
         res.status(400).json({
           error: 'Message text cannot be empty. Delete the message instead.',
         });

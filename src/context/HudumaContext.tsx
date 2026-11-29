@@ -194,6 +194,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             replyToMessageId: item.replyToMessageId,
             sendAsDepartment: item.sendAsDepartment,
             clientTempId: item.clientTempId,
+            files: item.files,
             file: item.fileBlob,
             fileName: item.fileName,
           });
@@ -351,9 +352,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             if (incoming.senderId !== user.id && incoming.senderRole !== 'system') {
               const preview =
                 incoming.content?.trim() ||
-                (incoming.attachmentName
-                  ? `Sent ${incoming.attachmentName}`
-                  : 'Sent an attachment');
+                (incoming.attachments && incoming.attachments.length > 1
+                  ? `Sent ${incoming.attachments.length} attachments`
+                  : incoming.attachmentName
+                    ? `Sent ${incoming.attachmentName}`
+                    : 'Sent an attachment');
               const toastSender =
                 incoming.sendAsDepartment && incoming.senderDepartmentName
                   ? `${incoming.senderDepartmentName}${incoming.senderDepartmentShortCode ? ` (${incoming.senderDepartmentShortCode})` : ''}`
