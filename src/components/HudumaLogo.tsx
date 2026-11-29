@@ -1,3 +1,4 @@
+import {Building2} from 'lucide-react';
 import React from 'react';
 import {cn} from '../lib/utils.ts';
 
@@ -111,6 +112,14 @@ const MARK_PADDING = {
   xl: 'p-2',
 };
 
+const CENTRE_ICON_SIZES = {
+  xs: 'h-3.5 w-3.5',
+  sm: 'h-4 w-4',
+  md: 'h-5 w-5',
+  lg: 'h-7 w-7',
+  xl: 'h-10 w-10',
+};
+
 export const HudumaLogo: React.FC<HudumaLogoProps> = ({
   logoUrl,
   alt = 'Huduma Hub',
@@ -147,3 +156,53 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
     </div>
   );
 };
+
+interface CentreLogoProps extends HudumaLogoProps {
+  centerName?: string;
+}
+
+/**
+ * Logo specifically for the active Huduma Centre (used on the #general room icon and Centre page),
+ * distinct from the Huduma Hub platform logo. Uses the uploaded centre logo when set, or a
+ * civic Huduma Centre building crest otherwise.
+ */
+export const CentreLogo: React.FC<CentreLogoProps> = ({
+  logoUrl,
+  centerName,
+  alt,
+  size = 'md',
+  framed = false,
+  className,
+}) => {
+  const label = alt || centerName || 'Huduma Centre';
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={label}
+        referrerPolicy="no-referrer"
+        className={cn(
+          'shrink-0 border border-neutral-200 bg-white object-cover dark:border-neutral-700',
+          CONTAINER_SIZES[size],
+          className,
+        )}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-label={label}
+      className={cn(
+        'relative flex shrink-0 items-center justify-center overflow-hidden bg-emerald-700 text-white',
+        framed && 'border border-emerald-800/60 shadow-2xs',
+        CONTAINER_SIZES[size],
+        className,
+      )}
+    >
+      <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-red-600" />
+      <Building2 className={CENTRE_ICON_SIZES[size]} aria-hidden />
+    </div>
+  );
+};
+

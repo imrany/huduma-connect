@@ -205,3 +205,23 @@ export const userSessions = sqliteTable('user_sessions', {
   revokedAt: text('revoked_at'),
   createdAt: text('created_at').notNull(),
 });
+
+export type PhoneChangeStatus = 'pending' | 'approved' | 'rejected';
+
+export const phoneChangeRequests = sqliteTable('phone_change_requests', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  currentPhone: text('current_phone').notNull(),
+  newPhone: text('new_phone').notNull(),
+  reason: text('reason').notNull().default(''),
+  status: text('status').$type<PhoneChangeStatus>().notNull().default('pending'),
+  reviewedById: integer('reviewed_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  reviewNote: text('review_note').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  reviewedAt: text('reviewed_at'),
+});
+

@@ -46,7 +46,7 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -2135,12 +2135,13 @@ export const ChatWorkspacePage: React.FC = () => {
             active={Boolean(activeChannel?.isGeneral)}
             onClick={() => openChannel('general')}
           >
-            <HudumaLogo
-              logoUrl={branding?.logoUrl}
+            <CentreLogo
+              logoUrl={generalChannel?.logoUrl || branding?.logoUrl}
+              centerName={centreName}
               alt={centreName}
               size="md"
               framed={false}
-              className={`h-full w-full border-0 ${branding?.logoUrl ? '' : 'p-1.5'}`}
+              className="h-full w-full border-0"
             />
           </RailButton>
 
@@ -2267,12 +2268,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   generalChannel.id,
                   activeChannel?.slug === generalChannel.slug,
                   () => openChannel(generalChannel.slug),
-                  <HudumaLogo
-                    logoUrl={branding?.logoUrl}
-                    alt={centreName}
-                    size="xs"
-                    className="h-5 w-5 rounded border-0"
-                  />,
+                  <Hash className="h-4 w-4" />,
                   'general',
                   generalChannel.messageCount > 0 ? (
                     <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
@@ -2782,11 +2778,9 @@ export const ChatWorkspacePage: React.FC = () => {
                         className="h-6 w-6 shrink-0 rounded object-cover"
                       />
                     ) : activeChannel.isGeneral ? (
-                      <HudumaLogo
-                        logoUrl={branding?.logoUrl}
-                        alt={centreName}
-                        size="xs"
-                        className="h-6 w-6 shrink-0 rounded border-0"
+                      <Hash
+                        aria-hidden
+                        className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
                       />
                     ) : (
                       <span
@@ -2982,8 +2976,9 @@ export const ChatWorkspacePage: React.FC = () => {
                       {activeChannel?.logoUrl && !activeChannel.isGeneral ? (
                         <img src={activeChannel.logoUrl} alt="" className="h-full w-full object-cover" />
                       ) : activeChannel?.isGeneral ? (
-                        <HudumaLogo
-                          logoUrl={branding?.logoUrl}
+                        <CentreLogo
+                          logoUrl={generalChannel?.logoUrl || branding?.logoUrl}
+                          centerName={centreName}
                           alt={centreName}
                           size="lg"
                           className="h-full w-full border-0"

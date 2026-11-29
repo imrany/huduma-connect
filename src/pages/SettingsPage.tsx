@@ -1,4 +1,4 @@
-import {useQueryClient} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate} from '@tanstack/react-router';
 import {
   ArrowLeft,
@@ -283,6 +283,25 @@ export const SettingsPage: React.FC = () => {
   const [revealNationalId, setRevealNationalId] = useState(false);
   const [revealEmail, setRevealEmail] = useState(false);
 
+  // Citizen phone number change request workflow
+  const [showPhoneRequestForm, setShowPhoneRequestForm] = useState(false);
+  const [requestedNewPhone, setRequestedNewPhone] = useState('');
+  const [requestedPhoneReason, setRequestedPhoneReason] = useState('');
+  const [requestedPhoneError, setRequestedPhoneError] = useState<string | null>(null);
+  const [submittingPhoneRequest, setSubmittingPhoneRequest] = useState(false);
+
+  const phoneRequestsQuery = useQuery({
+    queryKey: ['phone-change-requests', user?.id],
+    enabled: Boolean(user && user.role === 'citizen'),
+    queryFn: () => api.getMyPhoneChangeRequests(),
+  });
+
+  useEffect(() => {
+    if (user?.role === 'citizen' && user.phone) {
+      setPhone(user.phone);
+    }
+  }, [user?.role, user?.phone]);
+
   // Sync local form state once per signed-in user, so background refreshes
   // (e.g. after a photo upload) never wipe edits the person hasn't saved yet.
   useEffect(() => {
@@ -316,6 +335,12 @@ export const SettingsPage: React.FC = () => {
 
   const isReadOnly = user.role === 'manager';
   const canEditRecovery = user.role !== 'manager';
+  const isNationalIdLocked = Boolean((user.nationalId || '').trim());
+  const isCitizenPhoneLocked = user.role === 'citizen' && Boolean((user.phone || '').trim());
+  const phoneRequests = phoneRequestsQuery.data?.requests || [];
+  const pendingPhoneRequest = phoneRequests.find((r) => r.status === 'pending') || null;
+  const latestReviewedPhoneRequest = phoneRequests.find((r) => r.status !== 'pending') || null;
+
   const roleLabel =
     user.role === 'admin'
       ? 'Primary administrator'
@@ -327,8 +352,8 @@ export const SettingsPage: React.FC = () => {
 
   const isDirty =
     name !== user.name ||
-    phone !== (user.phone || '') ||
-    nationalId !== (user.nationalId || '') ||
+    (!isCitizenPhoneLocked && phone !== (user.phone || '')) ||
+    (!isNationalIdLocked && nationalId !== (user.nationalId || '')) ||
     location !== (user.location || '') ||
     avatarColor !== user.avatarColor;
 
@@ -384,7 +409,7 @@ export const SettingsPage: React.FC = () => {
     setPhoneError(null);
 
     let normalizedPhone = '';
-    if (phone.trim()) {
+    if (!isCitizenPhoneLocked && phone.trim()) {
       const check = validateKenyanPhone(phone);
       if (!check.valid) {
         setPhoneError(check.error || 'Enter a valid Kenyan phone number, e.g. +254 712 345 678.');
@@ -395,14 +420,65 @@ export const SettingsPage: React.FC = () => {
 
     setSaving(true);
     try {
-      await api.updatePreferences({name, phone: normalizedPhone, nationalId, location, avatarColor});
-      if (normalizedPhone) setPhone(normalizedPhone);
+      await api.updatePreferences({
+        name,
+        ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
+        ...(isNationalIdLocked ? {} : {nationalId}),
+        location,
+        avatarColor,
+      });
+      if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
       await refreshUser();
       toast.success('Profile saved.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not save your profile. Try again.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRequestPhoneChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRequestedPhoneError(null);
+    const check = validateKenyanPhone(requestedNewPhone);
+    if (!check.valid) {
+      setRequestedPhoneError(check.error || 'Enter a valid Kenyan phone number, e.g. +254 712 345 678.');
+      return;
+    }
+    if (check.normalized === (user.phone || '').trim()) {
+      setRequestedPhoneError('Enter a different phone number from your current number.');
+      return;
+    }
+    setSubmittingPhoneRequest(true);
+    try {
+      await api.requestPhoneChange({
+        newPhone: check.normalized,
+        reason: requestedPhoneReason.trim(),
+      });
+      setRequestedNewPhone('');
+      setRequestedPhoneReason('');
+      setShowPhoneRequestForm(false);
+      await queryClient.invalidateQueries({queryKey: ['phone-change-requests', user.id]});
+      await queryClient.invalidateQueries({queryKey: ['admin-overview']});
+      toast.success('Phone number change request sent for administrator approval.');
+    } catch (err) {
+      setRequestedPhoneError(failMessage(err, 'Could not submit phone change request.'));
+    } finally {
+      setSubmittingPhoneRequest(false);
+    }
+  };
+
+  const handleCancelPhoneChangeRequest = async (requestId: number) => {
+    setSubmittingPhoneRequest(true);
+    try {
+      await api.cancelPhoneChangeRequest(requestId);
+      await queryClient.invalidateQueries({queryKey: ['phone-change-requests', user.id]});
+      await queryClient.invalidateQueries({queryKey: ['admin-overview']});
+      toast.info('Phone number change request cancelled.');
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not cancel request.'));
+    } finally {
+      setSubmittingPhoneRequest(false);
     }
   };
 
@@ -797,30 +873,46 @@ export const SettingsPage: React.FC = () => {
                 <Field
                   label="Phone number"
                   error={phoneError}
-                  hint="Kenyan numbers only, e.g. 0712 345 678."
+                  hint={
+                    isCitizenPhoneLocked
+                      ? 'Locked to your account. Request an administrator-approved change below.'
+                      : 'Kenyan numbers only, e.g. 0712 345 678.'
+                  }
                   labelAside={
                     phone ? (
-                      <button
-                        type="button"
-                        onClick={() => setRevealPhone((v) => !v)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-                      >
-                        {revealPhone ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                        <span>{revealPhone ? 'Mask' : 'Reveal'}</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isCitizenPhoneLocked && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                            <Lock className="h-3 w-3" />
+                            <span>Locked</span>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setRevealPhone((v) => !v)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                        >
+                          {revealPhone ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                          <span>{revealPhone ? 'Mask' : 'Reveal'}</span>
+                        </button>
+                      </div>
                     ) : null
                   }
                 >
                   {(p) =>
-                    !revealPhone && phone ? (
+                    isCitizenPhoneLocked || (!revealPhone && phone) ? (
                       <Input
                         {...p}
                         type="text"
                         readOnly
-                        value={maskValue(phone, 'phone')}
-                        onClick={() => setRevealPhone(true)}
-                        title="Click Reveal to view or edit"
-                        className="cursor-pointer font-mono"
+                        value={revealPhone ? phone : maskValue(phone, 'phone')}
+                        onClick={() => setRevealPhone((v) => !v)}
+                        title={
+                          isCitizenPhoneLocked
+                            ? 'Click to toggle mask. Request a number change below.'
+                            : 'Click Reveal to view or edit'
+                        }
+                        className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
                       />
                     ) : (
                       <Input
@@ -840,29 +932,38 @@ export const SettingsPage: React.FC = () => {
                 </Field>
                 <Field
                   label="National ID or staff number"
+                  hint={isNationalIdLocked ? 'Locked after setup — cannot be changed.' : undefined}
                   labelAside={
                     nationalId ? (
-                      <button
-                        type="button"
-                        onClick={() => setRevealNationalId((v) => !v)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-                      >
-                        {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                        <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isNationalIdLocked && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                            <Lock className="h-3 w-3" />
+                            <span>Locked</span>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setRevealNationalId((v) => !v)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                        >
+                          {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                          <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
+                        </button>
+                      </div>
                     ) : null
                   }
                 >
                   {(p) =>
-                    !revealNationalId && nationalId ? (
+                    isNationalIdLocked || (!revealNationalId && nationalId) ? (
                       <Input
                         {...p}
                         type="text"
                         readOnly
-                        value={maskValue(nationalId, 'id')}
-                        onClick={() => setRevealNationalId(true)}
-                        title="Click Reveal to view or edit"
-                        className="cursor-pointer font-mono"
+                        value={revealNationalId ? nationalId : maskValue(nationalId, 'id')}
+                        onClick={() => setRevealNationalId((v) => !v)}
+                        title={isNationalIdLocked ? 'Locked after setup' : 'Click Reveal to view or edit'}
+                        className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
                       />
                     ) : (
                       <Input {...p} type="text" value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
@@ -915,6 +1016,139 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
             </form>
+
+            {isCitizenPhoneLocked && (
+              <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                      Phone number change request
+                    </h3>
+                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      Submit a new Kenyan phone number for administrator approval before your account updates.
+                    </p>
+                  </div>
+                  {!pendingPhoneRequest && !showPhoneRequestForm && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!isOnline}
+                      onClick={() => {
+                        setShowPhoneRequestForm(true);
+                        setRequestedPhoneError(null);
+                      }}
+                    >
+                      Request number change
+                    </Button>
+                  )}
+                </div>
+
+                {pendingPhoneRequest && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm dark:border-amber-900/50 dark:bg-amber-950/30">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-black dark:text-white">
+                          Requested: <span className="font-mono">{pendingPhoneRequest.newPhone}</span>
+                        </span>
+                        <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                          Pending admin approval
+                        </span>
+                      </div>
+                      {pendingPhoneRequest.reason && (
+                        <p className="text-xs text-neutral-700 dark:text-neutral-300">
+                          Note: {pendingPhoneRequest.reason}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={submittingPhoneRequest || !isOnline}
+                      onClick={() => void handleCancelPhoneChangeRequest(pendingPhoneRequest.id)}
+                    >
+                      Cancel request
+                    </Button>
+                  </div>
+                )}
+
+                {!pendingPhoneRequest && latestReviewedPhoneRequest && !showPhoneRequestForm && (
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                    Last request ({latestReviewedPhoneRequest.newPhone}):{' '}
+                    <span
+                      className={
+                        latestReviewedPhoneRequest.status === 'approved'
+                          ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                          : 'font-semibold text-red-700 dark:text-red-400'
+                      }
+                    >
+                      {latestReviewedPhoneRequest.status === 'approved' ? 'Approved' : 'Declined'}
+                    </span>
+                    {latestReviewedPhoneRequest.reviewNote
+                      ? ` · ${latestReviewedPhoneRequest.reviewNote}`
+                      : ''}
+                  </p>
+                )}
+
+                {showPhoneRequestForm && !pendingPhoneRequest && (
+                  <form
+                    onSubmit={(e) => void handleRequestPhoneChange(e)}
+                    className="grid gap-4 rounded-lg border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50 sm:grid-cols-2"
+                  >
+                    <Field
+                      label="New phone number"
+                      error={requestedPhoneError}
+                      hint="Kenyan numbers only, e.g. +254 712 345 678."
+                    >
+                      {(p) => (
+                        <Input
+                          {...p}
+                          type="tel"
+                          required
+                          inputMode="tel"
+                          placeholder="+254 7XX XXX XXX"
+                          value={requestedNewPhone}
+                          onChange={(e) => {
+                            setRequestedNewPhone(e.target.value);
+                            setRequestedPhoneError(null);
+                          }}
+                        />
+                      )}
+                    </Field>
+                    <Field label="Reason (optional)" hint="Helps the administrator verify your request.">
+                      {(p) => (
+                        <Input
+                          {...p}
+                          type="text"
+                          maxLength={240}
+                          placeholder="e.g. Lost previous SIM card"
+                          value={requestedPhoneReason}
+                          onChange={(e) => setRequestedPhoneReason(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={submittingPhoneRequest}
+                        onClick={() => {
+                          setShowPhoneRequestForm(false);
+                          setRequestedPhoneError(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" disabled={submittingPhoneRequest || !isOnline}>
+                        {submittingPhoneRequest ? 'Submitting…' : 'Submit request'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
           </Section>
 
           {/* Appearance */}

@@ -450,6 +450,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'config:updated') {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['admin-config']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'phone-change:updated') {
+            void queryClient.invalidateQueries({queryKey: ['phone-change-requests']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            if (payload.userId === user.id) {
+              void api
+                .me()
+                .then((res) => setUser(res.user))
+                .catch(() => {});
+            }
           }
         } catch {
           // ignore invalid frame

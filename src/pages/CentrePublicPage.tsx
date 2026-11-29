@@ -24,7 +24,7 @@ import {
 import {animate, AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
-import {HudumaLogo} from '../components/HudumaLogo.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
@@ -360,7 +360,7 @@ export const CentrePublicPage: React.FC = () => {
               transition={FAST_TRANSITION}
               className="shrink-0"
             >
-              <HudumaLogo logoUrl={branding?.logoUrl} alt={centerName} size="xl" framed />
+              <CentreLogo logoUrl={branding?.logoUrl} centerName={centerName} alt={centerName} size="xl" framed />
             </motion.div>
             <div>
               <h1

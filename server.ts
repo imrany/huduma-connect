@@ -45,6 +45,7 @@ import {
   broadcastMessageDeleted,
   broadcastMessageUpdated,
   broadcastNewMessage,
+  broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
   canUserReceiveChannelMessage,
   disconnectDepartmentSockets,
@@ -68,6 +69,7 @@ import {
   mediaAssets,
   messages,
   passwordResetTokens,
+  phoneChangeRequests,
   pushSubscriptions,
   reactions,
   recoveryCodes,
@@ -1991,21 +1993,52 @@ async function startServer() {
         avatarColor?: string;
       };
 
+      const existingNationalId = (user.nationalId || '').trim();
+      const existingPhone = (user.phone || '').trim();
+
       const updates: Partial<typeof users.$inferInsert> = {};
       if (typeof name === 'string' && name.trim().length > 0) {
         updates.name = name.trim().slice(0, 80);
       }
-      if (typeof phone === 'string' && phone.trim().length > 0) {
-        const phoneCheck = validateKenyanPhone(phone);
-        if (!phoneCheck.valid) {
-          res.status(400).json({error: phoneCheck.error});
+
+      if (typeof phone === 'string') {
+        const rawPhone = phone.trim();
+        if (rawPhone) {
+          const phoneCheck = validateKenyanPhone(rawPhone);
+          if (!phoneCheck.valid) {
+            res.status(400).json({error: phoneCheck.error});
+            return;
+          }
+          if (user.role === 'citizen' && existingPhone && phoneCheck.normalized !== existingPhone) {
+            res.status(403).json({
+              error: 'Citizens must submit a phone number change request for administrator approval.',
+            });
+            return;
+          }
+          if (!existingPhone || user.role !== 'citizen') {
+            updates.phone = phoneCheck.normalized;
+          }
+        } else if (user.role === 'citizen' && existingPhone) {
+          res.status(403).json({
+            error: 'Citizen phone numbers cannot be cleared directly.',
+          });
           return;
         }
-        updates.phone = phoneCheck.normalized;
       }
-      if (typeof nationalId === 'string' && nationalId.trim().length > 0) {
-        updates.nationalId = nationalId.trim().slice(0, 40);
+
+      if (typeof nationalId === 'string') {
+        const cleanNextId = nationalId.trim().slice(0, 40);
+        if (existingNationalId && cleanNextId !== existingNationalId) {
+          res.status(403).json({
+            error: 'National ID or staff number is locked once set and cannot be changed.',
+          });
+          return;
+        }
+        if (!existingNationalId && cleanNextId) {
+          updates.nationalId = cleanNextId;
+        }
       }
+
       if (typeof location === 'string' && location.trim().length > 0) {
         updates.location = location.trim().slice(0, 80);
       }
@@ -2031,6 +2064,156 @@ async function startServer() {
 
       const refreshed = db.select().from(users).where(eq(users.id, user.id)).get()!;
       res.json({user: serializeUser(refreshed)});
+    },
+  );
+
+  // Citizen: List own phone number change requests
+  app.get(
+    '/api/auth/phone-change-requests',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const rows = db
+        .select()
+        .from(phoneChangeRequests)
+        .where(eq(phoneChangeRequests.userId, req.user!.id))
+        .orderBy(desc(phoneChangeRequests.id))
+        .limit(10)
+        .all();
+      res.json({requests: rows});
+    },
+  );
+
+  // Citizen: Request a phone number change (requires admin approval)
+  app.post(
+    '/api/auth/phone-change-request',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role !== 'citizen') {
+        res.status(403).json({
+          error: 'Phone number change requests apply to citizen accounts.',
+        });
+        return;
+      }
+
+      const {newPhone, reason} = req.body as {newPhone?: string; reason?: string};
+      const phoneCheck = validateKenyanPhone(newPhone || '');
+      if (!phoneCheck.valid) {
+        res.status(400).json({error: phoneCheck.error || 'Enter a valid Kenyan phone number.'});
+        return;
+      }
+
+      if (phoneCheck.normalized === (user.phone || '').trim()) {
+        res.status(400).json({error: 'New phone number must differ from your current number.'});
+        return;
+      }
+
+      const existingPendingSelf = db
+        .select({id: phoneChangeRequests.id})
+        .from(phoneChangeRequests)
+        .where(
+          and(
+            eq(phoneChangeRequests.userId, user.id),
+            eq(phoneChangeRequests.status, 'pending'),
+          ),
+        )
+        .get();
+      if (existingPendingSelf) {
+        res.status(409).json({
+          error: 'You already have a pending phone number change request awaiting admin review. Cancel it first to submit another.',
+        });
+        return;
+      }
+
+      const dup = findDuplicateUser('', phoneCheck.normalized, '', user.id);
+      if (dup) {
+        res.status(409).json({error: `An account with this ${dup} already exists.`});
+        return;
+      }
+
+      const pendingOtherClaim = db
+        .select({id: phoneChangeRequests.id})
+        .from(phoneChangeRequests)
+        .where(
+          and(
+            eq(phoneChangeRequests.newPhone, phoneCheck.normalized),
+            eq(phoneChangeRequests.status, 'pending'),
+          ),
+        )
+        .get();
+      if (pendingOtherClaim) {
+        res.status(409).json({
+          error: 'This phone number is already pending verification on another account.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+      const created = db
+        .insert(phoneChangeRequests)
+        .values({
+          userId: user.id,
+          currentPhone: user.phone || '',
+          newPhone: phoneCheck.normalized,
+          reason: cleanReason,
+          status: 'pending',
+          createdAt: now,
+        })
+        .returning()
+        .get();
+
+      broadcastPhoneChangeUpdated(user.id);
+
+      const branding = getBrandingPayload();
+      const admins = db
+        .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
+        .from(users)
+        .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+        .all();
+      const escape = (s: string) =>
+        s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      for (const adm of admins) {
+        if (adm.emailNotifications) {
+          void sendEmailNotification({
+            to: adm.email,
+            subject: `[${branding.appName}] Phone change request from ${user.name}`,
+            text: `${user.name} requested a phone number change from ${user.phone || 'Not set'} to ${phoneCheck.normalized}. Review it in Admin Console -> Users.`,
+            html: `<p>Hello <strong>${escape(adm.name)}</strong>,</p><p>Citizen <strong>${escape(user.name)}</strong> requested to change their phone number from <code>${escape(user.phone || 'Not set')}</code> to <code>${escape(phoneCheck.normalized)}</code>.</p><p>Review this request in the Admin Console under Users.</p>`,
+          });
+        }
+      }
+
+      res.status(201).json({request: created});
+    },
+  );
+
+  // Citizen: Cancel own pending phone number change request
+  app.delete(
+    '/api/auth/phone-change-requests/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid request ID'});
+        return;
+      }
+      const existing = db
+        .select()
+        .from(phoneChangeRequests)
+        .where(eq(phoneChangeRequests.id, requestId))
+        .get();
+      if (!existing || existing.userId !== req.user!.id) {
+        res.status(404).json({error: 'Phone change request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'Only pending requests can be cancelled.'});
+        return;
+      }
+      db.delete(phoneChangeRequests).where(eq(phoneChangeRequests.id, requestId)).run();
+      broadcastPhoneChangeUpdated(req.user!.id);
+      res.json({ok: true});
     },
   );
 
@@ -3735,6 +3918,27 @@ async function startServer() {
         };
       });
 
+      const rawPhoneRequests = db
+        .select()
+        .from(phoneChangeRequests)
+        .orderBy(desc(phoneChangeRequests.id))
+        .limit(100)
+        .all();
+
+      const enrichedPhoneRequests = rawPhoneRequests.map((r) => {
+        const requester = userMap.get(r.userId);
+        const reviewer = r.reviewedById ? userMap.get(r.reviewedById) : null;
+        return {
+          ...r,
+          userName: requester?.name || 'Citizen',
+          userEmail: requester?.email || '',
+          userNationalId: requester?.nationalId || '',
+          userAvatarColor: requester?.avatarColor || '#059669',
+          userAvatarUrl: requester?.avatarUrl || null,
+          reviewerName: reviewer?.name || null,
+        };
+      });
+
       const signupPolicy = getDepartmentSignupPolicy();
 
       res.json({
@@ -3748,6 +3952,7 @@ async function startServer() {
           totalUsers: allUsers.length,
           totalDepartments: allDepts.filter((d) => !d.isGeneral && Boolean(d.isApproved)).length,
           pendingDepartments: allDepts.filter((d) => !d.isGeneral && !d.isApproved).length,
+          pendingPhoneChanges: rawPhoneRequests.filter((r) => r.status === 'pending').length,
           emailsSent: emailsSentCount,
           pushSubscribers: pushSubsCount,
           onlineNow: getOnlineUserIds().length,
@@ -3755,6 +3960,7 @@ async function startServer() {
         communications,
         users: allUsers.map((u) => ({...u, isBlocked: Boolean(u.isBlocked)})),
         departments: enrichedDepartments,
+        phoneChangeRequests: enrichedPhoneRequests,
         emailLogs: recentEmails,
       });
     },
@@ -3804,12 +4010,14 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Update dedicated Huduma Centre profile
+  // Primary Admin: Update dedicated Huduma Centre profile (centerLocation is locked once set)
   app.patch(
     '/api/admin/centre',
     requireAuth,
     requireAdmin,
     (req: AuthenticatedRequest, res: Response) => {
+      const cfg = getAppConfigMap();
+      const existingLocation = (cfg.center_location || '').trim();
       const body = req.body as {
         centerName?: string;
         centerLocation?: string;
@@ -3818,11 +4026,20 @@ async function startServer() {
         centerDescription?: string;
         serviceHours?: string;
       };
+      if (typeof body.centerLocation === 'string') {
+        const nextLocation = body.centerLocation.trim().slice(0, 160);
+        if (existingLocation && nextLocation !== existingLocation) {
+          res.status(403).json({
+            error: 'Huduma Centre location is locked once set and cannot be changed.',
+          });
+          return;
+        }
+        if (!existingLocation && nextLocation) {
+          setAppConfigValue('center_location', nextLocation);
+        }
+      }
       if (typeof body.centerName === 'string' && body.centerName.trim()) {
         setAppConfigValue('center_name', body.centerName.trim().slice(0, 120));
-      }
-      if (typeof body.centerLocation === 'string' && body.centerLocation.trim()) {
-        setAppConfigValue('center_location', body.centerLocation.trim().slice(0, 160));
       }
       if (typeof body.supportEmail === 'string') {
         const clean = body.supportEmail.trim().toLowerCase();
@@ -3851,7 +4068,198 @@ async function startServer() {
       if (typeof body.serviceHours === 'string') {
         setAppConfigValue('center_service_hours', body.serviceHours.trim().slice(0, 120));
       }
+      broadcastConfigUpdated();
       res.json({branding: getBrandingPayload()});
+    },
+  );
+
+  // Primary Admin: Upload or replace the Huduma Centre logo (also powers #general chatroom logo)
+  app.post(
+    '/api/admin/centre/logo',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('logo'),
+    (req: AuthenticatedRequest, res: Response) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({error: 'Please provide a logo image file to upload.'});
+          return;
+        }
+        const cfg = getAppConfigMap();
+        const previousLogoUrl = cfg.app_logo_url || null;
+        const newLogoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+        if (previousLogoUrl && previousLogoUrl !== newLogoUrl) {
+          deleteOldLogoFile(previousLogoUrl);
+        }
+        setAppConfigValue('app_logo_url', newLogoUrl);
+        const generalDept = getDepartmentBySlug('general');
+        if (generalDept) {
+          db.update(departments)
+            .set({logoUrl: newLogoUrl})
+            .where(eq(departments.id, generalDept.id))
+            .run();
+          broadcastDepartmentUpdated(generalDept.id);
+        }
+        broadcastConfigUpdated();
+        res.json({branding: getBrandingPayload(), logoUrl: newLogoUrl});
+      } catch (err) {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to upload centre logo',
+        });
+      }
+    },
+  );
+
+  // Primary Admin: Remove the custom Huduma Centre logo
+  app.delete(
+    '/api/admin/centre/logo',
+    requireAuth,
+    requireAdmin,
+    (_req: AuthenticatedRequest, res: Response) => {
+      const cfg = getAppConfigMap();
+      const previousLogoUrl = cfg.app_logo_url || null;
+      if (previousLogoUrl) {
+        deleteOldLogoFile(previousLogoUrl);
+        setAppConfigValue('app_logo_url', '');
+      }
+      const generalDept = getDepartmentBySlug('general');
+      if (generalDept) {
+        db.update(departments)
+          .set({logoUrl: null})
+          .where(eq(departments.id, generalDept.id))
+          .run();
+        broadcastDepartmentUpdated(generalDept.id);
+      }
+      broadcastConfigUpdated();
+      res.json({branding: getBrandingPayload(), logoUrl: null});
+    },
+  );
+
+  // Primary Admin: Approve citizen phone number change request
+  app.post(
+    '/api/admin/phone-change-requests/:id/approve',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid request ID'});
+        return;
+      }
+      const existing = db
+        .select()
+        .from(phoneChangeRequests)
+        .where(eq(phoneChangeRequests.id, requestId))
+        .get();
+      if (!existing) {
+        res.status(404).json({error: 'Phone change request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'This phone change request has already been reviewed.'});
+        return;
+      }
+
+      const targetUser = db.select().from(users).where(eq(users.id, existing.userId)).get();
+      if (!targetUser) {
+        res.status(404).json({error: 'Citizen account no longer exists.'});
+        return;
+      }
+
+      const dup = findDuplicateUser('', existing.newPhone, '', existing.userId);
+      if (dup) {
+        res.status(409).json({
+          error: `Cannot approve: an account with this ${dup} already exists.`,
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const {reviewNote} = (req.body || {}) as {reviewNote?: string};
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
+
+      const updatedRequest = db.transaction((tx) => {
+        tx.update(users)
+          .set({phone: existing.newPhone})
+          .where(eq(users.id, existing.userId))
+          .run();
+        return tx
+          .update(phoneChangeRequests)
+          .set({
+            status: 'approved',
+            reviewedById: req.user!.id,
+            reviewNote: cleanNote,
+            reviewedAt: now,
+          })
+          .where(eq(phoneChangeRequests.id, requestId))
+          .returning()
+          .get();
+      });
+
+      broadcastPhoneChangeUpdated(existing.userId);
+
+      const branding = getBrandingPayload();
+      if (targetUser.emailNotifications) {
+        const escape = (s: string) =>
+          s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        void sendEmailNotification({
+          to: targetUser.email,
+          subject: `[${branding.appName}] Phone number change approved`,
+          text: `Hello ${targetUser.name}, your request to update your phone number to ${existing.newPhone} has been approved by the Huduma Centre Administrator.`,
+          html: `<p>Hello <strong>${escape(targetUser.name)}</strong>,</p><p>Your request to change your phone number to <code>${escape(existing.newPhone)}</code> has been approved by your Huduma Centre Administrator.</p>`,
+        });
+      }
+
+      res.json({ok: true, request: updatedRequest});
+    },
+  );
+
+  // Primary Admin: Deny citizen phone number change request
+  app.post(
+    '/api/admin/phone-change-requests/:id/deny',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid request ID'});
+        return;
+      }
+      const existing = db
+        .select()
+        .from(phoneChangeRequests)
+        .where(eq(phoneChangeRequests.id, requestId))
+        .get();
+      if (!existing) {
+        res.status(404).json({error: 'Phone change request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'This phone change request has already been reviewed.'});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const {reviewNote} = (req.body || {}) as {reviewNote?: string};
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
+
+      const updatedRequest = db
+        .update(phoneChangeRequests)
+        .set({
+          status: 'rejected',
+          reviewedById: req.user!.id,
+          reviewNote: cleanNote,
+          reviewedAt: now,
+        })
+        .where(eq(phoneChangeRequests.id, requestId))
+        .returning()
+        .get();
+
+      broadcastPhoneChangeUpdated(existing.userId);
+      res.json({ok: true, request: updatedRequest});
     },
   );
 

@@ -30,11 +30,13 @@ import {
   EyeOff,
   ImagePlus,
   Info,
+  Lock,
   Mail,
   Megaphone,
   MessageSquare,
   MoreHorizontal,
   Palette,
+  Phone,
   Plus,
   Printer,
   QrCode,
@@ -48,8 +50,9 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -78,6 +81,7 @@ import {
   type AdminOverviewData,
   type DepartmentSignupMode,
   type LookupUserCandidate,
+  type PhoneChangeRequestItem,
   type ThemeMode,
   type UserRole,
 } from '../lib/api.ts';
@@ -304,7 +308,8 @@ const AdminTabs: React.FC<{
   value: AdminTab;
   onChange: (tab: AdminTab) => void;
   pendingCount: number;
-}> = ({value, onChange, pendingCount}) => {
+  pendingPhoneCount?: number;
+}> = ({value, onChange, pendingCount, pendingPhoneCount = 0}) => {
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     const count = ADMIN_TABS.length;
     const next =
@@ -352,6 +357,14 @@ const AdminTabs: React.FC<{
                 className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
               >
                 {pendingCount}
+              </span>
+            )}
+            {id === 'users' && pendingPhoneCount > 0 && (
+              <span
+                aria-label={`${pendingPhoneCount} pending phone change request`}
+                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+              >
+                {pendingPhoneCount}
               </span>
             )}
           </button>
@@ -403,6 +416,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
   const [revealedUserIds, setRevealedUserIds] = useState<ReadonlySet<number>>(new Set());
+  const [revealedPhoneRequestIds, setRevealedPhoneRequestIds] = useState<ReadonlySet<number>>(new Set());
+  const centreLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Broadcast
   const [broadcast, setBroadcast] = useState({title: '', content: '', sendEmail: true});
@@ -648,6 +663,10 @@ export const AdminDashboardPage: React.FC = () => {
   const pendingDepts = nonGeneralDepts.filter((d) => d.isApproved === false);
   const approvedDepts = nonGeneralDepts.filter((d) => d.isApproved !== false);
   const pendingApprovalsCount = pendingDepts.length || kpis?.pendingDepartments || 0;
+
+  const allPhoneRequests = data?.phoneChangeRequests || [];
+  const pendingPhoneRequests = allPhoneRequests.filter((r) => r.status === 'pending');
+  const pendingPhoneCount = pendingPhoneRequests.length || kpis?.pendingPhoneChanges || 0;
 
   const allUsers = data?.users || [];
   const userQuery = userSearch.trim().toLowerCase();
@@ -932,6 +951,77 @@ export const AdminDashboardPage: React.FC = () => {
     );
   };
 
+  const handleApprovePhoneRequest = (reqItem: PhoneChangeRequestItem) =>
+    runAction(
+      `phone-req-${reqItem.id}`,
+      async () => {
+        await api.approvePhoneChangeRequest(reqItem.id);
+        await refreshAll();
+        return `Approved phone change for ${reqItem.userName || 'citizen'}.`;
+      },
+      'Failed to approve phone change request',
+    );
+
+  const handleDenyPhoneRequest = (reqItem: PhoneChangeRequestItem) =>
+    runAction(
+      `phone-req-${reqItem.id}`,
+      async () => {
+        await api.denyPhoneChangeRequest(reqItem.id);
+        await refreshAll();
+        return `Declined phone change request for ${reqItem.userName || 'citizen'}.`;
+      },
+      'Failed to decline phone change request',
+      'info',
+    );
+
+  const toggleRevealPhoneRequest = (id: number) => {
+    setRevealedPhoneRequestIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleUploadCentreLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.warning('Choose a centre logo under 5 MB.');
+      return;
+    }
+    await runAction(
+      'centre-logo',
+      async () => {
+        const res = await api.uploadCentreLogo(file);
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old ? {...old, branding: {...old.branding, ...res.branding}} : old,
+        );
+        await refreshAll();
+        return 'Huduma Centre logo updated.';
+      },
+      'Failed to upload centre logo',
+    );
+  };
+
+  const handleRemoveCentreLogo = () =>
+    runAction(
+      'centre-logo',
+      async () => {
+        const res = await api.removeCentreLogo();
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old ? {...old, branding: {...old.branding, ...res.branding}} : old,
+        );
+        await refreshAll();
+        return 'Huduma Centre custom logo removed.';
+      },
+      'Failed to remove centre logo',
+      'info',
+    );
+
+  const locationLocked = Boolean(savedProfile.centerLocation.trim());
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const supportPhone = checkPhone(profile.supportPhone);
@@ -940,7 +1030,15 @@ export const AdminDashboardPage: React.FC = () => {
     await runAction(
       'profile',
       async () => {
-        const res = await api.updateCentreProfile({...profile, supportPhone});
+        const payload = {
+          centerName: profile.centerName,
+          ...(locationLocked ? {} : {centerLocation: profile.centerLocation}),
+          supportEmail: profile.supportEmail,
+          supportPhone,
+          serviceHours: profile.serviceHours,
+          centerDescription: profile.centerDescription,
+        };
+        const res = await api.updateCentreProfile(payload);
         queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
           old ? {...old, branding: {...old.branding, ...res.branding}} : old,
         );
@@ -1186,7 +1284,12 @@ export const AdminDashboardPage: React.FC = () => {
           ))}
         </motion.dl>
 
-        <AdminTabs value={tab} onChange={setTab} pendingCount={pendingApprovalsCount} />
+        <AdminTabs
+          value={tab}
+          onChange={setTab}
+          pendingCount={pendingApprovalsCount}
+          pendingPhoneCount={pendingPhoneCount}
+        />
 
         <AnimatePresence mode="wait">
           <motion.div
@@ -1717,6 +1820,105 @@ export const AdminDashboardPage: React.FC = () => {
 
             {tab === 'users' && (
               <>
+                {pendingPhoneRequests.length > 0 && (
+                  <section className="border-l-2 border-amber-500 pl-4">
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+                      <Phone className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden />
+                      <span>Phone number change requests ({pendingPhoneRequests.length})</span>
+                    </h2>
+                    <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
+                      Citizens cannot update verified phone numbers on their own. Approving updates the citizen’s active phone number immediately.
+                    </p>
+                    <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                      {pendingPhoneRequests.map((reqItem) => {
+                        const revealed = revealedPhoneRequestIds.has(reqItem.id);
+                        const reqBusy = isBusy(`phone-req-${reqItem.id}`) || !isOnline;
+                        return (
+                          <li
+                            key={reqItem.id}
+                            className="flex flex-wrap items-center justify-between gap-4 py-4"
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              <UserAvatar
+                                name={reqItem.userName || 'Citizen'}
+                                color={reqItem.userAvatarColor || '#059669'}
+                                src={reqItem.userAvatarUrl}
+                                size="sm"
+                              />
+                              <div className="min-w-0 space-y-1 text-xs">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold text-black dark:text-white">
+                                    {reqItem.userName || 'Citizen'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRevealPhoneRequest(reqItem.id)}
+                                    className="inline-flex items-center gap-1 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                  >
+                                    {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                    <span>{revealed ? 'Mask' : 'Reveal'}</span>
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 font-mono text-neutral-700 dark:text-neutral-300">
+                                  <span>
+                                    Current:{' '}
+                                    {reqItem.currentPhone
+                                      ? revealed
+                                        ? reqItem.currentPhone
+                                        : maskValue(reqItem.currentPhone, 'phone')
+                                      : 'Not set'}
+                                  </span>
+                                  <span aria-hidden>→</span>
+                                  <span className="font-semibold text-black dark:text-white">
+                                    New:{' '}
+                                    {revealed
+                                      ? reqItem.newPhone
+                                      : maskValue(reqItem.newPhone, 'phone')}
+                                  </span>
+                                </div>
+                                {reqItem.reason && (
+                                  <p className="text-neutral-600 dark:text-neutral-400">
+                                    Reason: {reqItem.reason}
+                                  </p>
+                                )}
+                                <p className="text-neutral-500 dark:text-neutral-400">
+                                  {reqItem.userEmail
+                                    ? `${revealed ? reqItem.userEmail : maskValue(reqItem.userEmail, 'email')} · `
+                                    : ''}
+                                  Requested {new Date(reqItem.createdAt).toLocaleString()}
+                                </p>
+                              </div>
+                            </div>
+                            {isPrimaryAdmin ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={reqBusy}
+                                  onClick={() => void handleApprovePhoneRequest(reqItem)}
+                                  className={`${ROW_BTN} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>{isBusy(`phone-req-${reqItem.id}`) ? 'Working…' : 'Approve'}</span>
+                                </button>
+                                <ConfirmButton
+                                  label="Deny"
+                                  confirmLabel="Decline request"
+                                  disabled={reqBusy}
+                                  onConfirm={() => handleDenyPhoneRequest(reqItem)}
+                                />
+                              </div>
+                            ) : (
+                              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                Primary admin required
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+
                 {isPrimaryAdmin && showStaffForm && (
                   <Section title="Create an account">
                     <form onSubmit={(e) => void handleCreateStaff(e)} className="pt-5">
@@ -2333,7 +2535,7 @@ export const AdminDashboardPage: React.FC = () => {
                 {isPrimaryAdmin && (
                   <Section
                     title="Centre public profile"
-                    description="Shown to citizens on the centre page."
+                    description="Shown on the centre page and #general chatroom."
                     actions={
                       <Link to="/centre" className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline dark:text-red-400">
                         <span>Open centre page</span>
@@ -2342,48 +2544,129 @@ export const AdminDashboardPage: React.FC = () => {
                     }
                   >
                     {loadingOr(
-                      <form onSubmit={(e) => void handleSaveProfile(e)} className="pt-5">
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <Field label="Centre name">
-                            <Input required value={profile.centerName} onChange={(e) => editProfile({centerName: e.target.value})} className={FIELD} />
-                          </Field>
-                          <div className="min-w-0">
-                            <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">Centre location</span>
-                            <HudumaCentreSelect
-                              compact
-                              required
-                              value={profile.centerLocation}
-                              onChange={(value: string) => editProfile({centerLocation: value})}
-                              placeholder="Search and select a Huduma Centre"
-                            />
+                      <div className="space-y-6 pt-5">
+                        {/* Huduma Centre logo (powers #general chatroom and centre page) */}
+                        <div className="flex flex-wrap items-center gap-4 border-b border-neutral-200 pb-5 dark:border-neutral-800">
+                          <CentreLogo
+                            logoUrl={data?.branding?.logoUrl}
+                            centerName={profile.centerName}
+                            size="lg"
+                            framed
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-black dark:text-white">
+                              Huduma Centre logo
+                            </div>
+                            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                              Displayed on the #general chatroom hub icon and the centre public page.
+                            </p>
                           </div>
-                          <Field label="Support email">
-                            <Input type="email" value={profile.supportEmail} onChange={(e) => editProfile({supportEmail: e.target.value})} className={FIELD} />
-                          </Field>
-                          <Field label="Support phone">
-                            <Input type="tel" placeholder="+254 700 000 000" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className={FIELD} />
-                          </Field>
-                          <Field label="Service hours" className="sm:col-span-2">
-                            <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className={FIELD} />
-                          </Field>
-                          <Field label="Public description" className="sm:col-span-2">
-                            <Textarea rows={3} value={profile.centerDescription} onChange={(e) => editProfile({centerDescription: e.target.value})} className={FIELD} />
-                          </Field>
-                        </div>
-                        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-                          {profileDraft && (
-                            <>
-                              <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
-                              <Button type="button" variant="outline" onClick={() => setProfileDraft(null)}>
-                                Discard
+                          <input
+                            ref={centreLogoInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={(e) => void handleUploadCentreLogo(e)}
+                            className="sr-only"
+                            aria-label="Upload Huduma Centre logo"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy('centre-logo') || !isOnline}
+                              onClick={() => centreLogoInputRef.current?.click()}
+                            >
+                              <ImagePlus className="h-3.5 w-3.5" />
+                              <span>
+                                {isBusy('centre-logo')
+                                  ? 'Uploading…'
+                                  : data?.branding?.logoUrl
+                                    ? 'Change logo'
+                                    : 'Upload logo'}
+                              </span>
+                            </Button>
+                            {data?.branding?.logoUrl && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isBusy('centre-logo') || !isOnline}
+                                onClick={() => void handleRemoveCentreLogo()}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Remove</span>
                               </Button>
-                            </>
-                          )}
-                          <Button type="submit" disabled={!profileDraft || isBusy('profile') || !isOnline}>
-                            {isBusy('profile') ? 'Saving…' : 'Save details'}
-                          </Button>
+                            )}
+                          </div>
                         </div>
-                      </form>,
+
+                        <form onSubmit={(e) => void handleSaveProfile(e)}>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Centre name">
+                              <Input required value={profile.centerName} onChange={(e) => editProfile({centerName: e.target.value})} className={FIELD} />
+                            </Field>
+                            <div className="min-w-0">
+                              <div className="mb-1 flex items-center justify-between gap-2">
+                                <span className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                                  Centre location
+                                </span>
+                                {locationLocked && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                    <Lock className="h-3 w-3" />
+                                    <span>Locked</span>
+                                  </span>
+                                )}
+                              </div>
+                              {locationLocked ? (
+                                <>
+                                  <Input
+                                    readOnly
+                                    value={profile.centerLocation}
+                                    className={`${FIELD} cursor-not-allowed bg-neutral-50 text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300`}
+                                  />
+                                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                                    Locked after initial setup — branch location cannot be changed.
+                                  </p>
+                                </>
+                              ) : (
+                                <HudumaCentreSelect
+                                  compact
+                                  required
+                                  value={profile.centerLocation}
+                                  onChange={(value: string) => editProfile({centerLocation: value})}
+                                  placeholder="Search and select a Huduma Centre"
+                                />
+                              )}
+                            </div>
+                            <Field label="Support email">
+                              <Input type="email" value={profile.supportEmail} onChange={(e) => editProfile({supportEmail: e.target.value})} className={FIELD} />
+                            </Field>
+                            <Field label="Support phone">
+                              <Input type="tel" placeholder="+254 700 000 000" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className={FIELD} />
+                            </Field>
+                            <Field label="Service hours" className="sm:col-span-2">
+                              <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className={FIELD} />
+                            </Field>
+                            <Field label="Public description" className="sm:col-span-2">
+                              <Textarea rows={3} value={profile.centerDescription} onChange={(e) => editProfile({centerDescription: e.target.value})} className={FIELD} />
+                            </Field>
+                          </div>
+                          <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+                            {profileDraft && (
+                              <>
+                                <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
+                                <Button type="button" variant="outline" onClick={() => setProfileDraft(null)}>
+                                  Discard
+                                </Button>
+                              </>
+                            )}
+                            <Button type="submit" disabled={!profileDraft || isBusy('profile') || !isOnline}>
+                              {isBusy('profile') ? 'Saving…' : 'Save details'}
+                            </Button>
+                          </div>
+                        </form>
+                      </div>,
                     )}
                   </Section>
                 )}

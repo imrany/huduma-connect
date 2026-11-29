@@ -241,6 +241,19 @@ export function broadcastConfigUpdated() {
   }
 }
 
+export function broadcastPhoneChangeUpdated(userId: number) {
+  const payload = JSON.stringify({
+    type: 'phone-change:updated',
+    userId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.user.id === userId || c.user.role === 'admin' || c.user.role === 'manager') {
+      c.ws.send(payload);
+    }
+  }
+}
+
 export function disconnectUserSockets(userId: number, reason = 'Account blocked') {
   let removed = false;
   for (const c of Array.from(clients)) {

@@ -169,6 +169,19 @@ export function initDatabase() {
       revoked_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS phone_change_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      current_phone TEXT NOT NULL,
+      new_phone TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT
+    );
   `);
 
   // Safe migrations for existing columns
@@ -201,6 +214,8 @@ export function initDatabase() {
       ON users(phone) WHERE phone != '';
     CREATE UNIQUE INDEX IF NOT EXISTS users_national_id_unique_idx
       ON users(national_id) WHERE national_id != '';
+    CREATE INDEX IF NOT EXISTS phone_change_requests_user_status_idx
+      ON phone_change_requests(user_id, status);
   `);
 }
 

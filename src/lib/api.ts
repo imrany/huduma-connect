@@ -108,6 +108,25 @@ export interface InquirySummary {
   citizenBlocked?: boolean;
 }
 
+export interface PhoneChangeRequestItem {
+  id: number;
+  userId: number;
+  currentPhone: string;
+  newPhone: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedById: number | null;
+  reviewNote: string;
+  createdAt: string;
+  reviewedAt: string | null;
+  userName?: string;
+  userEmail?: string;
+  userNationalId?: string;
+  userAvatarColor?: string;
+  userAvatarUrl?: string | null;
+  reviewerName?: string | null;
+}
+
 export interface AdminOverviewData {
   branding: AppBranding;
   departmentSignupMode: DepartmentSignupMode;
@@ -119,6 +138,7 @@ export interface AdminOverviewData {
     totalUsers: number;
     totalDepartments: number;
     pendingDepartments?: number;
+    pendingPhoneChanges?: number;
     emailsSent: number;
     pushSubscribers: number;
     onlineNow: number;
@@ -145,6 +165,7 @@ export interface AdminOverviewData {
   }>;
   users: UserProfile[];
   departments: CachedChannel[];
+  phoneChangeRequests?: PhoneChangeRequestItem[];
   emailLogs: Array<{
     id: number;
     recipientEmail: string;
@@ -401,6 +422,20 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  getMyPhoneChangeRequests: () =>
+    apiFetch<{requests: PhoneChangeRequestItem[]}>('/api/auth/phone-change-requests'),
+
+  requestPhoneChange: (body: {newPhone: string; reason?: string}) =>
+    apiFetch<{request: PhoneChangeRequestItem}>('/api/auth/phone-change-request', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  cancelPhoneChangeRequest: (id: number) =>
+    apiFetch<{ok: boolean}>(`/api/auth/phone-change-requests/${id}`, {
+      method: 'DELETE',
+    }),
+
   getPublicDepartment: (slug: string) =>
     apiFetch<{
       department: {
@@ -622,6 +657,38 @@ export const api = {
       '/api/admin/centre/hero-image',
       {
         method: 'DELETE',
+      },
+    ),
+
+  uploadCentreLogo: (file: File) => {
+    const form = new FormData();
+    form.append('logo', file);
+    return apiFetch<{branding: AppBranding; logoUrl: string}>('/api/admin/centre/logo', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  removeCentreLogo: () =>
+    apiFetch<{branding: AppBranding; logoUrl: null}>('/api/admin/centre/logo', {
+      method: 'DELETE',
+    }),
+
+  approvePhoneChangeRequest: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; request: PhoneChangeRequestItem}>(
+      `/api/admin/phone-change-requests/${id}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
+      },
+    ),
+
+  denyPhoneChangeRequest: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; request: PhoneChangeRequestItem}>(
+      `/api/admin/phone-change-requests/${id}/deny`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
       },
     ),
 
