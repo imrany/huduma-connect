@@ -3,6 +3,7 @@ import {and, eq, isNull} from 'drizzle-orm';
 import type {NextFunction, Request, Response} from 'express';
 import {db} from '../src/db/index.ts';
 import {
+  appConfig,
   departments,
   recoveryCodes,
   userSessions,
@@ -11,12 +12,39 @@ import {
 } from '../src/db/schema.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+let cachedDbSecret: string | null = null;
 export const SESSION_COOKIE_NAME = 'huduma_session';
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getSigningSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
-  return configured && configured.length > 0 ? configured : EPHEMERAL_SECRET;
+  if (configured && configured.length > 0) return configured;
+  if (cachedDbSecret) return cachedDbSecret;
+  try {
+    const existing = db
+      .select({value: appConfig.value})
+      .from(appConfig)
+      .where(eq(appConfig.key, 'system_signing_secret'))
+      .get();
+    if (existing?.value) {
+      cachedDbSecret = existing.value;
+      return cachedDbSecret;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    db.insert(appConfig)
+      .values({key: 'system_signing_secret', value: generated})
+      .onConflictDoNothing()
+      .run();
+    const stored = db
+      .select({value: appConfig.value})
+      .from(appConfig)
+      .where(eq(appConfig.key, 'system_signing_secret'))
+      .get();
+    cachedDbSecret = stored?.value || generated;
+    return cachedDbSecret;
+  } catch {
+    return EPHEMERAL_SECRET;
+  }
 }
 
 export interface AuthUser {
@@ -180,21 +208,40 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
+function isHttpsRequest(req?: Request): boolean {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  const firstProto = Array.isArray(proto) ? proto[0] : proto;
+  if (typeof firstProto === 'string') {
+    return firstProto.split(',')[0].trim().toLowerCase() === 'https';
+  }
+  return false;
+}
+
 export function setSessionCookie(
   res: Response,
   token: string,
   ttlSeconds = SESSION_TTL_SECONDS,
 ): void {
+  const https = isHttpsRequest(res.req);
+  const attrs = https
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ttlSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`,
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ttlSeconds}; ${attrs}`,
   );
 }
 
 export function clearSessionCookie(res: Response): void {
+  const https = isHttpsRequest(res.req);
+  const attrs = https
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${attrs}`,
   );
 }
 

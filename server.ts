@@ -1,12 +1,11 @@
+import 'dotenv/config';
 import crypto from 'crypto';
-import dotenv from 'dotenv';
 import {and, desc, eq, inArray, isNull, or, sql} from 'drizzle-orm';
 import express, {type NextFunction, type Request, type Response} from 'express';
 import fs from 'fs';
 import http from 'http';
 import multer from 'multer';
 import path from 'path';
-import {createServer as createViteServer} from 'vite';
 import {
   clearSessionCookie,
   createAccessToken,
@@ -79,10 +78,13 @@ import {
   type UserRole,
 } from './src/db/schema.ts';
 
-dotenv.config();
-
-const PORT = 3000;
-const uploadsDir = path.resolve(process.cwd(), 'uploads');
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST?.trim() || '0.0.0.0';
+const rawDataDir = process.env.DATA_DIR?.trim();
+const dataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
+const uploadsDir = process.env.UPLOADS_DIR?.trim()
+  ? path.resolve(process.cwd(), process.env.UPLOADS_DIR.trim())
+  : path.resolve(dataDir, 'uploads');
 const logosDir = path.resolve(uploadsDir, 'logos');
 const avatarsDir = path.resolve(uploadsDir, 'avatars');
 fs.mkdirSync(uploadsDir, {recursive: true});
@@ -610,6 +612,7 @@ function getBrandingPayload() {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({limit: '2mb'}));
 
   app.get('/api/health', (_req, res) => {
@@ -5907,6 +5910,7 @@ async function startServer() {
   attachWebSocketServer(httpServer);
 
   if (process.env.NODE_ENV !== 'production') {
+    const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {middlewareMode: true},
       appType: 'spa',
@@ -5914,14 +5918,41 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const indexPath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      console.warn(
+        'Warning: dist/index.html not found. Run "npm run build" (or "npm run start:prod") before serving in production.',
+      );
+    }
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith(`${path.sep}sw.js`) || filePath.endsWith(`${path.sep}index.html`)) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+    app.use('/api', (_req, res) => {
+      res.status(404).json({error: 'API route not found'});
+    });
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (!fs.existsSync(indexPath)) {
+        res
+          .status(503)
+          .send('Frontend build missing. Run "npm run build" and restart the server.');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexPath);
     });
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Huduma Hub server running on http://0.0.0.0:${PORT}`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'})`);
   });
 }
 

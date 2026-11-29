@@ -1,10 +1,19 @@
+import 'dotenv/config';
 import Database from 'better-sqlite3';
 import {eq} from 'drizzle-orm';
 import {drizzle} from 'drizzle-orm/better-sqlite3';
+import fs from 'fs';
 import path from 'path';
 import * as schema from './schema.ts';
 
-const dbPath = path.resolve(process.cwd(), 'huduma.db');
+const rawDataDir = process.env.DATA_DIR?.trim();
+const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
+const rawDbPath = process.env.DB_PATH?.trim();
+const dbPath = rawDbPath
+  ? path.resolve(process.cwd(), rawDbPath)
+  : path.resolve(baseDataDir, 'huduma.db');
+fs.mkdirSync(path.dirname(dbPath), {recursive: true});
+
 const sqlite = new Database(dbPath);
 sqlite.pragma('journal_mode = WAL');
 sqlite.pragma('foreign_keys = ON');

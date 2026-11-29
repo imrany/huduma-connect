@@ -21,6 +21,7 @@ import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
+import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
@@ -214,6 +215,24 @@ const posterRoute = createRoute({
   component: PosterStudioPage,
 });
 
+const posterEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/poster/edit',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {type?: 'centre' | 'department'; dept?: string} => {
+    const out: {type?: 'centre' | 'department'; dept?: string} = {};
+    if (search.type === 'centre' || search.type === 'department') {
+      out.type = search.type;
+    }
+    if (typeof search.dept === 'string' && search.dept.trim()) {
+      out.dept = search.dept.trim();
+    }
+    return out;
+  },
+  component: PosterEditPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -228,6 +247,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   departmentSettingsRoute,
   posterRoute,
+  posterEditRoute,
 ]);
 
 const router = createRouter({
