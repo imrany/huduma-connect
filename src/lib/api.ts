@@ -157,7 +157,18 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data;
 }
 
-type LinkPreview = { url: string; title?: string|null; description?: string|null;
+export type AdminConfig = {
+  smtpHost?: string;
+  smtpPort?: string;
+  smtpUser?: string;
+  smtpFrom?: string;
+  smtpSecure?: string;
+  webpushEnabled?: string;
+  themeMode?: 'light' | 'dark' | 'system';
+  themeForced?: '0' | '1';
+};
+
+export type LinkPreview = { url: string; title?: string|null; description?: string|null;
   imageUrl?: string|null; siteName?: string|null};
 
 export const api = {
@@ -186,7 +197,7 @@ export const api = {
     passcode?: string;
     acceptedTerms: boolean;
   }) =>
-    apiFetch<{token: string; user: UserProfile}>('/api/auth/register', {
+    apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -593,6 +604,32 @@ export const api = {
   deleteMessage: (messageId: number) =>
     apiFetch<{ok: boolean}>(`/api/admin/messages/${messageId}`, {
       method: 'DELETE',
+    }),
+
+  deleteMyAccount: (body: {currentPassword: string; transferToEmail?: string}) =>
+    apiFetch<{ok: boolean; message?: string}>('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify(body),
+    }),
+
+  getAdminConfig: () =>
+    apiFetch<AdminConfig>('/api/admin/config'),
+
+  updateAdminConfig: (body: Partial<AdminConfig>) =>
+    apiFetch<AdminConfig>('/api/admin/config', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  getDepartmentManagers: (slug: string) =>
+    apiFetch<{managers: Array<{id: number; name: string; email: string; role: string; avatarColor: string; avatarUrl: string | null}>}>(
+      `/api/departments/${slug}/managers`,
+    ),
+
+  addDepartmentManager: (slug: string, body: {email: string; password: string}) =>
+    apiFetch<{user: UserProfile}>(`/api/departments/${slug}/managers`, {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   broadcastAnnouncement: (body: {title: string; content: string; sendEmail: boolean}) =>

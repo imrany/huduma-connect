@@ -401,7 +401,7 @@ export const LoginPage: React.FC = () => {
     setError(null);
     if (setupStep === 1) {
       if (!appName.trim() || !centerLocation.trim() || !supportEmail.trim() || !supportPhone.trim()) {
-        setError('Complete the centre name, location, email and phone before continuing.');
+        setError('Complete the centre location, name, email and phone before continuing.');
         return;
       }
       if (!supportEmail.includes('@')) {
@@ -944,11 +944,6 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Huduma Centre name">
-                        {(id) => (
-                          <input id={id} type="text" required value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="e.g. Huduma Centre GPO Nairobi" className={inputCls} />
-                        )}
-                      </Field>
                       <Field label="Huduma Centre location (Kenya)">
                         {() => (
                           <HudumaCentreSelect
@@ -957,6 +952,11 @@ export const LoginPage: React.FC = () => {
                             onChange={setCenterLocation}
                             placeholder="Search 61 Huduma Centres in Kenya..."
                           />
+                        )}
+                      </Field>
+                      <Field label="Huduma Centre name" hint="Based on the location you picked above.">
+                        {(id) => (
+                          <input id={id} type="text" required value={appName} onChange={(e) => setAppName(e.target.value)} placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location first'} className={inputCls} />
                         )}
                       </Field>
                       <Field label="Official support email">
@@ -1111,7 +1111,7 @@ export const LoginPage: React.FC = () => {
                 </h1>
                 <p className="mt-1.5 text-sm text-neutral-600">
                   {loginMethod === 'forgot'
-                    ? 'Reset an administrator or department password with your recovery email or a backup recovery code.'
+                    ? 'Reset your password with your recovery email or a backup recovery code.'
                     : 'Access your citizen portal, department desk, or administrator console.'}
                 </p>
               </div>
@@ -1186,8 +1186,8 @@ export const LoginPage: React.FC = () => {
                     <AnimatePresence key={recoveryMethod} mode="wait" initial={false}>
                       {recoveryStep === 1 && (
                         <motion.div key="recovery-step-1" {...stepAnim} className="space-y-4">
-                          <Field label="Admin or department login email">
-                            {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => handleRecoveryEmailChange(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
+                          <Field label="Account login email">
+                            {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => handleRecoveryEmailChange(e.target.value)} placeholder="your@email.com" className={inputCls} />}
                           </Field>
                           <button
                             type="submit"

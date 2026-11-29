@@ -233,9 +233,6 @@ export const RegisterPage: React.FC = () => {
   const [deptDesc, setDeptDesc] = usePersistedInput('', {storageKey: 'reg-deptDesc'});
   const [companyEmail, setCompanyEmail] = usePersistedInput('', {storageKey: 'reg-companyEmail'});
   const [companyPhone, setCompanyPhone] = usePersistedInput('', {storageKey: 'reg-companyPhone'});
-  const [registrationNumber, setRegistrationNumber] = usePersistedInput('', {
-    storageKey: 'reg-registrationNumber',
-  });
   const [officeLocation, setOfficeLocation] = usePersistedInput('', {storageKey: 'reg-officeLocation'});
   const [counterNumber, setCounterNumber] = usePersistedInput('', {storageKey: 'reg-counterNumber'});
   const [floorWing, setFloorWing] = usePersistedInput('', {storageKey: 'reg-floorWing'});
@@ -322,7 +319,6 @@ export const RegisterPage: React.FC = () => {
       setDeptDesc,
       setCompanyEmail,
       setCompanyPhone,
-      setRegistrationNumber,
       setCounterNumber,
       setFloorWing,
       setDeptSignupCode,
@@ -419,6 +415,18 @@ export const RegisterPage: React.FC = () => {
       toast.success('Citizen account created.');
       clearSavedInputs();
 
+      if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        setPendingRecoveryGate({
+          token: res.token,
+          user: res.user,
+          targetChannel: 'general',
+          codes: res.recoveryCodes,
+          title: 'Save your citizen recovery codes',
+        });
+        setSubmitting(false);
+        return;
+      }
+
       if (liveDepts.length > 0) {
         const preselected = searchParams?.join
           ? liveDepts.filter((d) => d.slug === searchParams.join).map((d) => d.id)
@@ -505,8 +513,8 @@ export const RegisterPage: React.FC = () => {
     }
     if (deptStep === 2) {
       const resolvedLocation = effectiveCenterLocation || officeLocation.trim();
-      if (!companyEmail.trim() || !companyPhone.trim() || !registrationNumber.trim() || !resolvedLocation) {
-        setError('Fill in the department email, phone and registration number.');
+      if (!companyEmail.trim() || !companyPhone.trim() || !resolvedLocation) {
+        setError('Fill in the department email, phone and office location.');
         return;
       }
       if (!companyEmail.includes('@')) {
@@ -578,7 +586,6 @@ export const RegisterPage: React.FC = () => {
       form.append('description', deptDesc);
       form.append('companyEmail', companyEmail);
       form.append('companyPhone', companyPhoneCheck.normalized);
-      form.append('registrationNumber', registrationNumber);
       form.append('officeLocation', lockedLocation);
       form.append('counterNumber', counterNumber);
       form.append('floorWing', floorWing);
@@ -1194,10 +1201,6 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Department phone line (Kenyan)">
                         {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
                       </Field>
-                      <Field label="Agency / registration number" className="sm:col-span-2">
-                        {(id) => <input id={id} type="text" required value={registrationNumber} onChange={(e) => setRegistrationNumber(e.target.value)} placeholder="e.g. GOV-AG-402" className={inputCls} />}
-                      </Field>
-
                       <div className="sm:col-span-2">
                         <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
                           <label htmlFor="office-location">Huduma Centre location</label>

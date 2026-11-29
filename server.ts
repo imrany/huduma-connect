@@ -1303,7 +1303,7 @@ async function startServer() {
     }
   });
 
-  // Forgot Password Step 1: Request 6-digit recovery email code (Admin & Department accounts)
+  // Forgot Password Step 1: Request 6-digit recovery email code (all account types)
   app.post('/api/auth/forgot-password/email', async (req: Request, res: Response) => {
     try {
       const {email} = req.body as {email?: string};
@@ -1317,10 +1317,7 @@ async function startServer() {
         .select()
         .from(users)
         .where(
-          and(
-            or(eq(users.role, 'admin'), eq(users.role, 'department')),
-            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-          ),
+          or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
         )
         .get();
 
@@ -1357,7 +1354,7 @@ async function startServer() {
       res.json({
         ok: true,
         message:
-          'If a matching administrator or department account exists, a 6-digit reset code has been dispatched to its recovery email.',
+          'If a matching account exists, a 6-digit reset code has been dispatched to its recovery email.',
       });
     } catch (err) {
       res.status(500).json({
@@ -1366,7 +1363,7 @@ async function startServer() {
     }
   });
 
-  // Forgot Password Step 2A: Reset Password using 6-digit Recovery Email code (Admin & Department)
+  // Forgot Password Step 2A: Reset Password using 6-digit Recovery Email code (all account types)
   app.post('/api/auth/reset-password/email', async (req: Request, res: Response) => {
     try {
       const {email, resetCode, newPassword} = req.body as {
@@ -1395,10 +1392,7 @@ async function startServer() {
         .select()
         .from(users)
         .where(
-          and(
-            or(eq(users.role, 'admin'), eq(users.role, 'department')),
-            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-          ),
+          or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
         )
         .get();
 
@@ -1449,7 +1443,7 @@ async function startServer() {
     }
   });
 
-  // Forgot Password Step 2B: Reset Password using Single-Use Recovery Code (Admin & Department)
+  // Forgot Password Step 2B: Reset Password using Single-Use Recovery Code (all account types)
   app.post('/api/auth/reset-password/recovery-code', async (req: Request, res: Response) => {
     try {
       const {email, recoveryCode, newPassword} = req.body as {
@@ -1478,10 +1472,7 @@ async function startServer() {
         .select()
         .from(users)
         .where(
-          and(
-            or(eq(users.role, 'admin'), eq(users.role, 'department')),
-            or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-          ),
+          or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
         )
         .get();
 
@@ -1636,13 +1627,11 @@ async function startServer() {
   app.get('/api/auth/security', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const remainingRecoveryCodes =
-      user.role === 'admin' || user.role === 'department'
-        ? db
-            .select({count: sql<number>`count(*)`})
-            .from(recoveryCodes)
-            .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
-            .get()?.count || 0
-        : 0;
+      db
+        .select({count: sql<number>`count(*)`})
+        .from(recoveryCodes)
+        .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
+        .get()?.count || 0;
 
     res.json({
       recoveryEmail: user.recoveryEmail,
@@ -1651,15 +1640,15 @@ async function startServer() {
     });
   });
 
-  // Update Recovery Email (Admin & Department)
+  // Update Recovery Email (all account types)
   app.patch(
     '/api/auth/security/recovery-email',
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role !== 'admin' && user.role !== 'department') {
+      if (user.role === 'manager') {
         res.status(403).json({
-          error: 'Recovery email management is available for administrator and department accounts.',
+          error: 'Read-only manager accounts cannot modify security settings.',
         });
         return;
       }
@@ -1688,15 +1677,15 @@ async function startServer() {
     },
   );
 
-  // Regenerate Single-Use Recovery Codes (Admin & Department)
+  // Regenerate Single-Use Recovery Codes (all account types)
   app.post(
     '/api/auth/security/recovery-codes',
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role !== 'admin' && user.role !== 'department') {
+      if (user.role === 'manager') {
         res.status(403).json({
-          error: 'Recovery codes are available for administrator and department accounts.',
+          error: 'Read-only manager accounts cannot modify security settings.',
         });
         return;
       }

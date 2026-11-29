@@ -247,6 +247,14 @@ export const SettingsPage: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Sign out confirmation
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+
+  // Masking sensitive details
+  const [revealPhone, setRevealPhone] = useState(false);
+  const [revealNationalId, setRevealNationalId] = useState(false);
+  const [revealEmail, setRevealEmail] = useState(false);
+
   // Sync local form state once per signed-in user, so background refreshes
   // (e.g. after a photo upload) never wipe edits the person hasn't saved yet.
   useEffect(() => {
@@ -279,7 +287,7 @@ export const SettingsPage: React.FC = () => {
   if (isAuthLoading || !user) return null;
 
   const isReadOnly = user.role === 'manager';
-  const canEditRecovery = user.role === 'admin' || user.role === 'department';
+  const canEditRecovery = user.role !== 'manager';
   const roleLabel =
     user.role === 'admin'
       ? 'Primary administrator'
@@ -565,6 +573,11 @@ export const SettingsPage: React.FC = () => {
   /* ----- Account ----- */
 
   const handleSignOut = () => {
+    setShowSignOutConfirm(true);
+  };
+
+  const handleConfirmSignOut = () => {
+    setShowSignOutConfirm(false);
     logout();
     void navigate({to: '/login'});
   };
@@ -582,27 +595,18 @@ export const SettingsPage: React.FC = () => {
     setDeleteError(null);
     setDeleting(true);
     try {
-      // Needs a matching server endpoint: it should verify the password, then remove the account.
-      const deleteMyAccount = (
-        api as unknown as {
-          deleteMyAccount?: (input: {currentPassword: string}) => Promise<unknown>;
-        }
-      ).deleteMyAccount;
-      if (typeof deleteMyAccount !== 'function') {
-        throw new Error('Account deletion isn’t available yet. Contact your administrator.');
-      }
-      await deleteMyAccount.call(api, {currentPassword: deletePassword});
+      await api.deleteMyAccount({currentPassword: deletePassword});
       toast.info('Your account was deleted.');
       logout();
       void navigate({to: '/login'});
     } catch (err) {
-      setDeleteError(failMessage(err, 'Could not delete your account. Check your password.'));
+      setDeleteError(failMessage(err, 'Could not delete your account. Check your password or transfer the role first.'));
     } finally {
       setDeleting(false);
     }
   };
 
-  const canDeleteAccount = user.role !== 'admin' && user.role !== 'manager';
+  const canDeleteAccount = user.role !== 'manager';
 
   const offlineHint = !isOnline ? 'You are offline. Reconnect to save changes.' : null;
 
