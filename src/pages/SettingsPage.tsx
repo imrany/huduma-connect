@@ -14,9 +14,14 @@ import {
   Lock,
   LogOut,
   Mail,
+  Monitor,
+  Moon,
+  Palette,
   RefreshCw,
   Send,
+  ShieldAlert,
   ShieldCheck,
+  Sun,
   Trash2,
   User,
   Volume2,
@@ -36,10 +41,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {Input} from '../components/ui/input.tsx';
+import {Input, Select} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api} from '../lib/api.ts';
+import {
+  api,
+  maskValue,
+  type LookupUserCandidate,
+  type ThemeMode,
+} from '../lib/api.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
 import {
   isNotificationSoundEnabled,
@@ -82,15 +92,15 @@ const Section: React.FC<{
     className="grid gap-6 py-8 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10"
   >
     <header>
-      <div className="flex items-center gap-2 text-neutral-900">
-        <span className="text-neutral-500" aria-hidden>
+      <div className="flex items-center gap-2 text-neutral-900 dark:text-white">
+        <span className="text-neutral-500 dark:text-neutral-400" aria-hidden>
           {icon}
         </span>
         <h2 id={`${id}-title`} className="font-display text-base font-semibold">
           {title}
         </h2>
       </div>
-      <p className="mt-1.5 text-sm leading-relaxed text-neutral-600">{description}</p>
+      <p className="mt-1.5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>
     </header>
     <div className="min-w-0 space-y-6">{children}</div>
   </motion.section>
@@ -98,25 +108,29 @@ const Section: React.FC<{
 
 const Field: React.FC<{
   label: string;
+  labelAside?: React.ReactNode;
   hint?: string;
   error?: string | null;
   className?: string;
   children: (props: {id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean}) => React.ReactNode;
-}> = ({label, hint, error, className, children}) => {
+}> = ({label, labelAside, hint, error, className, children}) => {
   const id = useId();
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-neutral-800">
-        {label}
-      </label>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-sm font-medium text-neutral-800 dark:text-neutral-200">
+          {label}
+        </label>
+        {labelAside}
+      </div>
       {children({id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined})}
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-red-700">
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-red-700 dark:text-red-400">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="mt-1.5 text-xs text-neutral-500">
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
           {hint}
         </p>
       ) : null}
@@ -135,7 +149,7 @@ const PasswordInput: React.FC<
         type="button"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? 'Hide password' : 'Show password'}
-        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-neutral-500 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-red-600"
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-neutral-500 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-red-600 dark:text-neutral-400 dark:hover:text-white"
       >
         {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
@@ -157,7 +171,7 @@ const Switch: React.FC<{
     disabled={disabled}
     onClick={onChange}
     className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 ${
-      checked ? 'bg-red-600' : 'bg-neutral-300'
+      checked ? 'bg-red-600' : 'bg-neutral-300 dark:bg-neutral-700'
     }`}
   >
     <span
@@ -177,12 +191,12 @@ const SettingRow: React.FC<{
 }> = ({icon, title, description, control, extra}) => (
   <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
     <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
-      <span className="mt-0.5 text-neutral-500" aria-hidden>
+      <span className="mt-0.5 text-neutral-500 dark:text-neutral-400" aria-hidden>
         {icon}
       </span>
       <div>
-        <div className="text-sm font-medium text-neutral-900">{title}</div>
-        <p className="mt-0.5 text-sm text-neutral-600">{description}</p>
+        <div className="text-sm font-medium text-neutral-900 dark:text-white">{title}</div>
+        <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
         {extra && <div className="mt-2">{extra}</div>}
       </div>
     </div>
@@ -201,13 +215,19 @@ export const SettingsPage: React.FC = () => {
     isOnline,
     outboxCount,
     isSyncingOutbox,
+    emailSupported,
+    webpushSupported,
+    themeMode,
+    themeForced,
+    userThemePreference,
+    setUserThemePreference,
     syncOutbox,
     refreshUser,
     logout,
   } = useHuduma();
   const toast = useToast();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
-  const syncedUserId = useRef<string | null>(null);
+  const syncedUserId = useRef<number | null>(null);
 
   // Profile
   const [name, setName] = useState(user?.name || '');
@@ -240,15 +260,23 @@ export const SettingsPage: React.FC = () => {
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [securitySaving, setSecuritySaving] = useState(false);
 
-  // Account
+  // Account & confirmation dialogs
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [transferCandidates, setTransferCandidates] = useState<LookupUserCandidate[]>([]);
+  const [otherManagersCount, setOtherManagersCount] = useState(0);
+  const [loadingTransfer, setLoadingTransfer] = useState(false);
+  const [selectedTransferUserId, setSelectedTransferUserId] = useState<string>('');
+  const [transferIdentifier, setTransferIdentifier] = useState('');
+  const [verifiedTransferUser, setVerifiedTransferUser] = useState<LookupUserCandidate | null>(null);
+  const [lookingUpTransfer, setLookingUpTransfer] = useState(false);
 
-  // Sign out confirmation
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [showClearCacheConfirm, setShowClearCacheConfirm] = useState(false);
+  const [showRegenCodesConfirm, setShowRegenCodesConfirm] = useState(false);
 
   // Masking sensitive details
   const [revealPhone, setRevealPhone] = useState(false);
@@ -446,12 +474,8 @@ export const SettingsPage: React.FC = () => {
 
   /* ----- Offline cache ----- */
 
-  const handleClearOfflineCache = async () => {
-    const warning =
-      outboxCount > 0
-        ? `You have ${outboxCount} unsent message(s). Sync them first, or they may be lost.\n\nClear the local cache anyway?`
-        : 'Clear cached messages from this device? They will reload when you are online.';
-    if (!window.confirm(warning)) return;
+  const handleConfirmClearCache = async () => {
+    setShowClearCacheConfirm(false);
     await clearAllOfflineCache();
     toast.info('Local cache cleared.');
   };
@@ -500,13 +524,8 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleRegenerateCodes = async () => {
-    if (
-      !window.confirm(
-        'Generating new codes invalidates all your current recovery codes. Continue?',
-      )
-    )
-      return;
+  const handleConfirmRegenerateCodes = async () => {
+    setShowRegenCodesConfirm(false);
     setSecuritySaving(true);
     try {
       const res = await api.regenerateRecoveryCodes({currentPassword: recoveryPassword});
@@ -582,12 +601,58 @@ export const SettingsPage: React.FC = () => {
     void navigate({to: '/login'});
   };
 
+  const openDeleteAccountModal = () => {
+    setShowDeleteAccount(true);
+    setDeletePassword('');
+    setDeleteConfirmText('');
+    setDeleteError(null);
+    setSelectedTransferUserId('');
+    setTransferIdentifier('');
+    setVerifiedTransferUser(null);
+    if (user.role === 'admin' || user.role === 'department') {
+      setLoadingTransfer(true);
+      void api
+        .getTransferCandidates()
+        .then((res) => {
+          setTransferCandidates(res.candidates || []);
+          setOtherManagersCount(res.otherManagersCount ?? 0);
+        })
+        .catch(() => {
+          setTransferCandidates([]);
+          setOtherManagersCount(0);
+        })
+        .finally(() => setLoadingTransfer(false));
+    }
+  };
+
   const closeDeleteAccount = () => {
     if (deleting) return;
     setShowDeleteAccount(false);
     setDeletePassword('');
     setDeleteConfirmText('');
     setDeleteError(null);
+    setSelectedTransferUserId('');
+    setTransferIdentifier('');
+    setVerifiedTransferUser(null);
+  };
+
+  const handleLookupTransferUser = async () => {
+    const q = transferIdentifier.trim();
+    if (!q) return;
+    setLookingUpTransfer(true);
+    setDeleteError(null);
+    try {
+      const res = await api.getTransferCandidates(q);
+      if (res.candidate) {
+        setVerifiedTransferUser(res.candidate);
+        setSelectedTransferUserId(String(res.candidate.id));
+      }
+    } catch (err) {
+      setVerifiedTransferUser(null);
+      setDeleteError(failMessage(err, 'No matching user found for role transfer.'));
+    } finally {
+      setLookingUpTransfer(false);
+    }
   };
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
@@ -595,8 +660,19 @@ export const SettingsPage: React.FC = () => {
     setDeleteError(null);
     setDeleting(true);
     try {
-      await api.deleteMyAccount({currentPassword: deletePassword});
-      toast.info('Your account was deleted.');
+      const transferId = verifiedTransferUser?.id || (selectedTransferUserId ? Number(selectedTransferUserId) : undefined);
+      const res = await api.deleteMyAccount({
+        currentPassword: deletePassword,
+        ...(transferId ? {transferToUserId: transferId} : {}),
+        ...(!transferId && transferIdentifier.trim()
+          ? {transferToIdentifier: transferIdentifier.trim()}
+          : {}),
+      });
+      toast.info(
+        res.transferredTo
+          ? `Role transferred to ${res.transferredTo} and your account was deleted.`
+          : 'Your account was deleted.',
+      );
       logout();
       void navigate({to: '/login'});
     } catch (err) {
@@ -607,11 +683,16 @@ export const SettingsPage: React.FC = () => {
   };
 
   const canDeleteAccount = user.role !== 'manager';
+  const requiresRoleTransfer =
+    (user.role === 'admin' || user.role === 'department') && otherManagersCount === 0;
+  const hasTransferTarget = Boolean(
+    verifiedTransferUser || selectedTransferUserId || transferIdentifier.trim(),
+  );
 
   const offlineHint = !isOnline ? 'You are offline. Reconnect to save changes.' : null;
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900">
+    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <OfflineBanner />
 
       <motion.main
@@ -634,24 +715,36 @@ export const SettingsPage: React.FC = () => {
 
         <div className="mt-5 pb-6">
           <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
-          <p className="mt-1 text-sm text-neutral-600">
-            Your profile, notifications, security and offline data.
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            Your profile, appearance, notifications, security and offline data.
           </p>
         </div>
 
-        <div className="divide-y divide-neutral-200 border-t border-neutral-200">
+        <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {/* Profile */}
           <Section
             id="profile"
             icon={<User className="h-4 w-4" />}
             title="Profile"
-            description="How you appear to officers and other people in Huduma Hub."
+            description="How you appear to officers and other people in Huduma Hub. Sensitive numbers are masked until you reveal them."
           >
             <div className="flex flex-wrap items-center gap-4">
               <UserAvatar name={name || user.name} color={avatarColor} src={user.avatarUrl} size="lg" />
               <div className="min-w-0 flex-1 basis-48">
-                <div className="truncate text-sm font-medium">{user.email}</div>
-                <div className="text-sm text-neutral-600">{roleLabel}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">
+                    {revealEmail ? user.email : maskValue(user.email, 'email')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRevealEmail((v) => !v)}
+                    className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                    aria-label={revealEmail ? 'Hide email address' : 'Reveal email address'}
+                  >
+                    {revealEmail ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <div className="text-sm text-neutral-600 dark:text-neutral-400">{roleLabel}</div>
               </div>
               <input
                 ref={avatarInputRef}
@@ -690,7 +783,7 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {isReadOnly && (
-              <p className="rounded-lg bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
+              <p className="rounded-lg bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
                 Manager accounts are read-only. Ask the Centre Administrator to change your details
                 or password.
               </p>
@@ -701,31 +794,87 @@ export const SettingsPage: React.FC = () => {
                 <Field label="Full name">
                   {(p) => <Input {...p} type="text" required value={name} autoComplete="name" onChange={(e) => setName(e.target.value)} />}
                 </Field>
-                <Field label="Phone number" error={phoneError} hint="Kenyan numbers only, e.g. 0712 345 678.">
-                  {(p) => (
-                    <Input
-                      {...p}
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        setPhoneError(null);
-                      }}
-                      placeholder="+254 7XX XXX XXX"
-                    />
-                  )}
+                <Field
+                  label="Phone number"
+                  error={phoneError}
+                  hint="Kenyan numbers only, e.g. 0712 345 678."
+                  labelAside={
+                    phone ? (
+                      <button
+                        type="button"
+                        onClick={() => setRevealPhone((v) => !v)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                      >
+                        {revealPhone ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                        <span>{revealPhone ? 'Mask' : 'Reveal'}</span>
+                      </button>
+                    ) : null
+                  }
+                >
+                  {(p) =>
+                    !revealPhone && phone ? (
+                      <Input
+                        {...p}
+                        type="text"
+                        readOnly
+                        value={maskValue(phone, 'phone')}
+                        onClick={() => setRevealPhone(true)}
+                        title="Click Reveal to view or edit"
+                        className="cursor-pointer font-mono"
+                      />
+                    ) : (
+                      <Input
+                        {...p}
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          setPhoneError(null);
+                        }}
+                        placeholder="+254 7XX XXX XXX"
+                      />
+                    )
+                  }
                 </Field>
-                <Field label="National ID or staff number">
-                  {(p) => <Input {...p} type="text" value={nationalId} onChange={(e) => setNationalId(e.target.value)} />}
+                <Field
+                  label="National ID or staff number"
+                  labelAside={
+                    nationalId ? (
+                      <button
+                        type="button"
+                        onClick={() => setRevealNationalId((v) => !v)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                      >
+                        {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                        <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
+                      </button>
+                    ) : null
+                  }
+                >
+                  {(p) =>
+                    !revealNationalId && nationalId ? (
+                      <Input
+                        {...p}
+                        type="text"
+                        readOnly
+                        value={maskValue(nationalId, 'id')}
+                        onClick={() => setRevealNationalId(true)}
+                        title="Click Reveal to view or edit"
+                        className="cursor-pointer font-mono"
+                      />
+                    ) : (
+                      <Input {...p} type="text" value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
+                    )
+                  }
                 </Field>
                 <Field label="County or location">
                   {(p) => <Input {...p} type="text" value={location} onChange={(e) => setLocation(e.target.value)} />}
                 </Field>
 
                 <div className="sm:col-span-2">
-                  <div id="avatar-color-label" className="mb-2 text-sm font-medium text-neutral-800">
+                  <div id="avatar-color-label" className="mb-2 text-sm font-medium text-neutral-800 dark:text-neutral-200">
                     Avatar colour
                   </div>
                   <div role="radiogroup" aria-labelledby="avatar-color-label" className="flex flex-wrap gap-2.5">
@@ -741,7 +890,7 @@ export const SettingsPage: React.FC = () => {
                           onClick={() => setAvatarColor(value)}
                           style={{backgroundColor: value}}
                           className={`flex h-9 w-9 items-center justify-center rounded-full text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
-                            selected ? 'ring-2 ring-neutral-900 ring-offset-2' : 'hover:scale-105'
+                            selected ? 'ring-2 ring-neutral-900 ring-offset-2 dark:ring-white dark:ring-offset-neutral-950' : 'hover:scale-105'
                           }`}
                         >
                           {selected && <Check className="h-4 w-4" />}
@@ -754,7 +903,7 @@ export const SettingsPage: React.FC = () => {
 
               {!isReadOnly && (
                 <div className="flex flex-wrap items-center justify-end gap-3">
-                  {offlineHint && <span className="mr-auto text-xs text-neutral-500">{offlineHint}</span>}
+                  {offlineHint && <span className="mr-auto text-xs text-neutral-500 dark:text-neutral-400">{offlineHint}</span>}
                   {isDirty && (
                     <Button type="button" variant="ghost" size="sm" onClick={handleDiscard} disabled={saving}>
                       Discard changes
@@ -768,6 +917,50 @@ export const SettingsPage: React.FC = () => {
             </form>
           </Section>
 
+          {/* Appearance */}
+          <Section
+            id="appearance"
+            icon={<Palette className="h-4 w-4" />}
+            title="Appearance"
+            description="Choose light mode, dark mode, or follow your device system setting."
+          >
+            {themeForced ? (
+              <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+                Theme is currently locked to{' '}
+                <span className="font-semibold capitalize text-black dark:text-white">{themeMode}</span>{' '}
+                by your Huduma Centre administrator.
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {value: 'light', label: 'Light', icon: <Sun className="h-4 w-4" />},
+                    {value: 'dark', label: 'Dark', icon: <Moon className="h-4 w-4" />},
+                    {value: 'system', label: 'System', icon: <Monitor className="h-4 w-4" />},
+                  ] as const satisfies ReadonlyArray<{value: ThemeMode; label: string; icon: React.ReactNode}>
+                ).map((opt) => {
+                  const active = userThemePreference === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setUserThemePreference(opt.value)}
+                      className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                        active
+                          ? 'border-red-600 bg-red-600 text-white'
+                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      {opt.icon}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Section>
+
           {/* Notifications */}
           <Section
             id="notifications"
@@ -775,47 +968,51 @@ export const SettingsPage: React.FC = () => {
             title="Notifications"
             description="Choose how you hear about replies and official notices. Changes apply immediately."
           >
-            <SettingRow
-              icon={<Mail className="h-4 w-4" />}
-              title="Email"
-              description="Get an email when an officer replies to your inquiry or a notice is broadcast."
-              control={
-                <Switch
-                  checked={emailNotifications}
-                  onChange={() => void handleToggleEmail()}
-                  label="Email notifications"
-                  disabled={!isOnline}
-                />
-              }
-            />
-            <div className="border-t border-neutral-100 pt-6">
+            {emailSupported && (
               <SettingRow
-                icon={<Bell className="h-4 w-4" />}
-                title="Push on this device"
-                description={
-                  pushSubscribed
-                    ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
-                    : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.'
-                }
-                extra={
-                  pushSubscribed && (
-                    <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
-                      <Send className="h-3.5 w-3.5" />
-                      <span>Send test</span>
-                    </Button>
-                  )
-                }
+                icon={<Mail className="h-4 w-4" />}
+                title="Email"
+                description="Get an email when an officer replies to your inquiry or a notice is broadcast."
                 control={
                   <Switch
-                    checked={pushSubscribed}
-                    onChange={() => void handleTogglePush()}
-                    label="Push notifications on this device"
-                    disabled={!isOnline || pushBusy}
+                    checked={emailNotifications}
+                    onChange={() => void handleToggleEmail()}
+                    label="Email notifications"
+                    disabled={!isOnline}
                   />
                 }
               />
-            </div>
-            <div className="border-t border-neutral-100 pt-6">
+            )}
+            {webpushSupported && (
+              <div className={emailSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
+                <SettingRow
+                  icon={<Bell className="h-4 w-4" />}
+                  title="Push on this device"
+                  description={
+                    pushSubscribed
+                      ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
+                      : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.'
+                  }
+                  extra={
+                    pushSubscribed && (
+                      <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Send test</span>
+                      </Button>
+                    )
+                  }
+                  control={
+                    <Switch
+                      checked={pushSubscribed}
+                      onChange={() => void handleTogglePush()}
+                      label="Push notifications on this device"
+                      disabled={!isOnline || pushBusy}
+                    />
+                  }
+                />
+              </div>
+            )}
+            <div className={emailSupported || webpushSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
               <SettingRow
                 icon={<Volume2 className="h-4 w-4" />}
                 title="Alert sounds"
@@ -840,13 +1037,13 @@ export const SettingsPage: React.FC = () => {
             title="Security"
             description={
               user.role === 'citizen'
-                ? 'Change your password or set a passcode for quick sign-in.'
+                ? 'Manage your password, backup recovery codes, and quick-login passcode.'
                 : 'Manage your password, recovery email and backup codes.'
             }
           >
             <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <Lock className="h-4 w-4 text-neutral-500" />
+                <Lock className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 Change password
               </h3>
               <fieldset disabled={isReadOnly} className="grid gap-4 sm:grid-cols-3">
@@ -864,7 +1061,7 @@ export const SettingsPage: React.FC = () => {
                 <PasswordStrengthHints password={newPassword} confirmPassword={confirmNewPassword} />
               )}
               {passwordError && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200">
                   {passwordError}
                 </p>
               )}
@@ -876,14 +1073,14 @@ export const SettingsPage: React.FC = () => {
             </form>
 
             {canEditRecovery && (
-              <div className="space-y-4 border-t border-neutral-200 pt-6">
+              <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
-                    <KeyRound className="h-4 w-4 text-neutral-500" />
+                    <KeyRound className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                     Recovery email and backup codes
                   </h3>
                   {remainingCodes !== null && (
-                    <span className={`text-xs font-medium ${remainingCodes <= 2 ? 'text-red-700' : 'text-neutral-600'}`}>
+                    <span className={`text-xs font-medium ${remainingCodes <= 2 ? 'text-red-700 dark:text-red-400' : 'text-neutral-600 dark:text-neutral-400'}`}>
                       {remainingCodes} unused code{remainingCodes === 1 ? '' : 's'} left
                     </span>
                   )}
@@ -900,7 +1097,7 @@ export const SettingsPage: React.FC = () => {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => void handleRegenerateCodes()}
+                      onClick={() => setShowRegenCodesConfirm(true)}
                       disabled={securitySaving || !isOnline || !recoveryPassword}
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -913,13 +1110,13 @@ export const SettingsPage: React.FC = () => {
                 </form>
 
                 {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-                  <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/60 p-4">
-                    <p className="text-sm font-medium text-red-900">
+                  <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/60 p-4 dark:border-red-900/50 dark:bg-red-950/30">
+                    <p className="text-sm font-medium text-red-900 dark:text-red-200">
                       Save these codes now. They are shown only once, and your old codes no longer work.
                     </p>
                     <ul className="grid gap-2 sm:grid-cols-2">
                       {freshRecoveryCodes.map((code) => (
-                        <li key={code} className="rounded border border-red-200 bg-white px-3 py-2 font-mono text-sm tracking-wider tabular-nums">
+                        <li key={code} className="rounded border border-red-200 bg-white px-3 py-2 font-mono text-sm tracking-wider tabular-nums dark:border-red-900/50 dark:bg-neutral-900 dark:text-neutral-100">
                           {code}
                         </li>
                       ))}
@@ -943,13 +1140,13 @@ export const SettingsPage: React.FC = () => {
             )}
 
             {user.role === 'citizen' && (
-              <div className="space-y-4 border-t border-neutral-200 pt-6">
+              <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
-                    <KeyRound className="h-4 w-4 text-neutral-500" />
+                    <KeyRound className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                     Quick-login passcode
                   </h3>
-                  <span className={`text-xs font-medium ${hasPasscode ? 'text-green-700' : 'text-neutral-500'}`}>
+                  <span className={`text-xs font-medium ${hasPasscode ? 'text-green-700 dark:text-green-400' : 'text-neutral-500 dark:text-neutral-400'}`}>
                     {hasPasscode ? 'Active' : 'Not set'}
                   </span>
                 </div>
@@ -1010,7 +1207,7 @@ export const SettingsPage: React.FC = () => {
               title="Local cache"
               description="Remove cached messages from this device. They reload when you’re online."
               control={
-                <Button variant="outline" size="sm" onClick={() => void handleClearOfflineCache()}>
+                <Button variant="outline" size="sm" onClick={() => setShowClearCacheConfirm(true)}>
                   Clear cache
                 </Button>
               }
@@ -1034,23 +1231,25 @@ export const SettingsPage: React.FC = () => {
                 </Button>
               }
             />
-            <div className="border-t border-neutral-100 pt-6">
+            <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
               <SettingRow
-                icon={<Trash2 className="h-4 w-4 text-red-600" />}
+                icon={<Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" />}
                 title="Delete account"
                 description={
-                  canDeleteAccount
-                    ? 'Permanently removes your profile and conversations. This can’t be undone.'
+                  !canDeleteAccount
+                    ? 'Manager accounts are removed by the Centre Administrator.'
                     : user.role === 'admin'
-                      ? 'The primary administrator account can’t be deleted here.'
-                      : 'Manager accounts are removed by the Centre Administrator.'
+                      ? 'Deletes this administrator account. If you are the only admin, you must transfer the administrator role first.'
+                      : user.role === 'department'
+                        ? 'Deletes your officer account. If you are the sole officer on this desk, you must transfer the desk role first.'
+                        : 'Permanently removes your profile and conversations. This can’t be undone.'
                 }
                 control={
                   <button
                     type="button"
                     disabled={!canDeleteAccount || !isOnline}
-                    onClick={() => setShowDeleteAccount(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={openDeleteAccountModal}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900/60 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50"
                   >
                     Delete account…
                   </button>
@@ -1061,6 +1260,84 @@ export const SettingsPage: React.FC = () => {
         </div>
       </motion.main>
 
+      {/* Sign out confirmation */}
+      <Dialog
+        open={showSignOutConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowSignOutConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => setShowSignOutConfirm(false)}>
+          <DialogTitle>Sign out of Huduma Hub?</DialogTitle>
+          <DialogDescription>
+            You will need to sign in again to access your chats on this device.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowSignOutConfirm(false)}>
+            Stay signed in
+          </Button>
+          <Button type="button" size="sm" onClick={handleConfirmSignOut}>
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Clear cache confirmation */}
+      <Dialog
+        open={showClearCacheConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowClearCacheConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => setShowClearCacheConfirm(false)}>
+          <DialogTitle>Clear local message cache?</DialogTitle>
+          <DialogDescription>
+            {outboxCount > 0
+              ? `You still have ${outboxCount} unsent offline message(s). Sync them first, or they may be lost.`
+              : 'Cached conversations on this device will be removed and reloaded the next time you are online.'}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowClearCacheConfirm(false)}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" onClick={() => void handleConfirmClearCache()}>
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Clear cache</span>
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Regenerate recovery codes confirmation */}
+      <Dialog
+        open={showRegenCodesConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowRegenCodesConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => setShowRegenCodesConfirm(false)}>
+          <DialogTitle>Generate new recovery codes?</DialogTitle>
+          <DialogDescription>
+            This immediately invalidates all of your previous single-use recovery codes. Be ready to save the new set offline.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowRegenCodesConfirm(false)}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" onClick={() => void handleConfirmRegenerateCodes()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Generate new codes</span>
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Delete account + optional/required role transfer */}
       <Dialog
         open={showDeleteAccount}
         onOpenChange={(open) => {
@@ -1076,6 +1353,92 @@ export const SettingsPage: React.FC = () => {
         </DialogHeader>
         <form onSubmit={(e) => void handleDeleteAccount(e)}>
           <DialogBody className="space-y-4">
+            {(user.role === 'admin' || user.role === 'department') && (
+              <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 dark:border-neutral-800 dark:bg-neutral-900">
+                <div className="flex items-start gap-2 text-xs">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                  <div className="text-neutral-700 dark:text-neutral-300">
+                    {requiresRoleTransfer ? (
+                      <>
+                        <span className="font-semibold text-red-700 dark:text-red-400">Role transfer required.</span>{' '}
+                        {user.role === 'admin'
+                          ? 'No other administrator exists. Choose an active user to take over as administrator.'
+                          : 'No other officer manages this department desk. Choose an active user to take over this desk.'}
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold">Optional role handover.</span>{' '}
+                        {otherManagersCount} other active{' '}
+                        {user.role === 'admin' ? 'administrator(s)' : 'desk officer(s)'} exist, or you can transfer your role to another user.
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {loadingTransfer ? (
+                  <div className="text-xs text-neutral-500 dark:text-neutral-400">Loading eligible users…</div>
+                ) : (
+                  <>
+                    {transferCandidates.length > 0 && (
+                      <Field label={requiresRoleTransfer ? 'Transfer role to user' : 'Transfer role (optional)'}>
+                        {(p) => (
+                          <Select
+                            {...p}
+                            value={selectedTransferUserId}
+                            onChange={(e) => {
+                              setSelectedTransferUserId(e.target.value);
+                              setVerifiedTransferUser(null);
+                              setDeleteError(null);
+                            }}
+                          >
+                            <option value="">
+                              {requiresRoleTransfer ? 'Select a user to transfer role…' : 'Keep existing team without transfer'}
+                            </option>
+                            {transferCandidates.map((c) => (
+                              <option key={c.id} value={String(c.id)}>
+                                {c.name} ({maskValue(c.email, 'email')} · {c.role})
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                        Or look up by email, phone, or National ID
+                      </label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="text"
+                          value={transferIdentifier}
+                          onChange={(e) => {
+                            setTransferIdentifier(e.target.value);
+                            setVerifiedTransferUser(null);
+                          }}
+                          placeholder="user@example.com, +254..., or ID"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={lookingUpTransfer || !transferIdentifier.trim()}
+                          onClick={() => void handleLookupTransferUser()}
+                        >
+                          {lookingUpTransfer ? 'Finding…' : 'Verify'}
+                        </Button>
+                      </div>
+                      {verifiedTransferUser && (
+                        <p className="text-xs font-medium text-green-700 dark:text-green-400">
+                          Verified: {verifiedTransferUser.name} ({maskValue(verifiedTransferUser.email, 'email')})
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             <Field label="Your password">
               {(p) => (
                 <PasswordInput
@@ -1103,7 +1466,7 @@ export const SettingsPage: React.FC = () => {
               )}
             </Field>
             {deleteError && (
-              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200">
                 {deleteError}
               </p>
             )}
@@ -1114,7 +1477,12 @@ export const SettingsPage: React.FC = () => {
             </Button>
             <button
               type="submit"
-              disabled={deleting || !deletePassword || deleteConfirmText !== 'DELETE'}
+              disabled={
+                deleting ||
+                !deletePassword ||
+                deleteConfirmText !== 'DELETE' ||
+                (requiresRoleTransfer && !hasTransferTarget)
+              }
               className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />

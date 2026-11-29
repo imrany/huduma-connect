@@ -238,10 +238,10 @@ export const CentrePublicPage: React.FC = () => {
   const hasFilters = searchQuery.trim() !== '' || activeWing !== 'all';
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <a
         href="#desks"
-        className="sr-only z-[60] rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        className="sr-only z-[60] rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-neutral-900 dark:text-white"
       >
         Skip to service desks
       </a>
@@ -456,50 +456,50 @@ export const CentrePublicPage: React.FC = () => {
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl shadow-black/10"
+          className="relative z-10 -mt-14 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl shadow-black/10 dark:border-neutral-800 dark:bg-neutral-900 dark:shadow-black/40"
         >
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
-            <ShieldCheck className="h-4 w-4 text-neutral-500" aria-hidden />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+            <ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
             <span>Live centre activity</span>
           </div>
 
           {isLoading ? (
-            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
+            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
               {[0, 1, 2].map((idx) => (
                 <div key={idx} className="space-y-2">
-                  <div className="h-7 w-14 animate-pulse rounded bg-neutral-200" />
-                  <div className="h-3 w-16 animate-pulse rounded bg-neutral-100" />
+                  <div className="h-7 w-14 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+                  <div className="h-3 w-16 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
                 </div>
               ))}
             </div>
           ) : bootstrap?.hasAdmin ? (
-            <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4">
+            <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
               {[
                 {label: 'Active desks', value: bootstrap.stats.departmentCount},
                 {label: 'Citizens', value: bootstrap.stats.citizenCount},
                 {label: 'Messages', value: bootstrap.stats.messageCount},
               ].map((m) => (
                 <div key={m.label}>
-                  <dd className="order-1 text-2xl font-bold text-black sm:text-3xl">
+                  <dd className="order-1 text-2xl font-bold text-black dark:text-white sm:text-3xl">
                     <AnimatedMetric value={m.value} />
                   </dd>
-                  <dt className="mt-0.5 text-xs text-neutral-600">{m.label}</dt>
+                  <dt className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{m.label}</dt>
                 </div>
               ))}
             </dl>
           ) : (
-            <p className="mt-3 border-t border-neutral-200 pt-3 text-xs leading-relaxed text-neutral-600">
+            <p className="mt-3 border-t border-neutral-200 pt-3 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
               Initial centre setup has not been completed yet.
             </p>
           )}
         </motion.section>
 
         {/* How it works */}
-        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10">
-          <h2 className="font-display text-xl font-bold tracking-tight text-black sm:text-2xl">
+        <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10 dark:border-neutral-800">
+          <h2 className="font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl">
             How service works at {centerName}
           </h2>
-          <p className="mt-1 text-sm text-neutral-600">
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
             Pick a step to see how citizens go from check-in to direct desk help.
           </p>
 
@@ -518,13 +518,13 @@ export const CentrePublicPage: React.FC = () => {
                     onClick={() => setActiveGuideStep(item.id)}
                     className={`flex items-center gap-3.5 rounded-xl border px-4 py-3.5 text-left transition ${FOCUS_RING} ${
                       active
-                        ? 'border-neutral-900 bg-neutral-950 text-white'
-                        : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400'
+                        ? 'border-neutral-900 bg-neutral-950 text-white dark:border-red-600 dark:bg-neutral-900 dark:text-white'
+                        : 'border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-200 dark:hover:border-neutral-600'
                     }`}
                   >
                     <span
                       className={`font-mono text-xs font-semibold tabular-nums ${
-                        active ? 'text-red-400' : 'text-red-600'
+                        active ? 'text-red-400' : 'text-red-600 dark:text-red-400'
                       }`}
                     >
                       {item.step}
@@ -547,7 +547,7 @@ export const CentrePublicPage: React.FC = () => {
               aria-labelledby={`guide-tab-${currentGuide.id}`}
               className="lg:col-span-7"
             >
-              <div className="min-h-[176px] rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-7">
+              <div className="min-h-[176px] rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 sm:p-7">
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={currentGuide.id}
@@ -557,11 +557,11 @@ export const CentrePublicPage: React.FC = () => {
                     transition={FAST_TRANSITION}
                     className="space-y-3"
                   >
-                    <div className="text-xs font-semibold text-red-600">
+                    <div className="text-xs font-semibold text-red-600 dark:text-red-400">
                       Step {Number(currentGuide.step)} of {ARRIVAL_STEPS.length}
                     </div>
-                    <h3 className="font-display text-xl font-bold text-black">{currentGuide.summary}</h3>
-                    <p className="text-sm leading-relaxed text-neutral-700">{currentGuide.detail}</p>
+                    <h3 className="font-display text-xl font-bold text-black dark:text-white">{currentGuide.summary}</h3>
+                    <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{currentGuide.detail}</p>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -572,19 +572,19 @@ export const CentrePublicPage: React.FC = () => {
         {/* Reception + QR */}
         <motion.section
           {...sectionReveal}
-          className="grid gap-8 border-b border-neutral-200 py-10 lg:grid-cols-12 lg:items-center"
+          className="grid gap-8 border-b border-neutral-200 py-10 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
         >
           <div className="lg:col-span-7">
-            <div className="flex items-center gap-2 text-xs font-semibold text-red-600">
+            <div className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
               <Hash className="h-4 w-4" aria-hidden />
               <span>Public reception room</span>
             </div>
-            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black">
+            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white">
               The #general lobby at {centerName}
             </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700">
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
               Citizens, desk officers and centre administrators all meet in{' '}
-              <span className="font-semibold text-black">#general</span> for counter directions, queue
+              <span className="font-semibold text-black dark:text-white">#general</span> for counter directions, queue
               updates, document checklists and centre-wide announcements.
             </p>
             <div className="mt-5">
@@ -604,31 +604,31 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           <div className="lg:col-span-5 lg:flex lg:justify-end">
-            <div className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:max-w-md">
+            <div className="flex w-full items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900 sm:max-w-md">
               <div className="shrink-0 rounded-xl border border-neutral-200 bg-white p-2">
                 <QrCodeSvg value={centreJoinUrl} size={96} className="block" />
               </div>
               <div className="min-w-0 flex-1 space-y-2 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-black">
-                  <QrCode className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                  <QrCode className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
                   <span>Walk-in check-in</span>
                 </div>
-                <p className="leading-relaxed text-neutral-600">
+                <p className="leading-relaxed text-neutral-600 dark:text-neutral-400">
                   Scan with your phone camera to register at {centerName}.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handleCopyJoinLink()}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black ${FOCUS_RING}`}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500 ${FOCUS_RING}`}
                 >
                   {copiedJoinUrl ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-green-700" />
+                      <Check className="h-3.5 w-3.5 text-green-700 dark:text-green-400" />
                       <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5 text-neutral-600" />
+                      <Copy className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />
                       <span>Copy link</span>
                     </>
                   )}
@@ -642,10 +642,10 @@ export const CentrePublicPage: React.FC = () => {
         <motion.section id="desks" {...sectionReveal} className="scroll-mt-24 py-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
                 Service desks &amp; counters
               </h2>
-              <p className="mt-1 text-sm text-neutral-600">
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                 Open a desk to see requirements and hours, or start a private 1-to-1 chat.
               </p>
             </div>
@@ -654,7 +654,7 @@ export const CentrePublicPage: React.FC = () => {
               <Link
                 to="/register"
                 search={{mode: 'department'}}
-                className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline"
+                className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
               >
                 Register a department desk &rarr;
               </Link>
@@ -662,13 +662,13 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           {liveDepts.length > 0 && (
-            <div className="mt-6 flex flex-col gap-3 border-b border-neutral-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="mt-6 flex flex-col gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800 lg:flex-row lg:items-center lg:justify-between">
               <div className="-mx-1 flex max-w-full items-center gap-2 overflow-x-auto px-1 pb-1 lg:pb-0">
                 {wings.length > 0 && (
                   <div
                     role="group"
                     aria-label="Filter desks by floor or wing"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
                   >
                     {['all', ...wings].map((wing) => {
                       const active = activeWing === wing;
@@ -679,14 +679,16 @@ export const CentrePublicPage: React.FC = () => {
                           aria-pressed={active}
                           onClick={() => setSelectedWing(wing)}
                           className={`relative whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                            active ? 'text-black' : 'text-neutral-600 hover:text-black'
+                            active
+                              ? 'text-black dark:text-white'
+                              : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                           }`}
                         >
                           {active && (
                             <motion.span
                               layoutId="centre-wing-filter"
                               transition={SPRING_SNAPPY}
-                              className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
                             />
                           )}
                           <span className="relative z-10">
@@ -701,7 +703,7 @@ export const CentrePublicPage: React.FC = () => {
                 <div
                   role="group"
                   aria-label="Sort service desks"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
                 >
                   {(
                     [
@@ -717,14 +719,16 @@ export const CentrePublicPage: React.FC = () => {
                         aria-pressed={active}
                         onClick={() => setSortMode(opt.id)}
                         className={`relative whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                          active ? 'text-black' : 'text-neutral-600 hover:text-black'
+                          active
+                            ? 'text-black dark:text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                         }`}
                       >
                         {active && (
                           <motion.span
                             layoutId="centre-sort-toggle"
                             transition={SPRING_SNAPPY}
-                            className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                            className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
                           />
                         )}
                         <span className="relative z-10">{opt.label}</span>
@@ -752,7 +756,7 @@ export const CentrePublicPage: React.FC = () => {
                     type="button"
                     aria-label="Clear desk search"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-400 transition hover:text-black dark:hover:text-white"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -762,7 +766,7 @@ export const CentrePublicPage: React.FC = () => {
           )}
 
           {liveDepts.length > 0 && hasFilters && filteredDepts.length > 0 && (
-            <p role="status" className="mt-3 text-xs text-neutral-500">
+            <p role="status" className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
               Showing {filteredDepts.length} of {liveDepts.length} desks
             </p>
           )}
@@ -770,11 +774,11 @@ export const CentrePublicPage: React.FC = () => {
           {isLoading ? (
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50" />
+                <div key={idx} className="h-32 animate-pulse rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900" />
               ))}
             </div>
           ) : liveDepts.length === 0 ? (
-            <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600">
+            <Card className="mt-6 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400">
               {isFirstRunSetup
                 ? 'Finish the first-time administrator setup to start registering government department desks.'
                 : deptSignupDisabled
@@ -784,7 +788,7 @@ export const CentrePublicPage: React.FC = () => {
           ) : filteredDepts.length === 0 ? (
             <Card
               role="status"
-              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600"
+              className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl p-6 text-sm text-neutral-600 dark:text-neutral-400"
             >
               <span>
                 No desks match
@@ -806,6 +810,7 @@ export const CentrePublicPage: React.FC = () => {
               <AnimatePresence mode="popLayout">
                 {filteredDepts.map((dept) => {
                   const logoFailed = Boolean(failedDeptLogos[dept.id]);
+                  const accent = dept.accentColor || '#DC2626';
                   return (
                     <motion.div
                       key={dept.id}
@@ -819,12 +824,12 @@ export const CentrePublicPage: React.FC = () => {
                       <Link
                         to="/departments/$slug"
                         params={{slug: dept.slug}}
-                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-black ${FOCUS_RING}`}
+                        className={`group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-black dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600 ${FOCUS_RING}`}
                       >
                         <div
                           aria-hidden="true"
                           className="absolute inset-x-0 top-0 h-0.5 opacity-80 transition-opacity group-hover:opacity-100"
-                          style={{backgroundColor: dept.accentColor || '#DC2626'}}
+                          style={{backgroundColor: accent}}
                         />
 
                         {dept.logoUrl && !logoFailed ? (
@@ -833,48 +838,54 @@ export const CentrePublicPage: React.FC = () => {
                             alt=""
                             referrerPolicy="no-referrer"
                             onError={() => setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))}
-                            className="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                            className="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
                           />
                         ) : (
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
                             <Building2 className="h-5 w-5" aria-hidden />
                           </div>
                         )}
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <h3 className="truncate font-display text-base font-semibold text-black group-hover:underline">
+                            <h3 className="truncate font-display text-base font-semibold text-black group-hover:underline dark:text-white">
                               {dept.name}
                             </h3>
-                            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-red-600">
+                            <span
+                              className="shrink-0 font-mono text-xs font-semibold tabular-nums"
+                              style={{color: accent}}
+                            >
                               {dept.shortCode}
                             </span>
                           </div>
-                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-700">
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                             {dept.description}
                           </p>
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-neutral-600">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                               {dept.counterNumber && (
-                                <span className="inline-flex items-center gap-1 font-medium text-black">
-                                  <MessageSquare className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                                <span className="inline-flex items-center gap-1 font-medium text-black dark:text-white">
+                                  <MessageSquare className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
                                   {dept.counterNumber}
                                 </span>
                               )}
                               {(dept.floorWing || dept.officeLocation) && (
                                 <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                                  <MapPin className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
                                   {[dept.floorWing, dept.officeLocation].filter(Boolean).join(', ')}
                                 </span>
                               )}
                               {dept.serviceHours && (
                                 <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-neutral-500" aria-hidden />
+                                  <Clock className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
                                   {dept.serviceHours}
                                 </span>
                               )}
                             </div>
-                            <span className="inline-flex items-center gap-1 whitespace-nowrap font-semibold text-red-600">
+                            <span
+                              className="inline-flex items-center gap-1 whitespace-nowrap font-semibold"
+                              style={{color: accent}}
+                            >
                               <span>Open desk</span>
                               <ArrowRight
                                 aria-hidden

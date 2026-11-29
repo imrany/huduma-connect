@@ -1,6 +1,13 @@
-import {useQueryClient} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
-import {api, getAuthToken, setAuthToken, type UserProfile, type UserRole} from '../lib/api.ts';
+import {
+  api,
+  getAuthToken,
+  setAuthToken,
+  type ThemeMode,
+  type UserProfile,
+  type UserRole,
+} from '../lib/api.ts';
 import {
   getOutboxMessages,
   removeOutboxMessage,
@@ -28,6 +35,13 @@ interface HudumaContextValue {
   typingUsers: TypingUser[];
   outboxCount: number;
   isSyncingOutbox: boolean;
+  emailSupported: boolean;
+  webpushSupported: boolean;
+  themeMode: ThemeMode;
+  themeForced: boolean;
+  userThemePreference: ThemeMode;
+  effectiveTheme: 'light' | 'dark';
+  setUserThemePreference: (mode: ThemeMode) => void;
   signInWithSession: (token: string, profile: UserProfile) => void;
   refreshUser: () => Promise<void>;
   logout: () => void;
@@ -35,6 +49,18 @@ interface HudumaContextValue {
   stopTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
   syncOutbox: () => Promise<void>;
   refreshOutboxCount: () => Promise<void>;
+}
+
+const USER_THEME_STORAGE_KEY = 'huduma-user-theme';
+
+function readStoredUserTheme(): ThemeMode {
+  try {
+    const raw = window.localStorage.getItem(USER_THEME_STORAGE_KEY);
+    if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'system';
 }
 
 const HudumaContext = createContext<HudumaContextValue | null>(null);
@@ -50,6 +76,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
+  const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  );
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const toastRef = useRef(toast);
@@ -57,6 +89,55 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     toastRef.current = toast;
   }, [toast]);
+
+  const {data: bootstrap} = useQuery({
+    queryKey: ['bootstrap-status'],
+    queryFn: () => api.getBootstrapStatus(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const emailSupported = Boolean(bootstrap?.capabilities?.emailSupported);
+  const webpushSupported = Boolean(bootstrap?.capabilities?.webpushSupported);
+  const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
+  const themeForced = Boolean(bootstrap?.theme?.forced);
+
+  const activeThemeChoice: ThemeMode = themeForced ? themeMode : userThemePreference;
+  const effectiveTheme: 'light' | 'dark' =
+    activeThemeChoice === 'dark'
+      ? 'dark'
+      : activeThemeChoice === 'light'
+        ? 'light'
+        : systemDark
+          ? 'dark'
+          : 'light';
+
+  const setUserThemePreference = useCallback((mode: ThemeMode) => {
+    setUserThemeState(mode);
+    try {
+      window.localStorage.setItem(USER_THEME_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    const isDark = effectiveTheme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#0a0a0a' : '#FFFFFF');
+    }
+  }, [effectiveTheme]);
 
   // Restore persistent session from HttpOnly cookie across page reloads / browser restarts
   useEffect(() => {
@@ -366,6 +447,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['department-settings']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'config:updated') {
+            void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+            void queryClient.invalidateQueries({queryKey: ['admin-config']});
           }
         } catch {
           // ignore invalid frame
@@ -454,6 +538,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         typingUsers,
         outboxCount,
         isSyncingOutbox,
+        emailSupported,
+        webpushSupported,
+        themeMode,
+        themeForced,
+        userThemePreference,
+        effectiveTheme,
+        setUserThemePreference,
         signInWithSession,
         refreshUser,
         logout,

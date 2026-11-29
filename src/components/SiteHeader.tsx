@@ -75,8 +75,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           ? 'font-semibold text-white'
           : 'text-white/80 hover:text-white'
         : active
-          ? 'font-semibold text-black'
-          : 'text-neutral-600 hover:text-black'
+          ? 'font-semibold text-black dark:text-white'
+          : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
     } ${
       active
         ? `after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:rounded-full ${
@@ -111,7 +111,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border pl-1.5 pr-2.5 text-xs font-semibold transition-colors ${FOCUS_RING} ${
                 light
                   ? 'border-white/30 bg-white/10 text-white backdrop-blur hover:bg-white/20'
-                  : 'border-neutral-200 bg-white text-black hover:border-neutral-400'
+                  : 'border-neutral-200 bg-white text-black hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:border-neutral-500'
               }`}
             >
               <UserAvatar name={user.name} color={user.avatarColor} src={user.avatarUrl} size="xs" />
@@ -121,20 +121,20 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 aria-hidden
                 className={`h-3.5 w-3.5 transition-transform ${
                   open ? 'rotate-180' : ''
-                } ${light ? 'text-white/80' : open ? 'text-red-600' : 'text-neutral-500'}`}
+                } ${light ? 'text-white/80' : open ? 'text-red-600' : 'text-neutral-500 dark:text-neutral-400'}`}
               />
             </button>
           )}
         >
           {({close}) => (
             <>
-              <div className="border-b border-neutral-100 px-3.5 py-2.5">
-                <div className="truncate text-xs font-bold text-black">{user.name}</div>
-                <div className="mt-0.5 text-[11px] font-medium text-neutral-500">{roleTitle}</div>
+              <div className="border-b border-neutral-100 px-3.5 py-2.5 dark:border-neutral-800">
+                <div className="truncate text-xs font-bold text-black dark:text-white">{user.name}</div>
+                <div className="mt-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">{roleTitle}</div>
               </div>
 
               <DropdownMenuItem
-                icon={<MessageSquare className="h-3.5 w-3.5 text-neutral-700" />}
+                icon={<MessageSquare className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                 onClick={() => {
                   close();
                   void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
@@ -145,7 +145,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
               {(user.role === 'admin' || user.role === 'manager') && (
                 <DropdownMenuItem
-                  icon={<Shield className="h-3.5 w-3.5 text-neutral-700" />}
+                  icon={<Shield className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/admin'});
@@ -156,7 +156,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               )}
 
               <DropdownMenuItem
-                icon={<Settings className="h-3.5 w-3.5 text-neutral-700" />}
+                icon={<Settings className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                 onClick={() => {
                   close();
                   void navigate({to: '/settings'});
@@ -212,7 +212,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       className={`${overlay ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300 motion-reduce:transition-none ${
         light
           ? 'border-transparent bg-transparent'
-          : 'border-neutral-200/70 bg-white/75 shadow-sm backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter)]:bg-white/95'
+          : 'border-neutral-200/70 bg-white/75 shadow-sm backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter)]:bg-white/95 dark:border-neutral-800/80 dark:bg-neutral-950/80 dark:supports-[not(backdrop-filter)]:bg-neutral-950/95'
       }`}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-8 sm:px-6">

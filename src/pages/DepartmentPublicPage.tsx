@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Phone,
   QrCode,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
@@ -20,6 +21,14 @@ import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
@@ -39,6 +48,7 @@ export const DepartmentPublicPage: React.FC = () => {
   const toast = useToast();
 
   const [joining, setJoining] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
 
@@ -52,6 +62,7 @@ export const DepartmentPublicPage: React.FC = () => {
   const branding = data?.branding;
   const otherDepartments = data?.otherDepartments || [];
   const isJoined = Boolean(data?.isJoined);
+  const deptAccent = dept?.accentColor || '#DC2626';
 
   const handleJoinUs = async () => {
     if (!dept) return;
@@ -115,7 +126,9 @@ export const DepartmentPublicPage: React.FC = () => {
       await api.leaveDepartment(dept.slug);
       await queryClient.invalidateQueries({queryKey: ['public-department', slug]});
       await queryClient.invalidateQueries({queryKey: ['channels']});
-      const msg = `${dept.name} removed from your chat list.`;
+      await queryClient.invalidateQueries({queryKey: ['messages']});
+      setConfirmLeaveOpen(false);
+      const msg = `${dept.name} and your personal chat messages were removed from your list.`;
       setActionMsg(msg);
       toast.info(msg);
     } catch (err) {
@@ -128,14 +141,14 @@ export const DepartmentPublicPage: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <SiteHeader branding={branding} activeTab="none" joinSlug={slug} />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
         <div className="mb-6">
           <Link
             to="/centre"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to {branding?.centerName || 'Huduma Centre'}</span>
@@ -143,13 +156,15 @@ export const DepartmentPublicPage: React.FC = () => {
         </div>
 
         {isLoading ? (
-          <div className="py-16 text-sm text-neutral-600">Loading department profile...</div>
+          <div className="py-16 text-sm text-neutral-600 dark:text-neutral-400">
+            Loading department profile...
+          </div>
         ) : error || !dept ? (
           <Card className="rounded-xl p-8">
-            <h1 className="font-display text-2xl font-bold text-black">
+            <h1 className="font-display text-2xl font-bold text-black dark:text-white">
               Department Desk Not Found
             </h1>
-            <p className="mt-2 text-sm text-neutral-600">
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
               The requested service department could not be located at this Huduma Centre.
             </p>
             <Link to="/info" className="mt-5 inline-block">
@@ -163,8 +178,11 @@ export const DepartmentPublicPage: React.FC = () => {
             transition={{duration: 0.18}}
             className="space-y-12"
           >
-            {/* Hero Profile Header */}
-            <section className="grid gap-8 border-b border-neutral-200 pb-10 lg:grid-cols-12 lg:items-start">
+            {/* Accent Bar & Hero Profile Header */}
+            <section
+              className="grid gap-8 border-b border-neutral-200 border-t-4 pt-8 pb-10 dark:border-neutral-800 lg:grid-cols-12 lg:items-start"
+              style={{borderTopColor: deptAccent}}
+            >
               <div className="lg:col-span-8">
                 <div className="flex items-start gap-5">
                   {dept.logoUrl ? (
@@ -172,31 +190,28 @@ export const DepartmentPublicPage: React.FC = () => {
                       src={dept.logoUrl}
                       alt={dept.name}
                       referrerPolicy="no-referrer"
-                      className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover"
+                      className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover dark:border-neutral-700"
                     />
                   ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-neutral-200 bg-neutral-50 text-black">
-                      <Building2 className="h-8 w-8" />
+                    <div
+                      className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-lg font-bold text-white"
+                      style={{backgroundColor: deptAccent}}
+                    >
+                      {dept.shortCode || <Building2 className="h-8 w-8" />}
                     </div>
                   )}
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                      <span className="font-mono text-red-600">{dept.shortCode}</span>
-                      {dept.registrationNumber && (
-                        <>
-                          <span className="text-neutral-300" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="text-neutral-600">{dept.registrationNumber}</span>
-                        </>
-                      )}
+                      <span className="font-mono" style={{color: deptAccent}}>
+                        {dept.shortCode}
+                      </span>
                       {dept.counterNumber && (
                         <>
-                          <span className="text-neutral-300" aria-hidden="true">
+                          <span className="text-neutral-300 dark:text-neutral-700" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-red-600">
+                          <span style={{color: deptAccent}}>
                             Counter {dept.counterNumber.replace(/^counter\s+/i, '')}
                           </span>
                         </>
@@ -204,12 +219,12 @@ export const DepartmentPublicPage: React.FC = () => {
                     </div>
 
                     <h1
-                      className="mt-2 font-display text-3xl font-bold tracking-tight text-black sm:text-4xl"
+                      className="mt-2 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-4xl"
                       style={{textWrap: 'balance'}}
                     >
                       {dept.name}
                     </h1>
-                    <p className="mt-3 max-w-2xl text-base leading-relaxed text-neutral-700">
+                    <p className="mt-3 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
                       {dept.description}
                     </p>
                   </div>
@@ -220,9 +235,9 @@ export const DepartmentPublicPage: React.FC = () => {
                     <motion.div
                       key="dept-action-msg"
                       {...bannerReveal}
-                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
+                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
                     >
-                      <Check className="h-4 w-4 shrink-0 text-red-600" />
+                      <Check className="h-4 w-4 shrink-0" style={{color: deptAccent}} />
                       <span>{actionMsg}</span>
                     </motion.div>
                   )}
@@ -230,7 +245,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <motion.div
                       key="dept-action-err"
                       {...bannerReveal}
-                      className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
+                      className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                     >
                       {actionErr}
                     </motion.div>
@@ -239,20 +254,20 @@ export const DepartmentPublicPage: React.FC = () => {
               </div>
 
               {/* Action Column */}
-              <div className="lg:col-span-4 lg:border-l lg:border-neutral-200 lg:pl-8">
+              <div className="lg:col-span-4 lg:border-l lg:border-neutral-200 lg:pl-8 dark:lg:border-neutral-800">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-neutral-600">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-black">
-                      <Users className="h-4 w-4 text-red-600" />
+                  <div className="flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
+                      <Users className="h-4 w-4" style={{color: deptAccent}} />
                       <span>Citizens Connected</span>
                     </span>
-                    <span className="font-mono text-base font-bold text-black tabular-nums">
+                    <span className="font-mono text-base font-bold text-black tabular-nums dark:text-white">
                       {data.joinedCount}
                     </span>
                   </div>
 
                   {dept.isBlocked && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
                       This department room is currently blocked by the centre administrator and is
                       not accepting new citizen inquiries.
                     </div>
@@ -263,18 +278,20 @@ export const DepartmentPublicPage: React.FC = () => {
                       <div className="space-y-3">
                         <Button
                           size="lg"
-                          className="w-full"
+                          className="w-full text-white hover:opacity-90"
+                          style={{backgroundColor: deptAccent, borderColor: deptAccent}}
                           onClick={() => void handleJoinUs()}
                         >
                           <span>Join Us — Start Personal Chat</span>
                           <ArrowRight className="h-4 w-4" />
                         </Button>
-                        <p className="text-xs leading-relaxed text-neutral-600">
+                        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                           Create a citizen account or{' '}
                           <Link
                             to="/login"
                             search={{mode: 'login', join: dept.slug}}
-                            className="font-semibold text-red-600 hover:underline"
+                            className="font-semibold hover:underline"
+                            style={{color: deptAccent}}
                           >
                             sign in
                           </Link>{' '}
@@ -287,7 +304,8 @@ export const DepartmentPublicPage: React.FC = () => {
                       <div className="space-y-2.5">
                         <Button
                           size="lg"
-                          className="w-full"
+                          className="w-full text-white hover:opacity-90"
+                          style={{backgroundColor: deptAccent, borderColor: deptAccent}}
                           onClick={() =>
                             void navigate({
                               to: '/channels/$channelId',
@@ -302,7 +320,7 @@ export const DepartmentPublicPage: React.FC = () => {
                           variant="outline"
                           className="w-full"
                           disabled={joining || !isOnline}
-                          onClick={() => void handleLeave()}
+                          onClick={() => setConfirmLeaveOpen(true)}
                         >
                           Remove from My Chats
                         </Button>
@@ -310,7 +328,12 @@ export const DepartmentPublicPage: React.FC = () => {
                     ) : (
                       <Button
                         size="lg"
-                        className="w-full"
+                        className="w-full text-white hover:opacity-90"
+                        style={
+                          dept.isBlocked
+                            ? undefined
+                            : {backgroundColor: deptAccent, borderColor: deptAccent}
+                        }
                         disabled={joining || !isOnline || Boolean(dept.isBlocked)}
                         onClick={() => void handleJoinUs()}
                       >
@@ -328,7 +351,8 @@ export const DepartmentPublicPage: React.FC = () => {
                     <div className="space-y-2.5">
                       <Button
                         size="lg"
-                        className="w-full"
+                        className="w-full text-white hover:opacity-90"
+                        style={{backgroundColor: deptAccent, borderColor: deptAccent}}
                         onClick={() =>
                           void navigate({
                             to: '/channels/$channelId',
@@ -357,7 +381,7 @@ export const DepartmentPublicPage: React.FC = () => {
                           className="block"
                         >
                           <Button variant="subtle" className="w-full">
-                            <QrCode className="h-3.5 w-3.5 text-red-600" />
+                            <QrCode className="h-3.5 w-3.5" style={{color: deptAccent}} />
                             <span>Request Counter QR Poster</span>
                           </Button>
                         </Link>
@@ -373,45 +397,49 @@ export const DepartmentPublicPage: React.FC = () => {
               variants={staggerContainer}
               initial="hidden"
               animate="visible"
-              className="grid gap-6 border-b border-neutral-200 pb-12 md:grid-cols-3"
+              className="grid gap-6 border-b border-neutral-200 pb-12 dark:border-neutral-800 md:grid-cols-3"
             >
               <motion.div
                 variants={staggerItem}
                 whileHover={{y: -2}}
                 transition={FAST_TRANSITION}
-                className="rounded-xl border border-neutral-200 bg-white p-6"
+                className="rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-red-600">01</span>
-                  <MapPin className="h-4 w-4 text-red-600" />
+                  <span className="font-mono text-xs font-semibold" style={{color: deptAccent}}>
+                    01
+                  </span>
+                  <MapPin className="h-4 w-4" style={{color: deptAccent}} />
                 </div>
-                <h2 className="mt-3 font-display text-lg font-bold text-black">
-                  Counter & Location
+                <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
+                  Counter &amp; Location
                 </h2>
                 <dl className="mt-4 space-y-2.5 text-sm">
                   <div>
-                    <dt className="text-xs text-neutral-500">Counter Number</dt>
-                    <dd className="font-medium text-black">
+                    <dt className="text-xs text-neutral-500 dark:text-neutral-400">Counter Number</dt>
+                    <dd className="font-medium text-black dark:text-white">
                       {dept.counterNumber || 'Assigned at main reception'}
                     </dd>
                   </div>
                   {dept.floorWing && (
                     <div>
-                      <dt className="text-xs text-neutral-500">Floor / Wing</dt>
-                      <dd className="font-medium text-black">{dept.floorWing}</dd>
+                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">Floor / Wing</dt>
+                      <dd className="font-medium text-black dark:text-white">{dept.floorWing}</dd>
                     </div>
                   )}
                   <div>
-                    <dt className="text-xs text-neutral-500">Huduma Centre Branch</dt>
-                    <dd className="font-medium text-black">
+                    <dt className="text-xs text-neutral-500 dark:text-neutral-400">
+                      Huduma Centre Branch
+                    </dt>
+                    <dd className="font-medium text-black dark:text-white">
                       {dept.officeLocation || branding?.centerLocation || 'Main Centre'}
                     </dd>
                   </div>
                   {dept.serviceHours && (
                     <div>
-                      <dt className="text-xs text-neutral-500">Service Hours</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-medium text-black">
-                        <Clock className="h-3.5 w-3.5 text-red-600" />
+                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">Service Hours</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
+                        <Clock className="h-3.5 w-3.5" style={{color: deptAccent}} />
                         <span>{dept.serviceHours}</span>
                       </dd>
                     </div>
@@ -423,16 +451,18 @@ export const DepartmentPublicPage: React.FC = () => {
                 variants={staggerItem}
                 whileHover={{y: -2}}
                 transition={FAST_TRANSITION}
-                className="rounded-xl border border-neutral-200 bg-white p-6"
+                className="rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-red-600">02</span>
-                  <Hash className="h-4 w-4 text-red-600" />
+                  <span className="font-mono text-xs font-semibold" style={{color: deptAccent}}>
+                    02
+                  </span>
+                  <Hash className="h-4 w-4" style={{color: deptAccent}} />
                 </div>
-                <h2 className="mt-3 font-display text-lg font-bold text-black">
+                <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
                   Services Offered
                 </h2>
-                <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700">
+                <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   {dept.servicesOffered || dept.description}
                 </p>
               </motion.div>
@@ -441,37 +471,39 @@ export const DepartmentPublicPage: React.FC = () => {
                 variants={staggerItem}
                 whileHover={{y: -2}}
                 transition={FAST_TRANSITION}
-                className="rounded-xl border border-neutral-200 bg-white p-6"
+                className="rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-red-600">03</span>
-                  <Phone className="h-4 w-4 text-red-600" />
+                  <span className="font-mono text-xs font-semibold" style={{color: deptAccent}}>
+                    03
+                  </span>
+                  <Phone className="h-4 w-4" style={{color: deptAccent}} />
                 </div>
-                <h2 className="mt-3 font-display text-lg font-bold text-black">
+                <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
                   Official Desk Contacts
                 </h2>
                 <dl className="mt-4 space-y-3 text-sm">
                   {dept.companyEmail && (
                     <div>
-                      <dt className="text-xs text-neutral-500">Official Email</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-medium text-black break-all">
-                        <Mail className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">Official Email</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium text-black break-all dark:text-white">
+                        <Mail className="h-3.5 w-3.5 shrink-0" style={{color: deptAccent}} />
                         <span>{dept.companyEmail}</span>
                       </dd>
                     </div>
                   )}
                   {dept.companyPhone && (
                     <div>
-                      <dt className="text-xs text-neutral-500">Desk Phone Line</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-medium text-black">
-                        <Phone className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">Desk Phone Line</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
+                        <Phone className="h-3.5 w-3.5 shrink-0" style={{color: deptAccent}} />
                         <span>{dept.companyPhone}</span>
                       </dd>
                     </div>
                   )}
                   <div>
-                    <dt className="text-xs text-neutral-500">Privacy Model</dt>
-                    <dd className="text-xs leading-relaxed text-neutral-600">
+                    <dt className="text-xs text-neutral-500 dark:text-neutral-400">Privacy Model</dt>
+                    <dd className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                       Conversations started via Join Us open a personal 1-to-1 inquiry room with{' '}
                       {dept.name} officers.
                     </dd>
@@ -484,12 +516,13 @@ export const DepartmentPublicPage: React.FC = () => {
             {otherDepartments.length > 0 && (
               <section>
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-xl font-bold text-black">
+                  <h2 className="font-display text-xl font-bold text-black dark:text-white">
                     Other Huduma Service Desks
                   </h2>
                   <Link
                     to="/centre"
-                    className="text-xs font-semibold text-red-600 hover:underline"
+                    className="text-xs font-semibold hover:underline"
+                    style={{color: deptAccent}}
                   >
                     View full centre directory &rarr;
                   </Link>
@@ -500,29 +533,29 @@ export const DepartmentPublicPage: React.FC = () => {
                       key={other.id}
                       to="/departments/$slug"
                       params={{slug: other.slug}}
-                      className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition hover:border-neutral-400"
+                      className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600"
                     >
                       {other.logoUrl ? (
                         <img
                           src={other.logoUrl}
                           alt={other.name}
-                          className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+                          className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
                         />
                       ) : (
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white">
                           <Building2 className="h-4 w-4" />
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-semibold text-black">
+                          <span className="truncate text-sm font-semibold text-black dark:text-white">
                             {other.name}
                           </span>
-                          <span className="font-mono text-[11px] font-semibold text-red-600">
+                          <span className="font-mono text-[11px] font-semibold text-red-600 dark:text-red-400">
                             {other.shortCode}
                           </span>
                         </div>
-                        <div className="truncate text-xs text-neutral-600">
+                        <div className="truncate text-xs text-neutral-600 dark:text-neutral-400">
                           {other.counterNumber
                             ? `Counter ${other.counterNumber.replace(/^counter\s+/i, '')}`
                             : other.officeLocation || 'Service Desk'}
@@ -536,6 +569,52 @@ export const DepartmentPublicPage: React.FC = () => {
           </motion.div>
         )}
       </main>
+
+      {/* Leave Department Confirmation Dialog */}
+      <Dialog
+        open={confirmLeaveOpen}
+        onOpenChange={(open) => {
+          if (!open && !joining) setConfirmLeaveOpen(false);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {dept && (
+          <>
+            <DialogHeader onClose={() => !joining && setConfirmLeaveOpen(false)}>
+              <DialogTitle>Leave {dept.name}?</DialogTitle>
+              <DialogDescription>
+                Removing this department also deletes your personal inquiry messages and shared files
+                with {dept.name}.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                This action cannot be undone. You can rejoin {dept.name} later to start a fresh
+                inquiry thread.
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={joining}
+                onClick={() => setConfirmLeaveOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={joining || !isOnline}
+                onClick={() => void handleLeave()}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{joining ? 'Removing...' : 'Remove & Delete Chats'}</span>
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
 
       <SiteFooter branding={branding} />
     </div>

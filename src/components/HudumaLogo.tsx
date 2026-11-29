@@ -81,9 +81,9 @@ export const HudumaLogoMark: React.FC<HudumaLogoMarkProps> = ({className = 'h-7 
 
 export const HudumaWordmark: React.FC<{className?: string}> = ({className}) => (
   <span className={cn('font-display font-bold tracking-tight whitespace-nowrap', className)}>
-    <span className="text-[#171717]">Huduma </span>
-    <span className="text-[#15803D]">H</span>
-    <span className="text-[#DC2626]">ub</span>
+    <span className="text-[#171717] dark:text-white">Huduma </span>
+    <span className="text-[#15803D] dark:text-emerald-400">H</span>
+    <span className="text-[#DC2626] dark:text-red-400">ub</span>
   </span>
 );
 
@@ -125,7 +125,7 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
         alt={alt}
         referrerPolicy="no-referrer"
         className={cn(
-          'shrink-0 border border-neutral-200 bg-white object-cover',
+          'shrink-0 border border-neutral-200 bg-white object-cover dark:border-neutral-700',
           CONTAINER_SIZES[size],
           className,
         )}
@@ -136,8 +136,8 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-center bg-white',
-        framed && 'border border-neutral-200 shadow-2xs',
+        'flex shrink-0 items-center justify-center bg-white dark:bg-neutral-900',
+        framed && 'border border-neutral-200 shadow-2xs dark:border-neutral-700',
         CONTAINER_SIZES[size],
         MARK_PADDING[size],
         className,

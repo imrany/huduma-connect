@@ -20,24 +20,30 @@ import {
   ArrowUp,
   ArrowUpDown,
   Ban,
+  Bell,
   Building2,
   CheckCircle2,
   ChevronDown,
   Clock,
   ExternalLink,
   Eye,
+  EyeOff,
   ImagePlus,
   Info,
+  Mail,
   Megaphone,
   MessageSquare,
   MoreHorizontal,
+  Palette,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -67,8 +73,12 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
+  maskValue,
+  type AdminConfig,
   type AdminOverviewData,
   type DepartmentSignupMode,
+  type LookupUserCandidate,
+  type ThemeMode,
   type UserRole,
 } from '../lib/api.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
@@ -121,7 +131,6 @@ const EMPTY_DEPT = {
   description: '',
   companyEmail: '',
   companyPhone: '',
-  registrationNumber: '',
   officeLocation: '',
   counterNumber: '',
   accentColor: '#059669',
@@ -141,12 +150,12 @@ const EMPTY_STAFF = {
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 const ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const ROW_NEUTRAL = `${ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black`;
-const ROW_DANGER = `${ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50`;
+const ROW_NEUTRAL = `${ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white`;
+const ROW_DANGER = `${ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50`;
 const ROW_SOLID_DANGER = `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`;
-const ROW_WARN = `${ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50`;
-const ROW_OK = `${ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`;
-const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600';
+const ROW_WARN = `${ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-300 dark:hover:bg-amber-950/50`;
+const ROW_OK = `${ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950`;
+const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600 dark:text-neutral-400';
 const FIELD = 'w-full px-3 py-2 text-sm';
 
 const errorText = (err: unknown, fallback: string) =>
@@ -179,10 +188,10 @@ const Section: React.FC<{
   children: React.ReactNode;
 }> = ({title, description, actions, className = '', children}) => (
   <section className={`min-w-0 ${className}`}>
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3">
+    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
       <div className="min-w-0">
-        <h2 className="font-display text-base font-semibold text-black">{title}</h2>
-        {description && <p className="mt-0.5 text-xs text-neutral-600">{description}</p>}
+        <h2 className="font-display text-base font-semibold text-black dark:text-white">{title}</h2>
+        {description && <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -196,19 +205,21 @@ const Field: React.FC<{label: string; className?: string; children: React.ReactN
   children,
 }) => (
   <label className={`block min-w-0 ${className}`}>
-    <span className="mb-1 block text-xs font-medium text-neutral-700">{label}</span>
+    <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
     {children}
   </label>
 );
 
 const EmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <div className="py-10 text-center text-sm text-neutral-500">{children}</div>
+  <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
 );
 
 const StatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
   <span
     className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
-      blocked ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'
+      blocked
+        ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
+        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
     }`}
   >
     {blocked ? 'Blocked' : 'Active'}
@@ -220,7 +231,7 @@ const DeptBadge: React.FC<{dept: Dept}> = ({dept}) =>
     <img
       src={dept.logoUrl}
       alt=""
-      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover"
+      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
     />
   ) : (
     <span
@@ -312,7 +323,7 @@ const AdminTabs: React.FC<{
     <div
       role="tablist"
       aria-label="Admin console sections"
-      className="-mx-4 flex gap-6 overflow-x-auto border-b border-neutral-200 px-4 sm:mx-0 sm:px-0"
+      className="-mx-4 flex gap-6 overflow-x-auto border-b border-neutral-200 px-4 dark:border-neutral-800 sm:mx-0 sm:px-0"
     >
       {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
         const active = value === id;
@@ -329,8 +340,8 @@ const AdminTabs: React.FC<{
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${FOCUS_RING} ${
               active
-                ? 'border-red-600 text-black'
-                : 'border-transparent text-neutral-500 hover:text-black'
+                ? 'border-red-600 text-black dark:text-white'
+                : 'border-transparent text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
             }`}
           >
             <Icon className="h-4 w-4" aria-hidden />
@@ -353,7 +364,7 @@ const AdminTabs: React.FC<{
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline} = useHuduma();
+  const {user, isAuthLoading, isOnline, emailSupported} = useHuduma();
   const toast = useToast();
 
   // Remember the open section, so coming back from a poster or chat doesn't reset it.
@@ -366,10 +377,23 @@ export const AdminDashboardPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  // Desks
+  // Desks + attached officer
   const [showDeptForm, setShowDeptForm] = useState(false);
   const [deptForm, setDeptForm] = useState(EMPTY_DEPT);
   const [deptLogo, setDeptLogo] = useState<File | null>(null);
+  const [deptManagerMode, setDeptManagerMode] = useState<'none' | 'existing' | 'new'>('none');
+  const [deptManagerIdentifier, setDeptManagerIdentifier] = useState('');
+  const [deptManagerCandidate, setDeptManagerCandidate] = useState<LookupUserCandidate | null>(null);
+  const [deptManagerLookupError, setDeptManagerLookupError] = useState('');
+  const [deptManagerLookupBusy, setDeptManagerLookupBusy] = useState(false);
+  const [deptManagerNew, setDeptManagerNew] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    nationalId: '',
+    password: '',
+    confirmPassword: '',
+  });
 
   // Users
   const [showStaffForm, setShowStaffForm] = useState(false);
@@ -378,6 +402,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
+  const [revealedUserIds, setRevealedUserIds] = useState<ReadonlySet<number>>(new Set());
 
   // Broadcast
   const [broadcast, setBroadcast] = useState({title: '', content: '', sendEmail: true});
@@ -395,6 +420,9 @@ export const AdminDashboardPage: React.FC = () => {
     serviceHours: string;
     centerDescription: string;
   } | null>(null);
+  const [configDraft, setConfigDraft] = useState<
+    (Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean}) | null
+  >(null);
 
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
@@ -421,11 +449,18 @@ export const AdminDashboardPage: React.FC = () => {
     refetchInterval: 15000,
   });
 
+  const adminConfigQuery = useQuery({
+    queryKey: ['admin-config'],
+    enabled: Boolean(user && isPrimaryAdmin && isOnline),
+    queryFn: () => api.getAdminConfig(),
+  });
+
   const refreshAll = async () => {
     await Promise.all([
       refetch(),
       queryClient.invalidateQueries({queryKey: ['channels']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+      ...(isPrimaryAdmin ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
     ]);
   };
 
@@ -480,7 +515,7 @@ export const AdminDashboardPage: React.FC = () => {
         columnHelper.accessor('createdAt', {
           header: 'Time',
           cell: (info) => (
-            <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500">
+            <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
               {formatDateTime(info.getValue())}
             </span>
           ),
@@ -496,7 +531,7 @@ export const AdminDashboardPage: React.FC = () => {
                   params: {channelId: info.row.original.channelSlug},
                 })
               }
-              className={`whitespace-nowrap text-left text-xs font-semibold text-red-600 hover:underline ${FOCUS_RING}`}
+              className={`whitespace-nowrap text-left text-xs font-semibold text-red-600 hover:underline dark:text-red-400 ${FOCUS_RING}`}
             >
               {info.row.original.isGeneral ? '#general' : info.getValue()}
             </button>
@@ -506,8 +541,8 @@ export const AdminDashboardPage: React.FC = () => {
           header: 'Sender',
           cell: (info) => (
             <div className="min-w-0">
-              <div className="text-xs font-medium text-neutral-900">{info.getValue()}</div>
-              <div className="text-xs text-neutral-500">
+              <div className="text-xs font-medium text-neutral-900 dark:text-neutral-100">{info.getValue()}</div>
+              <div className="text-xs text-neutral-500 dark:text-neutral-400">
                 {ROLE_LABELS[info.row.original.senderRole] || info.row.original.senderRole}
                 {info.row.original.citizenName ? ` · Re: ${info.row.original.citizenName}` : ''}
               </div>
@@ -518,11 +553,11 @@ export const AdminDashboardPage: React.FC = () => {
           header: 'Message',
           cell: (info) => (
             <div className="min-w-[200px] max-w-md">
-              <p className="line-clamp-2 text-xs text-neutral-700">
+              <p className="line-clamp-2 text-xs text-neutral-700 dark:text-neutral-300">
                 {info.getValue() || '(Attachment only)'}
               </p>
               {info.row.original.attachmentName && (
-                <div className="mt-0.5 text-xs text-sky-700">
+                <div className="mt-0.5 text-xs text-sky-700 dark:text-sky-400">
                   Attachment: {info.row.original.attachmentName}
                 </div>
               )}
@@ -533,11 +568,13 @@ export const AdminDashboardPage: React.FC = () => {
           header: 'Status',
           cell: (info) =>
             info.row.original.isGeneral ? (
-              <span className="text-xs text-neutral-500">Public</span>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">Public</span>
             ) : (
               <span
                 className={`whitespace-nowrap text-xs font-semibold ${
-                  info.getValue() === 'resolved' ? 'text-emerald-700' : 'text-red-600'
+                  info.getValue() === 'resolved'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
                 }`}
               >
                 {info.getValue() === 'resolved' ? 'Resolved' : 'Open'}
@@ -687,11 +724,67 @@ export const AdminDashboardPage: React.FC = () => {
       'info',
     );
 
+  const handleLookupDeptManager = async () => {
+    const q = deptManagerIdentifier.trim();
+    if (!q) {
+      setDeptManagerLookupError('Enter an email, phone number, or National ID.');
+      return;
+    }
+    setDeptManagerLookupBusy(true);
+    setDeptManagerLookupError('');
+    setDeptManagerCandidate(null);
+    try {
+      const res = await api.lookupUser(q);
+      if (res.user.role === 'admin') {
+        setDeptManagerLookupError('Primary administrators cannot be assigned as desk officers.');
+        return;
+      }
+      setDeptManagerCandidate(res.user);
+    } catch (err) {
+      setDeptManagerLookupError(errorText(err, 'No matching active user found.'));
+    } finally {
+      setDeptManagerLookupBusy(false);
+    }
+  };
+
   const handleCreateDepartment = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formElement = e.currentTarget;
     const phone = checkPhone(deptForm.companyPhone);
     if (phone === null) return;
+
+    let managerPhoneNormalized = '';
+    if (deptManagerMode === 'existing') {
+      if (!deptManagerIdentifier.trim()) {
+        toast.warning('Enter the email, phone, or ID of the user to attach as desk manager.');
+        return;
+      }
+    } else if (deptManagerMode === 'new') {
+      if (
+        !deptManagerNew.name.trim() ||
+        !deptManagerNew.email.trim() ||
+        !deptManagerNew.phone.trim() ||
+        !deptManagerNew.nationalId.trim()
+      ) {
+        toast.warning('Fill in all desk manager account fields.');
+        return;
+      }
+      const checkedManagerPhone = checkPhone(deptManagerNew.phone);
+      if (!checkedManagerPhone) {
+        if (checkedManagerPhone === '') toast.warning('Enter the desk manager’s phone number.');
+        return;
+      }
+      managerPhoneNormalized = checkedManagerPhone;
+      const strength = evaluatePasswordStrength(deptManagerNew.password);
+      if (!strength.valid) {
+        toast.warning(strength.error || 'Choose a stronger password for the desk manager.');
+        return;
+      }
+      if (deptManagerNew.password !== deptManagerNew.confirmPassword) {
+        toast.warning('Desk manager passwords do not match.');
+        return;
+      }
+    }
 
     await runAction(
       'create-dept',
@@ -700,10 +793,32 @@ export const AdminDashboardPage: React.FC = () => {
         Object.entries({...deptForm, companyPhone: phone}).forEach(([key, value]) =>
           form.append(key, value),
         );
+        form.append('managerMode', deptManagerMode);
+        if (deptManagerMode === 'existing') {
+          form.append('managerIdentifier', deptManagerIdentifier.trim());
+        } else if (deptManagerMode === 'new') {
+          form.append('managerName', deptManagerNew.name.trim());
+          form.append('managerEmail', deptManagerNew.email.trim());
+          form.append('managerPhone', managerPhoneNormalized);
+          form.append('managerNationalId', deptManagerNew.nationalId.trim());
+          form.append('managerPassword', deptManagerNew.password);
+        }
         if (deptLogo) form.append('logo', deptLogo);
         await api.createDepartment(form);
         setDeptForm(EMPTY_DEPT);
         setDeptLogo(null);
+        setDeptManagerMode('none');
+        setDeptManagerIdentifier('');
+        setDeptManagerCandidate(null);
+        setDeptManagerLookupError('');
+        setDeptManagerNew({
+          name: '',
+          email: '',
+          phone: '',
+          nationalId: '',
+          password: '',
+          confirmPassword: '',
+        });
         formElement.reset(); // also clears the file input
         setShowDeptForm(false);
         await refreshAll();
@@ -774,7 +889,10 @@ export const AdminDashboardPage: React.FC = () => {
     await runAction(
       'broadcast',
       async () => {
-        const res = await api.broadcastAnnouncement(broadcast);
+        const res = await api.broadcastAnnouncement({
+          ...broadcast,
+          sendEmail: emailSupported && broadcast.sendEmail,
+        });
         setBroadcast({title: '', content: '', sendEmail: true});
         setConfirmBroadcast(false);
         await refetch();
@@ -834,6 +952,69 @@ export const AdminDashboardPage: React.FC = () => {
     );
   };
 
+  const savedConfig = adminConfigQuery.data;
+  const configForm = savedConfig ? {...savedConfig, ...configDraft} : null;
+  const configDirty = Boolean(
+    configDraft &&
+      savedConfig &&
+      (configDraft.smtpHost !== undefined ||
+        configDraft.smtpPort !== undefined ||
+        configDraft.smtpUser !== undefined ||
+        (configDraft.smtpPass && configDraft.smtpPass.length > 0) ||
+        configDraft.clearSmtpPass ||
+        configDraft.smtpFrom !== undefined ||
+        configDraft.smtpSecure !== undefined ||
+        configDraft.emailEnabled !== undefined ||
+        configDraft.webpushEnabled !== undefined ||
+        configDraft.vapidSubject !== undefined ||
+        configDraft.themeMode !== undefined ||
+        configDraft.themeForced !== undefined),
+  );
+
+  const editConfig = (
+    patch: Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean},
+  ) => {
+    setConfigDraft((prev) => ({...(prev || {}), ...patch}));
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!configForm || !configDirty) return;
+    await runAction(
+      'admin-config',
+      async () => {
+        const updated = await api.updateAdminConfig({
+          smtpHost: configForm.smtpHost,
+          smtpPort: configForm.smtpPort,
+          smtpUser: configForm.smtpUser,
+          ...(configDraft?.smtpPass ? {smtpPass: configDraft.smtpPass} : {}),
+          ...(configDraft?.clearSmtpPass ? {clearSmtpPass: true} : {}),
+          smtpFrom: configForm.smtpFrom,
+          smtpSecure: configForm.smtpSecure,
+          emailEnabled: configForm.emailEnabled,
+          webpushEnabled: configForm.webpushEnabled,
+          vapidSubject: configForm.vapidSubject,
+          themeMode: configForm.themeMode,
+          themeForced: configForm.themeForced,
+        });
+        queryClient.setQueryData(['admin-config'], updated);
+        setConfigDraft(null);
+        await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+        return 'Platform settings updated.';
+      },
+      'Failed to save platform settings',
+    );
+  };
+
+  const toggleRevealUser = (userId: number) => {
+    setRevealedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
+  };
+
   const loadingOr = (content: React.ReactNode) =>
     data ? (
       content
@@ -844,7 +1025,7 @@ export const AdminDashboardPage: React.FC = () => {
     );
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <OfflineBanner />
 
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
@@ -866,7 +1047,7 @@ export const AdminDashboardPage: React.FC = () => {
                 aria-expanded={open}
                 aria-haspopup="menu"
                 aria-label="More links"
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black ${FOCUS_RING}`}
+                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <MoreHorizontal className="h-4 w-4" />
                 <ChevronDown
@@ -879,7 +1060,7 @@ export const AdminDashboardPage: React.FC = () => {
               <>
                 <DropdownMenuLabel>Workspace &amp; pages</DropdownMenuLabel>
                 <DropdownMenuItem
-                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
+                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/centre'});
@@ -888,7 +1069,7 @@ export const AdminDashboardPage: React.FC = () => {
                   Huduma Centre page
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  icon={<Info className="h-3.5 w-3.5 text-neutral-600" />}
+                  icon={<Info className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/info'});
@@ -898,7 +1079,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </DropdownMenuItem>
                 {isPrimaryAdmin && (
                   <DropdownMenuItem
-                    icon={<Building2 className="h-3.5 w-3.5 text-neutral-600" />}
+                    icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                     onClick={() => {
                       close();
                       void navigate({to: '/department-settings'});
@@ -908,7 +1089,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  icon={<Settings className="h-3.5 w-3.5 text-neutral-600" />}
+                  icon={<Settings className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                   onClick={() => {
                     close();
                     void navigate({to: '/settings'});
@@ -924,13 +1105,13 @@ export const AdminDashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight">Admin console</h1>
-            <p className="mt-1 text-sm text-neutral-600">
+            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
               {data?.branding?.centerName || 'Huduma Centre'}
             </p>
           </div>
           <div className="flex items-center gap-3">
             {dataUpdatedAt > 0 && (
-              <span className="text-xs text-neutral-500">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">
                 Updated{' '}
                 {new Date(dataUpdatedAt).toLocaleTimeString([], {
                   hour: '2-digit',
@@ -951,10 +1132,10 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {isReadOnlyManager && (
-          <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700">
+          <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
             <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
             <p>
-              <span className="font-semibold text-black">Manager access.</span> You can view all
+              <span className="font-semibold text-black dark:text-white">Manager access.</span> You can view all
               rooms and logs, set the desk sign-up policy, and approve or deny new desks. Other
               changes need the primary administrator.
             </p>
@@ -964,7 +1145,7 @@ export const AdminDashboardPage: React.FC = () => {
         {isError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-600 pl-4 text-xs font-medium text-red-800"
+            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-600 pl-4 text-xs font-medium text-red-800 dark:text-red-400"
           >
             <span>
               {data
@@ -982,7 +1163,7 @@ export const AdminDashboardPage: React.FC = () => {
           variants={staggerContainer}
           initial="hidden"
           animate="visible"
-          className="grid grid-cols-2 gap-y-5 border-y border-neutral-200 py-5 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 gap-y-5 border-y border-neutral-200 py-5 dark:border-neutral-800 sm:grid-cols-3 lg:grid-cols-6"
         >
           {[
             {label: 'Messages', value: kpis?.totalMessages},
@@ -995,9 +1176,9 @@ export const AdminDashboardPage: React.FC = () => {
             <motion.div
               key={stat.label}
               variants={staggerItem}
-              className="px-4 first:pl-0 lg:border-l lg:border-neutral-200 lg:first:border-l-0"
+              className="px-4 first:pl-0 lg:border-l lg:border-neutral-200 lg:first:border-l-0 dark:lg:border-neutral-800"
             >
-              <dt className="text-xs text-neutral-500">{stat.label}</dt>
+              <dt className="text-xs text-neutral-500 dark:text-neutral-400">{stat.label}</dt>
               <dd className="mt-0.5 text-2xl font-bold tabular-nums">
                 {stat.value?.toLocaleString() ?? '—'}
               </dd>
@@ -1075,11 +1256,11 @@ export const AdminDashboardPage: React.FC = () => {
                       {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}
                     </EmptyState>
                   ) : (
-                    <div className="max-h-[560px] overflow-auto border-t border-neutral-200">
+                    <div className="max-h-[560px] overflow-auto border-t border-neutral-200 dark:border-neutral-800">
                       <table className="w-full min-w-[720px] border-collapse text-left">
-                        <thead className="sticky top-0 z-10 bg-white">
+                        <thead className="sticky top-0 z-10 bg-white dark:bg-neutral-950">
                           {table.getHeaderGroups().map((hg) => (
-                            <tr key={hg.id} className="border-b border-neutral-200">
+                            <tr key={hg.id} className="border-b border-neutral-200 dark:border-neutral-800">
                               {hg.headers.map((header) => {
                                 const sorted = header.column.getIsSorted();
                                 const content = flexRender(
@@ -1108,7 +1289,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       <button
                                         type="button"
                                         onClick={header.column.getToggleSortingHandler()}
-                                        className={`flex items-center gap-1 hover:text-black ${FOCUS_RING}`}
+                                        className={`flex items-center gap-1 hover:text-black dark:hover:text-white ${FOCUS_RING}`}
                                       >
                                         {content}
                                         <SortIcon
@@ -1124,9 +1305,9 @@ export const AdminDashboardPage: React.FC = () => {
                             </tr>
                           ))}
                         </thead>
-                        <tbody className="divide-y divide-neutral-100">
+                        <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                           {table.getRowModel().rows.map((row) => (
-                            <tr key={row.id} className="hover:bg-neutral-50">
+                            <tr key={row.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60">
                               {row.getAllCells().map((cell) => (
                                 <td key={cell.id} className="px-4 py-3 align-top">
                                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -1147,14 +1328,14 @@ export const AdminDashboardPage: React.FC = () => {
                 {pendingDepts.length > 0 && (
                   <section className="border-l-2 border-amber-500 pl-4">
                     <h2 className="flex items-center gap-2 font-display text-base font-semibold">
-                      <Clock className="h-4 w-4 text-amber-700" aria-hidden />
+                      <Clock className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden />
                       <span>Waiting for approval ({pendingDepts.length})</span>
                     </h2>
-                    <p className="mt-1 text-xs text-neutral-700">
+                    <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
                       Approving activates the desk and notifies its officer. Denying permanently
                       removes the registration and the pending officer account.
                     </p>
-                    <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200">
+                    <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
                       {pendingDepts.map((dept) => (
                         <li
                           key={dept.id}
@@ -1165,14 +1346,13 @@ export const AdminDashboardPage: React.FC = () => {
                             <div className="min-w-0 space-y-1">
                               <div className="text-sm font-bold">
                                 {dept.name}{' '}
-                                <span className="font-mono text-xs text-red-600">
+                                <span className="font-mono text-xs text-red-600 dark:text-red-400">
                                   {dept.shortCode}
                                 </span>
                               </div>
-                              <p className="text-xs text-neutral-600">{dept.description}</p>
-                              <p className="break-words text-xs text-neutral-500">
+                              <p className="text-xs text-neutral-600 dark:text-neutral-400">{dept.description}</p>
+                              <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">
                                 {[
-                                  dept.registrationNumber && `Reg: ${dept.registrationNumber}`,
                                   dept.officeLocation,
                                   dept.counterNumber && `Counter: ${dept.counterNumber}`,
                                   dept.companyEmail,
@@ -1225,19 +1405,16 @@ export const AdminDashboardPage: React.FC = () => {
                         <Field label="Phone (optional)">
                           <Input type="tel" placeholder="+254 7XX XXX XXX" value={deptForm.companyPhone} onChange={(e) => editDept({companyPhone: e.target.value})} className={FIELD} />
                         </Field>
-                        <Field label="Agency reg code (optional)">
-                          <Input value={deptForm.registrationNumber} onChange={(e) => editDept({registrationNumber: e.target.value})} className={FIELD} />
-                        </Field>
                         <Field label="Counter number (optional)">
                           <Input value={deptForm.counterNumber} onChange={(e) => editDept({counterNumber: e.target.value})} className={FIELD} />
                         </Field>
-                        <Field label="Branch / location (optional)" className="lg:col-span-2">
+                        <Field label="Branch / location (optional)" className="lg:col-span-3">
                           <Input value={deptForm.officeLocation} onChange={(e) => editDept({officeLocation: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Accent colour">
-                          <input type="color" value={deptForm.accentColor} onChange={(e) => editDept({accentColor: e.target.value})} className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1" />
+                          <input type="color" value={deptForm.accentColor} onChange={(e) => editDept({accentColor: e.target.value})} className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900" />
                         </Field>
-                        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-600 focus-within:border-red-600 hover:border-red-500 sm:col-span-2 lg:col-span-4">
+                        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-600 focus-within:border-red-600 hover:border-red-500 dark:border-neutral-700 dark:text-neutral-400 sm:col-span-2 lg:col-span-4">
                           <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
                           <span className="truncate">
                             {deptLogo ? deptLogo.name : 'Upload department logo (optional)'}
@@ -1245,7 +1422,165 @@ export const AdminDashboardPage: React.FC = () => {
                           <input type="file" accept="image/*" className="sr-only" onChange={(e) => setDeptLogo(e.target.files?.[0] || null)} />
                         </label>
                       </div>
-                      <div className="mt-4 flex justify-end">
+
+                      {/* Desk Manager assignment */}
+                      <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-semibold text-black dark:text-white">
+                              Desk manager / officer account
+                            </h3>
+                            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                              Attach an existing user or create a new desk officer account for this room.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                {id: 'none', label: 'Assign later'},
+                                {id: 'existing', label: 'Existing user'},
+                                {id: 'new', label: 'Create new officer'},
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setDeptManagerMode(opt.id);
+                                  setDeptManagerLookupError('');
+                                  setDeptManagerCandidate(null);
+                                }}
+                                className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${FOCUS_RING} ${
+                                  deptManagerMode === opt.id
+                                    ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {deptManagerMode === 'existing' && (
+                          <div className="mt-4 space-y-3">
+                            <div className="flex flex-wrap items-end gap-2">
+                              <Field label="User email, phone, or National ID" className="min-w-[240px] flex-1">
+                                <Input
+                                  value={deptManagerIdentifier}
+                                  onChange={(e) => {
+                                    setDeptManagerIdentifier(e.target.value);
+                                    setDeptManagerCandidate(null);
+                                    setDeptManagerLookupError('');
+                                  }}
+                                  placeholder="officer@agency.go.ke, +2547..., or ID"
+                                  className={FIELD}
+                                />
+                              </Field>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={deptManagerLookupBusy || !isOnline}
+                                onClick={() => void handleLookupDeptManager()}
+                              >
+                                {deptManagerLookupBusy ? 'Searching…' : 'Find user'}
+                              </Button>
+                            </div>
+                            {deptManagerLookupError && (
+                              <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                                {deptManagerLookupError}
+                              </p>
+                            )}
+                            {deptManagerCandidate && (
+                              <div className="flex items-start gap-2.5 border-l-2 border-emerald-600 pl-3 text-xs">
+                                <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                                <div>
+                                  <div className="font-semibold text-black dark:text-white">
+                                    {deptManagerCandidate.name}
+                                  </div>
+                                  <div className="text-neutral-600 dark:text-neutral-400">
+                                    {maskValue(deptManagerCandidate.email, 'email')} ·{' '}
+                                    {maskValue(deptManagerCandidate.phone, 'phone')} · Current role:{' '}
+                                    {ROLE_LABELS[deptManagerCandidate.role] || deptManagerCandidate.role}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {deptManagerMode === 'new' && (
+                          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                            <Field label="Officer full name">
+                              <Input
+                                required
+                                value={deptManagerNew.name}
+                                onChange={(e) => setDeptManagerNew((p) => ({...p, name: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+                            <Field label="Officer email">
+                              <Input
+                                type="email"
+                                required
+                                value={deptManagerNew.email}
+                                onChange={(e) => setDeptManagerNew((p) => ({...p, email: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+                            <Field label="Officer phone (+254)">
+                              <Input
+                                type="tel"
+                                required
+                                placeholder="+254 7XX XXX XXX"
+                                value={deptManagerNew.phone}
+                                onChange={(e) => setDeptManagerNew((p) => ({...p, phone: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+                            <Field label="Officer National / Staff ID">
+                              <Input
+                                required
+                                value={deptManagerNew.nationalId}
+                                onChange={(e) => setDeptManagerNew((p) => ({...p, nationalId: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+                            <Field label="Officer password">
+                              <Input
+                                type="password"
+                                required
+                                autoComplete="new-password"
+                                value={deptManagerNew.password}
+                                onChange={(e) => setDeptManagerNew((p) => ({...p, password: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+                            <Field label="Confirm password">
+                              <Input
+                                type="password"
+                                required
+                                autoComplete="new-password"
+                                value={deptManagerNew.confirmPassword}
+                                onChange={(e) =>
+                                  setDeptManagerNew((p) => ({...p, confirmPassword: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+                            {deptManagerNew.password && (
+                              <div className="sm:col-span-2">
+                                <PasswordStrengthHints
+                                  password={deptManagerNew.password}
+                                  confirmPassword={deptManagerNew.confirmPassword}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-5 flex justify-end">
                         <Button type="submit" disabled={isBusy('create-dept') || !isOnline}>
                           {isBusy('create-dept') ? 'Adding…' : 'Add room'}
                         </Button>
@@ -1275,7 +1610,7 @@ export const AdminDashboardPage: React.FC = () => {
                     approvedDepts.length === 0 ? (
                       <EmptyState>No active departments yet.</EmptyState>
                     ) : (
-                      <ul className="divide-y divide-neutral-200">
+                      <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
                         {approvedDepts.map((d) => (
                           <li
                             key={d.id}
@@ -1288,7 +1623,7 @@ export const AdminDashboardPage: React.FC = () => {
                                   <span className="text-sm font-semibold">{d.name}</span>
                                   <StatusText blocked={d.isBlocked} />
                                 </div>
-                                <p className="mt-0.5 break-words text-xs text-neutral-600">
+                                <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
                                   {[
                                     d.shortCode,
                                     d.counterNumber,
@@ -1299,7 +1634,7 @@ export const AdminDashboardPage: React.FC = () => {
                                     .filter(Boolean)
                                     .join(' · ')}
                                 </p>
-                                <p className="mt-0.5 text-xs tabular-nums text-neutral-500">
+                                <p className="mt-0.5 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
                                   {d.clientCount ?? 0} client{(d.clientCount ?? 0) === 1 ? '' : 's'} ·{' '}
                                   {d.messageCount ?? 0} messages · {d.openInquiries ?? 0} open
                                 </p>
@@ -1491,10 +1826,10 @@ export const AdminDashboardPage: React.FC = () => {
                         {allUsers.length === 0 ? 'No users yet.' : 'No users match your search.'}
                       </EmptyState>
                     ) : (
-                      <div className="overflow-x-auto border-t border-neutral-200">
+                      <div className="overflow-x-auto border-t border-neutral-200 dark:border-neutral-800">
                         <table className="w-full min-w-[760px] border-collapse text-left">
                           <thead>
-                            <tr className="border-b border-neutral-200">
+                            <tr className="border-b border-neutral-200 dark:border-neutral-800">
                               <th className={TH}>User</th>
                               <th className={TH}>ID &amp; location</th>
                               <th className={TH}>Role</th>
@@ -1503,7 +1838,7 @@ export const AdminDashboardPage: React.FC = () => {
                               {isPrimaryAdmin && <th className={`${TH} text-right`}>Actions</th>}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-neutral-100">
+                          <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                             {visibleUsers.map((u) => {
                               const isProtected = u.id === user.id || u.role === 'admin';
                               const canEdit = isPrimaryAdmin && !isProtected;
@@ -1512,22 +1847,46 @@ export const AdminDashboardPage: React.FC = () => {
                               const nextRole = pendingRole?.userId === u.id ? pendingRole.role : null;
                               const currentDept = approvedDepts.find((d) => d.id === u.departmentId);
                               const targetDept = currentDept ?? approvedDepts[0];
+                              const revealed = revealedUserIds.has(u.id);
 
                               return (
-                                <tr key={u.id} className="align-top hover:bg-neutral-50">
+                                <tr key={u.id} className="align-top hover:bg-neutral-50 dark:hover:bg-neutral-900/60">
                                   <td className="px-4 py-3">
                                     <div className="flex items-start gap-2.5">
                                       <UserAvatar name={u.name} color={u.avatarColor} src={u.avatarUrl} size="xs" />
                                       <div className="min-w-0 text-xs">
-                                        <div className="font-semibold">{u.name}</div>
-                                        <div className="text-neutral-600">{u.email}</div>
-                                        {u.phone && <div className="text-neutral-500">{u.phone}</div>}
+                                        <div className="flex items-center gap-1.5 font-semibold">
+                                          <span>{u.name}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleRevealUser(u.id)}
+                                            aria-label={revealed ? `Hide ${u.name} details` : `Reveal ${u.name} details`}
+                                            title={revealed ? 'Hide contact details' : 'Reveal contact details'}
+                                            className={`inline-flex h-5 w-5 items-center justify-center rounded text-neutral-400 transition hover:bg-neutral-200 hover:text-black dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                                          >
+                                            {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                          </button>
+                                        </div>
+                                        <div className="text-neutral-600 dark:text-neutral-400">
+                                          {revealed ? u.email : maskValue(u.email, 'email')}
+                                        </div>
+                                        {u.phone && (
+                                          <div className="text-neutral-500 dark:text-neutral-400">
+                                            {revealed ? u.phone : maskValue(u.phone, 'phone')}
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="px-4 py-3 text-xs text-neutral-600">
-                                    <div className="font-mono">{u.nationalId || '—'}</div>
-                                    {u.location && <div className="text-neutral-500">{u.location}</div>}
+                                  <td className="px-4 py-3 text-xs text-neutral-600 dark:text-neutral-400">
+                                    <div className="font-mono">
+                                      {u.nationalId
+                                        ? revealed
+                                          ? u.nationalId
+                                          : maskValue(u.nationalId, 'id')
+                                        : '—'}
+                                    </div>
+                                    {u.location && <div className="text-neutral-500 dark:text-neutral-400">{u.location}</div>}
                                   </td>
                                   <td className="px-4 py-3 text-xs">
                                     {!canEdit ? (
@@ -1675,7 +2034,7 @@ export const AdminDashboardPage: React.FC = () => {
                                                 aria-haspopup="menu"
                                                 aria-label={`More actions for ${u.name}`}
                                                 disabled={disabled}
-                                                className={`flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 ${FOCUS_RING}`}
+                                                className={`flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
                                               >
                                                 <MoreHorizontal className="h-4 w-4" />
                                               </button>
@@ -1725,15 +2084,34 @@ export const AdminDashboardPage: React.FC = () => {
                       <Field label="Message">
                         <Textarea rows={5} required value={broadcast.content} onChange={(e) => editBroadcast({content: e.target.value})} placeholder="Service update, branch hours or official notice" className={FIELD} />
                       </Field>
-                      <label className="flex items-center gap-2 text-sm text-neutral-700">
-                        <input type="checkbox" checked={broadcast.sendEmail} onChange={(e) => editBroadcast({sendEmail: e.target.checked})} className="h-4 w-4 rounded border-neutral-300 accent-red-600" />
-                        <span>Also send by email</span>
-                      </label>
+                      <div className="space-y-1">
+                        <label
+                          className={`flex items-center gap-2 text-sm ${
+                            emailSupported
+                              ? 'text-neutral-700 dark:text-neutral-300'
+                              : 'cursor-not-allowed text-neutral-400 dark:text-neutral-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!emailSupported}
+                            checked={emailSupported && broadcast.sendEmail}
+                            onChange={(e) => editBroadcast({sendEmail: e.target.checked})}
+                            className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>Also send by email</span>
+                        </label>
+                        {!emailSupported && (
+                          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                            Email delivery is off because SMTP is not configured in Settings.
+                          </p>
+                        )}
+                      </div>
 
                       {confirmBroadcast && (
-                        <p role="alert" className="border-l-2 border-amber-500 pl-3 text-xs text-amber-950">
+                        <p role="alert" className="border-l-2 border-amber-500 pl-3 text-xs text-amber-950 dark:text-amber-300">
                           This goes out to users immediately
-                          {broadcast.sendEmail ? ', including by email' : ''}. Send it?
+                          {emailSupported && broadcast.sendEmail ? ', including by email' : ''}. Send it?
                         </p>
                       )}
 
@@ -1760,36 +2138,36 @@ export const AdminDashboardPage: React.FC = () => {
                     (data?.emailLogs || []).length === 0 ? (
                       <EmptyState>No emails sent yet.</EmptyState>
                     ) : (
-                      <ul className="max-h-[520px] divide-y divide-neutral-200 overflow-y-auto">
+                      <ul className="max-h-[520px] divide-y divide-neutral-200 overflow-y-auto dark:divide-neutral-800">
                         {(data?.emailLogs || []).map((log) => (
                           <li key={log.id} className="py-3.5">
                             <div className="flex items-start justify-between gap-3">
                               <span className="min-w-0 truncate text-sm font-semibold">{log.subject}</span>
-                              <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500">
+                              <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
                                 {formatDateTime(log.createdAt)}
                               </span>
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
                               <span className="break-all">To: {log.recipientEmail}</span>
                               <span
                                 className={`font-semibold ${
                                   /fail|error|bounce|reject/i.test(log.status)
-                                    ? 'text-red-600'
+                                    ? 'text-red-600 dark:text-red-400'
                                     : /sent|deliver/i.test(log.status)
-                                      ? 'text-emerald-700'
-                                      : 'text-neutral-700'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-neutral-700 dark:text-neutral-300'
                                 }`}
                               >
                                 {log.status}
                               </span>
                               {log.previewUrl && (
-                                <a href={log.previewUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-red-600 hover:underline">
+                                <a href={log.previewUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-red-600 hover:underline dark:text-red-400">
                                   <span>Preview</span>
                                   <ExternalLink className="h-3 w-3" />
                                 </a>
                               )}
                             </div>
-                            <p className="mt-1 line-clamp-2 text-xs text-neutral-600">{log.bodyPreview}</p>
+                            <p className="mt-1 line-clamp-2 text-xs text-neutral-600 dark:text-neutral-400">{log.bodyPreview}</p>
                           </li>
                         ))}
                       </ul>
@@ -1804,9 +2182,9 @@ export const AdminDashboardPage: React.FC = () => {
                 <section className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
                   <div className="space-y-3">
                     <h2 className="font-display text-xl font-bold">Main entrance poster</h2>
-                    <p className="max-w-2xl text-sm leading-relaxed text-neutral-600">
+                    <p className="max-w-2xl text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                       Print this for the entrance. Citizens scan the QR code to join Huduma Hub at{' '}
-                      <span className="font-semibold text-black">
+                      <span className="font-semibold text-black dark:text-white">
                         {data?.branding?.centerLocation || 'this Huduma Centre'}
                       </span>
                       .
@@ -1836,7 +2214,7 @@ export const AdminDashboardPage: React.FC = () => {
                         variants={staggerContainer}
                         initial="hidden"
                         animate="visible"
-                        className="divide-y divide-neutral-200"
+                        className="divide-y divide-neutral-200 dark:divide-neutral-800"
                       >
                         {approvedDepts.map((dept) => (
                           <motion.li
@@ -1849,13 +2227,13 @@ export const AdminDashboardPage: React.FC = () => {
                               <DeptBadge dept={dept} />
                               <div className="min-w-0">
                                 <div className="truncate text-sm font-bold">{dept.name}</div>
-                                <div className="text-xs text-neutral-600">
+                                <div className="text-xs text-neutral-600 dark:text-neutral-400">
                                   {dept.shortCode}
                                   {dept.counterNumber
                                     ? ` · Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
                                     : ''}
                                 </div>
-                                <p className="mt-1 line-clamp-1 text-xs text-neutral-500">
+                                <p className="mt-1 line-clamp-1 text-xs text-neutral-500 dark:text-neutral-400">
                                   {dept.description}
                                 </p>
                               </div>
@@ -1883,7 +2261,7 @@ export const AdminDashboardPage: React.FC = () => {
                     <form onSubmit={(e) => void handleSavePolicy(e)} className="pt-2">
                       <fieldset>
                         <legend className="sr-only">Sign-up mode</legend>
-                        <div className="divide-y divide-neutral-200">
+                        <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
                           {SIGNUP_OPTIONS.map((option) => {
                             const selected = policy.mode === option.value;
                             return (
@@ -1902,10 +2280,10 @@ export const AdminDashboardPage: React.FC = () => {
                                   <span className="block text-sm font-semibold">
                                     {option.title}
                                     {savedPolicy.mode === option.value && (
-                                      <span className="ml-2 text-xs font-medium text-neutral-500">Current</span>
+                                      <span className="ml-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">Current</span>
                                     )}
                                   </span>
-                                  <span className="mt-0.5 block text-xs text-neutral-600">{option.desc}</span>
+                                  <span className="mt-0.5 block text-xs text-neutral-600 dark:text-neutral-400">{option.desc}</span>
                                 </span>
                               </label>
                             );
@@ -1938,7 +2316,7 @@ export const AdminDashboardPage: React.FC = () => {
                       <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
                         {policyDirty && (
                           <>
-                            <span className="text-xs font-medium text-amber-800">Unsaved changes</span>
+                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
                             <Button type="button" variant="outline" onClick={() => setPolicyDraft(null)}>
                               Discard
                             </Button>
@@ -1957,7 +2335,7 @@ export const AdminDashboardPage: React.FC = () => {
                     title="Centre public profile"
                     description="Shown to citizens on the centre page."
                     actions={
-                      <Link to="/centre" className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline">
+                      <Link to="/centre" className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline dark:text-red-400">
                         <span>Open centre page</span>
                         <ExternalLink className="h-3.5 w-3.5" />
                       </Link>
@@ -1970,7 +2348,7 @@ export const AdminDashboardPage: React.FC = () => {
                             <Input required value={profile.centerName} onChange={(e) => editProfile({centerName: e.target.value})} className={FIELD} />
                           </Field>
                           <div className="min-w-0">
-                            <span className="mb-1 block text-xs font-medium text-neutral-700">Centre location</span>
+                            <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">Centre location</span>
                             <HudumaCentreSelect
                               compact
                               required
@@ -1995,7 +2373,7 @@ export const AdminDashboardPage: React.FC = () => {
                         <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
                           {profileDraft && (
                             <>
-                              <span className="text-xs font-medium text-amber-800">Unsaved changes</span>
+                              <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
                               <Button type="button" variant="outline" onClick={() => setProfileDraft(null)}>
                                 Discard
                               </Button>
@@ -2008,6 +2386,239 @@ export const AdminDashboardPage: React.FC = () => {
                       </form>,
                     )}
                   </Section>
+                )}
+
+                {isPrimaryAdmin && configForm && (
+                  <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-10">
+                    {/* 1. Theme & Appearance */}
+                    <Section
+                      title="Theme & appearance"
+                      description="Choose the default colour theme or lock a single theme across the platform."
+                      actions={
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                          <Palette className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                          <span>{configForm.themeForced ? 'Forced globally' : 'User selectable'}</span>
+                        </span>
+                      }
+                    >
+                      <div className="space-y-4 pt-5">
+                        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Platform theme mode">
+                          {(
+                            [
+                              {value: 'light', label: 'Light'},
+                              {value: 'dark', label: 'Dark'},
+                              {value: 'system', label: 'System'},
+                            ] as ReadonlyArray<{value: ThemeMode; label: string}>
+                          ).map((opt) => {
+                            const active = configForm.themeMode === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => editConfig({themeMode: opt.value})}
+                                className={`rounded-md border px-3.5 py-2 text-xs font-semibold transition ${FOCUS_RING} ${
+                                  active
+                                    ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <label className="flex items-start gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                          <input
+                            type="checkbox"
+                            checked={configForm.themeForced}
+                            onChange={(e) => editConfig({themeForced: e.target.checked})}
+                            className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>
+                            <span className="block font-medium text-black dark:text-white">
+                              Force this theme for all users
+                            </span>
+                            <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                              When unchecked, citizens and officers can switch between Light, Dark, and System independently.
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                    </Section>
+
+                    {/* 2. Email / SMTP Delivery */}
+                    <Section
+                      title="Email & SMTP delivery"
+                      description="Configure outgoing SMTP mail for password resets, broadcasts, and alerts. Leave off to disable email sending."
+                      actions={
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            configForm.emailSupported
+                              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                          }`}
+                        >
+                          <Mail className="h-3 w-3" aria-hidden />
+                          <span>{configForm.emailSupported ? 'SMTP ready' : 'Not configured'}</span>
+                        </span>
+                      }
+                    >
+                      <div className="space-y-4 pt-5">
+                        <label className="flex items-center gap-2.5 text-sm font-medium text-black dark:text-white">
+                          <input
+                            type="checkbox"
+                            checked={configForm.emailEnabled}
+                            onChange={(e) => editConfig({emailEnabled: e.target.checked})}
+                            className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>Enable email delivery</span>
+                        </label>
+
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          <Field label="SMTP host">
+                            <Input
+                              value={configForm.smtpHost}
+                              onChange={(e) => editConfig({smtpHost: e.target.value})}
+                              placeholder="smtp.example.go.ke"
+                              className={FIELD}
+                            />
+                          </Field>
+                          <Field label="SMTP port">
+                            <Input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={configForm.smtpPort}
+                              onChange={(e) => editConfig({smtpPort: e.target.value})}
+                              placeholder="587"
+                              className={FIELD}
+                            />
+                          </Field>
+                          <Field label="From address">
+                            <Input
+                              type="email"
+                              value={configForm.smtpFrom}
+                              onChange={(e) => editConfig({smtpFrom: e.target.value})}
+                              placeholder="noreply@huduma.go.ke"
+                              className={FIELD}
+                            />
+                          </Field>
+                          <Field label="SMTP username">
+                            <Input
+                              autoComplete="off"
+                              value={configForm.smtpUser}
+                              onChange={(e) => editConfig({smtpUser: e.target.value})}
+                              placeholder="Optional auth user"
+                              className={FIELD}
+                            />
+                          </Field>
+                          <Field label="SMTP password" className="sm:col-span-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                type="password"
+                                autoComplete="new-password"
+                                value={configDraft?.smtpPass ?? ''}
+                                onChange={(e) => editConfig({smtpPass: e.target.value, clearSmtpPass: false})}
+                                placeholder={
+                                  configForm.hasSmtpPassword && !configDraft?.clearSmtpPass
+                                    ? 'Password saved — leave blank to keep'
+                                    : 'Enter SMTP password'
+                                }
+                                className={`${FIELD} min-w-[200px] flex-1`}
+                              />
+                              {configForm.hasSmtpPassword && !configDraft?.clearSmtpPass && (
+                                <button
+                                  type="button"
+                                  onClick={() => editConfig({smtpPass: '', clearSmtpPass: true})}
+                                  className={ROW_DANGER}
+                                >
+                                  Clear saved
+                                </button>
+                              )}
+                            </div>
+                          </Field>
+                        </div>
+
+                        <label className="flex items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                          <input
+                            type="checkbox"
+                            checked={configForm.smtpSecure}
+                            onChange={(e) => editConfig({smtpSecure: e.target.checked})}
+                            className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>Use TLS / SSL immediately (typically port 465)</span>
+                        </label>
+                      </div>
+                    </Section>
+
+                    {/* 3. Web Push Notifications */}
+                    <Section
+                      title="Web Push notifications"
+                      description="Browser push alerts for new desk messages and announcements."
+                      actions={
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            configForm.webpushSupported
+                              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                          }`}
+                        >
+                          <Bell className="h-3 w-3" aria-hidden />
+                          <span>{configForm.webpushSupported ? 'Push ready' : 'Unavailable'}</span>
+                        </span>
+                      }
+                    >
+                      <div className="space-y-4 pt-5">
+                        <label className="flex items-center gap-2.5 text-sm font-medium text-black dark:text-white">
+                          <input
+                            type="checkbox"
+                            checked={configForm.webpushEnabled}
+                            onChange={(e) => editConfig({webpushEnabled: e.target.checked})}
+                            className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span>Enable browser Web Push notifications</span>
+                        </label>
+
+                        <Field label="VAPID contact (mailto: or https://)">
+                          <Input
+                            value={configForm.vapidSubject}
+                            onChange={(e) => editConfig({vapidSubject: e.target.value})}
+                            placeholder="mailto:admin@hudumacentre.go.ke"
+                            className={`${FIELD} max-w-lg`}
+                          />
+                        </Field>
+
+                        {!configForm.webpushSupported && (
+                          <p className="flex items-start gap-2 border-l-2 border-neutral-300 pl-3 text-xs text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+                            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-500" />
+                            <span>
+                              Web Push stays hidden from users until enabled above and both{' '}
+                              <code className="font-mono">VAPID_PUBLIC_KEY</code> and{' '}
+                              <code className="font-mono">VAPID_PRIVATE_KEY</code> are configured in the server environment.
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </Section>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                      {configDirty && (
+                        <>
+                          <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                            Unsaved platform settings
+                          </span>
+                          <Button type="button" variant="outline" onClick={() => setConfigDraft(null)}>
+                            Discard
+                          </Button>
+                        </>
+                      )}
+                      <Button type="submit" disabled={!configDirty || isBusy('admin-config') || !isOnline}>
+                        {isBusy('admin-config') ? 'Saving…' : 'Save platform settings'}
+                      </Button>
+                    </div>
+                  </form>
                 )}
               </>
             )}
@@ -2032,7 +2643,7 @@ export const AdminDashboardPage: React.FC = () => {
               </DialogDescription>
             </DialogHeader>
             <DialogBody>
-              <p className="text-sm text-neutral-600">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 To stop someone signing in without losing their history, block them instead.
               </p>
             </DialogBody>

@@ -18,7 +18,7 @@ export const TermsPage: React.FC = () => {
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <SiteHeader branding={branding} activeTab="none" isFirstRunSetup={isFirstRunSetup} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-12">
@@ -26,7 +26,7 @@ export const TermsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-4">
             <Link
               to="/info"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to About System</span>
@@ -34,27 +34,27 @@ export const TermsPage: React.FC = () => {
             {!isFirstRunSetup && bootstrap?.hasAdmin && (
               <Link
                 to="/centre"
-                className="text-xs font-semibold text-red-600 transition hover:underline"
+                className="text-xs font-semibold text-red-600 transition hover:underline dark:text-red-400"
               >
                 {branding?.centerName || 'Huduma Centre'} Directory &rarr;
               </Link>
             )}
           </div>
           <h1
-            className="mt-4 font-display text-3xl font-bold tracking-tight text-black sm:text-4xl"
+            className="mt-4 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-4xl"
             style={{textWrap: 'balance'}}
           >
             Terms &amp; Conditions
           </h1>
-          <p className="mt-2 text-sm text-neutral-600">
+          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
             Service guidelines and terms governing citizen, department officer, and administrator
             access on {appTitle}.
           </p>
         </div>
 
-        <div className="divide-y divide-neutral-200 border-t border-neutral-200 text-sm leading-relaxed text-neutral-700">
+        <div className="divide-y divide-neutral-200 border-t border-neutral-200 text-sm leading-relaxed text-neutral-700 dark:divide-neutral-800 dark:border-neutral-800 dark:text-neutral-300">
           <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
               01. Acceptance of Terms
             </h2>
             <p className="mt-2">
@@ -65,7 +65,7 @@ export const TermsPage: React.FC = () => {
           </section>
 
           <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
               02. Account Accuracy &amp; Security
             </h2>
             <p className="mt-2">
@@ -77,7 +77,7 @@ export const TermsPage: React.FC = () => {
           </section>
 
           <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
               03. Acceptable Communications &amp; Uploads
             </h2>
             <p className="mt-2">
@@ -88,7 +88,7 @@ export const TermsPage: React.FC = () => {
           </section>
 
           <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
               04. Service Availability &amp; Monitoring
             </h2>
             <p className="mt-2">
@@ -100,13 +100,13 @@ export const TermsPage: React.FC = () => {
           </section>
 
           <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
               05. Amendments &amp; Support
             </h2>
             <p className="mt-2">
               {appTitle} may update these terms as public service workflows evolve. For assistance
               with your account or counter inquiries, contact{' '}
-              <span className="font-semibold text-black">
+              <span className="font-semibold text-black dark:text-white">
                 {branding?.supportEmail || 'support@hudumacentre.go.ke'}
               </span>
               {branding?.supportPhone ? ` or call ${branding.supportPhone}` : ''}.

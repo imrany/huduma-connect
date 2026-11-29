@@ -46,6 +46,8 @@ export interface AppBranding {
   heroImageUrl?: string | null;
 }
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface BootstrapStatus {
   hasAdmin: boolean;
   adminPasscodeRequired: boolean;
@@ -53,11 +55,41 @@ export interface BootstrapStatus {
   departmentSignupRestricted: boolean;
   branding: AppBranding;
   departments: CachedChannel[];
+  capabilities?: {
+    emailSupported: boolean;
+    webpushSupported: boolean;
+  };
+  theme?: {
+    mode: ThemeMode;
+    forced: boolean;
+  };
   stats: {
     departmentCount: number;
     citizenCount: number;
     messageCount: number;
   };
+}
+
+export function maskValue(
+  value: string | null | undefined,
+  kind: 'email' | 'phone' | 'id',
+): string {
+  const raw = (value || '').trim();
+  if (!raw) return 'Not set';
+  if (kind === 'email') {
+    const at = raw.indexOf('@');
+    if (at <= 0) return '••••';
+    const local = raw.slice(0, at);
+    const domain = raw.slice(at);
+    const prefix = local.slice(0, Math.min(2, local.length));
+    return `${prefix}${'•'.repeat(Math.max(3, local.length - prefix.length))}${domain}`;
+  }
+  if (kind === 'phone') {
+    if (raw.length <= 5) return '••••';
+    return `${raw.slice(0, 4)}••••${raw.slice(-3)}`;
+  }
+  if (raw.length <= 4) return '••••';
+  return `${raw.slice(0, 2)}${'•'.repeat(Math.max(4, raw.length - 4))}${raw.slice(-2)}`;
 }
 
 export interface InquirySummary {
@@ -158,18 +190,61 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type AdminConfig = {
-  smtpHost?: string;
-  smtpPort?: string;
-  smtpUser?: string;
-  smtpFrom?: string;
-  smtpSecure?: string;
-  webpushEnabled?: string;
-  themeMode?: 'light' | 'dark' | 'system';
-  themeForced?: '0' | '1';
+  smtpHost: string;
+  smtpPort: string;
+  smtpUser: string;
+  smtpPass?: string;
+  hasSmtpPassword?: boolean;
+  clearSmtpPass?: boolean;
+  smtpFrom: string;
+  smtpSecure: boolean;
+  emailEnabled: boolean;
+  webpushEnabled: boolean;
+  vapidSubject: string;
+  themeMode: ThemeMode;
+  themeForced: boolean;
+  emailSupported?: boolean;
+  webpushSupported?: boolean;
 };
 
-export type LinkPreview = { url: string; title?: string|null; description?: string|null;
-  imageUrl?: string|null; siteName?: string|null};
+export interface PosterSavedConfig {
+  headline: string;
+  briefInfo: string;
+  placementSubtitle: string;
+  showContactFooter: boolean;
+  updatedAt?: string;
+}
+
+export interface DepartmentManagerItem {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  nationalId: string;
+  role: string;
+  avatarColor: string;
+  avatarUrl: string | null;
+  isBlocked?: boolean;
+  createdAt?: string;
+}
+
+export interface LookupUserCandidate {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  nationalId: string;
+  role: UserRole;
+  departmentId: number | null;
+}
+
+export type LinkPreview = {
+  url: string;
+  title?: string | null;
+  description?: string | null;
+  imageUrl?: string | null;
+  siteName?: string | null;
+};
 
 export const api = {
   getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
@@ -336,7 +411,6 @@ export const api = {
         description: string;
         companyEmail: string | null;
         companyPhone: string | null;
-        registrationNumber: string | null;
         officeLocation: string | null;
         counterNumber: string;
         floorWing: string;
@@ -387,7 +461,15 @@ export const api = {
     ),
 
   leaveDepartment: (slug: string) =>
-    apiFetch<{ok: boolean; joined: boolean}>(`/api/departments/${slug}/join`, {
+    apiFetch<{ok: boolean; joined: boolean; deletedMessages?: number}>(
+      `/api/departments/${slug}/join`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  deleteMyDepartmentChats: (slug: string) =>
+    apiFetch<{ok: boolean; deletedMessages: number}>(`/api/departments/${slug}/my-chats`, {
       method: 'DELETE',
     }),
 
@@ -606,14 +688,31 @@ export const api = {
       method: 'DELETE',
     }),
 
-  deleteMyAccount: (body: {currentPassword: string; transferToEmail?: string}) =>
-    apiFetch<{ok: boolean; message?: string}>('/api/auth/account', {
+  lookupUser: (identifier: string) =>
+    apiFetch<{user: LookupUserCandidate}>(
+      `/api/users/lookup?identifier=${encodeURIComponent(identifier)}`,
+    ),
+
+  getTransferCandidates: (identifier?: string) =>
+    apiFetch<{
+      candidates?: LookupUserCandidate[];
+      candidate?: LookupUserCandidate;
+      otherManagersCount?: number;
+    }>(
+      `/api/auth/transfer-candidates${identifier ? `?identifier=${encodeURIComponent(identifier)}` : ''}`,
+    ),
+
+  deleteMyAccount: (body: {
+    currentPassword: string;
+    transferToUserId?: number;
+    transferToIdentifier?: string;
+  }) =>
+    apiFetch<{ok: boolean; transferredTo?: string | null}>('/api/auth/account', {
       method: 'DELETE',
       body: JSON.stringify(body),
     }),
 
-  getAdminConfig: () =>
-    apiFetch<AdminConfig>('/api/admin/config'),
+  getAdminConfig: () => apiFetch<AdminConfig>('/api/admin/config'),
 
   updateAdminConfig: (body: Partial<AdminConfig>) =>
     apiFetch<AdminConfig>('/api/admin/config', {
@@ -622,14 +721,50 @@ export const api = {
     }),
 
   getDepartmentManagers: (slug: string) =>
-    apiFetch<{managers: Array<{id: number; name: string; email: string; role: string; avatarColor: string; avatarUrl: string | null}>}>(
-      `/api/departments/${slug}/managers`,
-    ),
+    apiFetch<{managers: DepartmentManagerItem[]}>(`/api/departments/${slug}/managers`),
 
-  addDepartmentManager: (slug: string, body: {email: string; password: string}) =>
+  addDepartmentManager: (
+    slug: string,
+    body: {
+      mode: 'existing' | 'new';
+      identifier?: string;
+      name?: string;
+      email?: string;
+      phone?: string;
+      nationalId?: string;
+      password?: string;
+    },
+  ) =>
     apiFetch<{user: UserProfile}>(`/api/departments/${slug}/managers`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  removeDepartmentManager: (slug: string, userId: number) =>
+    apiFetch<{ok: boolean}>(`/api/departments/${slug}/managers/${userId}`, {
+      method: 'DELETE',
+    }),
+
+  getPosterConfig: (target: string) =>
+    apiFetch<{config: PosterSavedConfig | null}>(
+      `/api/posters/config?target=${encodeURIComponent(target)}`,
+    ),
+
+  savePosterConfig: (body: {
+    target: string;
+    headline: string;
+    briefInfo: string;
+    placementSubtitle: string;
+    showContactFooter: boolean;
+  }) =>
+    apiFetch<{config: PosterSavedConfig}>('/api/posters/config', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  resetPosterConfig: (target: string) =>
+    apiFetch<{ok: boolean}>(`/api/posters/config?target=${encodeURIComponent(target)}`, {
+      method: 'DELETE',
     }),
 
   broadcastAnnouncement: (body: {title: string; content: string; sendEmail: boolean}) =>

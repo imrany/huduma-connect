@@ -20,19 +20,19 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
   const centreIsConfigured = Boolean(bootstrap?.hasAdmin);
 
   return (
-    <footer className="border-t border-neutral-200 bg-white">
+    <footer className="border-t border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs text-neutral-600">
-          <span className="font-semibold text-black">Powered by Huduma Hub</span>
+        <div className="text-xs text-neutral-600 dark:text-neutral-400">
+          <span className="font-semibold text-black dark:text-white">Powered by Huduma Hub</span>
           {centreIsConfigured && centerName && centerName !== 'Huduma Centre' && (
             <>
-              <span className="mx-2 text-neutral-300" aria-hidden="true">
+              <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden="true">
                 ·
               </span>
-              <span className="text-neutral-700">{centerName}</span>
+              <span className="text-neutral-700 dark:text-neutral-300">{centerName}</span>
             </>
           )}
-          <span className="mx-2 text-neutral-300" aria-hidden="true">
+          <span className="mx-2 text-neutral-300 dark:text-neutral-700" aria-hidden="true">
             ·
           </span>
           <span>&copy; {year} Huduma Hub. All rights reserved.</span>
@@ -40,31 +40,31 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
 
         <nav
           aria-label="Footer navigation"
-          className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-neutral-600"
+          className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-neutral-600 dark:text-neutral-400"
         >
           {centreIsConfigured && (
             <Link
               to="/centre"
-              className="transition hover:text-black hover:underline whitespace-nowrap"
+              className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
             >
               Huduma Centre
             </Link>
           )}
           <Link
             to="/info"
-            className="transition hover:text-black hover:underline whitespace-nowrap"
+            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
           >
             About System
           </Link>
           <Link
             to="/privacy"
-            className="transition hover:text-black hover:underline whitespace-nowrap"
+            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
           >
             Privacy Policy
           </Link>
           <Link
             to="/terms"
-            className="transition hover:text-black hover:underline whitespace-nowrap"
+            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
           >
             Terms &amp; Conditions
           </Link>
@@ -73,13 +73,13 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
               <Link
                 to="/register"
                 search={{mode: 'citizen'}}
-                className="transition hover:text-black hover:underline whitespace-nowrap"
+                className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
               >
                 Register
               </Link>
               <Link
                 to="/login"
-                className="transition hover:text-black hover:underline whitespace-nowrap"
+                className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
               >
                 Sign In
               </Link>
@@ -87,7 +87,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
           ) : (
             <Link
               to="/login"
-              className="transition hover:text-black hover:underline whitespace-nowrap"
+              className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
             >
               Start Setup
             </Link>

@@ -1,90 +1,121 @@
 import {eq, inArray} from 'drizzle-orm';
 import nodemailer, {type Transporter} from 'nodemailer';
 import * as webpush from 'web-push';
-import {db} from '../src/db/index.ts';
-import {appConfig, emailLogs, pushSubscriptions, users} from '../src/db/schema.ts';
+import {db, getAppConfigMap, setAppConfigValue} from '../src/db/index.ts';
+import {emailLogs, pushSubscriptions, users} from '../src/db/schema.ts';
 
 let vapidInitialized = false;
 let cachedPublicKey = '';
+let cachedVapidSignature = '';
 let cachedTransporter: Transporter | null = null;
-let transporterMode: 'smtp' | 'ethereal' | 'json' = 'json';
+let cachedSmtpSignature = '';
 
-function getConfigValue(key: string): string | null {
-  const row = db.select().from(appConfig).where(eq(appConfig.key, key)).get();
-  return row ? row.value : null;
+function getEmailSettings() {
+  const cfg = getAppConfigMap();
+  const host = (cfg.smtp_host || process.env.SMTP_HOST || '').trim();
+  const portRaw = (cfg.smtp_port || process.env.SMTP_PORT || '587').trim();
+  const port = Number(portRaw) || 587;
+  const user = (cfg.smtp_user || process.env.SMTP_USER || '').trim();
+  const pass = (cfg.smtp_pass || process.env.SMTP_PASS || '').trim();
+  const from = (cfg.smtp_from || process.env.SMTP_FROM || (user ? `Huduma Hub <${user}>` : '')).trim();
+  const secure = cfg.smtp_secure !== undefined ? cfg.smtp_secure === 'true' : port === 465;
+  const hasEnvSmtp = Boolean(
+    process.env.SMTP_HOST?.trim() &&
+      process.env.SMTP_USER?.trim() &&
+      process.env.SMTP_PASS?.trim(),
+  );
+  const enabled =
+    cfg.email_enabled !== undefined ? cfg.email_enabled === 'true' : hasEnvSmtp;
+
+  return {host, port, user, pass, from, secure, enabled};
 }
 
-function setConfigValue(key: string, value: string): void {
-  const existing = getConfigValue(key);
-  if (existing !== null) {
-    db.update(appConfig).set({value}).where(eq(appConfig.key, key)).run();
-  } else {
-    db.insert(appConfig).values({key, value}).run();
-  }
+export function isEmailConfigured(): boolean {
+  const s = getEmailSettings();
+  return Boolean(s.enabled && s.host && s.user && s.pass);
 }
 
-export function initWebPush(): string {
-  if (vapidInitialized && cachedPublicKey) {
-    return cachedPublicKey;
+function getWebPushSettings() {
+  const cfg = getAppConfigMap();
+  const envPublic = process.env.VAPID_PUBLIC_KEY?.trim() || '';
+  const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim() || '';
+  const hasEnvPush = Boolean(envPublic && envPrivate);
+  const enabled =
+    cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvPush;
+  const subject = (cfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
+  const publicKey = envPublic || (cfg.vapid_public_key || '').trim();
+  const privateKey = envPrivate || (cfg.vapid_private_key || '').trim();
+  return {enabled, subject, publicKey, privateKey, hasEnvPush};
+}
+
+export function isWebPushConfigured(): boolean {
+  const wp = getWebPushSettings();
+  if (!wp.enabled) return false;
+  return Boolean(wp.subject || wp.hasEnvPush);
+}
+
+export function resetNotificationTransporter(): void {
+  cachedTransporter = null;
+  cachedSmtpSignature = '';
+  vapidInitialized = false;
+  cachedPublicKey = '';
+  cachedVapidSignature = '';
+}
+
+export function initWebPush(): string | null {
+  if (!isWebPushConfigured()) {
+    vapidInitialized = false;
+    cachedPublicKey = '';
+    cachedVapidSignature = '';
+    return null;
   }
 
-  let publicKey = process.env.VAPID_PUBLIC_KEY?.trim() || getConfigValue('vapid_public_key');
-  let privateKey = process.env.VAPID_PRIVATE_KEY?.trim() || getConfigValue('vapid_private_key');
-  const subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:support@hudumacentre.go.ke';
+  const wp = getWebPushSettings();
+  let publicKey = wp.publicKey;
+  let privateKey = wp.privateKey;
+  const subject = wp.subject || 'mailto:support@hudumacentre.go.ke';
 
   if (!publicKey || !privateKey) {
     const generated = webpush.generateVAPIDKeys();
     publicKey = generated.publicKey;
     privateKey = generated.privateKey;
-    setConfigValue('vapid_public_key', publicKey);
-    setConfigValue('vapid_private_key', privateKey);
+    setAppConfigValue('vapid_public_key', publicKey);
+    setAppConfigValue('vapid_private_key', privateKey);
+  }
+
+  const sig = `${subject}|${publicKey}`;
+  if (vapidInitialized && cachedPublicKey && cachedVapidSignature === sig) {
+    return cachedPublicKey;
   }
 
   webpush.setVapidDetails(subject, publicKey, privateKey);
   cachedPublicKey = publicKey;
+  cachedVapidSignature = sig;
   vapidInitialized = true;
   return cachedPublicKey;
 }
 
-async function getMailTransporter(): Promise<Transporter> {
-  if (cachedTransporter) {
-    return cachedTransporter;
+function getMailTransporter(): {transporter: Transporter; from: string} | null {
+  const s = getEmailSettings();
+  if (!s.enabled || !s.host || !s.user || !s.pass) {
+    return null;
   }
 
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-  const port = Number(process.env.SMTP_PORT || '587');
-
-  if (host && user && pass) {
+  const signature = `${s.host}:${s.port}:${s.secure}:${s.user}:${s.pass.length}`;
+  if (!cachedTransporter || cachedSmtpSignature !== signature) {
     cachedTransporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: {user, pass},
+      host: s.host,
+      port: s.port,
+      secure: s.secure,
+      auth: {user: s.user, pass: s.pass},
     });
-    transporterMode = 'smtp';
-    return cachedTransporter;
+    cachedSmtpSignature = signature;
   }
 
-  try {
-    const testAccount = await nodemailer.createTestAccount();
-    cachedTransporter = nodemailer.createTransport({
-      host: 'smtp.ethereal.email',
-      port: 587,
-      secure: false,
-      auth: {
-        user: testAccount.user,
-        pass: testAccount.pass,
-      },
-    });
-    transporterMode = 'ethereal';
-    return cachedTransporter;
-  } catch {
-    cachedTransporter = nodemailer.createTransport({jsonTransport: true});
-    transporterMode = 'json';
-    return cachedTransporter;
-  }
+  return {
+    transporter: cachedTransporter,
+    from: s.from || `Huduma Hub <${s.user}>`,
+  };
 }
 
 export async function sendEmailNotification(params: {
@@ -93,34 +124,33 @@ export async function sendEmailNotification(params: {
   text: string;
   html: string;
 }) {
-  const from = process.env.SMTP_FROM?.trim() || 'Huduma Hub <noreply@hudumacentre.go.ke>';
-  const now = new Date().toISOString();
+  const resolved = getMailTransporter();
+  if (!resolved) {
+    return {ok: false, previewUrl: null, skipped: true};
+  }
 
+  const now = new Date().toISOString();
   try {
-    const transporter = await getMailTransporter();
-    const info = await transporter.sendMail({
-      from,
+    await resolved.transporter.sendMail({
+      from: resolved.from,
       to: params.to,
       subject: params.subject,
       text: params.text,
       html: params.html,
     });
 
-    const previewUrl =
-      transporterMode === 'ethereal' ? nodemailer.getTestMessageUrl(info) || null : null;
-
     db.insert(emailLogs)
       .values({
         recipientEmail: params.to,
         subject: params.subject,
         bodyPreview: params.text.slice(0, 220),
-        status: transporterMode === 'smtp' ? 'delivered' : transporterMode === 'ethereal' ? 'ethereal-preview' : 'queued-local',
-        previewUrl,
+        status: 'delivered',
+        previewUrl: null,
         createdAt: now,
       })
       .run();
 
-    return {ok: true, previewUrl};
+    return {ok: true, previewUrl: null, skipped: false};
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Mail dispatch failed';
     db.insert(emailLogs)
@@ -133,7 +163,7 @@ export async function sendEmailNotification(params: {
         createdAt: now,
       })
       .run();
-    return {ok: false, previewUrl: null};
+    return {ok: false, previewUrl: null, skipped: false};
   }
 }
 
@@ -146,10 +176,13 @@ export async function sendPushToUsers(
     channelSlug?: string;
   },
 ) {
-  if (userIds.length === 0) {
+  if (userIds.length === 0 || !isWebPushConfigured()) {
     return 0;
   }
-  initWebPush();
+  const publicKey = initWebPush();
+  if (!publicKey) {
+    return 0;
+  }
 
   const eligibleUsers = db
     .select({id: users.id, pushNotifications: users.pushNotifications})

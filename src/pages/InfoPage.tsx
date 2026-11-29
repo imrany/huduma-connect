@@ -190,7 +190,7 @@ export const InfoPage: React.FC = () => {
   const activeRole = ROLE_DATA[roleTab];
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <SiteHeader branding={branding} activeTab="info" isFirstRunSetup={isFirstRunSetup} />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-4 pb-10 lg:pt-6 lg:pb-14">
@@ -199,19 +199,19 @@ export const InfoPage: React.FC = () => {
           initial={prefersReducedMotion ? false : {opacity: 0, y: 10}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
-          className="grid gap-10 border-b border-neutral-200 pb-12 lg:grid-cols-12 lg:items-center"
+          className="grid gap-10 border-b border-neutral-200 pb-12 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
         >
           <div className="lg:col-span-7">
-            <div className="text-xs font-semibold tracking-wide text-red-600">
+            <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
               Huduma Hub Architecture · Citizen Service Workspace
             </div>
             <h1
-              className="mt-3 font-display text-3xl font-bold tracking-tight text-black sm:text-5xl"
+              className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
               style={{textWrap: 'balance'}}
             >
               One structured workspace for every public service inquiry.
             </h1>
-            <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700">
+            <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
               Huduma Hub replaces crowded reception queues, lost ticket slips, and guesswork across
               agency counters with real-time service rooms—combining a shared public lobby with
               personal, private department chats.
@@ -248,15 +248,15 @@ export const InfoPage: React.FC = () => {
 
           {/* Interactive Workspace Channel Switcher Preview */}
           <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
-                <span className="text-xs font-semibold text-black">
+            <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70 sm:p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+                <span className="text-xs font-semibold text-black dark:text-white">
                   Interactive Room Preview
                 </span>
                 <div
                   role="tablist"
                   aria-label="Preview room type"
-                  className="inline-flex items-center gap-1 rounded-lg bg-neutral-200/70 p-1"
+                  className="inline-flex items-center gap-1 rounded-lg bg-neutral-200/70 p-1 dark:bg-neutral-800"
                 >
                   {(
                     [
@@ -273,14 +273,16 @@ export const InfoPage: React.FC = () => {
                         aria-selected={active}
                         onClick={() => setPreviewTab(tab.id)}
                         className={`relative rounded-md px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap ${
-                          active ? 'text-black' : 'text-neutral-600 hover:text-black'
+                          active
+                            ? 'text-black dark:text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                         }`}
                       >
                         {active && (
                           <motion.span
                             layoutId="info-preview-tab"
                             transition={SPRING_SNAPPY}
-                            className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                            className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-700"
                           />
                         )}
                         <span className="relative z-10">{tab.label}</span>
@@ -301,33 +303,33 @@ export const InfoPage: React.FC = () => {
                       transition={FAST_TRANSITION}
                       className="space-y-3"
                     >
-                      <div className="flex items-center justify-between text-xs text-neutral-600">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black">
-                          <Hash className="h-3.5 w-3.5 text-red-600" />
+                      <div className="flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                          <Hash className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
                           <span>#general</span>
                         </span>
                         <span>Public Reception · All Users</span>
                       </div>
 
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs">
-                        <div className="flex items-center justify-between text-neutral-500">
-                          <span className="font-semibold text-black">Amina Wanjiku</span>
+                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                          <span className="font-semibold text-black dark:text-white">Amina Wanjiku</span>
                           <span className="font-mono tabular-nums">09:14</span>
                         </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700">
+                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
                           Which counter handles NSSF member card updates today, and do I need a
                           photocopy of my National ID?
                         </p>
                       </div>
 
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs">
-                        <div className="flex items-center justify-between text-neutral-500">
-                          <span className="font-semibold text-[#15803D]">
+                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                          <span className="font-semibold text-[#15803D] dark:text-emerald-400">
                             Reception Desk · Counter Officer
                           </span>
                           <span className="font-mono tabular-nums">09:15</span>
                         </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700">
+                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
                           Visit Counter 07 (East Wing) with your original National ID. You can also
                           join the NSSF private desk directly to verify details beforehand.
                         </p>
@@ -342,37 +344,37 @@ export const InfoPage: React.FC = () => {
                       transition={FAST_TRANSITION}
                       className="space-y-3"
                     >
-                      <div className="flex items-center justify-between text-xs text-neutral-600">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-black">
-                          <Lock className="h-3.5 w-3.5 text-[#15803D]" />
+                      <div className="flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                          <Lock className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
                           <span>KRA Desk · Private Thread</span>
                         </span>
                         <span>Isolated 1-to-1</span>
                       </div>
 
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs">
-                        <div className="flex items-center justify-between text-neutral-500">
-                          <span className="font-semibold text-black">You (Citizen)</span>
+                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
+                          <span className="font-semibold text-black dark:text-white">You (Citizen)</span>
                           <span className="font-mono tabular-nums">09:18</span>
                         </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700">
+                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
                           Attached my signed PIN amendment letter and ID scan for Counter 04 review.
                         </p>
-                        <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-neutral-100 pt-2 text-[11px] font-medium text-neutral-700">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-neutral-100 pt-2 text-[11px] font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                           <span className="inline-flex items-center gap-1">
-                            <FileText className="h-3.5 w-3.5 text-red-600" />
+                            <FileText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
                             <span>national-id-scan.pdf</span>
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <Mic className="h-3.5 w-3.5 text-neutral-500" />
+                            <Mic className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
                             <span className="font-mono tabular-nums">0:14 voice note</span>
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600">
+                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
                         <span className="inline-flex items-center gap-1.5">
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#15803D]" />
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
                           <span>Only visible to you and KRA Desk Officers</span>
                         </span>
                       </div>
@@ -387,10 +389,10 @@ export const InfoPage: React.FC = () => {
         {/* Asymmetric Bento Architecture Grid (01 - 04) */}
         <motion.section {...sectionReveal} className="py-12">
           <div className="max-w-2xl">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-black">
+            <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
               What Huduma Hub does and what it solves
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-neutral-700">
+            <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
               Citizens visiting a multi-agency service centre often queue at the wrong counter, lack
               document checklists before arrival, or lose track of follow-ups. Huduma Hub
               organizes every service into clear channels with instant status feedback.
@@ -402,25 +404,25 @@ export const InfoPage: React.FC = () => {
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-7"
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-7"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     01. Public Reception
                   </span>
-                  <Hash className="h-4 w-4 text-red-600" />
+                  <Hash className="h-4 w-4 text-red-600 dark:text-red-400" />
                 </div>
-                <h3 className="mt-3 font-display text-xl font-bold text-black">
-                  Shared <span className="text-[#15803D]">#general</span> Public Lobby
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
+                  Shared <span className="text-[#15803D] dark:text-emerald-400">#general</span> Public Lobby
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-neutral-700">
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   All citizens, department officers, and centre administrators share one real-time
                   reception room for general guidance, branch advisories, document checklists, and
                   broadcast notices.
                 </p>
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
+              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
                 <span>Counter Directions</span>
                 <span aria-hidden="true">·</span>
                 <span>Document Checklists</span>
@@ -433,25 +435,25 @@ export const InfoPage: React.FC = () => {
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 lg:col-span-5"
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 lg:col-span-5"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-emerald-400">
                     02. Thread Isolation
                   </span>
-                  <Lock className="h-4 w-4 text-[#15803D]" />
+                  <Lock className="h-4 w-4 text-[#15803D] dark:text-emerald-400" />
                 </div>
-                <h3 className="mt-3 font-display text-xl font-bold text-black">
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Personal 1-to-1 Department Chats
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-neutral-700">
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Citizens pick the departments they need during onboarding or from public desk
                   pages and converse privately 1-to-1 with each counter—never exposing personal
                   documents to other citizens.
                 </p>
               </div>
-              <div className="mt-5 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700">
+              <div className="mt-5 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                 Citizen A ↔ Desk Inbox ∥ Citizen B ↔ Desk Inbox
               </div>
             </motion.div>
@@ -460,33 +462,33 @@ export const InfoPage: React.FC = () => {
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 lg:col-span-5"
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900/70 lg:col-span-5"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     03. Resilient Sync
                   </span>
-                  <Wifi className="h-4 w-4 text-red-600" />
+                  <Wifi className="h-4 w-4 text-red-600 dark:text-red-400" />
                 </div>
-                <h3 className="mt-3 font-display text-xl font-bold text-black">
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Offline-First PWA &amp; Outbox
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-neutral-700">
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Installable Progressive Web App with IndexedDB caching. Draft messages or attach
                   files on unstable mobile networks and let the outbox sync on reconnection.
                 </p>
               </div>
 
-              <div className="mt-5 space-y-2.5 border-t border-neutral-200 pt-4">
+              <div className="mt-5 space-y-2.5 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={triggerOutboxSimulation}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap shrink-0 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500"
                   >
                     <RefreshCw
-                      className={`h-3.5 w-3.5 text-red-600 ${
+                      className={`h-3.5 w-3.5 text-red-600 dark:text-red-400 ${
                         outboxStep === 'syncing' ? 'animate-spin' : ''
                       }`}
                     />
@@ -506,7 +508,7 @@ export const InfoPage: React.FC = () => {
                       animate={{opacity: 1, y: 0}}
                       exit={prefersReducedMotion ? undefined : {opacity: 0, y: -4}}
                       transition={FAST_TRANSITION}
-                      className="font-mono text-[11px] font-semibold text-neutral-700"
+                      className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300"
                     >
                       {outboxStep === 'idle' && 'Ready offline or online'}
                       {outboxStep === 'queued' && '1. Saved to IndexedDB outbox'}
@@ -516,7 +518,7 @@ export const InfoPage: React.FC = () => {
                   </AnimatePresence>
                 </div>
 
-                <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-200">
+                <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
                   <motion.div
                     className="h-full origin-left bg-[#15803D]"
                     initial={false}
@@ -540,26 +542,26 @@ export const InfoPage: React.FC = () => {
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
-              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-7"
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-7"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-black tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-black tabular-nums dark:text-white">
                     04. Identity &amp; Recovery
                   </span>
-                  <KeyRound className="h-4 w-4 text-red-600" />
+                  <KeyRound className="h-4 w-4 text-red-600 dark:text-red-400" />
                 </div>
-                <h3 className="mt-3 font-display text-xl font-bold text-black">
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Verified Kenyan Identities, Quick Passcodes &amp; Backup Codes
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-neutral-700">
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Every citizen registers with validated Kenyan phone numbers (+254), full legal
                   name, and National ID, plus an optional 4–12 character Quick Passcode.
                   Administrators and department desks receive recovery email codes and 6 single-use
                   backup recovery codes.
                 </p>
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
+              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
                 <span>Kenyan Phone Verification</span>
                 <span aria-hidden="true">·</span>
                 <span>Strong Password Policy</span>
@@ -574,10 +576,10 @@ export const InfoPage: React.FC = () => {
         <motion.section {...sectionReveal}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
                 Access Roles Across the Platform
               </h2>
-              <p className="mt-1 text-sm text-neutral-600">
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                 Switch perspectives to inspect how each role uses Huduma Hub.
               </p>
             </div>
@@ -585,7 +587,7 @@ export const InfoPage: React.FC = () => {
             <div
               role="tablist"
               aria-label="Platform user roles"
-              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-neutral-100 p-1"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
             >
               {(['citizen', 'department', 'admin'] as const).map((tabId) => {
                 const active = roleTab === tabId;
@@ -597,14 +599,16 @@ export const InfoPage: React.FC = () => {
                     aria-selected={active}
                     onClick={() => setRoleTab(tabId)}
                     className={`relative rounded-md px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-                      active ? 'text-black' : 'text-neutral-600 hover:text-black'
+                      active
+                        ? 'text-black dark:text-white'
+                        : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="info-role-tab"
                         transition={SPRING_SNAPPY}
-                        className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                        className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
                       />
                     )}
                     <span className="relative z-10">{ROLE_DATA[tabId].label}</span>
@@ -614,7 +618,7 @@ export const InfoPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-7 rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8">
+          <div className="mt-7 rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={roleTab}
@@ -625,15 +629,15 @@ export const InfoPage: React.FC = () => {
                 className="grid gap-8 lg:grid-cols-12"
               >
                 <div className="space-y-4 lg:col-span-5">
-                  <div className="text-xs font-semibold text-red-600">{activeRole.label}</div>
-                  <h3 className="font-display text-2xl font-bold text-black">
+                  <div className="text-xs font-semibold text-red-600 dark:text-red-400">{activeRole.label}</div>
+                  <h3 className="font-display text-2xl font-bold text-black dark:text-white">
                     {activeRole.headline}
                   </h3>
-                  <p className="text-sm leading-relaxed text-neutral-700">{activeRole.summary}</p>
-                  <ul className="space-y-2 border-t border-neutral-200 pt-4 text-xs text-neutral-700">
+                  <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{activeRole.summary}</p>
+                  <ul className="space-y-2 border-t border-neutral-200 pt-4 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                     {activeRole.highlights.map((item) => (
                       <li key={item} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15803D]" />
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15803D] dark:text-emerald-400" />
                         <span>{item}</span>
                       </li>
                     ))}
@@ -644,16 +648,16 @@ export const InfoPage: React.FC = () => {
                   {activeRole.steps.map((step) => (
                     <div
                       key={step.num}
-                      className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/70 p-4"
+                      className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
                     >
                       <div>
-                        <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                        <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                           {step.num}
                         </span>
-                        <div className="mt-2 font-display text-sm font-bold text-black">
+                        <div className="mt-2 font-display text-sm font-bold text-black dark:text-white">
                           {step.title}
                         </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
+                        <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                           {step.detail}
                         </p>
                       </div>
@@ -669,15 +673,15 @@ export const InfoPage: React.FC = () => {
         <motion.section {...sectionReveal} className="py-12">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-4">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
                 Common Platform Questions
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-neutral-600">
+              <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 How privacy, offline queuing, and desk approvals operate under the hood.
               </p>
             </div>
 
-            <div className="divide-y divide-neutral-200 border-t border-b border-neutral-200 lg:col-span-8">
+            <div className="divide-y divide-neutral-200 border-t border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 lg:col-span-8">
               {SYSTEM_FAQS.map((faq, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -686,12 +690,12 @@ export const InfoPage: React.FC = () => {
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600"
+                      className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600 dark:text-white dark:hover:text-red-400"
                     >
                       <span>{faq.q}</span>
                       <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-200 ${
-                          isOpen ? 'rotate-180 text-red-600' : ''
+                        className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-200 dark:text-neutral-400 ${
+                          isOpen ? 'rotate-180 text-red-600 dark:text-red-400' : ''
                         }`}
                       />
                     </button>
@@ -702,7 +706,7 @@ export const InfoPage: React.FC = () => {
                           animate={{opacity: 1, y: 0}}
                           exit={prefersReducedMotion ? undefined : {opacity: 0, y: -4}}
                           transition={FAST_TRANSITION}
-                          className="pb-4 pr-8 text-sm leading-relaxed text-neutral-700"
+                          className="pb-4 pr-8 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300"
                         >
                           {faq.a}
                         </motion.div>
@@ -719,16 +723,16 @@ export const InfoPage: React.FC = () => {
         {bootstrap && (
           <motion.section {...sectionReveal}>
             {isFirstRunSetup ? (
-              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
                 <div className="max-w-2xl">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-red-600">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
                     <ShieldCheck className="h-4 w-4" />
                     <span>First-Time Hub Configuration</span>
                   </div>
-                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black">
+                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black dark:text-white">
                     Ready to launch your Huduma Centre service hub?
                   </h2>
-                  <p className="mt-1 text-sm text-neutral-600">
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     Set up your branch identity, emblem, and primary administrator account to
                     activate the public directory, #general lobby, and department desks.
                   </p>
@@ -741,16 +745,16 @@ export const InfoPage: React.FC = () => {
                 </Link>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-6 dark:border-neutral-800 dark:bg-neutral-900 sm:p-8">
                 <div className="max-w-2xl">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D] dark:text-emerald-400">
                     <Building2 className="h-4 w-4" />
                     <span>Active Huduma Centre Directory</span>
                   </div>
-                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black">
+                  <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black dark:text-white">
                     Looking for branch hours, live counters, or specific service desks?
                   </h2>
-                  <p className="mt-1 text-sm text-neutral-600">
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     Visit the dedicated Huduma Centre page to view branch contact details, live desk
                     metrics, walk-in QR check-in, and the full list of registered counters.
                   </p>

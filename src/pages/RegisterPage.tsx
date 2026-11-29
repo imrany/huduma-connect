@@ -33,11 +33,11 @@ import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput
 type RegisterMode = 'citizen' | 'department';
 
 const inputCls =
-  'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-500';
 const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
 const outlineBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
 
 type Vis = ReturnType<typeof usePasswordVisibility>;
 
@@ -52,11 +52,11 @@ const Field: React.FC<{
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700">
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
         {label}
       </label>
       {children(id)}
-      {hint && <p className="mt-1.5 text-xs text-neutral-500">{hint}</p>}
+      {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
     </div>
   );
 };
@@ -90,7 +90,7 @@ const PasswordInput: React.FC<{
     <button
       type="button"
       onClick={vis.toggle}
-      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
       aria-label={vis.visible ? `Hide ${noun}` : `Show ${noun}`}
     >
       {vis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -102,21 +102,21 @@ const TermsCheckbox: React.FC<{checked: boolean; onChange: (v: boolean) => void}
   checked,
   onChange,
 }) => (
-  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
     <input
       type="checkbox"
       required
       checked={checked}
       onChange={(e) => onChange(e.target.checked)}
-      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
     />
     <span>
       I accept the{' '}
-      <Link to="/terms" className="font-semibold text-red-600 hover:underline">
+      <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Terms &amp; Conditions
       </Link>{' '}
       and{' '}
-      <Link to="/privacy" className="font-semibold text-red-600 hover:underline">
+      <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Privacy Policy
       </Link>
       .
@@ -134,7 +134,7 @@ const StepHeader: React.FC<{
 }> = ({title, description, step, total, onGo}) => (
   <div>
     <div className="flex items-start justify-between gap-4">
-      <h1 className="font-display text-2xl font-bold text-black" style={{textWrap: 'balance'}}>
+      <h1 className="font-display text-2xl font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
         {title}
       </h1>
       <nav aria-label="Registration progress" className="flex shrink-0 items-center gap-1.5 pt-2.5">
@@ -150,20 +150,20 @@ const StepHeader: React.FC<{
               s === step
                 ? 'w-8 bg-red-600'
                 : s < step
-                  ? `w-4 bg-red-200 ${onGo ? 'cursor-pointer hover:bg-red-300' : 'cursor-default'}`
-                  : 'w-4 cursor-default bg-neutral-200'
+                  ? `w-4 bg-red-200 dark:bg-red-900 ${onGo ? 'cursor-pointer hover:bg-red-300 dark:hover:bg-red-800' : 'cursor-default'}`
+                  : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
             }`}
           />
         ))}
       </nav>
     </div>
-    <p className="mt-1 text-sm text-neutral-600">{description}</p>
+    <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
   </div>
 );
 
 const NumberedTitle: React.FC<{n: string; children: React.ReactNode}> = ({n, children}) => (
   <>
-    <span className="text-red-600">{n}.</span> {children}
+    <span className="text-red-600 dark:text-red-400">{n}.</span> {children}
   </>
 );
 
@@ -213,6 +213,7 @@ export const RegisterPage: React.FC = () => {
     token?: string;
     pendingApproval?: boolean;
     pendingDepartmentName?: string;
+    openCitizenOnboarding?: boolean;
     user: UserProfile;
     targetChannel: string;
     codes: string[];
@@ -227,7 +228,7 @@ export const RegisterPage: React.FC = () => {
   const [selectedOnboardingDeptIds, setSelectedOnboardingDeptIds] = useState<number[]>([]);
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
 
-  // Department details
+  // Department details & officer assignment mode
   const [deptName, setDeptName] = usePersistedInput('', {storageKey: 'reg-deptName'});
   const [deptCode, setDeptCode] = usePersistedInput('', {storageKey: 'reg-deptCode'});
   const [deptDesc, setDeptDesc] = usePersistedInput('', {storageKey: 'reg-deptDesc'});
@@ -238,6 +239,14 @@ export const RegisterPage: React.FC = () => {
   const [floorWing, setFloorWing] = usePersistedInput('', {storageKey: 'reg-floorWing'});
   const [accentColor, setAccentColor] = usePersistedInput('#DC2626', {storageKey: 'reg-accentColor'});
   const [deptSignupCode, setDeptSignupCode] = usePersistedInput('', {storageKey: 'reg-deptSignupCode'});
+  const [deptUserModeRaw, setDeptUserModeRaw] = usePersistedInput('new', {storageKey: 'reg-deptUserMode'});
+  const deptUserMode: 'new' | 'existing' = deptUserModeRaw === 'existing' ? 'existing' : 'new';
+  const setDeptUserMode = (m: 'new' | 'existing') => setDeptUserModeRaw(m);
+  const [existingIdentifier, setExistingIdentifier] = usePersistedInput('', {
+    storageKey: 'reg-existingIdentifier',
+  });
+  const [existingPassword, setExistingPassword] = useState('');
+  const existingPasswordVis = usePasswordVisibility();
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
 
@@ -322,10 +331,13 @@ export const RegisterPage: React.FC = () => {
       setCounterNumber,
       setFloorWing,
       setDeptSignupCode,
+      setExistingIdentifier,
       setAcceptedTermsRaw,
     ].forEach((set) => set(''));
     setCitizenStepRaw('1');
     setDeptStepRaw('1');
+    setDeptUserModeRaw('new');
+    setExistingPassword('');
     setAccentColor('#DC2626');
   };
 
@@ -420,6 +432,7 @@ export const RegisterPage: React.FC = () => {
           token: res.token,
           user: res.user,
           targetChannel: 'general',
+          openCitizenOnboarding: liveDepts.length > 0,
           codes: res.recoveryCodes,
           title: 'Save your citizen recovery codes',
         });
@@ -557,19 +570,28 @@ export const RegisterPage: React.FC = () => {
       fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
       return;
     }
-    const officerPhoneCheck = validateKenyanPhone(phone);
-    if (!officerPhoneCheck.valid) {
-      fail(`Officer phone: ${officerPhoneCheck.error}`, 'Invalid Kenyan phone number');
-      return;
-    }
-    const strength = evaluatePasswordStrength(password);
-    if (!strength.valid) {
-      fail(strength.error || 'Please choose a strong password.', 'Weak password');
-      return;
-    }
-    if (password !== confirmPassword) {
-      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
-      return;
+    let normalizedOfficerPhone = '';
+    if (deptUserMode === 'existing') {
+      if (!existingIdentifier.trim() || !existingPassword) {
+        fail('Enter the existing account email, phone number, or ID and verify its password.', 'Officer account required');
+        return;
+      }
+    } else {
+      const officerPhoneCheck = validateKenyanPhone(phone);
+      if (!officerPhoneCheck.valid) {
+        fail(`Officer phone: ${officerPhoneCheck.error}`, 'Invalid Kenyan phone number');
+        return;
+      }
+      normalizedOfficerPhone = officerPhoneCheck.normalized;
+      const strength = evaluatePasswordStrength(password);
+      if (!strength.valid) {
+        fail(strength.error || 'Please choose a strong password.', 'Weak password');
+        return;
+      }
+      if (password !== confirmPassword) {
+        fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
+        return;
+      }
     }
     if (!acceptedTerms) {
       fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
@@ -591,12 +613,18 @@ export const RegisterPage: React.FC = () => {
       form.append('floorWing', floorWing);
       form.append('accentColor', accentColor);
       form.append('logo', deptLogoFile);
-      form.append('name', fullName);
-      form.append('email', email);
-      if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
-      form.append('phone', officerPhoneCheck.normalized);
-      form.append('nationalId', nationalId);
-      form.append('password', password);
+      form.append('userMode', deptUserMode);
+      if (deptUserMode === 'existing') {
+        form.append('existingIdentifier', existingIdentifier.trim());
+        form.append('existingPassword', existingPassword);
+      } else {
+        form.append('name', fullName);
+        form.append('email', email);
+        if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
+        form.append('phone', normalizedOfficerPhone);
+        form.append('nationalId', nationalId);
+        form.append('password', password);
+      }
       form.append('acceptedTerms', 'true');
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
 
@@ -680,14 +708,29 @@ export const RegisterPage: React.FC = () => {
 
   const handleConfirmRecoveryGate = () => {
     if (!pendingRecoveryGate) return;
-    const {token, pendingApproval, pendingDepartmentName, user: createdUser, targetChannel} =
-      pendingRecoveryGate;
+    const {
+      token,
+      pendingApproval,
+      pendingDepartmentName,
+      openCitizenOnboarding,
+      user: createdUser,
+      targetChannel,
+    } = pendingRecoveryGate;
     setPendingRecoveryGate(null);
     if (pendingApproval || !token) {
       void navigate({
         to: '/login',
         search: {pendingDept: pendingDepartmentName || 'Your department desk'},
       });
+      return;
+    }
+    if (openCitizenOnboarding && createdUser.role === 'citizen' && liveDepts.length > 0) {
+      const preselected = searchParams?.join
+        ? liveDepts.filter((d) => d.slug === searchParams.join).map((d) => d.id)
+        : [];
+      setSelectedOnboardingDeptIds(preselected);
+      setDeptPickerSearch('');
+      setPendingCitizenOnboarding({token, user: createdUser});
       return;
     }
     signInWithSession(token, createdUser);
@@ -740,11 +783,11 @@ export const RegisterPage: React.FC = () => {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       {!isOnline && (
-        <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
+        <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900 dark:border-red-900/50 dark:bg-red-950/60 dark:text-red-200">
           <div className="mx-auto flex max-w-6xl items-center gap-2">
-            <WifiOff className="h-4 w-4 shrink-0 text-red-600" />
+            <WifiOff className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
             <span>You are offline. Reconnect to complete registration.</span>
           </div>
         </div>
@@ -754,7 +797,7 @@ export const RegisterPage: React.FC = () => {
         {!inGate && (
           <Link
             to="/"
-            className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black"
+            className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to home</span>
@@ -762,7 +805,7 @@ export const RegisterPage: React.FC = () => {
         )}
 
         {!inGate && !deptSignupDisabled && (
-          <div role="tablist" aria-label="Registration type" className="mb-7 flex items-center gap-6 border-b border-neutral-200">
+          <div role="tablist" aria-label="Registration type" className="mb-7 flex items-center gap-6 border-b border-neutral-200 dark:border-neutral-800">
             {(
               [
                 {id: 'citizen', label: 'Citizen account'},
@@ -782,8 +825,8 @@ export const RegisterPage: React.FC = () => {
                   }}
                   className={`-mb-px whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${
                     active
-                      ? 'border-red-600 text-black'
-                      : 'border-transparent text-neutral-500 hover:text-black'
+                      ? 'border-red-600 text-black dark:text-white'
+                      : 'border-transparent text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -798,18 +841,18 @@ export const RegisterPage: React.FC = () => {
             <motion.div
               key="join-banner"
               {...bannerReveal}
-              className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950"
+              className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-100"
             >
-              <QrCode className="h-4 w-4 shrink-0 text-red-600" />
+              <QrCode className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>
                 Joining{' '}
-                <span className="font-semibold text-black">
+                <span className="font-semibold text-black dark:text-white">
                   {joinTargetDept
                     ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
                     : searchParams.join}
                 </span>{' '}
                 chat room. Finish registering below, or{' '}
-                <Link to="/login" search={{join: searchParams.join}} className="font-semibold text-red-600 hover:underline">
+                <Link to="/login" search={{join: searchParams.join}} className="font-semibold text-red-600 hover:underline dark:text-red-400">
                   sign in
                 </Link>{' '}
                 to open your inquiry.
@@ -821,7 +864,7 @@ export const RegisterPage: React.FC = () => {
               key="error-banner"
               {...bannerReveal}
               role="alert"
-              className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+              className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
             >
               {error}
             </motion.div>
@@ -831,9 +874,9 @@ export const RegisterPage: React.FC = () => {
               key="notice-banner"
               {...bannerReveal}
               role="status"
-              className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
+              className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
             >
-              <Check className="h-4 w-4 shrink-0 text-red-600" />
+              <Check className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>{notice}</span>
             </motion.div>
           )}
@@ -850,7 +893,7 @@ export const RegisterPage: React.FC = () => {
               />
 
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden />
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 dark:text-neutral-500" aria-hidden />
                 <Input
                   type="search"
                   value={deptPickerSearch}
@@ -861,32 +904,38 @@ export const RegisterPage: React.FC = () => {
                 />
               </div>
 
-              <ul className="max-h-[360px] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white">
+              <ul className="max-h-[360px] divide-y divide-neutral-200 overflow-y-auto rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
                 {onboardingFilteredDepts.length === 0 ? (
-                  <li className="p-6 text-center text-xs text-neutral-600">
+                  <li className="p-6 text-center text-xs text-neutral-600 dark:text-neutral-400">
                     No departments match &ldquo;{deptPickerSearch}&rdquo;.
                   </li>
                 ) : (
                   onboardingFilteredDepts.map((dept) => {
                     const selected = selectedOnboardingDeptIds.includes(dept.id);
+                    const deptAccent = dept.accentColor || '#DC2626';
                     return (
-                      <li key={dept.id} className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50">
+                      <li key={dept.id} className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50 dark:hover:bg-neutral-800/60">
                         <div className="flex min-w-0 items-start gap-3">
                           {dept.logoUrl ? (
-                            <img src={dept.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover" />
+                            <img src={dept.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700" />
                           ) : (
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black">
+                            <div
+                              style={{borderColor: deptAccent}}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 bg-neutral-50 text-black dark:bg-neutral-800 dark:text-white"
+                            >
                               <Building2 className="h-4 w-4" aria-hidden />
                             </div>
                           )}
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-display text-sm font-bold text-black">{dept.name}</span>
-                              <span className="font-mono text-[11px] font-semibold text-red-600">{dept.shortCode}</span>
+                              <span className="font-display text-sm font-bold text-black dark:text-white">{dept.name}</span>
+                              <span style={{color: deptAccent}} className="font-mono text-[11px] font-semibold">
+                                {dept.shortCode}
+                              </span>
                             </div>
-                            <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600">{dept.description}</p>
+                            <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600 dark:text-neutral-400">{dept.description}</p>
                             {(dept.counterNumber || dept.officeLocation) && (
-                              <div className="mt-1 text-[11px] text-neutral-500">
+                              <div className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
                                 {[
                                   dept.counterNumber
                                     ? `Counter ${dept.counterNumber.replace(/^counter\s+/i, '')}`
@@ -905,10 +954,11 @@ export const RegisterPage: React.FC = () => {
                           aria-pressed={selected}
                           aria-label={`${selected ? 'Remove' : 'Add'} ${dept.name}`}
                           onClick={() => handleToggleOnboardingDept(dept.id)}
-                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                          style={selected ? {backgroundColor: deptAccent, borderColor: deptAccent} : undefined}
+                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
                             selected
-                              ? 'bg-red-600 text-white hover:bg-red-700'
-                              : 'border border-neutral-300 bg-white text-black hover:border-red-600 hover:text-red-600'
+                              ? 'text-white hover:opacity-90'
+                              : 'border-neutral-300 bg-white text-black hover:border-red-600 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-red-500 dark:hover:text-red-400'
                           }`}
                         >
                           {selected ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -920,16 +970,16 @@ export const RegisterPage: React.FC = () => {
                 )}
               </ul>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                 <div className="flex items-center gap-4">
-                  <span role="status" className="text-xs font-semibold text-neutral-700">
+                  <span role="status" className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                     {selectedOnboardingDeptIds.length} selected
                   </span>
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleCompleteCitizenOnboarding(true)}
-                    className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline disabled:opacity-50"
+                    className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
                   >
                     Skip for now
                   </button>
@@ -954,21 +1004,21 @@ export const RegisterPage: React.FC = () => {
           ) : pendingRecoveryGate ? (
             <motion.div key="recovery-codes-gate" {...pageAnim} className="space-y-6">
               <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <div>
-                  <h1 className="font-display text-2xl font-bold text-neutral-900">{pendingRecoveryGate.title}</h1>
-                  <p className="mt-1 text-sm text-neutral-600">
+                  <h1 className="font-display text-2xl font-bold text-neutral-900 dark:text-white">{pendingRecoveryGate.title}</h1>
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     Store these {pendingRecoveryGate.codes.length} single-use codes somewhere safe and
                     offline. They are shown once and allow emergency password resets for{' '}
-                    <span className="font-semibold text-neutral-900">{pendingRecoveryGate.user.email}</span>.
+                    <span className="font-semibold text-neutral-900 dark:text-white">{pendingRecoveryGate.user.email}</span>.
                   </p>
                 </div>
               </div>
 
               {pendingRecoveryGate.pendingApproval && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-100">
                   <span className="font-semibold">Waiting for approval.</span> Your registration for{' '}
                   <span className="font-semibold">
                     {pendingRecoveryGate.pendingDepartmentName || 'your department desk'}
@@ -979,20 +1029,20 @@ export const RegisterPage: React.FC = () => {
 
               <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {pendingRecoveryGate.codes.map((code) => (
-                  <li key={code} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-neutral-900 tabular-nums">
+                  <li key={code} className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-neutral-900 tabular-nums dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
                     {code}
                   </li>
                 ))}
               </ul>
 
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Recovery email:{' '}
-                <span className="font-medium text-neutral-800">
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
                   {pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}
                 </span>
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5">
+              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
                 <button type="button" onClick={() => void handleCopyRecoveryCodes()} className={outlineBtn}>
                   {copiedCodes ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copiedCodes ? 'Copied' : 'Copy all'}</span>
@@ -1005,7 +1055,9 @@ export const RegisterPage: React.FC = () => {
                   <span>
                     {pendingRecoveryGate.pendingApproval
                       ? 'I’ve saved my codes. Go to sign in'
-                      : 'I’ve saved my codes. Enter workspace'}
+                      : pendingRecoveryGate.openCitizenOnboarding && liveDepts.length > 0
+                        ? 'I’ve saved my codes. Choose departments'
+                        : 'I’ve saved my codes. Enter workspace'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
@@ -1044,7 +1096,7 @@ export const RegisterPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between pt-2">
-                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline">
+                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white">
                         Already registered? Sign in
                       </Link>
                       <button type="button" onClick={handleNextCitizenStep} className={primaryBtn}>
@@ -1125,7 +1177,7 @@ export const RegisterPage: React.FC = () => {
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       {deptSignupRestricted && (
-                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 sm:col-span-2">
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/40 sm:col-span-2">
                           <Field
                             label="Department authorization code (required)"
                             hint="Desk registration is restricted to approved agencies with an active access code."
@@ -1144,7 +1196,7 @@ export const RegisterPage: React.FC = () => {
                           {(id) => <input id={id} type="text" required maxLength={6} value={deptCode} onChange={(e) => setDeptCode(e.target.value.toUpperCase())} placeholder="KRA" className={inputCls} />}
                         </Field>
                         <Field label="Accent">
-                          {(id) => <input id={id} type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1" />}
+                          {(id) => <input id={id} type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900" />}
                         </Field>
                       </div>
 
@@ -1156,14 +1208,14 @@ export const RegisterPage: React.FC = () => {
                         {(id) => (
                           <label
                             htmlFor={id}
-                            className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-3 transition hover:border-red-500"
+                            className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-3 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-red-500"
                           >
                             {deptLogoPreview ? (
                               <img src={deptLogoPreview} alt="Department logo preview" className="h-11 w-11 rounded-lg object-cover" />
                             ) : (
-                              <ImagePlus className="h-5 w-5 text-neutral-400" aria-hidden />
+                              <ImagePlus className="h-5 w-5 text-neutral-400 dark:text-neutral-500" aria-hidden />
                             )}
-                            <span className="text-xs text-neutral-600">
+                            <span className="text-xs text-neutral-600 dark:text-neutral-400">
                               {deptLogoFile ? deptLogoFile.name : 'Upload official logo (PNG, JPG, WEBP, SVG)'}
                             </span>
                             <input id={id} type="file" accept="image/*" className="sr-only" onChange={(e) => handleFilePreview(e.target.files?.[0])} />
@@ -1173,7 +1225,7 @@ export const RegisterPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between pt-2">
-                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline">
+                      <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white">
                         Already registered? Sign in
                       </Link>
                       <button type="button" onClick={handleNextDeptStep} className={primaryBtn}>
@@ -1202,9 +1254,9 @@ export const RegisterPage: React.FC = () => {
                         {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
                       </Field>
                       <div className="sm:col-span-2">
-                        <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
+                        <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300">
                           <label htmlFor="office-location">Huduma Centre location</label>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                             <Lock className="h-3 w-3" aria-hidden />
                             <span>Auto-filled</span>
                           </span>
@@ -1216,7 +1268,7 @@ export const RegisterPage: React.FC = () => {
                           readOnly
                           value={officeLocation || effectiveCenterLocation}
                           placeholder="Active Huduma Centre location"
-                          className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-sm font-medium text-neutral-700 focus:outline-none"
+                          className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
                         />
                       </div>
 
@@ -1244,31 +1296,101 @@ export const RegisterPage: React.FC = () => {
                 {deptStep === 3 && (
                   <motion.div key="dept-step-3" {...stepAnim} className="space-y-5">
                     <StepHeader
-                      title={<NumberedTitle n="03">Officer credentials</NumberedTitle>}
-                      description={`Create the primary officer login for ${deptName} (${deptCode}). Once approved, you’ll manage #general and all personal client chats for your desk.`}
+                      title={<NumberedTitle n="03">Attach desk officer account</NumberedTitle>}
+                      description={`Every department desk must be linked to an officer account for ${deptName} (${deptCode}). You can add extra desk managers later in Department Settings.`}
                       step={3}
                       total={3}
                       onGo={goToDeptStep}
                     />
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Officer full name">
-                        {(id) => <input id={id} type="text" required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Officer full name" className={inputCls} />}
-                      </Field>
-                      <Field label="Officer login email">
-                        {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
-                      </Field>
-                      <Field label="Officer phone number">
-                        {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
-                      </Field>
-                      <Field label="Officer staff / national ID">
-                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="Staff or ID number" className={inputCls} />}
-                      </Field>
-                      <Field label="Recovery email (optional)" className="sm:col-span-2">
-                        {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
-                      </Field>
-                      {passwordFields}
+                    <div role="tablist" aria-label="Officer account option" className="grid grid-cols-2 gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-1 dark:border-neutral-800 dark:bg-neutral-900">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={deptUserMode === 'new'}
+                        onClick={() => {
+                          setDeptUserMode('new');
+                          resetFeedback();
+                        }}
+                        className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
+                          deptUserMode === 'new'
+                            ? 'bg-red-600 text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        Create new officer account
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={deptUserMode === 'existing'}
+                        onClick={() => {
+                          setDeptUserMode('existing');
+                          resetFeedback();
+                        }}
+                        className={`rounded-md px-3 py-2 text-xs font-semibold transition ${
+                          deptUserMode === 'existing'
+                            ? 'bg-red-600 text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        Link existing user account
+                      </button>
                     </div>
+
+                    {deptUserMode === 'existing' ? (
+                      <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                          Verify an existing Huduma Hub account by email, Kenyan phone number, or National ID and password to assign it as primary desk officer.
+                        </p>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Account email, phone, or National ID">
+                            {(id) => (
+                              <input
+                                id={id}
+                                type="text"
+                                required
+                                value={existingIdentifier}
+                                onChange={(e) => setExistingIdentifier(e.target.value)}
+                                placeholder="officer@agency.go.ke, +254..., or ID"
+                                className={inputCls}
+                              />
+                            )}
+                          </Field>
+                          <Field label="Account password">
+                            {(id) => (
+                              <PasswordInput
+                                id={id}
+                                vis={existingPasswordVis}
+                                value={existingPassword}
+                                onChange={setExistingPassword}
+                                placeholder="Verify existing password"
+                                autoComplete="current-password"
+                              />
+                            )}
+                          </Field>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Officer full name">
+                          {(id) => <input id={id} type="text" required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Officer full name" className={inputCls} />}
+                        </Field>
+                        <Field label="Officer login email">
+                          {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
+                        </Field>
+                        <Field label="Officer phone number">
+                          {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
+                        </Field>
+                        <Field label="Officer staff / national ID">
+                          {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="Staff or ID number" className={inputCls} />}
+                        </Field>
+                        <Field label="Recovery email (optional)" className="sm:col-span-2">
+                          {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
+                        </Field>
+                        {passwordFields}
+                      </div>
+                    )}
 
                     <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
 

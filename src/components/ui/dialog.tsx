@@ -49,7 +49,7 @@ export const Dialog: React.FC<DialogProps> = ({
             transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl',
+              'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
               maxWidthClassName,
               className,
             )}
@@ -69,7 +69,7 @@ export const DialogHeader: React.FC<{
 }> = ({children, onClose, className}) => (
   <div
     className={cn(
-      'flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4',
+      'flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4 dark:border-neutral-800',
       className,
     )}
   >
@@ -79,7 +79,7 @@ export const DialogHeader: React.FC<{
         type="button"
         onClick={onClose}
         aria-label="Close modal"
-        className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-black"
+        className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
       >
         <X className="h-4 w-4" />
       </button>
@@ -91,7 +91,7 @@ export const DialogTitle: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({children, className}) => (
-  <h2 className={cn('font-display text-lg font-bold tracking-tight text-black', className)}>
+  <h2 className={cn('font-display text-lg font-bold tracking-tight text-black dark:text-white', className)}>
     {children}
   </h2>
 );
@@ -100,7 +100,7 @@ export const DialogDescription: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({children, className}) => (
-  <p className={cn('mt-0.5 text-xs text-neutral-600', className)}>{children}</p>
+  <p className={cn('mt-0.5 text-xs text-neutral-600 dark:text-neutral-400', className)}>{children}</p>
 );
 
 export const DialogBody: React.FC<{
@@ -116,7 +116,7 @@ export const DialogFooter: React.FC<{
 }> = ({children, className}) => (
   <div
     className={cn(
-      'flex flex-wrap items-center justify-end gap-2.5 border-t border-neutral-200 bg-neutral-50 px-6 py-3.5',
+      'flex flex-wrap items-center justify-end gap-2.5 border-t border-neutral-200 bg-neutral-50 px-6 py-3.5 dark:border-neutral-800 dark:bg-neutral-950/60',
       className,
     )}
   >

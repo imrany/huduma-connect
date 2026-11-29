@@ -28,6 +28,8 @@ export interface HydratedMessage {
   senderRole: string;
   senderAvatarColor: string;
   senderAvatarUrl?: string | null;
+  senderDepartmentShortCode?: string | null;
+  senderDepartmentAccentColor?: string | null;
   recipientId: number | null;
   citizenId: number | null;
   citizenName?: string | null;
@@ -220,6 +222,17 @@ export function broadcastDepartmentUpdated(departmentId: number) {
   const payload = JSON.stringify({
     type: 'department:updated',
     departmentId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(payload);
+    }
+  }
+}
+
+export function broadcastConfigUpdated() {
+  const payload = JSON.stringify({
+    type: 'config:updated',
   });
   for (const c of clients) {
     if (c.ws.readyState === WebSocket.OPEN) {

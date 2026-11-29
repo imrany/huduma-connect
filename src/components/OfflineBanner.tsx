@@ -19,16 +19,16 @@ export const OfflineBanner: React.FC = () => {
         transition={{duration: 0.18}}
         className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-xs font-medium ${
           !isOnline
-            ? 'border-amber-200 bg-amber-50 text-amber-900'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-200'
+            : 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-200'
         }`}
       >
         <div className="flex items-center gap-2">
           {!isOnline ? (
-            <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
           ) : (
             <RefreshCw
-              className={`h-3.5 w-3.5 shrink-0 text-emerald-700 ${
+              className={`h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400 ${
                 isSyncingOutbox ? 'animate-spin' : ''
               }`}
             />

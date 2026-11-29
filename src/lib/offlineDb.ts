@@ -50,6 +50,8 @@ export interface ChatMessage {
   senderRole: string;
   senderAvatarColor: string;
   senderAvatarUrl?: string | null;
+  senderDepartmentShortCode?: string | null;
+  senderDepartmentAccentColor?: string | null;
   recipientId?: number | null;
   citizenId: number | null;
   citizenName?: string | null;

@@ -6,15 +6,15 @@ interface PersistedFieldOptions {
   clearOnUnmount?: boolean;
 }
 
-export function usePersistedInput<T extends string>(
-  initial: T,
+export function usePersistedInput(
+  initial: string,
   {storageKey, debounceMs = 300, clearOnUnmount = false}: PersistedFieldOptions,
 ) {
-  const [value, setValue] = useState<T>(() => {
+  const [value, setValue] = useState<string>(() => {
     if (typeof window === 'undefined') return initial;
     try {
       const stored = window.sessionStorage.getItem(storageKey);
-      return (stored as T) ?? initial;
+      return stored ?? initial;
     } catch {
       return initial;
     }
@@ -53,7 +53,7 @@ export function usePersistedInput<T extends string>(
   }, [clearOnUnmount, storageKey]);
 
   const clear = useCallback(() => {
-    setValue('' as T);
+    setValue('');
     try {
       window.sessionStorage.removeItem(storageKey);
     } catch {

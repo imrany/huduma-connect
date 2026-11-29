@@ -60,7 +60,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
             exit={{opacity: 0, y: -4, scale: 0.98}}
             transition={{duration: 0.14, ease: [0.16, 1, 0.3, 1]}}
             className={cn(
-              'absolute z-50 mt-2 min-w-[230px] overflow-hidden rounded-xl border border-neutral-200 bg-white py-1.5 shadow-lg',
+              'absolute z-50 mt-2 min-w-[230px] overflow-hidden rounded-xl border border-neutral-200 bg-white py-1.5 shadow-lg dark:border-neutral-800 dark:bg-neutral-900',
               align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
               menuClassName,
             )}
@@ -97,12 +97,12 @@ export const DropdownMenuItem: React.FC<DropdownMenuItemProps> = ({
     role="menuitem"
     onClick={onClick}
     className={cn(
-      'flex w-full items-start justify-between gap-3 px-3.5 py-2 text-left transition-colors focus:outline-none focus-visible:bg-neutral-100',
+      'flex w-full items-start justify-between gap-3 px-3.5 py-2 text-left transition-colors focus:outline-none focus-visible:bg-neutral-100 dark:focus-visible:bg-neutral-800',
       danger
-        ? 'text-red-600 hover:bg-red-50'
+        ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50'
         : active
-          ? 'bg-neutral-100 font-semibold text-black'
-          : 'text-neutral-700 hover:bg-neutral-50 hover:text-black',
+          ? 'bg-neutral-100 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+          : 'text-neutral-700 hover:bg-neutral-50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/70 dark:hover:text-white',
     )}
   >
     <span className="flex min-w-0 items-start gap-2.5">
@@ -110,7 +110,7 @@ export const DropdownMenuItem: React.FC<DropdownMenuItemProps> = ({
       <span className="min-w-0">
         <span className="block truncate text-xs font-medium">{children}</span>
         {description && (
-          <span className="mt-0.5 block text-[11px] font-normal leading-snug text-neutral-500">
+          <span className="mt-0.5 block text-[11px] font-normal leading-snug text-neutral-500 dark:text-neutral-400">
             {description}
           </span>
         )}
@@ -121,9 +121,9 @@ export const DropdownMenuItem: React.FC<DropdownMenuItemProps> = ({
 );
 
 export const DropdownMenuLabel: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <div className="px-3.5 py-1.5 text-[11px] font-semibold text-neutral-400">{children}</div>
+  <div className="px-3.5 py-1.5 text-[11px] font-semibold text-neutral-400 dark:text-neutral-500">{children}</div>
 );
 
 export const DropdownMenuSeparator: React.FC = () => (
-  <div className="my-1 border-t border-neutral-100" role="separator" />
+  <div className="my-1 border-t border-neutral-100 dark:border-neutral-800" role="separator" />
 );

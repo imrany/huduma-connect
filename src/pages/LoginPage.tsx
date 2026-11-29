@@ -16,11 +16,12 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useId, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {KENYA_HUDUMA_CENTRES} from '../data/hudumaCentres.ts';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
@@ -40,30 +41,32 @@ const RECOVERY_STEPS = [
 ] as const;
 
 const inputCls =
-  'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20';
+  'w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-neutral-900 placeholder-neutral-400 focus:border-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/20 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-500';
 const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
 const outlineBtn =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
 
 type Vis = ReturnType<typeof usePasswordVisibility>;
 
 const Field: React.FC<{
   label: string;
+  hint?: string;
   className?: string;
   labelAside?: React.ReactNode;
   children: (id: string) => React.ReactNode;
-}> = ({label, className, labelAside, children}) => {
+}> = ({label, hint, className, labelAside, children}) => {
   const id = useId();
   return (
     <div className={className}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-medium text-neutral-700">
+        <label htmlFor={id} className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
           {label}
         </label>
         {labelAside}
       </div>
       {children(id)}
+      {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
     </div>
   );
 };
@@ -96,7 +99,7 @@ const PasswordInput: React.FC<{
     <button
       type="button"
       onClick={vis.toggle}
-      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
       aria-label={vis.visible ? `Hide ${noun}` : `Show ${noun}`}
     >
       {vis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -109,21 +112,21 @@ const TermsCheckbox: React.FC<{
   onChange: (v: boolean) => void;
   verb: string;
 }> = ({checked, onChange, verb}) => (
-  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700">
+  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
     <input
       type="checkbox"
       required
       checked={checked}
       onChange={(e) => onChange(e.target.checked)}
-      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
+      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
     />
     <span>
       I {verb} the{' '}
-      <Link to="/terms" className="font-semibold text-red-600 hover:underline">
+      <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Terms &amp; Conditions
       </Link>{' '}
       and{' '}
-      <Link to="/privacy" className="font-semibold text-red-600 hover:underline">
+      <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Privacy Policy
       </Link>
       .
@@ -139,7 +142,7 @@ const SegmentedTabs: React.FC<{
   options: {value: string; label: string; icon?: React.ReactNode}[];
   disabled?: boolean;
 }> = ({layoutId, pillClass, value, onChange, options, disabled}) => (
-  <div role="tablist" className="flex w-full rounded-lg border border-neutral-200 bg-white p-1">
+  <div role="tablist" className="flex w-full rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-neutral-900">
     {options.map((o) => (
       <button
         key={o.value}
@@ -149,7 +152,7 @@ const SegmentedTabs: React.FC<{
         disabled={disabled}
         onClick={() => onChange(o.value)}
         className={`relative inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold transition ${
-          value === o.value ? 'text-white' : 'text-neutral-600 hover:text-neutral-900'
+          value === o.value ? 'text-white' : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
         }`}
       >
         {value === o.value && (
@@ -173,7 +176,7 @@ export const LoginPage: React.FC = () => {
     join?: string;
     pendingDept?: string;
   };
-  const {user, isOnline, signInWithSession} = useHuduma();
+  const {user, isOnline, emailSupported, signInWithSession} = useHuduma();
   const toast = useToast();
 
   const {data: bootstrap} = useQuery({
@@ -186,7 +189,7 @@ export const LoginPage: React.FC = () => {
   const [loginMethodRaw, setLoginMethodRaw] = usePersistedInput('password', {
     storageKey: 'login-method',
   });
-  const [recoveryMethodRaw, setRecoveryMethodRaw] = usePersistedInput('email', {
+  const [recoveryMethodRaw, setRecoveryMethodRaw] = usePersistedInput('code', {
     storageKey: 'login-recoveryMethod',
   });
   const [setupStepRaw, setSetupStepRaw] = usePersistedInput('1', {storageKey: 'login-setupStep'});
@@ -208,13 +211,15 @@ export const LoginPage: React.FC = () => {
   )
     ? (loginMethodRaw as LoginMethod)
     : 'password';
-  const recoveryMethod: RecoveryMethod = recoveryMethodRaw === 'code' ? 'code' : 'email';
+  const recoveryMethod: RecoveryMethod =
+    emailSupported && recoveryMethodRaw === 'email' ? 'email' : 'code';
   const setupStep: SetupStep = setupStepRaw === '2' ? 2 : setupStepRaw === '3' ? 3 : 1;
   const recoveryEmailSent = recoveryEmailSentRaw === '1';
   const acceptedTerms = acceptedTermsRaw === '1';
 
   const setLoginMethod = (m: LoginMethod) => setLoginMethodRaw(m);
-  const setRecoveryMethod = (m: RecoveryMethod) => setRecoveryMethodRaw(m);
+  const setRecoveryMethod = (m: RecoveryMethod) =>
+    setRecoveryMethodRaw(!emailSupported && m === 'email' ? 'code' : m);
   const setSetupStep = (s: SetupStep) => setSetupStepRaw(String(s));
   const setRecoveryStep = (s: RecoveryStep) =>
     (recoveryMethod === 'email' ? setEmailStepRaw : setCodeStepRaw)(String(s));
@@ -234,6 +239,7 @@ export const LoginPage: React.FC = () => {
   const [centerLocation, setCenterLocation] = usePersistedInput('', {
     storageKey: 'login-centerLocation',
   });
+  const appNameEditedRef = useRef(false);
   const [supportEmail, setSupportEmail] = usePersistedInput('', {storageKey: 'login-supportEmail'});
   const [supportPhone, setSupportPhone] = usePersistedInput('', {storageKey: 'login-supportPhone'});
   const [appLogoFile, setAppLogoFile] = useState<File | null>(null);
@@ -390,6 +396,20 @@ export const LoginPage: React.FC = () => {
   const fail = (msg: string, title?: string) => {
     setError(msg);
     toast.warning(msg, title ? {title} : undefined);
+  };
+
+  const handleLocationPicked = (loc: string) => {
+    setCenterLocation(loc);
+    const matched = KENYA_HUDUMA_CENTRES.find((c) => c.label === loc);
+    const derivedName = matched ? matched.name : loc.split(',')[0]?.trim() || loc;
+    const isAutoMatch =
+      !appName.trim() ||
+      !appNameEditedRef.current ||
+      KENYA_HUDUMA_CENTRES.some((c) => c.name === appName.trim());
+    if (isAutoMatch) {
+      setAppName(derivedName);
+      appNameEditedRef.current = false;
+    }
   };
 
   const goToStep = (step: SetupStep) => {
@@ -706,7 +726,7 @@ export const LoginPage: React.FC = () => {
   const isCompactLoginView = !isFirstRunSetup && !pendingRecoveryGate;
   const isRecoveryView = isCompactLoginView && loginMethod === 'forgot';
   const backCls =
-    'mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black';
+    'mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white';
   const pageAnim = {
     initial: {opacity: 0, y: 6},
     animate: {opacity: 1, y: 0},
@@ -753,11 +773,11 @@ export const LoginPage: React.FC = () => {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black">
+    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       {!isOnline && (
-        <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900">
+        <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900 dark:border-red-900/50 dark:bg-red-950/60 dark:text-red-200">
           <div className="mx-auto flex max-w-6xl items-center gap-2">
-            <WifiOff className="h-4 w-4 shrink-0 text-red-600" />
+            <WifiOff className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
             <span>You are offline. Reconnect to sign in or finish centre setup.</span>
           </div>
         </div>
@@ -786,12 +806,12 @@ export const LoginPage: React.FC = () => {
           <div className="mb-8 flex items-start justify-between gap-4">
             <div>
               <h1
-                className="font-display text-3xl font-bold tracking-tight text-black"
+                className="font-display text-3xl font-bold tracking-tight text-black dark:text-white"
                 style={{textWrap: 'balance'}}
               >
                 Set up your Huduma service hub.
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-neutral-600">
+              <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Configure your centre identity and primary administrator account to launch the
                 workspace.
               </p>
@@ -809,8 +829,8 @@ export const LoginPage: React.FC = () => {
                     step === setupStep
                       ? 'w-8 bg-red-600'
                       : step < setupStep
-                        ? 'w-4 cursor-pointer bg-red-200 hover:bg-red-300'
-                        : 'w-4 cursor-default bg-neutral-200'
+                        ? 'w-4 cursor-pointer bg-red-200 hover:bg-red-300 dark:bg-red-900 dark:hover:bg-red-800'
+                        : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
                   }`}
                 />
               ))}
@@ -823,12 +843,12 @@ export const LoginPage: React.FC = () => {
             <motion.div
               key="join-banner"
               {...bannerReveal}
-              className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950"
+              className="mb-6 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-950 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-100"
             >
-              <QrCode className="h-4 w-4 shrink-0 text-red-600" />
+              <QrCode className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>
                 Sign in to join{' '}
-                <span className="font-semibold text-black">
+                <span className="font-semibold text-black dark:text-white">
                   {joinTargetDept
                     ? `${joinTargetDept.name} (${joinTargetDept.shortCode})`
                     : searchParams.join}
@@ -837,7 +857,7 @@ export const LoginPage: React.FC = () => {
                 <Link
                   to="/register"
                   search={{mode: 'citizen', join: searchParams.join}}
-                  className="font-semibold text-red-600 hover:underline"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
                 >
                   create a citizen account
                 </Link>
@@ -850,7 +870,7 @@ export const LoginPage: React.FC = () => {
               key="error-banner"
               {...bannerReveal}
               role="alert"
-              className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+              className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
             >
               {error}
             </motion.div>
@@ -860,9 +880,9 @@ export const LoginPage: React.FC = () => {
               key="notice-banner"
               {...bannerReveal}
               role="status"
-              className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black"
+              className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
             >
-              <Check className="h-4 w-4 shrink-0 text-red-600" />
+              <Check className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>{notice}</span>
             </motion.div>
           )}
@@ -872,17 +892,17 @@ export const LoginPage: React.FC = () => {
           {pendingRecoveryGate ? (
             <motion.div key="recovery-codes-gate" {...pageAnim} className="space-y-6">
               <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="font-display text-2xl font-bold text-neutral-900">
+                  <h2 className="font-display text-2xl font-bold text-neutral-900 dark:text-white">
                     {pendingRecoveryGate.title}
                   </h2>
-                  <p className="mt-1 text-sm text-neutral-600">
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     Store these {pendingRecoveryGate.codes.length} single-use codes somewhere safe and
                     offline. They are shown once and allow emergency password resets for{' '}
-                    <span className="font-semibold text-neutral-900">
+                    <span className="font-semibold text-neutral-900 dark:text-white">
                       {pendingRecoveryGate.user.email}
                     </span>
                     .
@@ -894,21 +914,21 @@ export const LoginPage: React.FC = () => {
                 {pendingRecoveryGate.codes.map((code) => (
                   <li
                     key={code}
-                    className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-neutral-900 tabular-nums"
+                    className="rounded-lg border border-neutral-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold tracking-wider text-neutral-900 tabular-nums dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
                   >
                     {code}
                   </li>
                 ))}
               </ul>
 
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Recovery email:{' '}
-                <span className="font-medium text-neutral-800">
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
                   {pendingRecoveryGate.user.recoveryEmail || pendingRecoveryGate.user.email}
                 </span>
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5">
+              <div className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
                 <button type="button" onClick={() => void handleCopyRecoveryCodes()} className={outlineBtn}>
                   {copiedCodes ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copiedCodes ? 'Copied' : 'Copy all'}</span>
@@ -934,40 +954,51 @@ export const LoginPage: React.FC = () => {
                 {setupStep === 1 && (
                   <motion.div key="setup-step-1" {...stepAnim} className="space-y-5">
                     <div>
-                      <h2 className="font-display text-2xl font-bold text-black">
-                        <span className="text-red-600">01.</span> Centre identity &amp; location
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">01.</span> Centre identity &amp; location
                       </h2>
-                      <p className="mt-1 text-sm text-neutral-500">
-                        Enter the official Huduma Centre branch details shown in the public lobby and
-                        in service notifications.
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Pick your Huduma Centre location first — the official centre name fills in automatically and can be adjusted if needed.
                       </p>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Huduma Centre location (Kenya)">
-                        {() => (
+                      <Field label="Huduma Centre location (Kenya)" className="sm:col-span-2">
+                        {(id) => (
                           <HudumaCentreSelect
+                            id={id}
                             required
                             value={centerLocation}
-                            onChange={setCenterLocation}
+                            onChange={handleLocationPicked}
                             placeholder="Search 61 Huduma Centres in Kenya..."
                           />
                         )}
                       </Field>
-                      <Field label="Huduma Centre name" hint="Based on the location you picked above.">
+                      <Field
+                        label="Huduma Centre name"
+                        hint={centerLocation ? 'Automatically populated from your picked location.' : 'Pick a Huduma Centre location above first.'}
+                        className="sm:col-span-2"
+                      >
                         {(id) => (
-                          <input id={id} type="text" required value={appName} onChange={(e) => setAppName(e.target.value)} placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location first'} className={inputCls} />
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            value={appName}
+                            onChange={(e) => {
+                              appNameEditedRef.current = Boolean(e.target.value.trim());
+                              setAppName(e.target.value);
+                            }}
+                            placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location above first'}
+                            className={inputCls}
+                          />
                         )}
                       </Field>
                       <Field label="Official support email">
-                        {(id) => (
-                          <input id={id} type="email" required value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="support@hudumacentre.go.ke" className={inputCls} />
-                        )}
+                        {(id) => <input id={id} type="email" required value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="support@hudumacentre.go.ke" className={inputCls} />}
                       </Field>
                       <Field label="Support phone number (Kenyan)">
-                        {(id) => (
-                          <input id={id} type="tel" required value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />
-                        )}
+                        {(id) => <input id={id} type="tel" required value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
                       </Field>
                     </div>
 
@@ -983,10 +1014,10 @@ export const LoginPage: React.FC = () => {
                 {setupStep === 2 && (
                   <motion.div key="setup-step-2" {...stepAnim} className="space-y-5">
                     <div>
-                      <h2 className="font-display text-2xl font-bold text-black">
-                        <span className="text-red-600">02.</span> Centre emblem &amp; preview
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">02.</span> Centre emblem &amp; preview
                       </h2>
-                      <p className="mt-1 text-sm text-neutral-500">
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                         Upload an official logo or emblem for the top bar and server rail. You can
                         skip this and add one later.
                       </p>
@@ -996,18 +1027,18 @@ export const LoginPage: React.FC = () => {
                       {(id) => (
                         <label
                           htmlFor={id}
-                          className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-4 transition hover:border-red-500"
+                          className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-4 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-red-500"
                         >
                           {appLogoPreview ? (
                             <img src={appLogoPreview} alt="Centre logo preview" className="h-12 w-12 rounded-lg object-cover" />
                           ) : (
-                            <ImagePlus className="h-6 w-6 text-neutral-400" />
+                            <ImagePlus className="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
                           )}
                           <div>
-                            <div className="text-sm font-medium text-neutral-900">
+                            <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
                               {appLogoFile ? appLogoFile.name : 'Choose a centre emblem'}
                             </div>
-                            <div className="text-xs text-neutral-500">
+                            <div className="text-xs text-neutral-500 dark:text-neutral-400">
                               Shown in the workspace rail and portal header
                             </div>
                           </div>
@@ -1016,12 +1047,12 @@ export const LoginPage: React.FC = () => {
                       )}
                     </Field>
 
-                    <dl className="grid gap-x-6 gap-y-1 border-t border-neutral-200 pt-4 text-xs text-neutral-600 sm:grid-cols-[auto_1fr]">
-                      <dt className="font-semibold text-neutral-900">Centre</dt>
+                    <dl className="grid gap-x-6 gap-y-1 border-t border-neutral-200 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 sm:grid-cols-[auto_1fr]">
+                      <dt className="font-semibold text-neutral-900 dark:text-white">Centre</dt>
                       <dd>{appName}</dd>
-                      <dt className="font-semibold text-neutral-900">Location</dt>
+                      <dt className="font-semibold text-neutral-900 dark:text-white">Location</dt>
                       <dd>{centerLocation}</dd>
-                      <dt className="font-semibold text-neutral-900">Support</dt>
+                      <dt className="font-semibold text-neutral-900 dark:text-white">Support</dt>
                       <dd>
                         {supportEmail}, {supportPhone}
                       </dd>
@@ -1043,10 +1074,10 @@ export const LoginPage: React.FC = () => {
                 {setupStep === 3 && (
                   <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
                     <div>
-                      <h2 className="font-display text-2xl font-bold text-black">
-                        <span className="text-red-600">03.</span> Primary administrator account
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
                       </h2>
-                      <p className="mt-1 text-sm text-neutral-500">
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                         Create your administrator login to launch the hub and manage departments.
                       </p>
                     </div>
@@ -1106,12 +1137,14 @@ export const LoginPage: React.FC = () => {
           ) : (
             <motion.div key="login" {...pageAnim} className="space-y-6">
               <div>
-                <h1 className="font-display text-3xl font-bold tracking-tight text-neutral-900">
+                <h1 className="font-display text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
                   {loginMethod === 'forgot' ? 'Account recovery' : 'Sign in'}
                 </h1>
-                <p className="mt-1.5 text-sm text-neutral-600">
+                <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
                   {loginMethod === 'forgot'
-                    ? 'Reset your password with your recovery email or a backup recovery code.'
+                    ? emailSupported
+                      ? 'Reset your password with your recovery email or a backup recovery code.'
+                      : 'Reset your password with one of your single-use backup recovery codes.'
                     : 'Access your citizen portal, department desk, or administrator console.'}
                 </p>
               </div>
@@ -1134,20 +1167,27 @@ export const LoginPage: React.FC = () => {
 
               {loginMethod === 'forgot' ? (
                 <div className="space-y-5">
-                  <SegmentedTabs
-                    layoutId="recovery-method-pill"
-                    pillClass="bg-neutral-900"
-                    value={recoveryMethod}
-                    disabled={submitting}
-                    onChange={(v) => {
-                      setRecoveryMethod(v as RecoveryMethod);
-                      resetFeedback();
-                    }}
-                    options={[
-                      {value: 'email', label: 'Recovery email', icon: <Mail className="h-3.5 w-3.5" />},
-                      {value: 'code', label: 'Recovery code', icon: <KeyRound className="h-3.5 w-3.5" />},
-                    ]}
-                  />
+                  {emailSupported ? (
+                    <SegmentedTabs
+                      layoutId="recovery-method-pill"
+                      pillClass="bg-neutral-900 dark:bg-neutral-700"
+                      value={recoveryMethod}
+                      disabled={submitting}
+                      onChange={(v) => {
+                        setRecoveryMethod(v as RecoveryMethod);
+                        resetFeedback();
+                      }}
+                      options={[
+                        {value: 'email', label: 'Recovery email', icon: <Mail className="h-3.5 w-3.5" />},
+                        {value: 'code', label: 'Recovery code', icon: <KeyRound className="h-3.5 w-3.5" />},
+                      ]}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                      <span>Use one of the backup recovery codes saved when your account was created.</span>
+                    </div>
+                  )}
 
                   <nav aria-label="Recovery progress">
                     <ol className="grid grid-cols-3 gap-2">
@@ -1165,13 +1205,13 @@ export const LoginPage: React.FC = () => {
                                 step === recoveryStep
                                   ? 'bg-red-600'
                                   : step < recoveryStep || step <= reachableStep
-                                    ? 'bg-red-200 group-enabled:group-hover:bg-red-300'
-                                    : 'bg-neutral-200'
+                                    ? 'bg-red-200 group-enabled:group-hover:bg-red-300 dark:bg-red-900 dark:group-enabled:group-hover:bg-red-800'
+                                    : 'bg-neutral-200 dark:bg-neutral-800'
                               }`}
                             />
                             <span
                               className={`mt-1.5 block text-xs font-medium ${
-                                step === recoveryStep ? 'text-neutral-900' : 'text-neutral-500'
+                                step === recoveryStep ? 'text-neutral-900 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'
                               }`}
                             >
                               {step}. {label}
@@ -1211,7 +1251,7 @@ export const LoginPage: React.FC = () => {
                               type="button"
                               onClick={handleUseExistingCode}
                               disabled={submitting}
-                              className="block w-full text-center text-xs font-medium text-red-600 hover:underline"
+                              className="block w-full text-center text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                             >
                               I already have a code
                             </button>
@@ -1221,11 +1261,11 @@ export const LoginPage: React.FC = () => {
 
                       {recoveryStep === 2 && (
                         <motion.div key="recovery-step-2" {...stepAnim} className="space-y-4">
-                          <p className="text-sm text-neutral-600">
+                          <p className="text-sm text-neutral-600 dark:text-neutral-400">
                             {recoveryMethod === 'email'
                               ? 'Enter the 6-digit email code for '
                               : 'Enter one of your saved backup codes for '}
-                            <span className="font-semibold text-neutral-900">{email}</span>.
+                            <span className="font-semibold text-neutral-900 dark:text-white">{email}</span>.
                           </p>
                           {recoveryMethod === 'email' ? (
                             <Field
@@ -1235,7 +1275,7 @@ export const LoginPage: React.FC = () => {
                                   type="button"
                                   onClick={() => void sendResetCode()}
                                   disabled={submitting || !isOnline}
-                                  className="text-xs font-medium text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="text-xs font-medium text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
                                 >
                                   {submitting ? 'Sending…' : recoveryEmailSent ? 'Resend code' : 'Send a code'}
                                 </button>
@@ -1263,9 +1303,9 @@ export const LoginPage: React.FC = () => {
 
                       {recoveryStep === 3 && (
                         <motion.div key="recovery-step-3" {...stepAnim} className="space-y-4">
-                          <p className="text-sm text-neutral-600">
+                          <p className="text-sm text-neutral-600 dark:text-neutral-400">
                             Choose a new password for{' '}
-                            <span className="font-semibold text-neutral-900">{email}</span>.
+                            <span className="font-semibold text-neutral-900 dark:text-white">{email}</span>.
                           </p>
                           {resetPasswordFields}
                           <div className="flex items-center justify-between gap-3">
@@ -1282,7 +1322,6 @@ export const LoginPage: React.FC = () => {
                       )}
                     </AnimatePresence>
                   </form>
-
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-5">
@@ -1309,7 +1348,7 @@ export const LoginPage: React.FC = () => {
                               setLoginMethod('forgot');
                               resetFeedback();
                             }}
-                            className="text-xs font-medium text-red-600 hover:underline"
+                            className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                           >
                             Forgot password?
                           </button>
@@ -1336,12 +1375,12 @@ export const LoginPage: React.FC = () => {
                     <ArrowRight className="h-4 w-4" />
                   </motion.button>
 
-                  <div className="text-xs text-neutral-600">
+                  <div className="text-xs text-neutral-600 dark:text-neutral-400">
                     New here?{' '}
                     <Link
                       to="/register"
                       search={{mode: 'citizen', ...(searchParams?.join ? {join: searchParams.join} : {})}}
-                      className="font-semibold hover:underline"
+                      className="font-semibold text-black hover:underline dark:text-white"
                     >
                       Register as a citizen
                     </Link>
@@ -1349,7 +1388,7 @@ export const LoginPage: React.FC = () => {
                       <>
                         {' '}
                         or{' '}
-                        <Link to="/register" search={{mode: 'department'}} className="font-semibold hover:underline">
+                        <Link to="/register" search={{mode: 'department'}} className="font-semibold text-black hover:underline dark:text-white">
                           register a department
                         </Link>
                       </>

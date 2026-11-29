@@ -9,14 +9,14 @@ export const buttonVariants = cva(
       variant: {
         default: 'bg-red-600 text-white hover:bg-red-700',
         primary: 'bg-red-600 text-white hover:bg-red-700',
-        secondary: 'bg-black text-white hover:bg-neutral-800',
+        secondary: 'bg-black text-white hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700',
         outline:
-          'border border-neutral-300 bg-white text-black hover:border-black hover:bg-neutral-50',
+          'border border-neutral-300 bg-white text-black hover:border-black hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-neutral-500 dark:hover:bg-neutral-800',
         subtle:
-          'border border-neutral-200 bg-white text-neutral-800 hover:border-red-600 hover:text-red-600',
-        ghost: 'bg-transparent text-neutral-600 hover:bg-neutral-100 hover:text-black',
+          'border border-neutral-200 bg-white text-neutral-800 hover:border-red-600 hover:text-red-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-red-500 dark:hover:text-red-400',
+        ghost: 'bg-transparent text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
         destructive:
-          'border border-red-200 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white',
+          'border border-red-200 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-600 dark:hover:text-white',
       },
       size: {
         xs: 'h-7 px-2.5 text-[11px]',

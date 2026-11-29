@@ -6,23 +6,46 @@ import {
   Check,
   Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
   ImagePlus,
   MapPin,
   QrCode,
   Save,
+  Search,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
+import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
+import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
+import {
+  Dialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api} from '../lib/api.ts';
+import {
+  api,
+  maskValue,
+  type DepartmentManagerItem,
+  type LookupUserCandidate,
+} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 
 export const DepartmentSettingsPage: React.FC = () => {
@@ -80,7 +103,15 @@ export const DepartmentSettingsPage: React.FC = () => {
     queryFn: () => api.getDepartmentSettings(selectedSlug),
   });
 
+  const {data: managersData, isLoading: loadingManagers} = useQuery({
+    queryKey: ['department-managers', selectedSlug],
+    enabled: Boolean(user && user.role !== 'citizen' && selectedSlug && isOnline),
+    queryFn: () => api.getDepartmentManagers(selectedSlug),
+  });
+
   const dept = deptDetail?.department;
+  const managers = managersData?.managers || [];
+  const activeManagerCount = managers.filter((m) => !m.isBlocked).length;
 
   const [name, setName] = useState('');
   const [shortCode, setShortCode] = useState('');
@@ -92,7 +123,6 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [servicesOffered, setServicesOffered] = useState('');
   const [companyEmail, setCompanyEmail] = useState('');
   const [companyPhone, setCompanyPhone] = useState('');
-  const [registrationNumber, setRegistrationNumber] = useState('');
   const [accentColor, setAccentColor] = useState('#DC2626');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -100,6 +130,22 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Desk Managers state
+  const [managerMode, setManagerMode] = useState<'existing' | 'new'>('existing');
+  const [existingIdentifier, setExistingIdentifier] = useState('');
+  const [lookupResult, setLookupResult] = useState<LookupUserCandidate | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [newMgrName, setNewMgrName] = useState('');
+  const [newMgrEmail, setNewMgrEmail] = useState('');
+  const [newMgrPhone, setNewMgrPhone] = useState('');
+  const [newMgrNationalId, setNewMgrNationalId] = useState('');
+  const [newMgrPassword, setNewMgrPassword] = useState('');
+  const [newMgrConfirmPassword, setNewMgrConfirmPassword] = useState('');
+  const [addingManager, setAddingManager] = useState(false);
+  const [revealedManagerIds, setRevealedManagerIds] = useState<ReadonlySet<number>>(new Set());
+  const [managerToRemove, setManagerToRemove] = useState<DepartmentManagerItem | null>(null);
+  const [removingManager, setRemovingManager] = useState(false);
 
   useEffect(() => {
     if (!dept) return;
@@ -113,13 +159,19 @@ export const DepartmentSettingsPage: React.FC = () => {
     setServicesOffered(dept.servicesOffered || '');
     setCompanyEmail(dept.companyEmail || '');
     setCompanyPhone(dept.companyPhone || '');
-    setRegistrationNumber(dept.registrationNumber || '');
     setAccentColor(dept.accentColor || '#DC2626');
     setLogoFile(null);
     setLogoPreview(dept.logoUrl || null);
   }, [dept]);
 
+  useEffect(() => {
+    setLookupResult(null);
+    setRevealedManagerIds(new Set());
+  }, [selectedSlug]);
+
   if (isAuthLoading || !user || user.role === 'citizen' || user.role === 'manager') return null;
+
+  const deskAccent = /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : '#DC2626';
 
   const handleLogoChange = (file: File | undefined) => {
     if (!file) return;
@@ -164,8 +216,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       form.append('servicesOffered', servicesOffered);
       form.append('companyEmail', companyEmail);
       form.append('companyPhone', normalizedPhone);
-      form.append('registrationNumber', registrationNumber);
-      form.append('accentColor', accentColor);
+      form.append('accentColor', deskAccent);
       if (logoFile) {
         form.append('logo', logoFile);
       }
@@ -188,13 +239,134 @@ export const DepartmentSettingsPage: React.FC = () => {
     }
   };
 
+  const handleLookupCandidate = async () => {
+    const query = existingIdentifier.trim();
+    if (!query) {
+      toast.warning('Enter an email, phone number, or National ID to search.');
+      return;
+    }
+    setLookingUp(true);
+    setLookupResult(null);
+    try {
+      const res = await api.lookupUser(query);
+      setLookupResult(res.user);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No matching account found.');
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const handleAddManager = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSlug) return;
+
+    if (managerMode === 'existing') {
+      if (!existingIdentifier.trim()) {
+        toast.warning('Enter the user email, phone number, or National ID.');
+        return;
+      }
+      setAddingManager(true);
+      try {
+        const res = await api.addDepartmentManager(selectedSlug, {
+          mode: 'existing',
+          identifier: existingIdentifier.trim(),
+        });
+        setExistingIdentifier('');
+        setLookupResult(null);
+        await Promise.all([
+          queryClient.invalidateQueries({queryKey: ['department-managers', selectedSlug]}),
+          queryClient.invalidateQueries({queryKey: ['channels']}),
+          queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+        ]);
+        toast.success(`${res.user.name} is now a manager for ${name || selectedSlug}.`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Unable to attach desk manager.');
+      } finally {
+        setAddingManager(false);
+      }
+      return;
+    }
+
+    const phoneCheck = validateKenyanPhone(newMgrPhone);
+    if (!phoneCheck.valid) {
+      toast.warning(phoneCheck.error || 'Enter a valid Kenyan phone number.');
+      return;
+    }
+    const strength = evaluatePasswordStrength(newMgrPassword);
+    if (!strength.valid) {
+      toast.warning(strength.error || 'Choose a stronger password.');
+      return;
+    }
+    if (newMgrPassword !== newMgrConfirmPassword) {
+      toast.warning('Passwords do not match.');
+      return;
+    }
+
+    setAddingManager(true);
+    try {
+      const res = await api.addDepartmentManager(selectedSlug, {
+        mode: 'new',
+        name: newMgrName.trim(),
+        email: newMgrEmail.trim(),
+        phone: phoneCheck.normalized,
+        nationalId: newMgrNationalId.trim(),
+        password: newMgrPassword,
+      });
+      setNewMgrName('');
+      setNewMgrEmail('');
+      setNewMgrPhone('');
+      setNewMgrNationalId('');
+      setNewMgrPassword('');
+      setNewMgrConfirmPassword('');
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['department-managers', selectedSlug]}),
+        queryClient.invalidateQueries({queryKey: ['channels']}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.success(`Created officer account for ${res.user.name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to create desk manager.');
+    } finally {
+      setAddingManager(false);
+    }
+  };
+
+  const handleConfirmRemoveManager = async () => {
+    if (!managerToRemove || !selectedSlug) return;
+    setRemovingManager(true);
+    try {
+      await api.removeDepartmentManager(selectedSlug, managerToRemove.id);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['department-managers', selectedSlug]}),
+        queryClient.invalidateQueries({queryKey: ['channels']}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.info(`Removed ${managerToRemove.name} from ${name || selectedSlug} desk managers.`);
+      setManagerToRemove(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to remove desk manager.');
+    } finally {
+      setRemovingManager(false);
+    }
+  };
+
+  const toggleRevealManager = (id: number) => {
+    setRevealedManagerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
       <OfflineBanner />
 
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8 sm:py-10">
         {/* Back button at top, followed by title and desk actions */}
-        <div className="space-y-4 border-b border-neutral-200 pb-6">
+        <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Button
               variant="ghost"
@@ -214,25 +386,29 @@ export const DepartmentSettingsPage: React.FC = () => {
 
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-black sm:text-3xl">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl">
                 Department Desk Settings
               </h1>
-              <p className="mt-1 text-sm text-neutral-600">
-                Configure your Huduma counter number, branch location, operating hours, and citizen-facing profile.
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                Configure your Huduma counter number, branch location, operating hours, and desk managers.
               </p>
             </div>
 
             {selectedSlug && (
               <div className="flex flex-wrap items-center gap-2.5">
                 <Link to="/poster" search={{type: 'department', dept: selectedSlug}}>
-                  <Button size="sm">
+                  <Button
+                    size="sm"
+                    style={{backgroundColor: deskAccent, borderColor: deskAccent}}
+                    className="text-white hover:opacity-90"
+                  >
                     <QrCode className="h-3.5 w-3.5" />
                     <span>Request Poster</span>
                   </Button>
                 </Link>
                 <Link to="/departments/$slug" params={{slug: selectedSlug}}>
                   <Button variant="outline" size="sm">
-                    <ExternalLink className="h-3.5 w-3.5 text-red-600" />
+                    <ExternalLink className="h-3.5 w-3.5" style={{color: deskAccent}} />
                     <span>Public Page</span>
                   </Button>
                 </Link>
@@ -240,12 +416,15 @@ export const DepartmentSettingsPage: React.FC = () => {
             )}
           </div>
         </div>
+
         {user.role === 'admin' && editableDepartments.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5 dark:border-neutral-800">
             <div>
-              <div className="text-xs font-semibold text-black">Select Department Desk</div>
-              <p className="text-xs text-neutral-500">
-                Choose a department to configure its Huduma counter number and location.
+              <div className="text-xs font-semibold text-black dark:text-white">
+                Select Department Desk
+              </div>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Choose a department to configure its Huduma counter number, branding, and officers.
               </p>
             </div>
             <Select
@@ -271,9 +450,9 @@ export const DepartmentSettingsPage: React.FC = () => {
             <motion.div
               key="dept-settings-status"
               {...bannerReveal}
-              className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm font-medium text-black"
+              className="flex items-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm font-medium text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
             >
-              <Check className="h-4 w-4 shrink-0 text-red-600" />
+              <Check className="h-4 w-4 shrink-0" style={{color: deskAccent}} />
               <span>{statusMsg}</span>
             </motion.div>
           )}
@@ -282,7 +461,7 @@ export const DepartmentSettingsPage: React.FC = () => {
             <motion.div
               key="dept-settings-error"
               {...bannerReveal}
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
             >
               {errorMsg}
             </motion.div>
@@ -290,16 +469,16 @@ export const DepartmentSettingsPage: React.FC = () => {
         </AnimatePresence>
 
         {loadingChannels || loadingDetail ? (
-          <Card className="p-8 text-center text-sm text-neutral-500">
+          <Card className="p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
             Loading department configuration...
           </Card>
         ) : editableDepartments.length === 0 ? (
           <Card className="p-8 text-center">
             <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
-            <h2 className="mt-3 font-display text-base font-semibold text-black">
+            <h2 className="mt-3 font-display text-base font-semibold text-black dark:text-white">
               No Department Assigned
             </h2>
-            <p className="mt-1 text-xs text-neutral-500">
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
               Register or create a department first to configure its Huduma counter and location.
             </p>
           </Card>
@@ -313,8 +492,13 @@ export const DepartmentSettingsPage: React.FC = () => {
             {/* Live Citizen-Facing Preview Strip */}
             <motion.section
               variants={staggerItem}
-              className="rounded-2xl border border-neutral-200 bg-white p-5"
+              className="relative overflow-hidden rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900"
             >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-1"
+                style={{backgroundColor: deskAccent}}
+              />
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   {logoPreview ? (
@@ -322,11 +506,11 @@ export const DepartmentSettingsPage: React.FC = () => {
                       src={logoPreview}
                       alt={name || 'Department Logo'}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-14 rounded-xl border border-neutral-200 object-cover shrink-0"
+                      className="h-14 w-14 shrink-0 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
                     />
                   ) : (
                     <div
-                      style={{backgroundColor: accentColor}}
+                      style={{backgroundColor: deskAccent}}
                       className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
                     >
                       {shortCode || 'DEPT'}
@@ -335,24 +519,29 @@ export const DepartmentSettingsPage: React.FC = () => {
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-lg font-bold text-black">
+                      <h2 className="font-display text-lg font-bold text-black dark:text-white">
                         {name || 'Department Name'}
                       </h2>
-                      <span className="font-mono text-xs font-semibold text-red-600">
+                      <span className="font-mono text-xs font-semibold" style={{color: deskAccent}}>
                         · {shortCode || 'CODE'}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600">
-                      <span className="inline-flex items-center gap-1 font-medium text-red-600">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+                      <span
+                        className="inline-flex items-center gap-1 font-medium"
+                        style={{color: deskAccent}}
+                      >
                         <MapPin className="h-3.5 w-3.5" />
                         <span>
-                          {counterNumber ? `Counter ${counterNumber.replace(/^counter\s+/i, '')}` : 'Counter not set'}
+                          {counterNumber
+                            ? `Counter ${counterNumber.replace(/^counter\s+/i, '')}`
+                            : 'Counter not set'}
                           {floorWing ? ` · ${floorWing}` : ''}
                           {officeLocation ? ` · ${officeLocation}` : ''}
                         </span>
                       </span>
                       {serviceHours && (
-                        <span className="inline-flex items-center gap-1 text-neutral-500">
+                        <span className="inline-flex items-center gap-1 text-neutral-500 dark:text-neutral-400">
                           <Clock className="h-3.5 w-3.5" />
                           <span>{serviceHours}</span>
                         </span>
@@ -371,17 +560,17 @@ export const DepartmentSettingsPage: React.FC = () => {
             >
               {/* Section 1: Huduma Counter & Physical Location */}
               <Card className="p-6">
-                <h3 className="font-display text-base font-bold text-black">
-                  Huduma Counter & Location
+                <h3 className="font-display text-base font-bold text-black dark:text-white">
+                  Huduma Counter &amp; Location
                 </h3>
-                <p className="mt-1 text-xs text-neutral-500">
+                <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                   Citizens see your counter number, floor, and centre branch inside the room header
                   and directory.
                 </p>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Counter / Desk Number
                     </label>
                     <Input
@@ -394,7 +583,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Floor / Wing
                     </label>
                     <Input
@@ -406,7 +595,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Huduma Centre Branch / Physical Location
                     </label>
                     <Input
@@ -419,7 +608,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Operating Service Hours
                     </label>
                     <Input
@@ -434,13 +623,13 @@ export const DepartmentSettingsPage: React.FC = () => {
 
               {/* Section 2: Agency Details & Services */}
               <Card className="p-6">
-                <h3 className="font-display text-base font-bold text-black">
-                  Department Identity & Services
+                <h3 className="font-display text-base font-bold text-black dark:text-white">
+                  Department Identity &amp; Services
                 </h3>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Department / Agency Name
                     </label>
                     <Input
@@ -453,7 +642,7 @@ export const DepartmentSettingsPage: React.FC = () => {
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                      <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                         Short Code
                       </label>
                       <Input
@@ -465,20 +654,20 @@ export const DepartmentSettingsPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                      <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                         Accent
                       </label>
                       <input
                         type="color"
-                        value={accentColor}
+                        value={deskAccent}
                         onChange={(e) => setAccentColor(e.target.value)}
-                        className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1"
+                        className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
                       />
                     </div>
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Channel Description
                     </label>
                     <Input
@@ -490,7 +679,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Services Offered at This Counter
                     </label>
                     <Textarea
@@ -502,7 +691,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Official Department Email
                     </label>
                     <Input
@@ -513,7 +702,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Department Phone Line
                     </label>
                     <Input
@@ -524,22 +713,11 @@ export const DepartmentSettingsPage: React.FC = () => {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
-                      Agency / Registration Code
-                    </label>
-                    <Input
-                      type="text"
-                      value={registrationNumber}
-                      onChange={(e) => setRegistrationNumber(e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Update Department Logo
                     </label>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 transition hover:border-red-500">
+                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 transition hover:border-red-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
                       <ImagePlus className="h-4 w-4 shrink-0 text-neutral-400" />
                       <span className="truncate">
                         {logoFile ? logoFile.name : 'Choose a new logo image'}
@@ -554,11 +732,13 @@ export const DepartmentSettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5">
+                <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5 dark:border-neutral-800">
                   <Button
                     type="submit"
                     size="lg"
                     disabled={saving || !isOnline}
+                    style={{backgroundColor: deskAccent, borderColor: deskAccent}}
+                    className="text-white hover:opacity-90"
                   >
                     <Save className="h-4 w-4" />
                     <span>{saving ? 'Saving Desk Settings...' : 'Save Department Settings'}</span>
@@ -566,9 +746,362 @@ export const DepartmentSettingsPage: React.FC = () => {
                 </div>
               </Card>
             </motion.form>
+
+            {/* Section 3: Desk Managers / Officers */}
+            <motion.section variants={staggerItem}>
+              <Card className="p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+                  <div>
+                    <h3 className="flex items-center gap-2 font-display text-base font-bold text-black dark:text-white">
+                      <Users className="h-4 w-4" style={{color: deskAccent}} />
+                      <span>Desk Managers ({managers.length})</span>
+                    </h3>
+                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                      Attach existing verified accounts (by email, phone, or ID) or create new officer
+                      accounts to co-manage {name || 'this department'}.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Current managers list */}
+                <div className="mt-4">
+                  {loadingManagers ? (
+                    <div className="py-4 text-xs text-neutral-500 dark:text-neutral-400">
+                      Loading assigned desk managers...
+                    </div>
+                  ) : managers.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-neutral-200 p-4 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                      No officers are currently assigned to this desk.
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                      {managers.map((m) => {
+                        const revealed = revealedManagerIds.has(m.id);
+                        const isSelf = m.id === user.id;
+                        const cannotRemoveLast = !m.isBlocked && activeManagerCount <= 1;
+                        return (
+                          <li
+                            key={m.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <UserAvatar
+                                name={m.name}
+                                color={m.avatarColor || deskAccent}
+                                src={m.avatarUrl}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="truncate text-sm font-semibold text-black dark:text-white">
+                                    {m.name}
+                                    {isSelf ? ' (you)' : ''}
+                                  </span>
+                                  {m.isBlocked && (
+                                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                                      Blocked
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                                  <span>{revealed ? m.email : maskValue(m.email, 'email')}</span>
+                                  {m.phone && (
+                                    <span>{revealed ? m.phone : maskValue(m.phone, 'phone')}</span>
+                                  )}
+                                  {m.nationalId && (
+                                    <span className="font-mono">
+                                      ID: {revealed ? m.nationalId : maskValue(m.nationalId, 'id')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => toggleRevealManager(m.id)}
+                                aria-label={revealed ? 'Hide contact details' : 'Reveal contact details'}
+                              >
+                                {revealed ? (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                                <span>{revealed ? 'Hide' : 'Reveal'}</span>
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={cannotRemoveLast || !isOnline}
+                                title={
+                                  cannotRemoveLast
+                                    ? 'At least one active officer must remain on this desk'
+                                    : undefined
+                                }
+                                onClick={() => setManagerToRemove(m)}
+                                className="border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Remove</span>
+                              </Button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Add manager form */}
+                <form
+                  onSubmit={(e) => void handleAddManager(e)}
+                  className="mt-6 space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs font-semibold text-black dark:text-white">
+                      Add Department Manager
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-1 dark:border-neutral-700 dark:bg-neutral-900">
+                      <button
+                        type="button"
+                        onClick={() => setManagerMode('existing')}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          managerMode === 'existing'
+                            ? 'bg-white text-black shadow-xs dark:bg-neutral-800 dark:text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        Existing User
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setManagerMode('new')}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          managerMode === 'new'
+                            ? 'bg-white text-black shadow-xs dark:bg-neutral-800 dark:text-white'
+                            : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                        }`}
+                      >
+                        New Officer Account
+                      </button>
+                    </div>
+                  </div>
+
+                  {managerMode === 'existing' ? (
+                    <div className="space-y-3">
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          type="text"
+                          value={existingIdentifier}
+                          onChange={(e) => {
+                            setExistingIdentifier(e.target.value);
+                            setLookupResult(null);
+                          }}
+                          placeholder="Enter email, phone (+254...), or National ID"
+                          className="flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={lookingUp || !isOnline}
+                          onClick={() => void handleLookupCandidate()}
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          <span>{lookingUp ? 'Searching...' : 'Find User'}</span>
+                        </Button>
+                      </div>
+
+                      {lookupResult && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                          <div className="flex items-center gap-2.5">
+                            <UserCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                            <div>
+                              <div className="font-semibold text-black dark:text-white">
+                                {lookupResult.name}{' '}
+                                <span className="font-normal text-neutral-600 dark:text-neutral-400">
+                                  ({lookupResult.role})
+                                </span>
+                              </div>
+                              <div className="text-neutral-600 dark:text-neutral-400">
+                                {maskValue(lookupResult.email, 'email')} ·{' '}
+                                {maskValue(lookupResult.phone, 'phone')} · ID{' '}
+                                {maskValue(lookupResult.nationalId, 'id')}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={addingManager || !isOnline || !existingIdentifier.trim()}
+                          style={{backgroundColor: deskAccent, borderColor: deskAccent}}
+                          className="text-white hover:opacity-90"
+                        >
+                          <UserPlus className="h-4 w-4" />
+                          <span>
+                            {addingManager ? 'Attaching Manager...' : 'Attach as Desk Manager'}
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            Officer Full Name
+                          </label>
+                          <Input
+                            type="text"
+                            required
+                            value={newMgrName}
+                            onChange={(e) => setNewMgrName(e.target.value)}
+                            placeholder="e.g. Grace Wanjiku"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            Official Email
+                          </label>
+                          <Input
+                            type="email"
+                            required
+                            value={newMgrEmail}
+                            onChange={(e) => setNewMgrEmail(e.target.value)}
+                            placeholder="officer@agency.go.ke"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            Phone Number
+                          </label>
+                          <Input
+                            type="tel"
+                            required
+                            value={newMgrPhone}
+                            onChange={(e) => setNewMgrPhone(e.target.value)}
+                            placeholder="+254 7XX XXX XXX"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            National ID / Staff Number
+                          </label>
+                          <Input
+                            type="text"
+                            required
+                            value={newMgrNationalId}
+                            onChange={(e) => setNewMgrNationalId(e.target.value)}
+                            placeholder="Unique National ID or Staff No."
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            Password
+                          </label>
+                          <Input
+                            type="password"
+                            required
+                            autoComplete="new-password"
+                            value={newMgrPassword}
+                            onChange={(e) => setNewMgrPassword(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                            Confirm Password
+                          </label>
+                          <Input
+                            type="password"
+                            required
+                            autoComplete="new-password"
+                            value={newMgrConfirmPassword}
+                            onChange={(e) => setNewMgrConfirmPassword(e.target.value)}
+                          />
+                        </div>
+                        {newMgrPassword && (
+                          <div className="sm:col-span-2">
+                            <PasswordStrengthHints
+                              password={newMgrPassword}
+                              confirmPassword={newMgrConfirmPassword}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={addingManager || !isOnline}
+                          style={{backgroundColor: deskAccent, borderColor: deskAccent}}
+                          className="text-white hover:opacity-90"
+                        >
+                          <UserPlus className="h-4 w-4" />
+                          <span>
+                            {addingManager ? 'Creating Officer...' : 'Create Desk Manager'}
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              </Card>
+            </motion.section>
           </motion.div>
         )}
       </main>
+
+      {/* Remove manager confirmation dialog */}
+      <Dialog
+        open={Boolean(managerToRemove)}
+        onOpenChange={(open) => {
+          if (!open && !removingManager) setManagerToRemove(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {managerToRemove && (
+          <>
+            <DialogHeader onClose={() => !removingManager && setManagerToRemove(null)}>
+              <DialogTitle>Remove {managerToRemove.name} from desk?</DialogTitle>
+              <DialogDescription>
+                They will lose officer access to {name || 'this department'} and revert to a standard
+                citizen account.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                You can re-attach this user anytime using their email, phone number, or National ID.
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={removingManager}
+                onClick={() => setManagerToRemove(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={removingManager || !isOnline}
+                onClick={() => void handleConfirmRemoveManager()}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{removingManager ? 'Removing...' : 'Remove Manager'}</span>
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
     </div>
   );
 };
