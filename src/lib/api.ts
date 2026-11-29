@@ -11,6 +11,17 @@ export interface ChatParticipant {
   avatarColor: string;
   avatarUrl?: string | null;
   isOnline: boolean;
+  departmentId?: number | null;
+  departmentShortCode?: string | null;
+}
+
+export interface DepartmentMentionTarget {
+  id: number;
+  slug: string;
+  name: string;
+  shortCode: string;
+  logoUrl: string | null;
+  accentColor: string;
 }
 
 export interface UserProfile {
@@ -153,6 +164,9 @@ export interface AdminOverviewData {
     senderId: number;
     senderName: string;
     senderRole: string;
+    sendAsDepartment?: boolean;
+    senderDepartmentName?: string | null;
+    senderDepartmentShortCode?: string | null;
     citizenId: number | null;
     citizenName: string | null;
     citizenPhone: string | null;
@@ -522,9 +536,10 @@ export const api = {
 
   getChannelParticipants: (slug: string, citizenId?: number | null) => {
     const q = citizenId ? `?citizenId=${citizenId}` : '';
-    return apiFetch<{participants: ChatParticipant[]}>(
-      `/api/channels/${slug}/participants${q}`,
-    );
+    return apiFetch<{
+      participants: ChatParticipant[];
+      departmentMentions?: DepartmentMentionTarget[];
+    }>(`/api/channels/${slug}/participants${q}`);
   },
 
   getMessages: (slug: string, citizenId?: number | null) => {
@@ -540,6 +555,7 @@ export const api = {
     citizenId?: number | null;
     recipientId?: number | null;
     replyToMessageId?: number | null;
+    sendAsDepartment?: boolean;
     clientTempId?: string;
     file?: Blob;
     fileName?: string;
@@ -550,6 +566,9 @@ export const api = {
     if (params.recipientId) form.append('recipientId', String(params.recipientId));
     if (params.replyToMessageId) {
       form.append('replyToMessageId', String(params.replyToMessageId));
+    }
+    if (typeof params.sendAsDepartment === 'boolean') {
+      form.append('sendAsDepartment', String(params.sendAsDepartment));
     }
     if (params.clientTempId) form.append('clientTempId', params.clientTempId);
     if (params.file) {

@@ -14,6 +14,9 @@ export interface ReplyPreview {
   senderId: number;
   senderName: string;
   senderRole: string;
+  sendAsDepartment?: boolean;
+  senderDepartmentName?: string | null;
+  senderDepartmentShortCode?: string | null;
   content: string;
   attachmentName: string | null;
   attachmentType: string | null;
@@ -28,7 +31,11 @@ export interface HydratedMessage {
   senderRole: string;
   senderAvatarColor: string;
   senderAvatarUrl?: string | null;
+  sendAsDepartment?: boolean;
+  senderDepartmentId?: number | null;
+  senderDepartmentName?: string | null;
   senderDepartmentShortCode?: string | null;
+  senderDepartmentLogoUrl?: string | null;
   senderDepartmentAccentColor?: string | null;
   recipientId: number | null;
   citizenId: number | null;

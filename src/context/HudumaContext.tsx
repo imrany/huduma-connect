@@ -192,6 +192,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             citizenId: item.citizenId,
             recipientId: item.recipientId,
             replyToMessageId: item.replyToMessageId,
+            sendAsDepartment: item.sendAsDepartment,
             clientTempId: item.clientTempId,
             file: item.fileBlob,
             fileName: item.fileName,
@@ -353,9 +354,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 (incoming.attachmentName
                   ? `Sent ${incoming.attachmentName}`
                   : 'Sent an attachment');
+              const toastSender =
+                incoming.sendAsDepartment && incoming.senderDepartmentName
+                  ? `${incoming.senderDepartmentName}${incoming.senderDepartmentShortCode ? ` (${incoming.senderDepartmentShortCode})` : ''}`
+                  : incoming.senderName || 'New Message';
               toastRef.current.info(
                 preview.length > 90 ? `${preview.slice(0, 90)}…` : preview,
-                {title: incoming.senderName || 'New Message'},
+                {title: toastSender},
               );
             }
             void queryClient.invalidateQueries({queryKey: ['channels']});

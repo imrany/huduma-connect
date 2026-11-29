@@ -70,6 +70,7 @@ export const messages = sqliteTable(
       onDelete: 'cascade',
     }),
     replyToMessageId: integer('reply_to_message_id'),
+    sendAsDepartment: integer('send_as_department', {mode: 'boolean'}).notNull().default(false),
     content: text('content').notNull().default(''),
     attachmentUrl: text('attachment_url'),
     attachmentName: text('attachment_name'),

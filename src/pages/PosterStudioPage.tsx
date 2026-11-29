@@ -7,6 +7,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  Pencil,
   Printer,
   QrCode,
   RotateCcw,
@@ -61,6 +63,7 @@ export const PosterStudioPage: React.FC = () => {
   const isCentreLeadership = user?.role === 'admin' || user?.role === 'manager';
   const isDeptOfficer = user?.role === 'department';
 
+  const [activeView, setActiveView] = useState<'poster' | 'editor'>('poster');
   const [posterMode, setPosterMode] = useState<PosterTargetMode>('centre');
   const [selectedDeptSlug, setSelectedDeptSlug] = useState<string>('');
   const [customHeadline, setCustomHeadline] = useState('');
@@ -372,6 +375,63 @@ export const PosterStudioPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              {/* Toggle between Poster preview (default) and Poster Editor */}
+              <div
+                role="tablist"
+                aria-label="Poster studio view"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 p-1 dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeView === 'poster'}
+                  onClick={() => setActiveView('poster')}
+                  className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    activeView === 'poster'
+                      ? 'text-black dark:text-white'
+                      : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {activeView === 'poster' && (
+                    <motion.span
+                      layoutId="poster-studio-view-tab"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
+                    />
+                  )}
+                  <Eye className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">Poster</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeView === 'editor'}
+                  onClick={() => setActiveView('editor')}
+                  className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    activeView === 'editor'
+                      ? 'text-black dark:text-white'
+                      : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {activeView === 'editor' && (
+                    <motion.span
+                      layoutId="poster-studio-view-tab"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 rounded-md bg-white shadow-2xs dark:bg-neutral-800"
+                    />
+                  )}
+                  <Pencil className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">Edit Poster</span>
+                  {isDirty && (
+                    <span
+                      className="relative z-10 h-1.5 w-1.5 rounded-full"
+                      style={{backgroundColor: activeAccent}}
+                      aria-label="Unsaved changes"
+                    />
+                  )}
+                </button>
+              </div>
+
               <Button
                 variant="outline"
                 size="sm"
@@ -401,9 +461,87 @@ export const PosterStudioPage: React.FC = () => {
           </div>
         )}
 
-        <div className="grid gap-10 lg:grid-cols-12 print:block">
-          {/* Left Configuration Column */}
-          <aside className="space-y-6 lg:col-span-4 print:hidden">
+        {/* Poster View (Shown First by Default) */}
+        {activeView === 'poster' && (
+          <section className="mx-auto max-w-4xl space-y-6 print:max-w-none">
+            {isCentreLeadership && (
+              <div className="mx-auto flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900/70 print:hidden">
+                <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  Poster Target
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-950">
+                    <button
+                      type="button"
+                      onClick={() => setPosterMode('centre')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                        posterMode === 'centre'
+                          ? 'bg-red-600 text-white'
+                          : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>Entrance</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPosterMode('department')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                        posterMode === 'department'
+                          ? 'text-white'
+                          : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
+                      }`}
+                      style={
+                        posterMode === 'department' ? {backgroundColor: activeAccent} : undefined
+                      }
+                    >
+                      <Building2 className="h-3.5 w-3.5" />
+                      <span>Counter</span>
+                    </button>
+                  </div>
+
+                  {posterMode === 'department' && departments.length > 0 && (
+                    <Select
+                      value={activeDept?.slug || ''}
+                      onChange={(e) => setSelectedDeptSlug(e.target.value)}
+                      aria-label="Select department counter poster"
+                      className="h-8 w-auto min-w-[180px] py-1 text-xs"
+                    >
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.slug}>
+                          {d.name} ({d.shortCode})
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isLoading ? (
+              <Card className="mx-auto max-w-[680px] p-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
+                Loading centre and department poster assets...
+              </Card>
+            ) : posterMode === 'department' && !activeDept ? (
+              <Card className="mx-auto max-w-[680px] p-12 text-center">
+                <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
+                <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
+                  No Department Selected
+                </h2>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Register at least one department desk to generate a counter QR poster, or switch
+                  to the Centre Entrance poster.
+                </p>
+              </Card>
+            ) : (
+              <PosterPreviewCard data={posterData} showContactFooter={showContactFooter} />
+            )}
+          </section>
+        )}
+
+        {/* Editor View (Shown when toggled) */}
+        {activeView === 'editor' && (
+          <div className="mx-auto max-w-2xl print:hidden">
             <Card className="p-6">
               <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
                 <div className="flex items-center gap-2">
@@ -582,83 +720,77 @@ export const PosterStudioPage: React.FC = () => {
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>Reset</span>
                   </Button>
-                </div>
-              </div>
-
-              {/* Scan Link Verification */}
-              <div className="mt-5 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-                <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                  QR Code Destination
-                </div>
-                <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-                  {posterMode === 'department'
-                    ? 'Clients scanning this code join your department chat room directly.'
-                    : `Clients scanning this code join ${centreName} on this platform.`}
-                </p>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <Input
-                    type="text"
-                    readOnly
-                    value={posterData.scanTargetUrl}
-                    className="min-w-0 flex-1 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
-                  />
-                  <Button variant="outline" size="sm" onClick={() => void handleCopyUrl()}>
-                    {copiedUrl ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" style={{color: activeAccent}} />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setActiveView('poster')}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>View Poster</span>
+                    </Button>
+                  </div>
                 </div>
 
-                {posterMode === 'department' && activeDept && user.role !== 'manager' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void navigate({
-                        to: '/department-settings',
-                        search: {dept: activeDept.slug},
-                      })
-                    }
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold hover:underline"
-                    style={{color: activeAccent}}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Update {activeDept.shortCode} logo, color, or counter info</span>
-                  </button>
-                )}
-              </div>
-            </Card>
-          </aside>
+                {/* Scan Link Verification */}
+                <div className="mt-5 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                  <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                    QR Code Destination
+                  </div>
+                  <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+                    {posterMode === 'department'
+                      ? 'Clients scanning this code join your department chat room directly.'
+                      : `Clients scanning this code join ${centreName} on this platform.`}
+                  </p>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <Input
+                      type="text"
+                      readOnly
+                      value={posterData.scanTargetUrl}
+                      className="min-w-0 flex-1 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+                    />
+                    <Button variant="outline" size="sm" onClick={() => void handleCopyUrl()}>
+                      {copiedUrl ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" style={{color: activeAccent}} />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
 
-          {/* Right Live Printable Poster Preview (kept crisp white sheet for print fidelity) */}
-          <section className="lg:col-span-8 print:w-full">
-            {isLoading ? (
-              <Card className="p-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
-                Loading centre and department poster assets...
+                  {posterMode === 'department' && activeDept && user.role !== 'manager' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigate({
+                          to: '/department-settings',
+                          search: {dept: activeDept.slug},
+                        })
+                      }
+                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold hover:underline"
+                      style={{color: activeAccent}}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Update {activeDept.shortCode} logo, color, or counter info</span>
+                    </button>
+                  )}
+                </div>
               </Card>
-            ) : posterMode === 'department' && !activeDept ? (
-              <Card className="p-12 text-center">
-                <Building2 className="mx-auto h-8 w-8 text-neutral-400" />
-                <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
-                  No Department Selected
-                </h2>
-                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                  Register at least one department desk to generate a counter QR poster, or switch
-                  to the Centre Entrance poster.
-                </p>
-              </Card>
-            ) : (
-              <PosterPreviewCard data={posterData} showContactFooter={showContactFooter} />
-            )}
-          </section>
-        </div>
+          </div>
+        )}
+
+        {/* Keep printable poster sheet mounted for A4 print when user is in Editor view */}
+        {activeView === 'editor' && !(posterMode === 'department' && !activeDept) && !isLoading && (
+          <div className="hidden print:block">
+            <PosterPreviewCard data={posterData} showContactFooter={showContactFooter} />
+          </div>
+        )}
       </main>
 
       {/* Confirm Reset Poster Dialog */}

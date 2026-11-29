@@ -120,6 +120,7 @@ export const CentrePublicPage: React.FC = () => {
   const [heroDragActive, setHeroDragActive] = useState(false);
   const [heroUploading, setHeroUploading] = useState(false);
   const heroFileInputRef = useRef<HTMLInputElement | null>(null);
+  const heroDragDepthRef = useRef(0);
 
   const {data: bootstrap, isLoading} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -199,7 +200,11 @@ export const CentrePublicPage: React.FC = () => {
     async (file: File | undefined) => {
       if (!file || !canEditHero || heroUploading) return;
       if (!file.type.startsWith('image/')) {
-        toast.error('Choose an image file (PNG, JPG or WEBP).');
+        toast.error('Choose an image file (PNG, JPG, WEBP, or SVG).');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error('Hero image must be 5 MB or smaller.');
         return;
       }
       setHeroUploading(true);
@@ -250,22 +255,48 @@ export const CentrePublicPage: React.FC = () => {
 
       {/* Hero: runs under the navbar */}
       <section
-        className="relative flex min-h-[380px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[460px]"
-        onDragOver={(e) => {
-          if (!canEditHero) return;
+        className={`group/hero relative flex min-h-[380px] flex-col justify-end overflow-hidden bg-neutral-900 md:min-h-[460px] ${
+          canEditHero ? 'cursor-pointer' : ''
+        }`}
+        onDoubleClick={(e) => {
+          if (!canEditHero || heroUploading) return;
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('a, button, input, select, textarea, [role="button"]')) return;
+          heroFileInputRef.current?.click();
+        }}
+        onDragEnter={(e) => {
+          if (!canEditHero || heroUploading) return;
+          if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
           e.preventDefault();
+          heroDragDepthRef.current += 1;
           setHeroDragActive(true);
+        }}
+        onDragOver={(e) => {
+          if (!canEditHero || heroUploading) return;
+          if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+          e.preventDefault();
+          if (e.dataTransfer) {
+            e.dataTransfer.dropEffect = 'copy';
+          }
+          if (!heroDragActive) setHeroDragActive(true);
         }}
         onDragLeave={(e) => {
           if (!canEditHero) return;
           e.preventDefault();
-          setHeroDragActive(false);
+          heroDragDepthRef.current = Math.max(0, heroDragDepthRef.current - 1);
+          if (heroDragDepthRef.current === 0) {
+            setHeroDragActive(false);
+          }
         }}
         onDrop={(e) => {
           if (!canEditHero) return;
           e.preventDefault();
+          heroDragDepthRef.current = 0;
           setHeroDragActive(false);
-          void handleHeroFile(e.dataTransfer.files?.[0]);
+          const droppedFile = e.dataTransfer?.files?.[0];
+          if (droppedFile) {
+            void handleHeroFile(droppedFile);
+          }
         }}
       >
         {branding?.heroImageUrl ? (
@@ -296,7 +327,7 @@ export const CentrePublicPage: React.FC = () => {
         <input
           ref={heroFileInputRef}
           type="file"
-          accept="image/*"
+          accept=".png,.jpg,.jpeg,.webp,.svg,image/*"
           className="hidden"
           aria-label="Upload hero image"
           onChange={(e) => {
@@ -308,8 +339,8 @@ export const CentrePublicPage: React.FC = () => {
         {canEditHero && (
           <>
             {/* Sits below the navbar; always visible on touch, hover/focus-revealed on desktop */}
-            <div className="group absolute right-4 top-20 z-20">
-              <div className="flex items-center gap-2 transition focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100">
+            <div className="absolute right-4 top-20 z-20">
+              <div className="flex items-center gap-2 transition focus-within:opacity-100 md:opacity-0 md:group-hover/hero:opacity-100">
                 <button
                   type="button"
                   onClick={() => heroFileInputRef.current?.click()}
@@ -343,10 +374,19 @@ export const CentrePublicPage: React.FC = () => {
             </div>
 
             {heroDragActive && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-red-600/20 backdrop-blur-sm">
-                <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white bg-black/40 px-8 py-6 text-white">
+              <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-red-600/20 backdrop-blur-sm">
+                <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white bg-black/50 px-8 py-6 text-white">
                   <Upload className="h-8 w-8" />
                   <span className="font-display text-lg font-semibold">Drop to set as hero image</span>
+                </div>
+              </div>
+            )}
+
+            {heroUploading && !heroDragActive && (
+              <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/45 backdrop-blur-xs">
+                <div className="flex items-center gap-3 rounded-xl border border-white/25 bg-black/70 px-5 py-3 text-sm font-semibold text-white">
+                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  <span>Updating hero image…</span>
                 </div>
               </div>
             )}
@@ -416,8 +456,8 @@ export const CentrePublicPage: React.FC = () => {
 
           {canEditHero && !branding?.heroImageUrl && (
             <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-xs text-neutral-200">
-              <ImagePlus className="h-3.5 w-3.5" aria-hidden />
-              <span>Drop an image here, or use Change image, to set a custom hero banner.</span>
+              <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Drag &amp; drop an image here, or double-click anywhere on the hero to choose one.</span>
             </div>
           )}
 

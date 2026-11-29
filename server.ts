@@ -111,6 +111,15 @@ function pickAvatarColor(seed: string): string {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const ALLOWED_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
@@ -391,21 +400,17 @@ function hydrateMessages(
     .all();
   const userMap = new Map(userRows.map((u) => [u.id, u]));
 
-  const deptIds = Array.from(
-    new Set(userRows.map((u) => u.departmentId).filter((id): id is number => typeof id === 'number')),
-  );
-  const deptRows =
-    deptIds.length > 0
-      ? db
-          .select({
-            id: departments.id,
-            shortCode: departments.shortCode,
-            accentColor: departments.accentColor,
-          })
-          .from(departments)
-          .where(inArray(departments.id, deptIds))
-          .all()
-      : [];
+  const deptRows = db
+    .select({
+      id: departments.id,
+      name: departments.name,
+      shortCode: departments.shortCode,
+      logoUrl: departments.logoUrl,
+      accentColor: departments.accentColor,
+    })
+    .from(departments)
+    .where(eq(departments.isGeneral, false))
+    .all();
   const deptMap = new Map(deptRows.map((d) => [d.id, d]));
 
   const reactionRows = db
@@ -438,17 +443,28 @@ function hydrateMessages(
     const sender = userMap.get(r.senderId);
     const senderDept =
       sender?.role === 'department' && sender.departmentId ? deptMap.get(sender.departmentId) : undefined;
+    const isDeptIdentity = Boolean(r.sendAsDepartment && senderDept);
     const citizen = r.citizenId ? userMap.get(r.citizenId) : undefined;
     const msgReactions = reactionMap.get(r.id);
     const parent = r.replyToMessageId ? parentMap.get(r.replyToMessageId) : undefined;
     const parentSender = parent ? userMap.get(parent.senderId) : undefined;
+    const parentDept =
+      parentSender?.role === 'department' && parentSender.departmentId
+        ? deptMap.get(parentSender.departmentId)
+        : undefined;
+    const parentAsDept = Boolean(parent?.sendAsDepartment && parentDept);
 
     const replyTo: ReplyPreview | null = parent
       ? {
           id: parent.id,
           senderId: parent.senderId,
-          senderName: parentSender?.name || 'Unknown User',
+          senderName: parentAsDept
+            ? `${parentDept!.name} (${parentDept!.shortCode})`
+            : parentSender?.name || 'Unknown User',
           senderRole: parentSender?.role || 'citizen',
+          sendAsDepartment: parentAsDept,
+          senderDepartmentName: parentDept?.name || null,
+          senderDepartmentShortCode: parentDept?.shortCode || null,
           content: parent.content,
           attachmentName: parent.attachmentName,
           attachmentType: parent.attachmentType,
@@ -464,7 +480,11 @@ function hydrateMessages(
       senderRole: sender?.role || 'citizen',
       senderAvatarColor: sender?.avatarColor || '#059669',
       senderAvatarUrl: sender?.avatarUrl || null,
+      sendAsDepartment: isDeptIdentity,
+      senderDepartmentId: senderDept?.id ?? null,
+      senderDepartmentName: senderDept?.name || null,
       senderDepartmentShortCode: senderDept?.shortCode || null,
+      senderDepartmentLogoUrl: senderDept?.logoUrl || null,
       senderDepartmentAccentColor: senderDept?.accentColor || null,
       recipientId: r.recipientId ?? null,
       citizenId: r.citizenId,
@@ -2980,6 +3000,41 @@ async function startServer() {
         participantRows = Array.from(dedup.values());
       }
 
+      const allMentionDepts = dept.isGeneral
+        ? db
+            .select({
+              id: departments.id,
+              slug: departments.slug,
+              name: departments.name,
+              shortCode: departments.shortCode,
+              logoUrl: departments.logoUrl,
+              accentColor: departments.accentColor,
+            })
+            .from(departments)
+            .where(
+              and(
+                eq(departments.isGeneral, false),
+                eq(departments.isApproved, true),
+                eq(departments.isBlocked, false),
+              ),
+            )
+            .orderBy(departments.name)
+            .all()
+        : dept.isApproved && !dept.isBlocked
+          ? [
+              {
+                id: dept.id,
+                slug: dept.slug,
+                name: dept.name,
+                shortCode: dept.shortCode,
+                logoUrl: dept.logoUrl || null,
+                accentColor: dept.accentColor,
+              },
+            ]
+          : [];
+
+      const deptCodeMap = new Map(allMentionDepts.map((d) => [d.id, d.shortCode]));
+
       const participants = participantRows
         .map((p) => ({
           id: p.id,
@@ -2988,13 +3043,15 @@ async function startServer() {
           avatarColor: p.avatarColor,
           avatarUrl: p.avatarUrl || null,
           isOnline: onlineSet.has(p.id),
+          departmentId: p.departmentId ?? null,
+          departmentShortCode: p.departmentId ? deptCodeMap.get(p.departmentId) || null : null,
         }))
         .sort((a, b) => {
           if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
           return a.name.localeCompare(b.name);
         });
 
-      res.json({participants});
+      res.json({participants, departmentMentions: allMentionDepts});
     },
   );
 
@@ -3238,6 +3295,26 @@ async function startServer() {
           }
         }
 
+        // Validate department identity sending strictly server-side
+        let senderDeptRow: typeof departments.$inferSelect | null = null;
+        if (user.role === 'department' && user.departmentId) {
+          senderDeptRow =
+            db
+              .select()
+              .from(departments)
+              .where(eq(departments.id, user.departmentId))
+              .get() || null;
+        }
+        const canSendAsDepartment = Boolean(
+          senderDeptRow &&
+            senderDeptRow.isApproved &&
+            !senderDeptRow.isBlocked &&
+            (dept.isGeneral || senderDeptRow.id === dept.id),
+        );
+        const requestedAsDept =
+          req.body.sendAsDepartment === true || req.body.sendAsDepartment === 'true';
+        const sendAsDepartment = Boolean(canSendAsDepartment && requestedAsDept);
+
         const attachmentUrl = file ? signUploadFilename(file.filename) : null;
         const attachmentName = file ? file.originalname : null;
         const attachmentType = file
@@ -3254,6 +3331,7 @@ async function startServer() {
             recipientId: resolvedRecipientId,
             citizenId: targetCitizenId,
             replyToMessageId: validReplyToMessageId,
+            sendAsDepartment,
             content,
             attachmentUrl,
             attachmentName,
@@ -3310,20 +3388,148 @@ async function startServer() {
 
         void (async () => {
           const previewText = content || `Sent attachment: ${attachmentName}`;
+          const senderDisplayName =
+            sendAsDepartment && senderDeptRow
+              ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
+              : user.name;
+
+          // Match explicit @DepartmentName or @ShortCode mentions (separate from personal @User mentions)
+          const matchesToken = (textBody: string, token: string): boolean => {
+            const clean = token.trim();
+            if (!clean) return false;
+            const esc = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return new RegExp(`(?:^|\\s)@${esc}(?=$|\\s|[.,!?:;)])`, 'i').test(textBody);
+          };
+
+          const approvedDepts = db
+            .select()
+            .from(departments)
+            .where(
+              and(
+                eq(departments.isGeneral, false),
+                eq(departments.isApproved, true),
+                eq(departments.isBlocked, false),
+              ),
+            )
+            .all();
+
+          const mentionedDepts = content
+            ? approvedDepts.filter(
+                (d) => matchesToken(content, d.shortCode) || matchesToken(content, d.name),
+              )
+            : [];
+
           if (dept.isGeneral) {
-            const allUsers = db
+            const mentionedDeptIds = new Set(mentionedDepts.map((d) => d.id));
+            const mentionedDeptOfficers =
+              mentionedDeptIds.size > 0
+                ? db
+                    .select({
+                      id: users.id,
+                      email: users.email,
+                      name: users.name,
+                      departmentId: users.departmentId,
+                      emailNotifications: users.emailNotifications,
+                    })
+                    .from(users)
+                    .where(
+                      and(
+                        eq(users.role, 'department'),
+                        eq(users.isBlocked, false),
+                        inArray(users.departmentId, Array.from(mentionedDeptIds)),
+                      ),
+                    )
+                    .all()
+                    .filter((u) => u.id !== user.id)
+                : [];
+
+            const mentionedOfficerIdSet = new Set(mentionedDeptOfficers.map((u) => u.id));
+            const deptById = new Map(mentionedDepts.map((d) => [d.id, d]));
+
+            // Personal @user mention (only for that personal account, never triggers department-wide alert)
+            let personalRecipient: typeof users.$inferSelect | null = null;
+            if (resolvedRecipientId && resolvedRecipientId !== user.id) {
+              const candidate = db
+                .select()
+                .from(users)
+                .where(and(eq(users.id, resolvedRecipientId), eq(users.isBlocked, false)))
+                .get();
+              if (candidate && (!content || matchesToken(content, candidate.name))) {
+                personalRecipient = candidate;
+              }
+            }
+            if (!personalRecipient && content) {
+              const allActiveUsers = db
+                .select()
+                .from(users)
+                .where(eq(users.isBlocked, false))
+                .all();
+              personalRecipient =
+                allActiveUsers.find(
+                  (u) => u.id !== user.id && matchesToken(content, u.name),
+                ) || null;
+            }
+
+            if (mentionedDeptOfficers.length > 0) {
+              await sendPushToUsers(
+                mentionedDeptOfficers.map((o) => o.id),
+                {
+                  title: `Department mentioned in #general`,
+                  body: `${senderDisplayName}: ${previewText.slice(0, 110)}`,
+                  url: `/channels/${dept.slug}#msg-${inserted.id}`,
+                  channelSlug: dept.slug,
+                },
+              );
+              for (const officer of mentionedDeptOfficers) {
+                const targetDept = officer.departmentId ? deptById.get(officer.departmentId) : undefined;
+                if (officer.emailNotifications && targetDept) {
+                  await sendEmailNotification({
+                    to: officer.email,
+                    subject: `[${targetDept.shortCode}] Mentioned in #general by ${senderDisplayName}`,
+                    text: `Hello ${officer.name},\n\n${senderDisplayName} mentioned @${targetDept.shortCode} (${targetDept.name}) in #general:\n"${previewText}"`,
+                    html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned <strong>@${escapeHtml(targetDept.shortCode)}</strong> (${escapeHtml(targetDept.name)}) in <strong>#general</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                  });
+                }
+              }
+            }
+
+            if (personalRecipient && !mentionedOfficerIdSet.has(personalRecipient.id)) {
+              await sendPushToUsers([personalRecipient.id], {
+                title: `${senderDisplayName} mentioned you personally`,
+                body: previewText.slice(0, 120),
+                url: `/channels/${dept.slug}#msg-${inserted.id}`,
+                channelSlug: dept.slug,
+              });
+              if (personalRecipient.emailNotifications) {
+                await sendEmailNotification({
+                  to: personalRecipient.email,
+                  subject: `You were personally mentioned in #general`,
+                  text: `Hello ${personalRecipient.name},\n\n${senderDisplayName} mentioned you personally in #general:\n"${previewText}"`,
+                  html: `<p>Hello <strong>${escapeHtml(personalRecipient.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned you personally in <strong>#general</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                });
+              }
+            }
+
+            const alreadyAlerted = new Set<number>([
+              user.id,
+              ...mentionedDeptOfficers.map((o) => o.id),
+              ...(personalRecipient ? [personalRecipient.id] : []),
+            ]);
+            const remainingUserIds = db
               .select({id: users.id})
               .from(users)
               .where(eq(users.isBlocked, false))
               .all()
               .map((u) => u.id)
-              .filter((id) => id !== user.id);
-            await sendPushToUsers(allUsers, {
-              title: `#general — ${user.name}`,
-              body: previewText.slice(0, 120),
-              url: `/channels/${dept.slug}`,
-              channelSlug: dept.slug,
-            });
+              .filter((id) => !alreadyAlerted.has(id));
+            if (remainingUserIds.length > 0) {
+              await sendPushToUsers(remainingUserIds, {
+                title: `#general — ${senderDisplayName}`,
+                body: previewText.slice(0, 120),
+                url: `/channels/${dept.slug}#msg-${inserted.id}`,
+                channelSlug: dept.slug,
+              });
+            }
           } else if (user.role === 'citizen') {
             const deptStaff = db
               .select({
@@ -3363,7 +3569,7 @@ async function startServer() {
                   to: staff.email,
                   subject: `[${dept.shortCode}] New Citizen Inquiry from ${user.name}`,
                   text: `Hello ${staff.name},\n\n${user.name} (${user.phone} · ID ${user.nationalId}) submitted an inquiry in ${dept.name}:\n"${previewText}"`,
-                  html: `<p>Hello <strong>${staff.name}</strong>,</p><p><strong>${user.name}</strong> (Phone: ${user.phone}, ID: ${user.nationalId}) submitted a private inquiry in <strong>${dept.name}</strong>:</p><blockquote>${previewText}</blockquote>`,
+                  html: `<p>Hello <strong>${escapeHtml(staff.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> (Phone: ${escapeHtml(user.phone)}, ID: ${escapeHtml(user.nationalId)}) submitted a private inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
                 });
               }
             }
@@ -3375,17 +3581,19 @@ async function startServer() {
               .get();
             if (citizen && !citizen.isBlocked) {
               await sendPushToUsers([citizen.id], {
-                title: `${dept.name} Officer Replied`,
-                body: `${user.name}: ${previewText.slice(0, 100)}`,
+                title: sendAsDepartment ? `${dept.name} (${dept.shortCode}) Replied` : `${dept.name} Officer Replied`,
+                body: sendAsDepartment
+                  ? previewText.slice(0, 110)
+                  : `${user.name}: ${previewText.slice(0, 100)}`,
                 url: `/channels/${dept.slug}`,
                 channelSlug: dept.slug,
               });
               if (citizen.emailNotifications) {
                 await sendEmailNotification({
                   to: citizen.email,
-                  subject: `[${dept.shortCode}] Reply from ${dept.name}`,
-                  text: `Hello ${citizen.name},\n\n${user.name} from ${dept.name} replied to your inquiry:\n"${previewText}"`,
-                  html: `<p>Hello <strong>${citizen.name}</strong>,</p><p><strong>${user.name}</strong> (${dept.name}) replied to your inquiry:</p><blockquote>${previewText}</blockquote>`,
+                  subject: `[${dept.shortCode}] Reply from ${senderDisplayName}`,
+                  text: `Hello ${citizen.name},\n\n${senderDisplayName} replied to your inquiry in ${dept.name}:\n"${previewText}"`,
+                  html: `<p>Hello <strong>${escapeHtml(citizen.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> replied to your inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
                 });
               }
             }
@@ -3895,6 +4103,8 @@ async function startServer() {
       const communications = allMessages.map((m) => {
         const dept = deptMap.get(m.channelId);
         const sender = userMap.get(m.senderId);
+        const senderDept =
+          sender?.role === 'department' && sender.departmentId ? deptMap.get(sender.departmentId) : null;
         const citizen = m.citizenId ? userMap.get(m.citizenId) : null;
         return {
           id: m.id,
@@ -3906,6 +4116,9 @@ async function startServer() {
           senderId: m.senderId,
           senderName: sender?.name || 'Unknown',
           senderRole: sender?.role || 'citizen',
+          sendAsDepartment: Boolean(m.sendAsDepartment && senderDept),
+          senderDepartmentName: senderDept?.name || null,
+          senderDepartmentShortCode: senderDept?.shortCode || null,
           citizenId: m.citizenId,
           citizenName: citizen?.name || null,
           citizenPhone: citizen?.phone || null,
@@ -4423,7 +4636,15 @@ async function startServer() {
             : '#059669';
 
         const managerMode =
-          body.managerMode === 'existing' || body.managerMode === 'new' ? body.managerMode : 'none';
+          body.managerMode === 'existing' || body.managerMode === 'new' ? body.managerMode : null;
+        if (!managerMode) {
+          cleanupLogo();
+          res.status(400).json({
+            error:
+              'Every department desk must be linked to a registered manager account (existing user or new officer).',
+          });
+          return;
+        }
 
         let existingManagerRow: typeof users.$inferSelect | null = null;
         let newManagerValues: {

@@ -74,6 +74,7 @@ import {
   type AppBranding,
   type AvailableDepartment,
   type ChatParticipant,
+  type DepartmentMentionTarget,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {FAST_TRANSITION} from '../lib/motion.ts';
@@ -193,22 +194,38 @@ function extractUrls(text: string): string[] {
   return out;
 }
 
-/** Renders message text with clickable links and highlighted @mentions. */
+/** Renders message text with clickable links and distinct @department vs @personal mentions. */
 function renderMessageText(
   text: string,
   participantNames: string[],
+  departmentMentions: DepartmentMentionTarget[],
   onOpenLink: (url: string) => void,
+  onOpenDepartment?: (slug: string) => void,
 ): React.ReactNode {
   if (!text) return null;
-  const escapedNames = participantNames
-    .map((n) => n.trim())
-    .filter(Boolean)
+
+  const deptByToken = new Map<string, DepartmentMentionTarget>();
+  const deptTokens: string[] = [];
+  for (const d of departmentMentions) {
+    if (d.shortCode?.trim()) {
+      deptByToken.set(d.shortCode.trim().toLowerCase(), d);
+      deptTokens.push(d.shortCode.trim());
+    }
+    if (d.name?.trim()) {
+      deptByToken.set(d.name.trim().toLowerCase(), d);
+      deptTokens.push(d.name.trim());
+    }
+  }
+
+  const allKnownTokens = Array.from(
+    new Set([...deptTokens, ...participantNames.map((n) => n.trim()).filter(Boolean)]),
+  )
     .sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
   const pattern =
-    escapedNames.length > 0
-      ? new RegExp(`(@(?:${escapedNames.join('|')}|[A-Za-z0-9_.-]+))`, 'g')
+    allKnownTokens.length > 0
+      ? new RegExp(`(@(?:${allKnownTokens.join('|')}|[A-Za-z0-9_.-]+))`, 'gi')
       : /(@[A-Za-z0-9_.-]+)/g;
 
   const out: React.ReactNode[] = [];
@@ -221,14 +238,39 @@ function renderMessageText(
       // split() with a capture group puts matches at odd positions. A match that directly
       // follows a letter or digit is part of something else, such as an email address.
       if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
-        out.push(
-          <span
-            key={`m${k++}`}
-            className="rounded bg-red-100 px-1 py-0.5 font-medium text-red-700 dark:bg-red-950/60 dark:text-red-300"
-          >
-            {part}
-          </span>,
-        );
+        const rawToken = part.slice(1).trim().toLowerCase();
+        const deptMatch = deptByToken.get(rawToken);
+        if (deptMatch) {
+          const accent = /^#[0-9a-fA-F]{6}$/.test(deptMatch.accentColor)
+            ? deptMatch.accentColor
+            : '#059669';
+          out.push(
+            <button
+              key={`dm${k++}`}
+              type="button"
+              onClick={() => onOpenDepartment?.(deptMatch.slug)}
+              title={`${deptMatch.name} (${deptMatch.shortCode}) — Department account`}
+              style={{
+                backgroundColor: `${accent}18`,
+                color: accent,
+                borderColor: `${accent}40`,
+              }}
+              className="inline-flex items-center rounded border px-1 py-px font-semibold transition hover:opacity-85"
+            >
+              {part}
+            </button>,
+          );
+        } else {
+          out.push(
+            <span
+              key={`m${k++}`}
+              title="Personal account mention"
+              className="rounded bg-red-100 px-1 py-0.5 font-medium text-red-700 dark:bg-red-950/60 dark:text-red-300"
+            >
+              {part}
+            </span>,
+          );
+        }
       } else if (part) {
         out.push(<React.Fragment key={`t${k++}`}>{part}</React.Fragment>);
       }
@@ -695,6 +737,9 @@ export const ChatWorkspacePage: React.FC = () => {
   const [draft, setDraft] = usePersistedInput('', {
     storageKey: `huduma-draft-${routeSlug}:${selectedCitizenId ?? 'all'}`,
   });
+  const [replyIdentity, setReplyIdentity] = usePersistedInput('department', {
+    storageKey: `huduma-reply-identity-${user?.id ?? 'anon'}`,
+  });
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
@@ -925,28 +970,55 @@ export const ChatWorkspacePage: React.FC = () => {
     queryKey: ['participants', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel && isOnline),
     queryFn: async () => {
-      if (!activeChannel) return {participants: [] as ChatParticipant[]};
+      if (!activeChannel) {
+        return {
+          participants: [] as ChatParticipant[],
+          departmentMentions: [] as DepartmentMentionTarget[],
+        };
+      }
       return api.getChannelParticipants(activeChannel.slug, selectedCitizenId);
     },
   });
 
   const channelParticipants = participantsData?.participants || [];
+  const departmentMentions = participantsData?.departmentMentions || [];
   const participantNames = useMemo(
     () => channelParticipants.map((p) => p.name),
     [channelParticipants],
   );
 
-  const filteredMentions = useMemo(() => {
+  type MentionOption =
+    | {kind: 'department'; dept: DepartmentMentionTarget}
+    | {kind: 'user'; participant: ChatParticipant};
+
+  const filteredMentions = useMemo<MentionOption[]>(() => {
     if (!mentionTrigger) return [];
     const q = mentionTrigger.query.trim().toLowerCase();
-    return channelParticipants.filter((p) => {
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        roleLabel(p.role).toLowerCase().includes(q)
-      );
-    });
-  }, [mentionTrigger, channelParticipants]);
+    const matchedDepts: MentionOption[] = departmentMentions
+      .filter((d) => {
+        if (!q) return true;
+        return (
+          d.shortCode.toLowerCase().includes(q) ||
+          d.name.toLowerCase().includes(q) ||
+          d.slug.toLowerCase().includes(q) ||
+          'department'.includes(q)
+        );
+      })
+      .map((dept) => ({kind: 'department', dept}));
+
+    const matchedUsers: MentionOption[] = channelParticipants
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          roleLabel(p.role).toLowerCase().includes(q) ||
+          'personal'.includes(q)
+        );
+      })
+      .map((participant) => ({kind: 'user', participant}));
+
+    return [...matchedDepts, ...matchedUsers];
+  }, [mentionTrigger, departmentMentions, channelParticipants]);
 
   useEffect(() => {
     setMentionHighlightIdx(0);
@@ -997,6 +1069,13 @@ export const ChatWorkspacePage: React.FC = () => {
           senderName: item.senderName,
           senderRole: item.senderRole,
           senderAvatarColor: item.senderAvatarColor,
+          senderAvatarUrl: item.senderAvatarUrl || null,
+          sendAsDepartment: item.sendAsDepartment,
+          senderDepartmentId: item.senderDepartmentId ?? null,
+          senderDepartmentName: item.senderDepartmentName ?? null,
+          senderDepartmentShortCode: item.senderDepartmentShortCode ?? null,
+          senderDepartmentLogoUrl: item.senderDepartmentLogoUrl ?? null,
+          senderDepartmentAccentColor: item.senderDepartmentAccentColor ?? null,
           recipientId: item.recipientId ?? null,
           citizenId: item.citizenId,
           replyToMessageId: item.replyToMessageId ?? null,
@@ -1037,25 +1116,34 @@ export const ChatWorkspacePage: React.FC = () => {
       (m) =>
         m.content.toLowerCase().includes(q) ||
         m.senderName.toLowerCase().includes(q) ||
+        (m.senderDepartmentName && m.senderDepartmentName.toLowerCase().includes(q)) ||
+        (m.senderDepartmentShortCode && m.senderDepartmentShortCode.toLowerCase().includes(q)) ||
         (m.citizenName && m.citizenName.toLowerCase().includes(q)) ||
         (m.attachmentName && m.attachmentName.toLowerCase().includes(q)),
     );
   }, [allMessages, searchQuery]);
 
   // Discord-style rows: a date divider when the day changes, and consecutive messages from the
-  // same sender within five minutes collapse under one name and avatar.
+  // same sender identity within five minutes collapse under one name and avatar.
   const messageRows = useMemo(
     () =>
       filteredMessages.map((msg, i) => {
         const prev = filteredMessages[i - 1];
         const newDay = !prev || dayKey(prev.createdAt) !== dayKey(msg.createdAt);
-        const grouped =
+        const prevAsDept = Boolean(prev?.sendAsDepartment);
+        const curAsDept = Boolean(msg.sendAsDepartment);
+        const sameIdentity =
           Boolean(prev) &&
+          prevAsDept === curAsDept &&
+          (curAsDept
+            ? prev!.senderDepartmentId === msg.senderDepartmentId
+            : prev!.senderId === msg.senderId);
+        const grouped =
+          sameIdentity &&
           !newDay &&
-          prev.senderId === msg.senderId &&
-          (prev.citizenId ?? null) === (msg.citizenId ?? null) &&
+          (prev!.citizenId ?? null) === (msg.citizenId ?? null) &&
           !msg.replyTo &&
-          Math.abs(new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime()) <
+          Math.abs(new Date(msg.createdAt).getTime() - new Date(prev!.createdAt).getTime()) <
             5 * 60 * 1000;
         return {msg, newDay, grouped};
       }),
@@ -1213,8 +1301,11 @@ export const ChatWorkspacePage: React.FC = () => {
     });
   };
 
-  const handleSelectMention = (participant: ChatParticipant) => {
-    const insertText = `@${participant.name} `;
+  const handleSelectMention = (option: MentionOption) => {
+    const insertText =
+      option.kind === 'department'
+        ? `@${option.dept.shortCode} `
+        : `@${option.participant.name} `;
     let nextDraft = draft;
     if (mentionTrigger) {
       nextDraft =
@@ -1227,15 +1318,21 @@ export const ChatWorkspacePage: React.FC = () => {
     }
 
     setDraft(nextDraft);
-    setSelectedRecipient(participant);
     setMentionTrigger(null);
 
-    if (
-      canManageInquiries &&
-      selectedCitizenId === null &&
-      participant.role === 'citizen'
-    ) {
-      setSelectedCitizenId(participant.id);
+    if (option.kind === 'user') {
+      // Personal mention targets ONLY that user's personal account, never the department.
+      setSelectedRecipient(option.participant);
+      if (
+        canManageInquiries &&
+        selectedCitizenId === null &&
+        option.participant.role === 'citizen'
+      ) {
+        setSelectedCitizenId(option.participant.id);
+      }
+    } else {
+      // Department mention targets the department identity, not an individual user account.
+      setSelectedRecipient(null);
     }
 
     window.setTimeout(() => {
@@ -1506,6 +1603,17 @@ export const ChatWorkspacePage: React.FC = () => {
         ? user.id
         : selectedCitizenId;
 
+    const myManagedDepartment =
+      user.role === 'department' && user.departmentId
+        ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
+        : undefined;
+    const canActAsDept = Boolean(
+      myManagedDepartment &&
+        !myManagedDepartment.isBlocked &&
+        (activeChannel.isGeneral || activeChannel.id === myManagedDepartment.id),
+    );
+    const sendAsDeptFlag = Boolean(canActAsDept && replyIdentity !== 'personal');
+
     const replyIdToSend =
       replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null;
     const replyPreviewToSave = replyToMessage
@@ -1514,6 +1622,9 @@ export const ChatWorkspacePage: React.FC = () => {
           senderId: replyToMessage.senderId,
           senderName: replyToMessage.senderName,
           senderRole: replyToMessage.senderRole,
+          sendAsDepartment: replyToMessage.sendAsDepartment,
+          senderDepartmentName: replyToMessage.senderDepartmentName,
+          senderDepartmentShortCode: replyToMessage.senderDepartmentShortCode,
           content: replyToMessage.content,
           attachmentName: replyToMessage.attachmentName,
           attachmentType: replyToMessage.attachmentType,
@@ -1550,6 +1661,12 @@ export const ChatWorkspacePage: React.FC = () => {
         recipientId: recipientIdToSend,
         replyToMessageId: replyIdToSend,
         replyToPreview: replyPreviewToSave,
+        sendAsDepartment: sendAsDeptFlag,
+        senderDepartmentId: myManagedDepartment?.id ?? null,
+        senderDepartmentName: myManagedDepartment?.name ?? null,
+        senderDepartmentShortCode: myManagedDepartment?.shortCode ?? null,
+        senderDepartmentLogoUrl: myManagedDepartment?.logoUrl ?? null,
+        senderDepartmentAccentColor: myManagedDepartment?.accentColor ?? null,
         content: text,
         fileBlob: fileToSend || undefined,
         fileName: fileToSend?.name,
@@ -1611,6 +1728,7 @@ export const ChatWorkspacePage: React.FC = () => {
           citizenId: targetCitizenId,
           recipientId: recipientIdToSend,
           replyToMessageId: replyIdToSend,
+          sendAsDepartment: sendAsDeptFlag,
           clientTempId,
           file: fileToSend || undefined,
           fileName: fileToSend?.name,
@@ -1793,10 +1911,26 @@ export const ChatWorkspacePage: React.FC = () => {
       .filter(Boolean)
       .join(' · ');
 
+  const myManagedDepartment =
+    user.role === 'department' && user.departmentId
+      ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
+      : undefined;
+  const canSendAsDepartment = Boolean(
+    myManagedDepartment &&
+      !myManagedDepartment.isBlocked &&
+      activeChannel &&
+      (activeChannel.isGeneral || activeChannel.id === myManagedDepartment.id),
+  );
+  const effectiveReplyAsDept = Boolean(canSendAsDepartment && replyIdentity !== 'personal');
+
   const composerPlaceholder = activeChannel?.isGeneral
-    ? 'Message #general'
+    ? effectiveReplyAsDept && myManagedDepartment
+      ? `Message #general as ${myManagedDepartment.shortCode}`
+      : 'Message #general'
     : canManageInquiries && selectedInquiry
-      ? `Message ${selectedInquiry.citizenName}`
+      ? effectiveReplyAsDept && myManagedDepartment
+        ? `Reply to ${selectedInquiry.citizenName} as ${myManagedDepartment.shortCode}`
+        : `Message ${selectedInquiry.citizenName}`
       : canManageInquiries
         ? 'Select a conversation, or type @ to pick a client'
         : `Message ${activeChannel?.name ?? 'the desk'}`;
@@ -2632,6 +2766,49 @@ export const ChatWorkspacePage: React.FC = () => {
         </div>
       ) : (
         <div className="p-3">
+          {departmentMentions.length > 0 && (
+            <div className="mb-4">
+              <CategoryHeader label={`Department Accounts — ${departmentMentions.length}`} />
+              <ul className="space-y-0.5">
+                {departmentMentions.map((dept) => (
+                  <li key={`dept-${dept.id}`}>
+                    <Link
+                      to="/departments/$slug"
+                      params={{slug: dept.slug}}
+                      className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60"
+                    >
+                      {dept.logoUrl ? (
+                        <img
+                          src={dept.logoUrl}
+                          alt={dept.name}
+                          className="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                        />
+                      ) : (
+                        <div
+                          style={{backgroundColor: dept.accentColor || '#059669'}}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                        >
+                          {dept.shortCode}
+                        </div>
+                      )}
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-[13px] font-semibold text-black dark:text-neutral-100">
+                          {dept.name}
+                        </div>
+                        <div
+                          className="truncate font-mono text-[11px] font-semibold"
+                          style={{color: dept.accentColor || '#059669'}}
+                        >
+                          @{dept.shortCode} · Department
+                        </div>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(['Online', 'Offline'] as const).map((group) => {
             const members = channelParticipants.filter((p) =>
               group === 'Online' ? p.isOnline : !p.isOnline,
@@ -2661,7 +2838,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           {p.id === user.id ? ' (you)' : ''}
                         </div>
                         <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {roleLabel(p.role)}
+                          {roleLabel(p.role)} · Personal
                         </div>
                       </div>
                     </li>
@@ -2670,7 +2847,7 @@ export const ChatWorkspacePage: React.FC = () => {
               </div>
             );
           })}
-          {channelParticipants.length === 0 && (
+          {channelParticipants.length === 0 && departmentMentions.length === 0 && (
             <p className="px-2 py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
               No members to show.
             </p>
@@ -3013,6 +3190,10 @@ export const ChatWorkspacePage: React.FC = () => {
                     const officerAccentColor =
                       msg.senderDepartmentAccentColor ||
                       (!activeChannel?.isGeneral ? activeChannel?.accentColor : undefined);
+                    const asDept = Boolean(msg.sendAsDepartment && (msg.senderDepartmentName || officerShortCode));
+                    const displaySenderName = asDept
+                      ? msg.senderDepartmentName || officerShortCode || msg.senderName
+                      : msg.senderName;
                     const canAct =
                       msg.id > 0 &&
                       (!isReadOnlyManager ||
@@ -3056,6 +3237,22 @@ export const ChatWorkspacePage: React.FC = () => {
                               <span className="invisible block select-none pt-1 text-right font-mono text-[10px] text-neutral-400 tabular-nums group-hover:visible dark:text-neutral-500">
                                 {formatTime(msg.createdAt)}
                               </span>
+                            ) : asDept ? (
+                              msg.senderDepartmentLogoUrl ? (
+                                <img
+                                  src={msg.senderDepartmentLogoUrl}
+                                  alt={displaySenderName}
+                                  referrerPolicy="no-referrer"
+                                  className="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
+                                />
+                              ) : (
+                                <div
+                                  style={{backgroundColor: officerAccentColor || '#059669'}}
+                                  className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
+                                >
+                                  {officerShortCode || 'DEPT'}
+                                </div>
+                              )
                             ) : (
                               <UserAvatar
                                 name={msg.senderName}
@@ -3076,7 +3273,9 @@ export const ChatWorkspacePage: React.FC = () => {
                               >
                                 <CornerUpLeft className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
                                 <span className="shrink-0 font-semibold text-neutral-700 dark:text-neutral-300">
-                                  {msg.replyTo.senderName}
+                                  {msg.replyTo.sendAsDepartment && msg.replyTo.senderDepartmentName
+                                    ? `${msg.replyTo.senderDepartmentName}${msg.replyTo.senderDepartmentShortCode ? ` (${msg.replyTo.senderDepartmentShortCode})` : ''}`
+                                    : msg.replyTo.senderName}
                                 </span>
                                 <span className="truncate">
                                   {msg.replyTo.content ||
@@ -3091,9 +3290,21 @@ export const ChatWorkspacePage: React.FC = () => {
                             {!grouped && (
                               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                                 <span className="text-[15px] font-semibold text-black dark:text-white">
-                                  {msg.senderName}
+                                  {displaySenderName}
                                 </span>
-                                {badge && (
+                                {asDept && officerShortCode ? (
+                                  <>
+                                    <span
+                                      className="rounded px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wide text-white"
+                                      style={{backgroundColor: officerAccentColor || '#059669'}}
+                                    >
+                                      {officerShortCode}
+                                    </span>
+                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                                      Department
+                                    </span>
+                                  </>
+                                ) : badge ? (
                                   <span
                                     className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
                                       msg.senderRole === 'manager'
@@ -3112,7 +3323,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                       ? deptInitials(officerShortCode)
                                       : badge}
                                   </span>
-                                )}
+                                ) : null}
                                 <time
                                   dateTime={msg.createdAt}
                                   className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500"
@@ -3142,7 +3353,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
                             {msg.content && (
                               <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
-                                {renderMessageText(msg.content, participantNames, handleOpenLink)}
+                                {renderMessageText(
+                                  msg.content,
+                                  participantNames,
+                                  departmentMentions,
+                                  handleOpenLink,
+                                  (slug) =>
+                                    void navigate({
+                                      to: '/departments/$slug',
+                                      params: {slug},
+                                    }),
+                                )}
                                 {grouped && msg.pendingOffline && (
                                   <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
                                     Queued offline
@@ -3202,7 +3423,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   setActionsMsgId((current) => (current === msg.id ? null : msg.id))
                                 }
                                 aria-expanded={actionsMsgId === msg.id}
-                                aria-label={`Actions for message from ${msg.senderName}`}
+                                aria-label={`Actions for message from ${displaySenderName}`}
                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 [@media(hover:hover)]:sr-only"
                               >
                                 <MoreHorizontal className="h-4 w-4" />
@@ -3339,12 +3560,80 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     )}
 
+                    {canSendAsDepartment && myManagedDepartment && (
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                        <span className="font-medium text-neutral-500 dark:text-neutral-400">
+                          Replying as:
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-label="Reply identity"
+                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 dark:border-neutral-800 dark:bg-neutral-900"
+                        >
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={effectiveReplyAsDept}
+                            onClick={() => setReplyIdentity('department')}
+                            style={
+                              effectiveReplyAsDept
+                                ? {
+                                    backgroundColor: myManagedDepartment.accentColor || '#059669',
+                                    color: '#FFFFFF',
+                                  }
+                                : undefined
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                              effectiveReplyAsDept
+                                ? 'shadow-xs'
+                                : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                            }`}
+                          >
+                            {myManagedDepartment.logoUrl ? (
+                              <img
+                                src={myManagedDepartment.logoUrl}
+                                alt=""
+                                className="h-3.5 w-3.5 rounded object-cover"
+                              />
+                            ) : (
+                              <Building2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {myManagedDepartment.shortCode} · {myManagedDepartment.name}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={!effectiveReplyAsDept}
+                            onClick={() => setReplyIdentity('personal')}
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                              !effectiveReplyAsDept
+                                ? 'bg-black text-white shadow-xs dark:bg-white dark:text-black'
+                                : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                            }`}
+                          >
+                            <UserAvatar
+                              name={user.name}
+                              color={user.avatarColor}
+                              src={user.avatarUrl}
+                              size="xs"
+                              className="h-4 w-4 text-[8px]"
+                            />
+                            <span>{user.name} (Personal)</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {replyToMessage && (
                       <div className="flex items-center justify-between gap-3 rounded-t-lg bg-neutral-200/70 px-3 py-1.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                         <span className="min-w-0 truncate">
                           Replying to{' '}
                           <span className="font-semibold text-black dark:text-white">
-                            {replyToMessage.senderName}
+                            {replyToMessage.sendAsDepartment && replyToMessage.senderDepartmentName
+                              ? `${replyToMessage.senderDepartmentName}${replyToMessage.senderDepartmentShortCode ? ` (${replyToMessage.senderDepartmentShortCode})` : ''}`
+                              : replyToMessage.senderName}
                           </span>
                           <span className="ml-2 text-neutral-500 dark:text-neutral-400">
                             {replyToMessage.content ||
@@ -3415,7 +3704,8 @@ export const ChatWorkspacePage: React.FC = () => {
                           >
                             <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
                               <span>
-                                Members in {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
+                                Mention Department or Member in{' '}
+                                {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
                               </span>
                               <span className="hidden font-mono text-[10px] normal-case text-neutral-400 sm:inline">
                                 ↑↓ navigate · Enter select
@@ -3424,41 +3714,97 @@ export const ChatWorkspacePage: React.FC = () => {
                             <div className="max-h-56 overflow-y-auto p-1">
                               {filteredMentions.length === 0 ? (
                                 <div className="px-3 py-3 text-xs text-neutral-500 dark:text-neutral-400">
-                                  No matching users in this chat.
+                                  No matching departments or users in this chat.
                                 </div>
                               ) : (
-                                filteredMentions.map((participant, idx) => (
-                                  <button
-                                    key={participant.id}
-                                    type="button"
-                                    onMouseDown={(ev) => {
-                                      ev.preventDefault();
-                                      handleSelectMention(participant);
-                                    }}
-                                    className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
-                                      idx === mentionHighlightIdx
-                                        ? 'bg-neutral-100 dark:bg-neutral-800'
-                                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
-                                    }`}
-                                  >
-                                    <div className="flex min-w-0 items-center gap-2.5">
-                                      <UserAvatar
-                                        name={participant.name}
-                                        color={participant.avatarColor}
-                                        src={participant.avatarUrl}
-                                        size="xs"
-                                        online={participant.isOnline}
-                                      />
-                                      <span className="truncate text-sm font-semibold text-black dark:text-white">
-                                        {participant.name}
-                                        {participant.id === user.id ? ' (you)' : ''}
+                                filteredMentions.map((option, idx) => {
+                                  const isSelectedRow = idx === mentionHighlightIdx;
+                                  if (option.kind === 'department') {
+                                    const d = option.dept;
+                                    return (
+                                      <button
+                                        key={`dept-${d.id}`}
+                                        type="button"
+                                        onMouseDown={(ev) => {
+                                          ev.preventDefault();
+                                          handleSelectMention(option);
+                                        }}
+                                        className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
+                                          isSelectedRow
+                                            ? 'bg-neutral-100 dark:bg-neutral-800'
+                                            : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                                        }`}
+                                      >
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                          {d.logoUrl ? (
+                                            <img
+                                              src={d.logoUrl}
+                                              alt={d.name}
+                                              className="h-6 w-6 shrink-0 rounded-md border border-neutral-200 object-cover dark:border-neutral-700"
+                                            />
+                                          ) : (
+                                            <div
+                                              style={{backgroundColor: d.accentColor || '#059669'}}
+                                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-bold text-white"
+                                            >
+                                              {d.shortCode}
+                                            </div>
+                                          )}
+                                          <div className="min-w-0">
+                                            <span
+                                              className="mr-1.5 font-mono text-xs font-bold"
+                                              style={{color: d.accentColor || '#059669'}}
+                                            >
+                                              @{d.shortCode}
+                                            </span>
+                                            <span className="truncate text-sm font-semibold text-black dark:text-white">
+                                              {d.name}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <span
+                                          style={{color: d.accentColor || '#059669'}}
+                                          className="shrink-0 text-[11px] font-semibold"
+                                        >
+                                          Department
+                                        </span>
+                                      </button>
+                                    );
+                                  }
+                                  const participant = option.participant;
+                                  return (
+                                    <button
+                                      key={`user-${participant.id}`}
+                                      type="button"
+                                      onMouseDown={(ev) => {
+                                        ev.preventDefault();
+                                        handleSelectMention(option);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left transition ${
+                                        isSelectedRow
+                                          ? 'bg-neutral-100 dark:bg-neutral-800'
+                                          : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/60'
+                                      }`}
+                                    >
+                                      <div className="flex min-w-0 items-center gap-2.5">
+                                        <UserAvatar
+                                          name={participant.name}
+                                          color={participant.avatarColor}
+                                          src={participant.avatarUrl}
+                                          size="xs"
+                                          online={participant.isOnline}
+                                        />
+                                        <span className="truncate text-sm font-semibold text-black dark:text-white">
+                                          {participant.name}
+                                          {participant.id === user.id ? ' (you)' : ''}
+                                        </span>
+                                      </div>
+                                      <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
+                                        {roleLabel(participant.role)} · Personal
                                       </span>
-                                    </div>
-                                    <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
-                                      {roleLabel(participant.role)}
-                                    </span>
-                                  </button>
-                                ))
+                                    </button>
+                                  );
+                                })
                               )}
                             </div>
                           </motion.div>
@@ -4033,7 +4379,11 @@ export const ChatWorkspacePage: React.FC = () => {
                 {deleteConfirm.mode === 'media'
                   ? 'Delete uploaded media?'
                   : deleteConfirm.mode === 'moderate'
-                    ? `Remove message from ${deleteConfirm.msg.senderName}?`
+                    ? `Remove message from ${
+                        deleteConfirm.msg.sendAsDepartment && deleteConfirm.msg.senderDepartmentName
+                          ? deleteConfirm.msg.senderDepartmentName
+                          : deleteConfirm.msg.senderName
+                      }?`
                     : 'Delete your message?'}
               </DialogTitle>
               <DialogDescription>

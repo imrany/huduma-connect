@@ -394,7 +394,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [showDeptForm, setShowDeptForm] = useState(false);
   const [deptForm, setDeptForm] = useState(EMPTY_DEPT);
   const [deptLogo, setDeptLogo] = useState<File | null>(null);
-  const [deptManagerMode, setDeptManagerMode] = useState<'none' | 'existing' | 'new'>('none');
+  const [deptManagerMode, setDeptManagerMode] = useState<'existing' | 'new'>('existing');
   const [deptManagerIdentifier, setDeptManagerIdentifier] = useState('');
   const [deptManagerCandidate, setDeptManagerCandidate] = useState<LookupUserCandidate | null>(null);
   const [deptManagerLookupError, setDeptManagerLookupError] = useState('');
@@ -554,15 +554,25 @@ export const AdminDashboardPage: React.FC = () => {
         }),
         columnHelper.accessor('senderName', {
           header: 'Sender',
-          cell: (info) => (
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-neutral-900 dark:text-neutral-100">{info.getValue()}</div>
-              <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                {ROLE_LABELS[info.row.original.senderRole] || info.row.original.senderRole}
-                {info.row.original.citizenName ? ` · Re: ${info.row.original.citizenName}` : ''}
+          cell: (info) => {
+            const row = info.row.original;
+            const asDept = Boolean(row.sendAsDepartment && row.senderDepartmentName);
+            return (
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-neutral-900 dark:text-neutral-100">
+                  {asDept
+                    ? `${row.senderDepartmentName} (${row.senderDepartmentShortCode || ''})`
+                    : info.getValue()}
+                </div>
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {asDept
+                    ? `Department · via ${info.getValue()}`
+                    : ROLE_LABELS[row.senderRole] || row.senderRole}
+                  {row.citizenName ? ` · Re: ${row.citizenName}` : ''}
+                </div>
               </div>
-            </div>
-          ),
+            );
+          },
         }),
         columnHelper.accessor('content', {
           header: 'Message',
@@ -826,7 +836,7 @@ export const AdminDashboardPage: React.FC = () => {
         await api.createDepartment(form);
         setDeptForm(EMPTY_DEPT);
         setDeptLogo(null);
-        setDeptManagerMode('none');
+        setDeptManagerMode('existing');
         setDeptManagerIdentifier('');
         setDeptManagerCandidate(null);
         setDeptManagerLookupError('');
@@ -1531,16 +1541,15 @@ export const AdminDashboardPage: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className="text-sm font-semibold text-black dark:text-white">
-                              Desk manager / officer account
+                              Required desk manager / officer account
                             </h3>
                             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                              Attach an existing user or create a new desk officer account for this room.
+                              Every department desk must be linked to a registered user or new officer account.
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {(
                               [
-                                {id: 'none', label: 'Assign later'},
                                 {id: 'existing', label: 'Existing user'},
                                 {id: 'new', label: 'Create new officer'},
                               ] as const
