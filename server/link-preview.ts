@@ -2,29 +2,161 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import type {Request, Response} from 'express';
 
-const MAX_BYTES = 512 * 1024; // enough for <head>
-const cache = new Map<string, {at: number; data: unknown}>();
+const MAX_BYTES = 1280 * 1024; // enough for large <head> tags (e.g. YouTube)
+const MAX_REDIRECTS = 5;
+const REQUEST_TIMEOUT_MS = 8000;
+const MAX_CACHE_ENTRIES = 500;
+const cache = new Map<string, {at: number; data: LinkPreviewPayload}>();
 const TTL_MS = 60 * 60 * 1000;
+
+interface LinkPreviewPayload {
+  url: string;
+  title: string | null;
+  description: string | null;
+  siteName: string | null;
+  imageUrl: string | null;
+}
 
 function isPrivateAddress(ip: string): boolean {
   if (net.isIPv6(ip)) {
     const v = ip.toLowerCase();
-    return v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:');
+    return (
+      v === '::' ||
+      v === '::0' ||
+      v === '::1' ||
+      v.startsWith('fc') ||
+      v.startsWith('fd') ||
+      v.startsWith('fe80') ||
+      v.startsWith('::ffff:')
+    );
   }
-  const [a, b] = ip.split('.').map(Number);
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
   return (
-    a === 10 || a === 127 || a === 0 ||
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224
   );
 }
 
-const meta = (html: string, key: string) =>
-  html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`, 'i'))?.[1] ??
-  html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`, 'i'))?.[1] ??
-  null;
+async function assertPublicUrl(target: URL): Promise<boolean> {
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;
+  if (target.username || target.password) return false;
+
+  const host = target.hostname.replace(/^\[|\]$/g, '');
+  if (!host) return false;
+
+  if (net.isIP(host)) {
+    return !isPrivateAddress(host);
+  }
+
+  const addresses = await dns.lookup(host, {all: true});
+  if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
+    return false;
+  }
+  return true;
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;|&#x0*27;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseTagAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRegex = /([a-zA-Z_:][-a-zA-Z0-9_.:]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(tag)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[key] = val;
+  }
+  return attrs;
+}
+
+function extractMetaMap(html: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const attrs = parseTagAttributes(tag);
+    const key = (attrs.property || attrs.name || '').trim().toLowerCase();
+    const content = attrs.content;
+    if (key && typeof content === 'string' && content.trim() && !map.has(key)) {
+      map.set(key, decodeHtmlEntities(content));
+    }
+  }
+  return map;
+}
+
+async function fetchWithSafeRedirects(
+  initialUrl: URL,
+  userAgent: string,
+  deadlineAt: number,
+): Promise<{response: globalThis.Response; finalUrl: URL} | null> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (!(await assertPublicUrl(currentUrl))) {
+      return null;
+    }
+
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 200) return null;
+
+    const response = await fetch(currentUrl, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(remainingMs),
+      headers: {
+        'user-agent': userAgent,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.9',
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      void response.body?.cancel();
+      const location = response.headers.get('location');
+      if (!location) return null;
+      try {
+        currentUrl = new URL(location, currentUrl);
+      } catch {
+        return null;
+      }
+      continue;
+    }
+
+    return {response, finalUrl: currentUrl};
+  }
+
+  return null;
+}
 
 export async function linkPreviewHandler(req: Request, res: Response) {
   // Require a signed-in user here so the endpoint can't be used as an open proxy.
@@ -40,41 +172,100 @@ export async function linkPreviewHandler(req: Request, res: Response) {
   if (hit && Date.now() - hit.at < TTL_MS) return res.json(hit.data);
 
   try {
-    // Resolve first and refuse private ranges. For full protection, also connect to the
-    // resolved IP (or use an SSRF-safe HTTP agent) so DNS can't change between check and fetch.
-    const addresses = await dns.lookup(url.hostname, {all: true});
-    if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) return res.json(null);
+    const deadlineAt = Date.now() + REQUEST_TIMEOUT_MS;
+    let result = await fetchWithSafeRedirects(
+      url,
+      'Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)',
+      deadlineAt,
+    );
 
-    const response = await fetch(url, {
-      redirect: 'error', // a redirect could point at a private address
-      signal: AbortSignal.timeout(4000),
-      headers: {'user-agent': 'HudumaHubLinkPreview/1.0', accept: 'text/html'},
-    });
-    if (!response.ok || !(response.headers.get('content-type') || '').includes('text/html')) {
+    if (result && result.response.status === 403) {
+      void result.response.body?.cancel();
+      result = await fetchWithSafeRedirects(
+        url,
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        deadlineAt,
+      );
+    }
+
+    if (!result) return res.json(null);
+
+    const {response, finalUrl} = result;
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (
+      !response.ok ||
+      (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml'))
+    ) {
+      void response.body?.cancel();
       return res.json(null);
     }
 
     const reader = response.body?.getReader();
+    const decoder = new TextDecoder();
     let html = '';
     let received = 0;
     while (reader && received < MAX_BYTES) {
       const {done, value} = await reader.read();
       if (done) break;
       received += value.length;
-      html += new TextDecoder().decode(value, {stream: true});
-      if (html.includes('</head>')) break;
+      html += decoder.decode(value, {stream: true});
+      if (/<\/head>/i.test(html)) break;
     }
+    html += decoder.decode();
     void reader?.cancel();
 
-    const image = meta(html, 'og:image');
-    const data = {
-      url: url.href,
-      title: meta(html, 'og:title') ?? html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim() ?? null,
-      description: meta(html, 'og:description') ?? meta(html, 'description'),
-      siteName: meta(html, 'og:site_name'),
-      // Only pass https images through; consider proxying them so readers' IPs aren't exposed.
-      imageUrl: image && /^https:\/\//i.test(image) ? image : null,
+    const metas = extractMetaMap(html);
+    const rawTitleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+    const title =
+      metas.get('og:title') ??
+      metas.get('twitter:title') ??
+      (rawTitleTag ? decodeHtmlEntities(rawTitleTag) || null : null);
+
+    const description =
+      metas.get('og:description') ??
+      metas.get('twitter:description') ??
+      metas.get('description') ??
+      null;
+
+    const siteName =
+      metas.get('og:site_name') ??
+      metas.get('application-name') ??
+      null;
+
+    const rawImage =
+      metas.get('og:image:secure_url') ??
+      metas.get('og:image') ??
+      metas.get('twitter:image') ??
+      metas.get('twitter:image:src') ??
+      null;
+
+    let imageUrl: string | null = null;
+    if (rawImage) {
+      try {
+        const resolved = new URL(rawImage, finalUrl.href);
+        if (resolved.protocol === 'https:') {
+          imageUrl = resolved.href;
+        }
+      } catch {
+        imageUrl = null;
+      }
+    }
+
+    if (!title && !description && !imageUrl) {
+      return res.json(null);
+    }
+
+    const data: LinkPreviewPayload = {
+      url: finalUrl.href,
+      title,
+      description,
+      siteName,
+      imageUrl,
     };
+    if (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) cache.delete(oldestKey);
+    }
     cache.set(url.href, {at: Date.now(), data});
     return res.json(data);
   } catch {

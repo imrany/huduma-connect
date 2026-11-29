@@ -312,6 +312,20 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  verifyDepartmentAccount: (body: {
+    identifier: string;
+    password?: string;
+    passcode?: string;
+  }) =>
+    apiFetch<{
+      user: UserProfile;
+      linkToken: string;
+      token?: string;
+    }>('/api/auth/verify-department-account', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   registerDepartment: (form: FormData) =>
     apiFetch<{
       token?: string;

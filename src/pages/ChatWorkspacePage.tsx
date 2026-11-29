@@ -437,8 +437,8 @@ const LinkPreviewCard: React.FC<{
     queryKey: ['link-preview', url],
     queryFn: () => fetchLinkPreview(url),
     enabled: online,
-    staleTime: Infinity,
-    retry: false,
+    staleTime: 1000 * 60 * 10,
+    retry: 1,
   });
   const [imageFailed, setImageFailed] = useState(false);
 
@@ -446,7 +446,7 @@ const LinkPreviewCard: React.FC<{
 
   let host = '';
   try {
-    host = new URL(url).hostname.replace(/^www\./, '');
+    host = new URL(data.url || url).hostname.replace(/^www\./, '');
   } catch {
     return null;
   }

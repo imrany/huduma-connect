@@ -105,11 +105,13 @@ const loginRoute = createRoute({
     mode?: 'login' | 'citizen' | 'department';
     join?: string;
     pendingDept?: string;
+    returnTo?: 'register-department';
   } => {
     const out: {
       mode?: 'login' | 'citizen' | 'department';
       join?: string;
       pendingDept?: string;
+      returnTo?: 'register-department';
     } = {};
     if (search.mode === 'citizen' || search.mode === 'department' || search.mode === 'login') {
       out.mode = search.mode;
@@ -119,6 +121,9 @@ const loginRoute = createRoute({
     }
     if (typeof search.pendingDept === 'string' && search.pendingDept.trim()) {
       out.pendingDept = search.pendingDept.trim();
+    }
+    if (search.returnTo === 'register-department') {
+      out.returnTo = 'register-department';
     }
     return out;
   },

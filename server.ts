@@ -9,6 +9,7 @@ import path from 'path';
 import {
   clearSessionCookie,
   createAccessToken,
+  createDepartmentLinkToken,
   extractRequestToken,
   generateRecoveryCodesForUser,
   hashPassword,
@@ -23,6 +24,7 @@ import {
   signUploadFilename,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
+  verifyDepartmentLinkToken,
   verifyPassword,
   verifyUploadSignature,
   type AuthenticatedRequest,
@@ -996,7 +998,101 @@ async function startServer() {
     }
   });
 
-  // Department Registration (enforces Admin/Manager open/restricted/disabled policy, Terms acceptance, and Department + new/existing Officer)
+  // Verify an existing account (via password or quick passcode) for department desk setup and return its details
+  app.post('/api/auth/verify-department-account', async (req: Request, res: Response) => {
+    try {
+      const signupPolicy = getDepartmentSignupPolicy();
+      if (signupPolicy.mode === 'disabled') {
+        res.status(403).json({
+          error: 'Department desk sign-up is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+
+      const {identifier, password, passcode} = req.body as {
+        identifier?: string;
+        password?: string;
+        passcode?: string;
+      };
+
+      const ident = (identifier || '').trim();
+      const rawPassword = password || '';
+      const rawPasscode = (passcode || '').trim();
+      if (!ident || (!rawPassword && !rawPasscode)) {
+        res.status(400).json({
+          error: 'Enter your email, phone number, or National ID and your password or passcode.',
+        });
+        return;
+      }
+
+      const matched = findUserByIdentifier(ident);
+      if (!matched) {
+        res.status(401).json({error: 'No account matches those credentials.'});
+        return;
+      }
+      if (matched.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+      if (matched.role === 'admin') {
+        res.status(403).json({
+          error: 'Primary administrator accounts cannot be converted to a department desk account.',
+        });
+        return;
+      }
+      if (matched.role === 'department' && matched.departmentId) {
+        res.status(409).json({
+          error: 'This user account already manages an existing department desk.',
+        });
+        return;
+      }
+
+      let verified = false;
+      if (rawPasscode) {
+        verified = Boolean(
+          matched.passcodeHash && (await verifyPassword(rawPasscode, matched.passcodeHash)),
+        );
+      } else {
+        verified = await verifyPassword(rawPassword, matched.passwordHash);
+      }
+
+      if (!verified) {
+        res.status(401).json({
+          error: rawPasscode
+            ? 'Invalid quick-login passcode or account identifier.'
+            : 'Account password verification failed.',
+        });
+        return;
+      }
+
+      // Check if caller already has an active session for another user (e.g. admin assisting setup)
+      const {token: currentReqToken} = extractRequestToken(req);
+      const currentPayload = currentReqToken ? verifyAccessToken(currentReqToken) : null;
+      const currentUser = currentPayload ? loadUserById(currentPayload.uid) : null;
+      const shouldIssueSession = !currentUser || currentUser.id === matched.id;
+
+      let sessionToken: string | undefined;
+      if (shouldIssueSession) {
+        sessionToken = createAccessToken(matched.id);
+        setSessionCookie(res, sessionToken);
+      }
+
+      const linkToken = createDepartmentLinkToken(matched.id);
+      res.json({
+        user: serializeUser(matched),
+        linkToken,
+        ...(sessionToken ? {token: sessionToken} : {}),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Account verification failed',
+      });
+    }
+  });
+
+  // Department Registration (enforces Admin/Manager open/restricted/disabled policy, Terms acceptance, and Department + new/existing/authenticated Officer)
   app.post(
     '/api/auth/register-department',
     logoUpload.single('logo'),
@@ -1015,6 +1111,8 @@ async function startServer() {
           servicesOffered?: string;
           accentColor?: string;
           userMode?: string;
+          useCurrentSession?: boolean | string;
+          existingLinkToken?: string;
           existingIdentifier?: string;
           existingPassword?: string;
           name?: string;
@@ -1133,43 +1231,115 @@ async function startServer() {
           passwordHash: string;
         } | null = null;
 
+        const {token: currentReqToken} = extractRequestToken(req);
+        const currentSessionPayload = currentReqToken ? verifyAccessToken(currentReqToken) : null;
+        let usedCurrentSession = false;
+
         if (userMode === 'existing') {
-          const ident = (body.existingIdentifier || '').trim();
-          const pass = body.existingPassword || '';
-          if (!ident || !pass) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(400).json({
-              error: 'Enter the existing user email, phone, or ID number and account password.',
-            });
-            return;
+          const linkToken = (body.existingLinkToken || '').trim();
+          const wantsCurrentSession =
+            body.useCurrentSession === true ||
+            body.useCurrentSession === 'true' ||
+            (!linkToken && !body.existingIdentifier && !body.existingPassword);
+
+          if (linkToken) {
+            const linkedUid = verifyDepartmentLinkToken(linkToken);
+            if (!linkedUid) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({
+                error: 'Your account verification expired. Re-verify your account to continue.',
+              });
+              return;
+            }
+            const matched = db.select().from(users).where(eq(users.id, linkedUid)).get() ?? null;
+            if (!matched || matched.isBlocked) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({error: 'No active user account matches that verification.'});
+              return;
+            }
+            if (matched.role === 'admin') {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(403).json({
+                error: 'Primary administrator accounts cannot be converted to a department desk account.',
+              });
+              return;
+            }
+            if (matched.role === 'department' && matched.departmentId) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(409).json({
+                error: 'This user account already manages an existing department desk.',
+              });
+              return;
+            }
+            existingUserRow = matched;
+            if (currentSessionPayload && currentSessionPayload.uid === matched.id) {
+              usedCurrentSession = true;
+            }
+          } else if (wantsCurrentSession && currentSessionPayload) {
+            const matched =
+              db.select().from(users).where(eq(users.id, currentSessionPayload.uid)).get() ?? null;
+            if (!matched || matched.isBlocked) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({error: 'Your signed-in session is no longer active.'});
+              return;
+            }
+            if (matched.role === 'admin') {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(403).json({
+                error: 'Primary administrator accounts cannot be converted to a department desk account.',
+              });
+              return;
+            }
+            if (matched.role === 'department' && matched.departmentId) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(409).json({
+                error: 'Your account already manages an existing department desk.',
+              });
+              return;
+            }
+            existingUserRow = matched;
+            usedCurrentSession = true;
+          } else {
+            const ident = (body.existingIdentifier || '').trim();
+            const pass = body.existingPassword || '';
+            if (!ident || !pass) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(400).json({
+                error: 'Sign in or enter your existing email, phone, or ID number and password.',
+              });
+              return;
+            }
+            const matched = findUserByIdentifier(ident);
+            if (!matched || matched.isBlocked) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({error: 'No active user account matches that identifier.'});
+              return;
+            }
+            if (matched.role === 'admin') {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(403).json({
+                error: 'Primary administrator accounts cannot be converted to a department desk account.',
+              });
+              return;
+            }
+            if (matched.role === 'department' && matched.departmentId) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(409).json({
+                error: 'This user account already manages an existing department desk.',
+              });
+              return;
+            }
+            const valid = await verifyPassword(pass, matched.passwordHash);
+            if (!valid) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({error: 'Account password verification failed.'});
+              return;
+            }
+            existingUserRow = matched;
+            if (currentSessionPayload && currentSessionPayload.uid === matched.id) {
+              usedCurrentSession = true;
+            }
           }
-          const matched = findUserByIdentifier(ident);
-          if (!matched || matched.isBlocked) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(401).json({error: 'No active user account matches that identifier.'});
-            return;
-          }
-          if (matched.role === 'admin') {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(403).json({
-              error: 'Primary administrator accounts cannot be converted to a department desk account.',
-            });
-            return;
-          }
-          if (matched.role === 'department' && matched.departmentId) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(409).json({
-              error: 'This user account already manages an existing department desk.',
-            });
-            return;
-          }
-          const valid = await verifyPassword(pass, matched.passwordHash);
-          if (!valid) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(401).json({error: 'Account password verification failed.'});
-            return;
-          }
-          existingUserRow = matched;
         } else {
           const officerName = (body.name || '').trim();
           const officerEmail = (body.email || '').trim().toLowerCase();
@@ -1336,6 +1506,11 @@ async function startServer() {
               html: `<p>Hello <strong>${rev.name}</strong>,</p><p><strong>${createdDept.name} (${createdDept.shortCode})</strong> registered as a department desk and requires approval or denial in the Admin Console.</p>`,
             });
           }
+        }
+
+        if (usedCurrentSession && currentReqToken) {
+          revokeAccessToken(currentReqToken);
+          clearSessionCookie(res);
         }
 
         res.status(201).json({

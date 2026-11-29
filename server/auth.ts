@@ -190,6 +190,57 @@ export function verifyAccessToken(token: string): TokenPayload | null {
   }
 }
 
+export function createDepartmentLinkToken(userId: number, ttlSeconds = 1800): string {
+  const payload = {
+    purpose: 'dept_link' as const,
+    uid: userId,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`dept_link:${encoded}`)
+    .digest('base64url');
+  return `dlt_${encoded}.${sig}`;
+}
+
+export function verifyDepartmentLinkToken(token: string): number | null {
+  if (!token || !token.startsWith('dlt_')) return null;
+  const raw = token.slice('dlt_'.length);
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`dept_link:${encoded}`)
+    .digest('base64url');
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      purpose?: string;
+      uid?: number;
+      exp?: number;
+    };
+    if (
+      parsed.purpose !== 'dept_link' ||
+      typeof parsed.uid !== 'number' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed.uid;
+  } catch {
+    return null;
+  }
+}
+
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;

@@ -175,6 +175,7 @@ export const LoginPage: React.FC = () => {
     mode?: string;
     join?: string;
     pendingDept?: string;
+    returnTo?: string;
   };
   const {user, isOnline, emailSupported, signInWithSession} = useHuduma();
   const toast = useToast();
@@ -323,6 +324,16 @@ export const LoginPage: React.FC = () => {
 
   useEffect(() => {
     if (!user || submitting || pendingRecoveryGate) return;
+    if (searchParams?.returnTo === 'register-department') {
+      void navigate({
+        to: '/register',
+        search: {
+          mode: 'department',
+          ...(searchParams.join ? {join: searchParams.join} : {}),
+        },
+      });
+      return;
+    }
     const joinSlug = searchParams?.join?.trim();
     if (joinSlug) {
       if (user.role === 'citizen') {
@@ -340,7 +351,7 @@ export const LoginPage: React.FC = () => {
       }
     }
     void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
-  }, [user, submitting, pendingRecoveryGate, searchParams?.join, navigate]);
+  }, [user, submitting, pendingRecoveryGate, searchParams?.join, searchParams?.returnTo, navigate]);
 
   if (
     bootstrap?.hasAdmin &&
@@ -551,6 +562,16 @@ export const LoginPage: React.FC = () => {
       toast.success(`Welcome back, ${res.user.name}.`);
       clearSavedInputs();
       signInWithSession(res.token, res.user);
+      if (searchParams?.returnTo === 'register-department') {
+        void navigate({
+          to: '/register',
+          search: {
+            mode: 'department',
+            ...(searchParams.join ? {join: searchParams.join} : {}),
+          },
+        });
+        return;
+      }
       void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign in failed';

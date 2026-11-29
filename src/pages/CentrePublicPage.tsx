@@ -690,7 +690,7 @@ export const CentrePublicPage: React.FC = () => {
               </p>
             </div>
 
-            {!isFirstRunSetup && !user && !deptSignupDisabled && (
+            {!isFirstRunSetup && !deptSignupDisabled && (!user || user.role === 'citizen') && (
               <Link
                 to="/register"
                 search={{mode: 'department'}}
