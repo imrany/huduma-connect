@@ -3620,7 +3620,9 @@ async function startServer() {
           }
         }
 
-        // Validate department identity sending strictly server-side
+        // Validate department identity sending strictly server-side:
+        // - In their own department's private chats, department managers ALWAYS send as the department handle.
+        // - In #general, department managers may toggle between department handle and personal handle.
         let senderDeptRow: typeof departments.$inferSelect | null = null;
         if (user.role === 'department' && user.departmentId) {
           senderDeptRow =
@@ -3630,15 +3632,18 @@ async function startServer() {
               .where(eq(departments.id, user.departmentId))
               .get() || null;
         }
-        const canSendAsDepartment = Boolean(
-          senderDeptRow &&
-            senderDeptRow.isApproved &&
-            !senderDeptRow.isBlocked &&
-            (dept.isGeneral || senderDeptRow.id === dept.id),
+        const hasActiveManagedDept = Boolean(
+          senderDeptRow && senderDeptRow.isApproved && !senderDeptRow.isBlocked,
         );
         const requestedAsDept =
           req.body.sendAsDepartment === true || req.body.sendAsDepartment === 'true';
-        const sendAsDepartment = Boolean(canSendAsDepartment && requestedAsDept);
+        const sendAsDepartment = hasActiveManagedDept
+          ? !dept.isGeneral && senderDeptRow!.id === dept.id
+            ? true
+            : dept.isGeneral
+              ? requestedAsDept
+              : false
+          : false;
 
         const attachmentUrl = file ? signUploadFilename(file.filename) : null;
         const attachmentName = file ? file.originalname : null;

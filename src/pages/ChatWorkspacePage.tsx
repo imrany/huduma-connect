@@ -1703,12 +1703,15 @@ export const ChatWorkspacePage: React.FC = () => {
       user.role === 'department' && user.departmentId
         ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
         : undefined;
-    const canActAsDept = Boolean(
-      myManagedDepartment &&
-        !myManagedDepartment.isBlocked &&
-        (activeChannel.isGeneral || activeChannel.id === myManagedDepartment.id),
+    const hasActiveManagedDept = Boolean(myManagedDepartment && !myManagedDepartment.isBlocked);
+    const isOwnDeptPrivateRoom = Boolean(
+      hasActiveManagedDept &&
+        !activeChannel.isGeneral &&
+        activeChannel.id === myManagedDepartment!.id,
     );
-    const sendAsDeptFlag = Boolean(canActAsDept && replyIdentity !== 'personal');
+    const sendAsDeptFlag = isOwnDeptPrivateRoom
+      ? true
+      : Boolean(hasActiveManagedDept && activeChannel.isGeneral && replyIdentity !== 'personal');
 
     const replyIdToSend =
       replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null;
@@ -2028,18 +2031,26 @@ export const ChatWorkspacePage: React.FC = () => {
     user.role === 'department' && user.departmentId
       ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
       : undefined;
-  const canSendAsDepartment = Boolean(
-    myManagedDepartment &&
-      !myManagedDepartment.isBlocked &&
+  const hasActiveManagedDept = Boolean(myManagedDepartment && !myManagedDepartment.isBlocked);
+  const isOwnDepartmentRoom = Boolean(
+    hasActiveManagedDept &&
       activeChannel &&
-      (activeChannel.isGeneral || activeChannel.id === myManagedDepartment.id),
+      !activeChannel.isGeneral &&
+      activeChannel.id === myManagedDepartment!.id,
   );
-  const effectiveReplyAsDept = Boolean(canSendAsDepartment && replyIdentity !== 'personal');
+  const canToggleReplyIdentity = Boolean(hasActiveManagedDept && activeChannel?.isGeneral);
+  const effectiveReplyAsDept = isOwnDepartmentRoom
+    ? true
+    : canToggleReplyIdentity
+      ? replyIdentity !== 'personal'
+      : false;
 
   const composerPlaceholder = activeChannel?.isGeneral
     ? effectiveReplyAsDept && myManagedDepartment
       ? `Message #general as ${myManagedDepartment.shortCode}`
-      : 'Message #general'
+      : hasActiveManagedDept
+        ? `Message #general as ${user.name}`
+        : 'Message #general'
     : canManageInquiries && selectedInquiry
       ? effectiveReplyAsDept && myManagedDepartment
         ? `Reply to ${selectedInquiry.citizenName} as ${myManagedDepartment.shortCode}`
@@ -3862,32 +3873,30 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     )}
 
-                    {canSendAsDepartment && myManagedDepartment && (
-                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
-                        <span className="font-medium text-neutral-500 dark:text-neutral-400">
-                          Replying as:
+                    {canToggleReplyIdentity && myManagedDepartment && (
+                      <div className="mb-2 flex flex-wrap items-center gap-2 px-1 text-xs">
+                        <span className="shrink-0 font-medium text-neutral-500 dark:text-neutral-400">
+                          Replying as
                         </span>
                         <div
                           role="radiogroup"
-                          aria-label="Reply identity"
-                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 dark:border-neutral-800 dark:bg-neutral-900"
+                          aria-label="Reply identity in #general"
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                              e.preventDefault();
+                              setReplyIdentity(effectiveReplyAsDept ? 'personal' : 'department');
+                            }
+                          }}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 dark:border-neutral-800 dark:bg-neutral-900"
                         >
                           <button
                             type="button"
                             role="radio"
                             aria-checked={effectiveReplyAsDept}
                             onClick={() => setReplyIdentity('department')}
-                            style={
+                            className={`inline-flex min-h-[30px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
                               effectiveReplyAsDept
-                                ? {
-                                    backgroundColor: myManagedDepartment.accentColor || '#059669',
-                                    color: '#FFFFFF',
-                                  }
-                                : undefined
-                            }
-                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                              effectiveReplyAsDept
-                                ? 'shadow-xs'
+                                ? 'bg-white text-black shadow-xs ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700'
                                 : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                             }`}
                           >
@@ -3895,12 +3904,18 @@ export const ChatWorkspacePage: React.FC = () => {
                               <img
                                 src={myManagedDepartment.logoUrl}
                                 alt=""
-                                className="h-3.5 w-3.5 rounded object-cover"
+                                className="h-4 w-4 shrink-0 rounded object-cover"
                               />
                             ) : (
-                              <Building2 className="h-3.5 w-3.5" />
+                              <span
+                                aria-hidden
+                                style={{backgroundColor: myManagedDepartment.accentColor || '#059669'}}
+                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-[8px] font-bold text-white"
+                              >
+                                {myManagedDepartment.shortCode.slice(0, 2)}
+                              </span>
                             )}
-                            <span>
+                            <span className="max-w-[160px] truncate sm:max-w-[220px]">
                               {myManagedDepartment.shortCode} · {myManagedDepartment.name}
                             </span>
                           </button>
@@ -3909,9 +3924,9 @@ export const ChatWorkspacePage: React.FC = () => {
                             role="radio"
                             aria-checked={!effectiveReplyAsDept}
                             onClick={() => setReplyIdentity('personal')}
-                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                            className={`inline-flex min-h-[30px] min-w-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600 ${
                               !effectiveReplyAsDept
-                                ? 'bg-black text-white shadow-xs dark:bg-white dark:text-black'
+                                ? 'bg-white text-black shadow-xs ring-1 ring-neutral-200/80 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700'
                                 : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                             }`}
                           >
@@ -3920,11 +3935,22 @@ export const ChatWorkspacePage: React.FC = () => {
                               color={user.avatarColor}
                               src={user.avatarUrl}
                               size="xs"
-                              className="h-4 w-4 text-[8px]"
+                              className="h-4 w-4 shrink-0 text-[8px]"
                             />
-                            <span>{user.name} (Personal)</span>
+                            <span className="max-w-[140px] truncate sm:max-w-[180px]">
+                              {user.name} (Personal)
+                            </span>
                           </button>
                         </div>
+                      </div>
+                    )}
+
+                    {isOwnDepartmentRoom && myManagedDepartment && (
+                      <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs text-neutral-500 dark:text-neutral-400">
+                        <span>Replying as</span>
+                        <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                          {myManagedDepartment.name} ({myManagedDepartment.shortCode})
+                        </span>
                       </div>
                     )}
 
