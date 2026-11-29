@@ -473,6 +473,28 @@ function isAcceptedTerms(value: unknown): boolean {
   return value === true || value === 'true';
 }
 
+/** Checks if email, phone, or national_id is already in use by another user. */
+function findDuplicateUser(
+  email: string,
+  phone: string,
+  nationalId: string,
+  excludeUserId?: number,
+): string | null {
+  if (email) {
+    const byEmail = db.select({id: users.id}).from(users).where(eq(users.email, email)).get();
+    if (byEmail && byEmail.id !== excludeUserId) return 'email';
+  }
+  if (phone) {
+    const byPhone = db.select({id: users.id}).from(users).where(eq(users.phone, phone)).get();
+    if (byPhone && byPhone.id !== excludeUserId) return 'phone';
+  }
+  if (nationalId) {
+    const byId = db.select({id: users.id}).from(users).where(eq(users.nationalId, nationalId)).get();
+    if (byId && byId.id !== excludeUserId) return 'national ID';
+  }
+  return null;
+}
+
 function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string} {
   const cfg = getAppConfigMap();
   const rawMode = (cfg.department_signup_mode || 'open').trim();
@@ -689,9 +711,9 @@ async function startServer() {
           return;
         }
 
-        const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
-        if (existing) {
-          res.status(409).json({error: 'An account with this email already exists.'});
+        const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+        if (duplicate) {
+          res.status(409).json({error: `An account with this ${duplicate} already exists.`});
           return;
         }
 
@@ -828,9 +850,9 @@ async function startServer() {
         return;
       }
 
-      const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
-      if (existing) {
-        res.status(409).json({error: 'An account with this email already exists.'});
+      const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+      if (duplicate) {
+        res.status(409).json({error: `An account with this ${duplicate} already exists.`});
         return;
       }
 
@@ -861,6 +883,8 @@ async function startServer() {
       setSessionCookie(res, token);
       const branding = getBrandingPayload();
 
+      const citizenRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
+
       void sendEmailNotification({
         to: inserted.email,
         subject: `Welcome to ${branding.appName}`,
@@ -871,6 +895,7 @@ async function startServer() {
       res.status(201).json({
         token,
         user: serializeUser(inserted),
+        recoveryCodes: citizenRecoveryCodes,
       });
     } catch (err) {
       res.status(500).json({
@@ -969,13 +994,12 @@ async function startServer() {
           !description ||
           !companyEmail.includes('@') ||
           !rawCompanyPhone ||
-          !registrationNumber ||
           !officeLocation
         ) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(400).json({
             error:
-              'All department details (name, short code, description, official email, phone, registration code, and office location) are required.',
+              'All department details (name, short code, description, official email, phone, and office location) are required.',
           });
           return;
         }
@@ -1020,14 +1044,10 @@ async function startServer() {
           return;
         }
 
-        const existingUser = db
-          .select()
-          .from(users)
-          .where(eq(users.email, officerEmail))
-          .get();
-        if (existingUser) {
+        const officerDuplicate = findDuplicateUser(officerEmail, officerPhone, officerNationalId);
+        if (officerDuplicate) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
-          res.status(409).json({error: 'An account with this officer email already exists.'});
+          res.status(409).json({error: `An account with this ${officerDuplicate} already exists.`});
           return;
         }
 
@@ -3973,9 +3993,9 @@ async function startServer() {
           return;
         }
 
-        const existing = db.select().from(users).where(eq(users.email, cleanEmail)).get();
-        if (existing) {
-          res.status(409).json({error: 'Account email already exists.'});
+        const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+        if (duplicate) {
+          res.status(409).json({error: `An account with this ${duplicate} already exists.`});
           return;
         }
 
@@ -4236,6 +4256,240 @@ async function startServer() {
         pushSent,
         emailsQueued,
       });
+    },
+  );
+
+  // Self-service account deletion with role transfer logic
+  app.delete(
+    '/api/auth/account',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {currentPassword, transferToUserId} = req.body as {
+        currentPassword?: string;
+        transferToUserId?: number;
+      };
+
+      if (!currentPassword) {
+        res.status(400).json({error: 'Enter your current password to delete your account.'});
+        return;
+      }
+
+      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+
+      if (user.role === 'admin') {
+        const otherAdmins = db
+          .select({id: users.id})
+          .from(users)
+          .where(and(eq(users.role, 'admin'), sql`${users.id} != ${user.id}`, eq(users.isBlocked, false)))
+          .all();
+        if (otherAdmins.length === 0) {
+          res.status(400).json({
+            error: 'Transfer the admin role to another user before deleting this account.',
+          });
+          return;
+        }
+      }
+
+      if (user.role === 'department') {
+        if (!transferToUserId) {
+          const otherOfficers = db
+            .select({id: users.id})
+            .from(users)
+            .where(
+              and(
+                eq(users.role, 'department'),
+                eq(users.departmentId, user.departmentId),
+                sql`${users.id} != ${user.id}`,
+                eq(users.isBlocked, false),
+              ),
+            )
+            .all();
+          if (otherOfficers.length === 0) {
+            res.status(400).json({
+              error: 'Transfer the department role to another officer before deleting this account.',
+            });
+            return;
+          }
+        } else {
+          const transferTarget = db.select().from(users).where(eq(users.id, transferToUserId)).get();
+          if (!transferTarget || transferTarget.role !== 'department' || transferTarget.departmentId !== user.departmentId) {
+            res.status(400).json({error: 'Invalid transfer target. Must be an officer in your department.'});
+            return;
+          }
+        }
+      }
+
+      disconnectUserSockets(user.id, 'Account deleted');
+      deleteOldAvatarFile(row.avatarUrl);
+      db.delete(users).where(eq(users.id, user.id)).run();
+      res.json({ok: true});
+    },
+  );
+
+  // Admin: Configure app settings (SMTP, webpush, theme, email/webpush enabled)
+  app.get('/api/admin/config', requireAuth, requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    const cfg = getAppConfigMap();
+    res.json({
+      smtpHost: cfg.smtp_host || '',
+      smtpPort: cfg.smtp_port || '587',
+      smtpUser: cfg.smtp_user || '',
+      smtpFrom: cfg.smtp_from || '',
+      smtpSecure: cfg.smtp_secure === 'true',
+      emailEnabled: cfg.email_enabled !== 'false',
+      webpushEnabled: cfg.webpush_enabled !== 'false',
+      vapidSubject: cfg.vapid_subject || '',
+      themeMode: cfg.theme_mode || 'system',
+      themeForced: cfg.theme_forced === 'true',
+    });
+  });
+
+  app.patch(
+    '/api/admin/config',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as {
+        smtpHost?: string;
+        smtpPort?: string;
+        smtpUser?: string;
+        smtpFrom?: string;
+        smtpSecure?: boolean;
+        emailEnabled?: boolean;
+        webpushEnabled?: boolean;
+        vapidSubject?: string;
+        themeMode?: string;
+        themeForced?: boolean;
+      };
+
+      if (typeof body.smtpHost === 'string') setAppConfigValue('smtp_host', body.smtpHost.trim());
+      if (typeof body.smtpPort === 'string') setAppConfigValue('smtp_port', body.smtpPort.trim());
+      if (typeof body.smtpUser === 'string') setAppConfigValue('smtp_user', body.smtpUser.trim());
+      if (typeof body.smtpFrom === 'string') setAppConfigValue('smtp_from', body.smtpFrom.trim());
+      if (typeof body.smtpSecure === 'boolean') setAppConfigValue('smtp_secure', body.smtpSecure ? 'true' : 'false');
+      if (typeof body.emailEnabled === 'boolean') setAppConfigValue('email_enabled', body.emailEnabled ? 'true' : 'false');
+      if (typeof body.webpushEnabled === 'boolean') setAppConfigValue('webpush_enabled', body.webpushEnabled ? 'true' : 'false');
+      if (typeof body.vapidSubject === 'string') setAppConfigValue('vapid_subject', body.vapidSubject.trim());
+      if (typeof body.themeMode === 'string' && ['light', 'dark', 'system'].includes(body.themeMode)) {
+        setAppConfigValue('theme_mode', body.themeMode);
+      }
+      if (typeof body.themeForced === 'boolean') setAppConfigValue('theme_forced', body.themeForced ? 'true' : 'false');
+
+      res.json({ok: true});
+    },
+  );
+
+  // Department settings: add/remove department managers (officers)
+  app.post(
+    '/api/departments/:slug/managers',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const canManage =
+        user.role === 'admin' ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canManage) {
+        res.status(403).json({error: 'Only department officers or administrators can add managers.'});
+        return;
+      }
+      const {email, phone, nationalId, name, password} = req.body as {
+        email?: string;
+        phone?: string;
+        nationalId?: string;
+        name?: string;
+        password?: string;
+      };
+      const cleanEmail = (email || '').trim().toLowerCase();
+      const rawPhone = (phone || '').trim();
+      const cleanNationalId = (nationalId || '').trim();
+      const cleanName = (name || '').trim();
+
+      if (!cleanName || !cleanEmail.includes('@') || !rawPhone || !cleanNationalId || !password) {
+        res.status(400).json({error: 'Name, email, phone, ID, and password are required.'});
+        return;
+      }
+      const phoneCheck = validateKenyanPhone(rawPhone);
+      if (!phoneCheck.valid) {
+        res.status(400).json({error: phoneCheck.error});
+        return;
+      }
+      const dup = findDuplicateUser(cleanEmail, phoneCheck.normalized, cleanNationalId);
+      if (dup) {
+        res.status(409).json({error: `An account with this ${dup} already exists.`});
+        return;
+      }
+      const strength = evaluatePasswordStrength(password);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
+        return;
+      }
+
+      const passwordHash = await hashPassword(password);
+      const created = db
+        .insert(users)
+        .values({
+          name: cleanName,
+          email: cleanEmail,
+          recoveryEmail: cleanEmail,
+          phone: phoneCheck.normalized,
+          nationalId: cleanNationalId,
+          location: dept.officeLocation || '',
+          passwordHash,
+          role: 'department',
+          departmentId: dept.id,
+          avatarColor: dept.accentColor,
+          emailNotifications: true,
+          pushNotifications: true,
+          createdAt: new Date().toISOString(),
+        })
+        .returning()
+        .get();
+
+      res.status(201).json({user: serializeUser(created)});
+    },
+  );
+
+  app.get(
+    '/api/departments/:slug/managers',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const canView =
+        user.role === 'admin' ||
+        user.role === 'manager' ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canView) {
+        res.status(403).json({error: 'Access denied'});
+        return;
+      }
+      const officers = db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          isBlocked: users.isBlocked,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .where(and(eq(users.role, 'department'), eq(users.departmentId, dept.id)))
+        .all();
+      res.json({managers: officers});
     },
   );
 

@@ -194,6 +194,14 @@ export function initDatabase() {
 
   ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('messages', 'reply_to_message_id', 'INTEGER');
+
+  // Unique indexes on phone and national_id (skip empty values)
+  sqlite.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx
+      ON users(phone) WHERE phone != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS users_national_id_unique_idx
+      ON users(national_id) WHERE national_id != '';
+  `);
 }
 
 export function getDepartmentBySlug(slug: string) {
