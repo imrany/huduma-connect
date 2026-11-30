@@ -272,6 +272,9 @@ export function initDatabase() {
   ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('messages', 'reply_to_message_id', 'INTEGER');
   ensureColumn('messages', 'send_as_department', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('messages', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('messages', 'pinned_at', 'TEXT');
+  ensureColumn('messages', 'pinned_by_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('messages', 'edited_at', 'TEXT');
 
   // Unique indexes on phone and national_id (skip empty values)

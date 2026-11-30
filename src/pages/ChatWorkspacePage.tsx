@@ -38,6 +38,8 @@ import {
   Paperclip,
   Pause,
   Pencil,
+  Pin,
+  PinOff,
   Play,
   Plus,
   QrCode,
@@ -1155,6 +1157,8 @@ export const ChatWorkspacePage: React.FC = () => {
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [pinBusyMsgId, setPinBusyMsgId] = useState<number | null>(null);
+  const [pinnedDrawerOpen, setPinnedDrawerOpen] = useState(false);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [deletingTarget, setDeletingTarget] = useState(false);
@@ -1365,6 +1369,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setActionsMsgId(null);
     setContextMenu(null);
     setWorkspaceContextMenu(null);
+    setPinnedDrawerOpen(false);
   };
 
   const selectCitizen = (citizenId: number | null) => {
@@ -1677,6 +1682,14 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const allMessages = messagesData?.messages || [];
 
+  const pinnedMessages = useMemo(
+    () =>
+      allMessages
+        .filter((m) => Boolean(m.isPinned))
+        .sort((a, b) => (b.pinnedAt || b.createdAt).localeCompare(a.pinnedAt || a.createdAt)),
+    [allMessages],
+  );
+
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return allMessages;
@@ -1854,20 +1867,41 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const matchEventFromMessage = (content: string): CentreEvent | null => {
     if (!content || allEvents.length === 0) return null;
-    const firstLine = content.split('\n')[0]?.trim() || '';
-    const match = /^Upcoming Event:\s*(.+)$/i.exec(firstLine);
-    if (!match) return null;
-    const rawHeader = match[1].trim();
-    return (
-      allEvents.find((ev) => {
+    const lines = content.split('\n');
+    for (const line of lines) {
+      const match = /^Upcoming Event:\s*(.+)$/i.exec(line.trim());
+      if (!match) continue;
+      const rawHeader = match[1].trim();
+      const found = allEvents.find((ev) => {
         const expectedPrefix = `${ev.title} (${ev.category})`;
         return (
           rawHeader.toLowerCase() === expectedPrefix.toLowerCase() ||
           rawHeader.toLowerCase() === ev.title.toLowerCase() ||
           rawHeader.toLowerCase().startsWith(`${ev.title.toLowerCase()} (`)
         );
-      }) || null
-    );
+      });
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const extractCustomTextFromEventMessage = (content: string, ev: CentreEvent): string => {
+    const summaryNormalized = (ev.summary || '').trim();
+    const lines = content.split('\n');
+    const kept: string[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (/^Upcoming Event:/i.test(line)) continue;
+      if (/^Date:/i.test(line)) continue;
+      if (/^Venue:/i.test(line)) continue;
+      if (/^What to bring:/i.test(line)) continue;
+      if (summaryNormalized && summaryNormalized.split('\n').some((s) => s.trim() === line)) {
+        continue;
+      }
+      kept.push(rawLine);
+    }
+    return kept.join('\n').trim();
   };
 
   const handleEnablePushQuick = async () => {
@@ -2237,6 +2271,14 @@ export const ChatWorkspacePage: React.FC = () => {
         items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
       }
     }
+    if (user.role === 'admin' && real) {
+      items.push({
+        id: 'pin',
+        label: msg.isPinned ? 'Unpin message' : 'Pin message',
+        icon: msg.isPinned ? <PinOff /> : <Pin />,
+        onSelect: () => void handleTogglePinMessage(msg),
+      });
+    }
     if (msg.content) {
       items.push({id: 'copy-text', label: 'Copy text', icon: <Copy />, onSelect: () => void copyToClipboard(msg.content, 'Text copied.')});
     }
@@ -2352,6 +2394,35 @@ export const ChatWorkspacePage: React.FC = () => {
       toast.error(err instanceof Error ? err.message : 'Unable to update message');
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleTogglePinMessage = async (msg: ChatMessage) => {
+    if (user.role !== 'admin' || msg.id <= 0 || pinBusyMsgId === msg.id) return;
+    if (!isOnline) {
+      toast.warning('Reconnect to pin or unpin messages.');
+      return;
+    }
+    setActionsMsgId(null);
+    setContextMenu(null);
+    setPinBusyMsgId(msg.id);
+    try {
+      const res = await api.pinMessage(msg.id, !msg.isPinned);
+      queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+        {queryKey: ['messages']},
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            messages: old.messages.map((m) => (m.id === msg.id ? res.message : m)),
+          };
+        },
+      );
+      void queryClient.invalidateQueries({queryKey: ['messages']});
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update pinned message');
+    } finally {
+      setPinBusyMsgId(null);
     }
   };
 
@@ -4525,6 +4596,138 @@ export const ChatWorkspacePage: React.FC = () => {
                 );
               })()}
 
+              {/* Pinned messages strip (admin-pinned messages in #general, custom chatrooms, or threads) */}
+              {pinnedMessages.length > 0 && (() => {
+                const latestPin = pinnedMessages[0];
+                const pinSender =
+                  latestPin.sendAsDepartment && latestPin.senderDepartmentName
+                    ? latestPin.senderDepartmentName
+                    : latestPin.senderName;
+                const pinEvent = matchEventFromMessage(latestPin.content || '');
+                const pinPreview = pinEvent
+                  ? `Event: ${pinEvent.title}`
+                  : latestPin.content?.trim() ||
+                    attachmentSummaryLabel(
+                      latestPin.attachmentType,
+                      latestPin.attachmentName,
+                      getMessageAttachments(latestPin).length,
+                    ) ||
+                    'Pinned message';
+
+                return (
+                  <div className="relative border-b border-neutral-200 bg-neutral-50/75 dark:border-neutral-800 dark:bg-neutral-900/55">
+                    <div className="flex items-center justify-between gap-2 px-4 py-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => scrollToMessage(latestPin.id)}
+                        className={`flex min-w-0 flex-1 items-center gap-2 text-left transition hover:opacity-80 ${FOCUS_RING}`}
+                      >
+                        <Pin
+                          className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                          aria-hidden
+                        />
+                        <span className="shrink-0 font-semibold text-neutral-700 dark:text-neutral-200">
+                          {pinSender}
+                        </span>
+                        <span className="min-w-0 truncate text-neutral-600 dark:text-neutral-400">
+                          {pinPreview}
+                        </span>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {pinnedMessages.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setPinnedDrawerOpen((o) => !o)}
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                          >
+                            <span className="font-mono tabular-nums">
+                              {pinnedMessages.length} pinned
+                            </span>
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform ${
+                                pinnedDrawerOpen ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                        )}
+                        {user.role === 'admin' && (
+                          <button
+                            type="button"
+                            disabled={pinBusyMsgId === latestPin.id || !isOnline}
+                            onClick={() => void handleTogglePinMessage(latestPin)}
+                            aria-label="Unpin message"
+                            title="Unpin message"
+                            className={`rounded p-1 text-neutral-400 hover:bg-neutral-200/70 hover:text-black dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                          >
+                            <PinOff className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {pinnedDrawerOpen && pinnedMessages.length > 1 && (
+                      <div className="max-h-56 divide-y divide-neutral-200 overflow-y-auto border-t border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                        {pinnedMessages.map((pm) => {
+                          const pSender =
+                            pm.sendAsDepartment && pm.senderDepartmentName
+                              ? pm.senderDepartmentName
+                              : pm.senderName;
+                          const pEvent = matchEventFromMessage(pm.content || '');
+                          const pText = pEvent
+                            ? `Event: ${pEvent.title}`
+                            : pm.content?.trim() ||
+                              attachmentSummaryLabel(
+                                pm.attachmentType,
+                                pm.attachmentName,
+                                getMessageAttachments(pm).length,
+                              ) ||
+                              'Pinned message';
+                          return (
+                            <div
+                              key={pm.id}
+                              className="flex items-center justify-between gap-3 px-4 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900/60"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPinnedDrawerOpen(false);
+                                  scrollToMessage(pm.id);
+                                }}
+                                className={`min-w-0 flex-1 text-left ${FOCUS_RING}`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-black dark:text-white">
+                                    {pSender}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-neutral-400 tabular-nums">
+                                    {formatTime(pm.createdAt)}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate text-neutral-600 dark:text-neutral-400">
+                                  {pText}
+                                </p>
+                              </button>
+                              {user.role === 'admin' && (
+                                <button
+                                  type="button"
+                                  disabled={pinBusyMsgId === pm.id || !isOnline}
+                                  onClick={() => void handleTogglePinMessage(pm)}
+                                  aria-label="Unpin message"
+                                  className="shrink-0 rounded p-1 text-neutral-400 hover:bg-neutral-200 hover:text-black dark:hover:bg-neutral-800 dark:hover:text-white"
+                                >
+                                  <PinOff className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Message feed */}
               <div
                 ref={feedRef}
@@ -4773,6 +4976,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                 >
                                   {formatTime(msg.createdAt)}
                                 </time>
+                                {msg.isPinned && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                    <Pin className="h-3 w-3" aria-hidden />
+                                    <span>Pinned</span>
+                                  </span>
+                                )}
                                 {msg.pendingOffline && (
                                   <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
                                     Queued offline
@@ -4794,207 +5003,141 @@ export const ChatWorkspacePage: React.FC = () => {
                               </div>
                             )}
 
-                            {editingMsgId === msg.id ? (
-                              <div className="mt-1.5 space-y-2 rounded-lg border border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
-                                <textarea
-                                  ref={editTextareaRef}
-                                  value={editingDraft}
-                                  disabled={savingEdit}
-                                  rows={1}
-                                  aria-label="Edit message text"
-                                  placeholder={
-                                    getMessageAttachments(msg).length > 0
-                                      ? 'Add or edit caption text...'
-                                      : 'Edit message text...'
-                                  }
-                                  onChange={(e) => {
-                                    setEditingDraft(e.target.value);
-                                    e.currentTarget.style.height = 'auto';
-                                    e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      handleCancelEdit();
-                                    } else if (e.key === 'Enter' && !e.shiftKey) {
-                                      e.preventDefault();
-                                      void handleSaveEdit(msg);
-                                    }
-                                  }}
-                                  className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder-neutral-500"
-                                />
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-                                  <span>
-                                    <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
-                                      Esc
-                                    </kbd>{' '}
-                                    to cancel ·{' '}
-                                    <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
-                                      Enter
-                                    </kbd>{' '}
-                                    to save
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      disabled={savingEdit}
-                                      onClick={handleCancelEdit}
-                                      className="rounded px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                                    >
-                                      Cancel
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={savingEdit || !isOnline}
-                                      onClick={() => void handleSaveEdit(msg)}
-                                      className="rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                                    >
-                                      {savingEdit ? 'Saving…' : 'Save'}
-                                    </button>
-                                  </div>
-                                </div>
+                            {grouped && msg.isPinned && (
+                              <div className="mb-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                <Pin className="h-3 w-3" aria-hidden />
+                                <span>Pinned</span>
                               </div>
-                            ) : msg.content ? (
-                              <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
-                                {renderMessageText(
-                                  msg.content,
-                                  participantNames,
-                                  departmentMentions,
-                                  handleOpenLink,
-                                  (slug) =>
-                                    void navigate({
-                                      to: '/departments/$slug',
-                                      params: {slug},
-                                    }),
-                                )}
-                                {msg.editedAt && (
-                                  <span
-                                    title={`Edited ${formatTime(msg.editedAt)}`}
-                                    className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
-                                  >
-                                    (edited)
-                                  </span>
-                                )}
-                                {grouped && msg.pendingOffline && (
-                                  <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
-                                    Queued offline
-                                  </span>
-                                )}
-                              </p>
-                            ) : msg.editedAt ? (
-                              <span
-                                title={`Edited ${formatTime(msg.editedAt)}`}
-                                className="select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
-                              >
-                                (edited)
-                              </span>
-                            ) : null}
-
-                            {renderAttachment(msg)}
+                            )}
 
                             {(() => {
                               const linkedEvent = !msg.pendingOffline
                                 ? matchEventFromMessage(msg.content || '')
                                 : null;
-                              if (!linkedEvent) return null;
-                              const accent = linkedEvent.accentColor || '#DC2626';
-                              const parts = getEventCalendarParts(linkedEvent.eventDate);
-                              const schedule = getEventScheduleState(linkedEvent);
-                              const hasCapacity = Boolean(
-                                linkedEvent.capacity && linkedEvent.capacity > 0,
-                              );
-                              const isFull = Boolean(
-                                hasCapacity &&
-                                  linkedEvent.rsvpCount >= (linkedEvent.capacity || 0) &&
-                                  !linkedEvent.isRsvped,
-                              );
-                              const rsvpDisabled =
-                                !isOnline ||
-                                linkedEvent.isCancelled ||
-                                schedule === 'past' ||
-                                isFull ||
-                                rsvpBusyId === linkedEvent.id;
+                              const visibleText = linkedEvent
+                                ? extractCustomTextFromEventMessage(msg.content || '', linkedEvent)
+                                : msg.content || '';
 
-                              return (
-                                <div className="mt-2 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900">
-                                  <div className="h-0.5 w-full" style={{backgroundColor: accent}} />
-                                  {linkedEvent.coverImageUrl && (
-                                    <button
-                                      type="button"
-                                      onClick={() => openEventsHub(linkedEvent.id)}
-                                      className="block h-32 w-full overflow-hidden border-b border-neutral-200 bg-neutral-900 dark:border-neutral-800"
-                                    >
-                                      <img
-                                        src={linkedEvent.coverImageUrl}
-                                        alt={linkedEvent.title}
-                                        referrerPolicy="no-referrer"
-                                        className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
-                                      />
-                                    </button>
-                                  )}
-                                  <div className="p-3.5">
-                                    <div className="flex items-start gap-3">
-                                      <div className="flex w-11 shrink-0 flex-col items-center rounded-lg border border-neutral-200 bg-white py-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                                        <span
-                                          className="font-mono text-[9px] font-bold"
-                                          style={{color: accent}}
-                                        >
-                                          {parts.monthShort}
-                                        </span>
-                                        <span className="font-display text-base font-bold leading-tight text-black tabular-nums dark:text-white">
-                                          {parts.dayNum}
-                                        </span>
-                                      </div>
+                              const eventCardNode = (() => {
+                                if (!linkedEvent) return null;
+                                const accent = linkedEvent.accentColor || '#DC2626';
+                                const parts = getEventCalendarParts(linkedEvent.eventDate);
+                                const schedule = getEventScheduleState(linkedEvent);
+                                const hasCapacity = Boolean(
+                                  linkedEvent.capacity && linkedEvent.capacity > 0,
+                                );
+                                const isFull = Boolean(
+                                  hasCapacity &&
+                                    linkedEvent.rsvpCount >= (linkedEvent.capacity || 0) &&
+                                    !linkedEvent.isRsvped,
+                                );
+                                const rsvpDisabled =
+                                  !isOnline ||
+                                  linkedEvent.isCancelled ||
+                                  schedule === 'past' ||
+                                  isFull ||
+                                  rsvpBusyId === linkedEvent.id;
 
-                                      <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                return (
+                                  <div className="mt-1.5 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900">
+                                    <div className="h-0.5 w-full" style={{backgroundColor: accent}} />
+
+                                    {/* Event text & details sit cleanly above the cover image */}
+                                    <div className="p-3.5">
+                                      <div className="flex items-start gap-3">
+                                        <div className="flex w-11 shrink-0 flex-col items-center rounded-lg border border-neutral-200 bg-white py-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
                                           <span
-                                            className="font-semibold"
-                                            style={{
-                                              color:
-                                                schedule === 'cancelled'
-                                                  ? '#DC2626'
-                                                  : schedule === 'today'
-                                                    ? accent
-                                                    : undefined,
-                                            }}
+                                            className="font-mono text-[9px] font-bold"
+                                            style={{color: accent}}
                                           >
-                                            {schedule === 'cancelled'
-                                              ? 'Cancelled'
-                                              : schedule === 'today'
-                                                ? 'Today'
-                                                : schedule === 'past'
-                                                  ? 'Completed'
-                                                  : 'Event'}
+                                            {parts.monthShort}
                                           </span>
-                                          <span aria-hidden="true">·</span>
-                                          <span className="tabular-nums">
-                                            {formatEventTimeWindow(linkedEvent)}
+                                          <span className="font-display text-base font-bold leading-tight text-black tabular-nums dark:text-white">
+                                            {parts.dayNum}
                                           </span>
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => openEventsHub(linkedEvent.id)}
-                                          className={`mt-0.5 block text-left font-display text-sm font-bold text-black hover:underline dark:text-white ${
-                                            linkedEvent.isCancelled ? 'line-through' : ''
-                                          }`}
-                                        >
-                                          {linkedEvent.title}
-                                        </button>
-                                        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-                                          {linkedEvent.location && (
-                                            <span className="truncate">{linkedEvent.location}</span>
-                                          )}
-                                          <span aria-hidden="true">·</span>
-                                          <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
-                                            {linkedEvent.rsvpCount}
-                                            {hasCapacity ? ` / ${linkedEvent.capacity}` : ''} going
-                                          </span>
+
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                            <span
+                                              className="font-semibold"
+                                              style={{
+                                                color:
+                                                  schedule === 'cancelled'
+                                                    ? '#DC2626'
+                                                    : schedule === 'today'
+                                                      ? accent
+                                                      : undefined,
+                                              }}
+                                            >
+                                              {schedule === 'cancelled'
+                                                ? 'Cancelled'
+                                                : schedule === 'today'
+                                                  ? 'Today'
+                                                  : schedule === 'past'
+                                                    ? 'Completed'
+                                                    : linkedEvent.category}
+                                            </span>
+                                            <span aria-hidden="true">·</span>
+                                            <span className="tabular-nums">
+                                              {parts.weekday ? `${parts.weekday}, ` : ''}
+                                              {formatEventTimeWindow(linkedEvent)}
+                                            </span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => openEventsHub(linkedEvent.id)}
+                                            className={`mt-0.5 block text-left font-display text-sm font-bold text-black hover:underline dark:text-white ${
+                                              linkedEvent.isCancelled ? 'line-through' : ''
+                                            }`}
+                                          >
+                                            {linkedEvent.title}
+                                          </button>
+                                          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                            {linkedEvent.location && (
+                                              <span className="truncate">{linkedEvent.location}</span>
+                                            )}
+                                            {linkedEvent.location && <span aria-hidden="true">·</span>}
+                                            <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                                              {linkedEvent.rsvpCount}
+                                              {hasCapacity ? ` / ${linkedEvent.capacity}` : ''} going
+                                            </span>
+                                          </div>
                                         </div>
                                       </div>
+
+                                      {linkedEvent.summary && (
+                                        <p className="mt-2.5 line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                                          {linkedEvent.summary}
+                                        </p>
+                                      )}
+
+                                      {linkedEvent.requirements && (
+                                        <p className="mt-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                                          <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                                            Bring:
+                                          </span>{' '}
+                                          {linkedEvent.requirements}
+                                        </p>
+                                      )}
                                     </div>
 
-                                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                                    {linkedEvent.coverImageUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openEventsHub(linkedEvent.id)}
+                                        className="block h-36 w-full overflow-hidden border-y border-neutral-200 bg-neutral-900 dark:border-neutral-800"
+                                      >
+                                        <img
+                                          src={linkedEvent.coverImageUrl}
+                                          alt={linkedEvent.title}
+                                          referrerPolicy="no-referrer"
+                                          className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
+                                        />
+                                      </button>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2.5">
                                       <Button
                                         size="sm"
                                         variant={linkedEvent.isRsvped ? 'outline' : 'primary'}
@@ -5037,7 +5180,111 @@ export const ChatWorkspacePage: React.FC = () => {
                                       </Button>
                                     </div>
                                   </div>
-                                </div>
+                                );
+                              })();
+
+                              return (
+                                <>
+                                  {editingMsgId === msg.id ? (
+                                    <div className="mt-1.5 space-y-2 rounded-lg border border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
+                                      <textarea
+                                        ref={editTextareaRef}
+                                        value={editingDraft}
+                                        disabled={savingEdit}
+                                        rows={1}
+                                        aria-label="Edit message text"
+                                        placeholder={
+                                          getMessageAttachments(msg).length > 0
+                                            ? 'Add or edit caption text...'
+                                            : 'Edit message text...'
+                                        }
+                                        onChange={(e) => {
+                                          setEditingDraft(e.target.value);
+                                          e.currentTarget.style.height = 'auto';
+                                          e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            handleCancelEdit();
+                                          } else if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            void handleSaveEdit(msg);
+                                          }
+                                        }}
+                                        className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder-neutral-500"
+                                      />
+                                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                        <span>
+                                          <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
+                                            Esc
+                                          </kbd>{' '}
+                                          to cancel ·{' '}
+                                          <kbd className="rounded border border-neutral-300 bg-white px-1 py-px font-mono text-[10px] dark:border-neutral-700 dark:bg-neutral-800">
+                                            Enter
+                                          </kbd>{' '}
+                                          to save
+                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            disabled={savingEdit}
+                                            onClick={handleCancelEdit}
+                                            className="rounded px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                                          >
+                                            Cancel
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={savingEdit || !isOnline}
+                                            onClick={() => void handleSaveEdit(msg)}
+                                            className="rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                          >
+                                            {savingEdit ? 'Saving…' : 'Save'}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ) : visibleText ? (
+                                    <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
+                                      {renderMessageText(
+                                        visibleText,
+                                        participantNames,
+                                        departmentMentions,
+                                        handleOpenLink,
+                                        (slug) =>
+                                          void navigate({
+                                            to: '/departments/$slug',
+                                            params: {slug},
+                                          }),
+                                      )}
+                                      {msg.editedAt && (
+                                        <span
+                                          title={`Edited ${formatTime(msg.editedAt)}`}
+                                          className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                                        >
+                                          (edited)
+                                        </span>
+                                      )}
+                                      {grouped && msg.pendingOffline && (
+                                        <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
+                                          Queued offline
+                                        </span>
+                                      )}
+                                    </p>
+                                  ) : !linkedEvent && msg.editedAt ? (
+                                    <span
+                                      title={`Edited ${formatTime(msg.editedAt)}`}
+                                      className="select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                                    >
+                                      (edited)
+                                    </span>
+                                  ) : null}
+
+                                  {renderAttachment(msg)}
+
+                                  {eventCardNode}
+                                </>
                               );
                             })()}
 
@@ -5140,6 +5387,21 @@ export const ChatWorkspacePage: React.FC = () => {
                                       </IconButton>
                                     )}
                                   </>
+                                )}
+                                {user.role === 'admin' && (
+                                  <IconButton
+                                    label={msg.isPinned ? 'Unpin message' : 'Pin message'}
+                                    active={Boolean(msg.isPinned)}
+                                    className="h-7 w-7"
+                                    disabled={pinBusyMsgId === msg.id || !isOnline}
+                                    onClick={() => void handleTogglePinMessage(msg)}
+                                  >
+                                    {msg.isPinned ? (
+                                      <PinOff className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                                    ) : (
+                                      <Pin className="h-4 w-4" />
+                                    )}
+                                  </IconButton>
                                 )}
                                 {canManageInquiries &&
                                   isReadOnlyManager &&

@@ -89,6 +89,11 @@ export const messages = sqliteTable(
     attachmentSize: integer('attachment_size'),
     clientTempId: text('client_temp_id'),
     status: text('status').$type<InquiryStatus>().notNull().default('open'),
+    isPinned: integer('is_pinned', {mode: 'boolean'}).notNull().default(false),
+    pinnedAt: text('pinned_at'),
+    pinnedById: integer('pinned_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     createdAt: text('created_at').notNull(),
     editedAt: text('edited_at'),
   },

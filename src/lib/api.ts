@@ -768,6 +768,12 @@ export const api = {
       method: 'DELETE',
     }),
 
+  pinMessage: (messageId: number, pinned?: boolean) =>
+    apiFetch<{message: ChatMessage}>(`/api/messages/${messageId}/pin`, {
+      method: 'PATCH',
+      body: JSON.stringify(typeof pinned === 'boolean' ? {pinned} : {}),
+    }),
+
   toggleReaction: (messageId: number, emoji: string) =>
     apiFetch<{messageId: number; reactions: ChatReaction[]}>(
       `/api/messages/${messageId}/reactions`,

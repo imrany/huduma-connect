@@ -23,9 +23,8 @@ import {
   getEventScheduleState,
   todayIsoDate,
 } from '../lib/events.ts';
-import {EASE_OUT_EXPO, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
+import {EASE_OUT_EXPO, SPRING_SNAPPY} from '../lib/motion.ts';
 import {Button} from './ui/button.tsx';
-import {Dialog} from './ui/dialog.tsx';
 
 type EventFilterTab = 'upcoming' | 'going' | 'past' | 'all';
 
@@ -161,6 +160,17 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
     [filteredEvents, selectedEventId],
   );
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onOpenChange]);
+
   const tabItems: Array<{id: EventFilterTab; label: string; count: number}> = [
     {id: 'upcoming', label: 'Upcoming', count: upcomingEvents.length},
     {id: 'going', label: 'Going', count: myGoingEvents.length},
@@ -169,14 +179,29 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
   ];
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      maxWidthClassName="max-w-4xl"
-      className="h-[min(86vh,760px)]"
-    >
-      {/* Top workspace header */}
-      <div className="shrink-0 border-b border-neutral-200 px-5 py-4 dark:border-neutral-800 sm:px-6">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={prefersReducedMotion ? false : {opacity: 0}}
+          animate={{opacity: 1}}
+          exit={prefersReducedMotion ? undefined : {opacity: 0}}
+          transition={{duration: 0.16}}
+          onClick={() => onOpenChange(false)}
+          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+        >
+          <motion.aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${centreName} events`}
+            initial={prefersReducedMotion ? false : {x: '100%'}}
+            animate={{x: 0}}
+            exit={prefersReducedMotion ? undefined : {x: '100%'}}
+            transition={{duration: 0.22, ease: EASE_OUT_EXPO}}
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-full max-w-[840px] flex-col border-l border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+          >
+            {/* Top workspace header */}
+            <div className="shrink-0 border-b border-neutral-200 px-5 py-4 dark:border-neutral-800 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -310,8 +335,8 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
 
       {/* Main Master-Detail Content Area */}
       {loading ? (
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-neutral-200 dark:divide-neutral-800 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-          <div className="space-y-3 p-4 lg:col-span-5">
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-neutral-200 dark:divide-neutral-800 md:grid-cols-12 md:divide-x md:divide-y-0">
+          <div className="space-y-3 p-4 md:col-span-5">
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
@@ -319,7 +344,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
               />
             ))}
           </div>
-          <div className="hidden space-y-4 p-6 lg:col-span-7 lg:block">
+          <div className="hidden space-y-4 p-6 md:col-span-7 md:block">
             <div className="aspect-[16/9] animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60" />
             <div className="h-6 w-2/3 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
             <div className="h-4 w-full animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
@@ -377,9 +402,9 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-neutral-200 overflow-hidden dark:divide-neutral-800 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-neutral-200 overflow-hidden dark:divide-neutral-800 md:grid-cols-12 md:divide-x md:divide-y-0">
           {/* Left schedule rail */}
-          <div className="max-h-60 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800/70 lg:col-span-5 lg:max-h-none">
+          <div className="max-h-56 overflow-y-auto divide-y divide-neutral-100 dark:divide-neutral-800/70 md:col-span-5 md:max-h-none">
             {filteredEvents.map((ev) => {
               const selected = activeEvent?.id === ev.id;
               const accent = ev.accentColor || '#DC2626';
@@ -469,7 +494,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
           </div>
 
           {/* Right spotlight detail stage */}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-50/40 p-5 dark:bg-neutral-950/40 lg:col-span-7 sm:p-6">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-50/40 p-5 dark:bg-neutral-950/40 md:col-span-7 sm:p-6">
             {activeEvent && (
               <AnimatePresence mode="wait">
                 <motion.div
@@ -738,6 +763,9 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
           </div>
         </div>
       )}
-    </Dialog>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

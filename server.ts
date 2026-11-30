@@ -398,6 +398,7 @@ function hydrateMessages(
     userIds.add(r.senderId);
     if (r.citizenId) userIds.add(r.citizenId);
     if (r.recipientId) userIds.add(r.recipientId);
+    if (r.pinnedById) userIds.add(r.pinnedById);
     if (r.replyToMessageId) replyIds.add(r.replyToMessageId);
     messageIds.push(r.id);
   }
@@ -575,6 +576,10 @@ function hydrateMessages(
       attachments,
       clientTempId: r.clientTempId,
       status: r.status,
+      isPinned: Boolean(r.isPinned),
+      pinnedAt: r.pinnedAt ?? null,
+      pinnedById: r.pinnedById ?? null,
+      pinnedByName: r.pinnedById ? userMap.get(r.pinnedById)?.name || null : null,
       createdAt: r.createdAt,
       editedAt: r.editedAt ?? null,
       reactions: msgReactions ? Array.from(msgReactions.values()) : [],
@@ -4828,6 +4833,54 @@ async function startServer() {
         });
       }
       res.json({ok: true});
+    },
+  );
+
+  // Admin-only: Pin or unpin a message in #general, custom chatrooms, or inquiry rooms
+  app.patch(
+    '/api/messages/:id/pin',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId) || msgId <= 0) {
+        res.status(400).json({error: 'Invalid message ID'});
+        return;
+      }
+
+      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      if (!msg) {
+        res.status(404).json({error: 'Message not found'});
+        return;
+      }
+
+      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      if (!dept) {
+        res.status(404).json({error: 'Channel not found'});
+        return;
+      }
+
+      const body = (req.body || {}) as {pinned?: unknown};
+      const nextPinned =
+        typeof body.pinned === 'boolean' ? body.pinned : !Boolean(msg.isPinned);
+
+      const updated = db
+        .update(messages)
+        .set({
+          isPinned: nextPinned,
+          pinnedAt: nextPinned ? new Date().toISOString() : null,
+          pinnedById: nextPinned ? user.id : null,
+        })
+        .where(eq(messages.id, msg.id))
+        .returning()
+        .get();
+
+      const [hydrated] = hydrateMessages([updated], dept.slug);
+      if (hydrated) {
+        broadcastMessageUpdated(hydrated, dept.isGeneral);
+      }
+      res.json({message: hydrated});
     },
   );
 

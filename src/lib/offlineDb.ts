@@ -85,6 +85,10 @@ export interface ChatMessage {
   attachments?: MessageAttachment[];
   clientTempId: string | null;
   status: 'open' | 'resolved';
+  isPinned?: boolean;
+  pinnedAt?: string | null;
+  pinnedById?: number | null;
+  pinnedByName?: string | null;
   createdAt: string;
   editedAt?: string | null;
   reactions: ChatReaction[];
