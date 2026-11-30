@@ -19,11 +19,13 @@ export interface CachedChannel {
   iconName: string;
   accentColor: string;
   isGeneral: boolean;
+  roomType?: 'general' | 'department' | 'custom';
   isApproved?: boolean;
   isBlocked?: boolean;
   messageCount: number;
   openInquiries: number;
   clientCount?: number;
+  memberCount?: number;
 }
 
 export interface ChatReaction {

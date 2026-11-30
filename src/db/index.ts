@@ -193,6 +193,49 @@ export function initDatabase() {
       created_at TEXT NOT NULL,
       reviewed_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS room_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      added_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS room_members_unique_idx
+      ON room_members(channel_id, user_id);
+
+    CREATE TABLE IF NOT EXISTS centre_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Service Clinic',
+      location TEXT NOT NULL DEFAULT '',
+      event_date TEXT NOT NULL,
+      start_time TEXT NOT NULL DEFAULT '',
+      end_time TEXT NOT NULL DEFAULT '',
+      is_all_day INTEGER NOT NULL DEFAULT 0,
+      requirements TEXT NOT NULL DEFAULT '',
+      cover_image_url TEXT,
+      accent_color TEXT NOT NULL DEFAULT '#DC2626',
+      capacity INTEGER,
+      linked_channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      is_cancelled INTEGER NOT NULL DEFAULT 0,
+      is_published INTEGER NOT NULL DEFAULT 1,
+      created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_rsvps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER NOT NULL REFERENCES centre_events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS event_rsvps_unique_idx
+      ON event_rsvps(event_id, user_id);
   `);
 
   // Safe migrations for existing columns
@@ -207,8 +250,15 @@ export function initDatabase() {
   ensureColumn('departments', 'service_hours', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('departments', 'services_offered', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('departments', 'logo_url', 'TEXT');
+  ensureColumn('departments', 'room_type', "TEXT NOT NULL DEFAULT 'department'");
+  ensureColumn('departments', 'created_by_id', 'INTEGER');
   ensureColumn('departments', 'is_approved', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+
+  // Ensure #general carries room_type = 'general'
+  sqlite.exec(`
+    UPDATE departments SET room_type = 'general' WHERE is_general = 1 AND room_type != 'general';
+  `);
 
   ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'national_id', "TEXT NOT NULL DEFAULT ''");
@@ -232,6 +282,8 @@ export function initDatabase() {
       ON users(national_id) WHERE national_id != '';
     CREATE INDEX IF NOT EXISTS phone_change_requests_user_status_idx
       ON phone_change_requests(user_id, status);
+    CREATE INDEX IF NOT EXISTS centre_events_date_idx
+      ON centre_events(event_date, is_published);
   `);
 }
 

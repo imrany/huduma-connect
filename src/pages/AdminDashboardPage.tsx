@@ -23,32 +23,40 @@ import {
   Ban,
   Bell,
   Building2,
+  CalendarDays,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   Info,
   Lock,
   Mail,
+  MapPin,
   Megaphone,
   MessageSquare,
+  MessagesSquare,
   MoreHorizontal,
   Palette,
+  Pencil,
   Phone,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserMinus,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -83,12 +91,23 @@ import {
   maskValue,
   type AdminConfig,
   type AdminOverviewData,
+  type CentreEvent,
+  type CustomChatroom,
   type DepartmentSignupMode,
+  type EventCategory,
   type LookupUserCandidate,
   type PhoneChangeRequestItem,
+  type RoomMemberItem,
   type ThemeMode,
   type UserRole,
 } from '../lib/api.ts';
+import {
+  downloadEventIcs,
+  formatEventTimeWindow,
+  getEventCalendarParts,
+  getEventScheduleState,
+  todayIsoDate,
+} from '../lib/events.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
@@ -98,11 +117,23 @@ import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput
 const ADMIN_TABS = [
   {id: 'communications', label: 'Messages', icon: MessageSquare},
   {id: 'departments', label: 'Desks', icon: Building2},
+  {id: 'chatrooms', label: 'Chatrooms', icon: MessagesSquare},
+  {id: 'events', label: 'Events', icon: CalendarDays},
   {id: 'users', label: 'Users', icon: Users},
   {id: 'broadcasts', label: 'Broadcasts', icon: Megaphone},
   {id: 'posters', label: 'Posters', icon: QrCode},
   {id: 'settings', label: 'Settings', icon: Settings},
 ] as const;
+
+const EVENT_CATEGORIES: ReadonlyArray<EventCategory> = [
+  'Service Clinic',
+  'Outreach',
+  'Town Hall',
+  'Mobile Desk',
+  'Announcement',
+];
+
+const ACCENT_SWATCHES = ['#DC2626', '#059669', '#0284C7', '#D97706', '#7C3AED', '#0F172A'] as const;
 
 type AdminTab = (typeof ADMIN_TABS)[number]['id'];
 type Dept = AdminOverviewData['departments'][number];
@@ -607,6 +638,74 @@ export const AdminDashboardPage: React.FC = () => {
     (Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean}) | null
   >(null);
 
+  // Custom Chatrooms state
+  const [showChatroomForm, setShowChatroomForm] = useState(false);
+  const [editingChatroom, setEditingChatroom] = useState<CustomChatroom | null>(null);
+  const [chatroomForm, setChatroomForm] = useState({
+    name: '',
+    shortCode: '',
+    description: '',
+    rules: '',
+    accentColor: '#DC2626',
+  });
+  const [chatroomLogo, setChatroomLogo] = useState<File | null>(null);
+  const [chatroomLogoPreview, setChatroomLogoPreview] = useState<string | null>(null);
+  const [chatroomRemoveLogo, setChatroomRemoveLogo] = useState(false);
+  const [chatroomInitialMemberIds, setChatroomInitialMemberIds] = useState<number[]>([]);
+  const [chatroomInitialSearch, setChatroomInitialSearch] = useState('');
+  const [chatroomFormError, setChatroomFormError] = useState<string | null>(null);
+  const [memberMgmtRoom, setMemberMgmtRoom] = useState<CustomChatroom | null>(null);
+  const [memberMgmtList, setMemberMgmtList] = useState<RoomMemberItem[]>([]);
+  const [memberMgmtLoading, setMemberMgmtLoading] = useState(false);
+  const [memberAddSearch, setMemberAddSearch] = useState('');
+  const [memberSelectedIds, setMemberSelectedIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!chatroomLogo) {
+      setChatroomLogoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(chatroomLogo);
+    setChatroomLogoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [chatroomLogo]);
+
+  // Centre Events state
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<CentreEvent | null>(null);
+  const [eventFilter, setEventFilter] = useState<'all' | 'upcoming' | 'past' | 'cancelled'>('all');
+  const [eventSearch, setEventSearch] = useState('');
+  const [eventForm, setEventForm] = useState({
+    title: '',
+    summary: '',
+    category: 'Service Clinic' as EventCategory,
+    location: '',
+    eventDate: todayIsoDate(),
+    startTime: '09:00',
+    endTime: '15:00',
+    isAllDay: false,
+    requirements: '',
+    accentColor: '#DC2626',
+    capacity: '',
+    linkedChannelId: '',
+    isPublished: true,
+    announceInGeneral: false,
+  });
+  const [eventCoverFile, setEventCoverFile] = useState<File | null>(null);
+  const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
+  const [eventRemoveCover, setEventRemoveCover] = useState(false);
+  const [eventFormError, setEventFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!eventCoverFile) {
+      setEventCoverPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(eventCoverFile);
+    setEventCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [eventCoverFile]);
+
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
 
@@ -638,10 +737,20 @@ export const AdminDashboardPage: React.FC = () => {
     queryFn: () => api.getAdminConfig(),
   });
 
+  const adminEventsQuery = useQuery({
+    queryKey: ['admin-events'],
+    enabled: Boolean(user && hasMonitorAccess && isOnline),
+    queryFn: () => api.getAdminEvents(),
+    refetchInterval: 15000,
+  });
+
   const refreshAll = async () => {
     await Promise.all([
       refetch(),
       queryClient.invalidateQueries({queryKey: ['channels']}),
+      queryClient.invalidateQueries({queryKey: ['participants']}),
+      queryClient.invalidateQueries({queryKey: ['events']}),
+      queryClient.invalidateQueries({queryKey: ['admin-events']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
       ...(isPrimaryAdmin ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
     ]);
@@ -1566,6 +1675,402 @@ export const AdminDashboardPage: React.FC = () => {
       return next;
     });
   };
+
+  // Custom Chatroom & Member Management handlers
+  const customChatrooms = data?.customChatrooms || [];
+  const activeChatroomUsers = useMemo(
+    () => allUsers.filter((u) => !u.isBlocked && u.id !== user?.id),
+    [allUsers, user?.id],
+  );
+  const filteredInitialChatroomUsers = useMemo(() => {
+    const q = chatroomInitialSearch.trim().toLowerCase();
+    if (!q) return activeChatroomUsers;
+    return activeChatroomUsers.filter((u) =>
+      [u.name, u.email, u.phone, u.nationalId, ROLE_LABELS[u.role] || u.role].some((v) =>
+        v?.toLowerCase().includes(q),
+      ),
+    );
+  }, [activeChatroomUsers, chatroomInitialSearch]);
+
+  const resetChatroomForm = () => {
+    setEditingChatroom(null);
+    setChatroomForm({
+      name: '',
+      shortCode: '',
+      description: '',
+      rules: '',
+      accentColor: '#DC2626',
+    });
+    setChatroomLogo(null);
+    setChatroomRemoveLogo(false);
+    setChatroomInitialMemberIds([]);
+    setChatroomInitialSearch('');
+    setChatroomFormError(null);
+  };
+
+  const openCreateChatroom = () => {
+    resetChatroomForm();
+    setShowChatroomForm(true);
+  };
+
+  const openEditChatroom = (room: CustomChatroom) => {
+    setEditingChatroom(room);
+    setChatroomForm({
+      name: room.name,
+      shortCode: room.shortCode,
+      description: room.description,
+      rules: room.rules || '',
+      accentColor: room.accentColor || '#DC2626',
+    });
+    setChatroomLogo(null);
+    setChatroomRemoveLogo(false);
+    setChatroomInitialMemberIds([]);
+    setChatroomFormError(null);
+    setShowChatroomForm(true);
+  };
+
+  const handleSaveChatroom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isPrimaryAdmin) return;
+    setChatroomFormError(null);
+    const cleanName = chatroomForm.name.trim();
+    const cleanDesc = chatroomForm.description.trim();
+    if (!cleanName || !cleanDesc) {
+      setChatroomFormError('Chatroom name and description are required.');
+      return;
+    }
+
+    const form = new FormData();
+    form.append('name', cleanName);
+    if (chatroomForm.shortCode.trim()) form.append('shortCode', chatroomForm.shortCode.trim());
+    form.append('description', cleanDesc);
+    form.append('rules', chatroomForm.rules);
+    form.append('accentColor', chatroomForm.accentColor);
+    if (chatroomLogo) form.append('logo', chatroomLogo);
+
+    if (editingChatroom) {
+      if (chatroomRemoveLogo && !chatroomLogo) form.append('removeLogo', 'true');
+      const ok = await runAction(
+        `chatroom-${editingChatroom.id}`,
+        async () => {
+          await api.updateChatroom(editingChatroom.id, form);
+          await refreshAll();
+          return 'Chatroom updated.';
+        },
+        'Failed to update chatroom',
+      );
+      if (ok) {
+        setShowChatroomForm(false);
+        resetChatroomForm();
+      }
+    } else {
+      form.append('memberIds', JSON.stringify(chatroomInitialMemberIds));
+      const ok = await runAction(
+        'create-chatroom',
+        async () => {
+          await api.createChatroom(form);
+          await refreshAll();
+          return 'Chatroom created.';
+        },
+        'Failed to create chatroom',
+      );
+      if (ok) {
+        setShowChatroomForm(false);
+        resetChatroomForm();
+      }
+    }
+  };
+
+  const handleToggleChatroomBlock = (room: CustomChatroom) =>
+    runAction(
+      `chatroom-${room.id}`,
+      async () => {
+        await api.updateChatroom(room.id, {isBlocked: !room.isBlocked});
+        await refreshAll();
+        return room.isBlocked ? 'Chatroom unblocked.' : 'Chatroom blocked.';
+      },
+      'Failed to update chatroom status',
+    );
+
+  const handleDeleteChatroom = (room: CustomChatroom) =>
+    runAction(
+      `chatroom-${room.id}`,
+      async () => {
+        await api.deleteChatroom(room.id);
+        if (memberMgmtRoom?.id === room.id) setMemberMgmtRoom(null);
+        await refreshAll();
+        return 'Chatroom deleted.';
+      },
+      'Failed to delete chatroom',
+    );
+
+  const openMemberManager = async (room: CustomChatroom) => {
+    setMemberMgmtRoom(room);
+    setMemberMgmtList(room.members || []);
+    setMemberAddSearch('');
+    setMemberSelectedIds([]);
+    if (!isOnline) return;
+    setMemberMgmtLoading(true);
+    try {
+      const res = await api.getChatroomMembers(room.id);
+      setMemberMgmtList(res.members);
+    } catch (err) {
+      toast.error(errorText(err, 'Could not load chatroom members'));
+    } finally {
+      setMemberMgmtLoading(false);
+    }
+  };
+
+  const memberIdsInRoom = useMemo(
+    () => new Set(memberMgmtList.map((m) => m.id)),
+    [memberMgmtList],
+  );
+
+  const nonMemberCandidates = useMemo(() => {
+    const q = memberAddSearch.trim().toLowerCase();
+    return activeChatroomUsers
+      .filter((u) => !memberIdsInRoom.has(u.id))
+      .filter(
+        (u) =>
+          !q ||
+          [u.name, u.email, u.phone, u.nationalId, ROLE_LABELS[u.role] || u.role].some((v) =>
+            v?.toLowerCase().includes(q),
+          ),
+      );
+  }, [activeChatroomUsers, memberIdsInRoom, memberAddSearch]);
+
+  const handleAddMembersToRoom = async (idsToAdd: number[]) => {
+    if (!memberMgmtRoom || idsToAdd.length === 0) return;
+    await runAction(
+      `members-add-${memberMgmtRoom.id}`,
+      async () => {
+        const res = await api.addChatroomMembers(memberMgmtRoom.id, idsToAdd);
+        setMemberMgmtList(res.members);
+        setMemberSelectedIds((prev) => prev.filter((id) => !idsToAdd.includes(id)));
+        await refreshAll();
+        return 'Members added.';
+      },
+      'Failed to add members',
+    );
+  };
+
+  const handleRemoveMemberFromRoom = async (userId: number) => {
+    if (!memberMgmtRoom) return;
+    await runAction(
+      `member-rm-${userId}`,
+      async () => {
+        const res = await api.removeChatroomMember(memberMgmtRoom.id, userId);
+        setMemberMgmtList(res.members);
+        await refreshAll();
+        return 'Member removed.';
+      },
+      'Failed to remove member',
+    );
+  };
+
+  // Centre Events handlers
+  const allAdminEvents = adminEventsQuery.data?.events || [];
+  const eventCounts = useMemo(() => {
+    let upcoming = 0;
+    let today = 0;
+    let cancelled = 0;
+    let rsvps = 0;
+    for (const ev of allAdminEvents) {
+      rsvps += ev.rsvpCount;
+      const state = getEventScheduleState(ev);
+      if (state === 'cancelled') cancelled += 1;
+      else if (state === 'today') {
+        today += 1;
+        upcoming += 1;
+      } else if (state === 'upcoming') {
+        upcoming += 1;
+      }
+    }
+    return {upcoming, today, cancelled, rsvps};
+  }, [allAdminEvents]);
+
+  const filteredAdminEvents = useMemo(() => {
+    const q = eventSearch.trim().toLowerCase();
+    return allAdminEvents.filter((ev) => {
+      const state = getEventScheduleState(ev);
+      if (eventFilter === 'upcoming' && state !== 'upcoming' && state !== 'today') return false;
+      if (eventFilter === 'past' && state !== 'past') return false;
+      if (eventFilter === 'cancelled' && state !== 'cancelled') return false;
+      if (!q) return true;
+      return [ev.title, ev.summary, ev.category, ev.location, ev.requirements].some((v) =>
+        v?.toLowerCase().includes(q),
+      );
+    });
+  }, [allAdminEvents, eventFilter, eventSearch]);
+
+  const linkableChannels = useMemo(
+    () => [
+      ...(data?.departments || []).filter((d) => d.isApproved !== false && !d.isBlocked),
+      ...customChatrooms.filter((r) => !r.isBlocked),
+    ],
+    [data?.departments, customChatrooms],
+  );
+
+  const resetEventForm = () => {
+    setEditingEvent(null);
+    setEventForm({
+      title: '',
+      summary: '',
+      category: 'Service Clinic',
+      location: data?.branding?.centerLocation || data?.branding?.centerName || '',
+      eventDate: todayIsoDate(),
+      startTime: '09:00',
+      endTime: '15:00',
+      isAllDay: false,
+      requirements: '',
+      accentColor: '#DC2626',
+      capacity: '',
+      linkedChannelId: '',
+      isPublished: true,
+      announceInGeneral: false,
+    });
+    setEventCoverFile(null);
+    setEventRemoveCover(false);
+    setEventFormError(null);
+  };
+
+  const openCreateEvent = () => {
+    resetEventForm();
+    setShowEventForm(true);
+  };
+
+  const openEditEvent = (ev: CentreEvent) => {
+    setEditingEvent(ev);
+    setEventForm({
+      title: ev.title,
+      summary: ev.summary,
+      category: ev.category,
+      location: ev.location,
+      eventDate: ev.eventDate,
+      startTime: ev.startTime || '09:00',
+      endTime: ev.endTime || '15:00',
+      isAllDay: ev.isAllDay,
+      requirements: ev.requirements || '',
+      accentColor: ev.accentColor || '#DC2626',
+      capacity: ev.capacity ? String(ev.capacity) : '',
+      linkedChannelId: ev.linkedChannelId ? String(ev.linkedChannelId) : '',
+      isPublished: ev.isPublished,
+      announceInGeneral: false,
+    });
+    setEventCoverFile(null);
+    setEventRemoveCover(false);
+    setEventFormError(null);
+    setShowEventForm(true);
+  };
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isPrimaryAdmin) return;
+    setEventFormError(null);
+
+    if (!eventForm.title.trim()) {
+      setEventFormError('Event title is required.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventForm.eventDate)) {
+      setEventFormError('Select a valid event date.');
+      return;
+    }
+    if (eventForm.capacity.trim()) {
+      const cap = Number(eventForm.capacity.trim());
+      if (!Number.isInteger(cap) || cap < 1) {
+        setEventFormError('Capacity must be a positive whole number.');
+        return;
+      }
+    }
+
+    const form = new FormData();
+    form.append('title', eventForm.title.trim());
+    form.append('summary', eventForm.summary.trim());
+    form.append('category', eventForm.category);
+    form.append('location', eventForm.location.trim());
+    form.append('eventDate', eventForm.eventDate);
+    form.append('isAllDay', String(eventForm.isAllDay));
+    if (!eventForm.isAllDay) {
+      form.append('startTime', eventForm.startTime);
+      form.append('endTime', eventForm.endTime);
+    }
+    form.append('requirements', eventForm.requirements.trim());
+    form.append('accentColor', eventForm.accentColor);
+    form.append('capacity', eventForm.capacity.trim());
+    form.append('linkedChannelId', eventForm.linkedChannelId);
+    form.append('isPublished', String(eventForm.isPublished));
+    if (eventCoverFile) form.append('coverImage', eventCoverFile);
+
+    if (editingEvent) {
+      if (eventRemoveCover && !eventCoverFile) form.append('removeCoverImage', 'true');
+      const ok = await runAction(
+        `event-${editingEvent.id}`,
+        async () => {
+          await api.updateEvent(editingEvent.id, form);
+          await refreshAll();
+          return 'Event updated.';
+        },
+        'Failed to update event',
+      );
+      if (ok) {
+        setShowEventForm(false);
+        resetEventForm();
+      }
+    } else {
+      form.append('announceInGeneral', String(eventForm.announceInGeneral));
+      const ok = await runAction(
+        'create-event',
+        async () => {
+          await api.createEvent(form);
+          await refreshAll();
+          return 'Event created.';
+        },
+        'Failed to create event',
+      );
+      if (ok) {
+        setShowEventForm(false);
+        resetEventForm();
+      }
+    }
+  };
+
+  const handleToggleEventCancelled = (ev: CentreEvent) =>
+    runAction(
+      `event-${ev.id}`,
+      async () => {
+        await api.updateEvent(ev.id, {isCancelled: !ev.isCancelled});
+        await refreshAll();
+        return ev.isCancelled ? 'Event restored.' : 'Event cancelled.';
+      },
+      'Failed to update event status',
+    );
+
+  const handleToggleEventPublished = (ev: CentreEvent) =>
+    runAction(
+      `event-${ev.id}`,
+      async () => {
+        await api.updateEvent(ev.id, {isPublished: !ev.isPublished});
+        await refreshAll();
+        return ev.isPublished ? 'Event moved to draft.' : 'Event published.';
+      },
+      'Failed to update event visibility',
+    );
+
+  const handleDeleteEvent = (ev: CentreEvent) =>
+    runAction(
+      `event-${ev.id}`,
+      async () => {
+        await api.deleteEvent(ev.id);
+        if (editingEvent?.id === ev.id) {
+          setShowEventForm(false);
+          resetEventForm();
+        }
+        await refreshAll();
+        return 'Event deleted.';
+      },
+      'Failed to delete event',
+    );
 
   const loadingOr = (content: React.ReactNode) =>
     data ? (
@@ -3200,6 +3705,1027 @@ export const AdminDashboardPage: React.FC = () => {
               </>
             )}
 
+            {tab === 'chatrooms' && (
+              <Section
+                title="Centre chatrooms"
+                description={
+                  data
+                    ? `${customChatrooms.length} private or curated centre ${customChatrooms.length === 1 ? 'chatroom' : 'chatrooms'}`
+                    : 'Private rooms curated for specific groups'
+                }
+                actions={
+                  isPrimaryAdmin && (
+                    <button
+                      type="button"
+                      aria-expanded={showChatroomForm}
+                      onClick={() => {
+                        if (showChatroomForm) {
+                          setShowChatroomForm(false);
+                          resetChatroomForm();
+                        } else {
+                          openCreateChatroom();
+                        }
+                      }}
+                      className={
+                        showChatroomForm
+                          ? ROW_NEUTRAL
+                          : `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`
+                      }
+                    >
+                      {showChatroomForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                      <span>{showChatroomForm ? 'Close form' : 'Create chatroom'}</span>
+                    </button>
+                  )
+                }
+              >
+                {isPrimaryAdmin && showChatroomForm && (
+                  <form
+                    onSubmit={(e) => void handleSaveChatroom(e)}
+                    className="border-b border-neutral-200 py-6 dark:border-neutral-800"
+                  >
+                    <div className="mx-auto max-w-3xl space-y-5">
+                      <div>
+                        <h3 className="font-display text-lg font-bold text-black dark:text-white">
+                          {editingChatroom ? `Edit ${editingChatroom.name}` : 'Create a Huduma Hub chatroom'}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                          Only you and the members you add can see and participate in this room.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Chatroom name *">
+                          <Input
+                            required
+                            placeholder="e.g. Mombasa Youth Clinic Coordinators"
+                            value={chatroomForm.name}
+                            onChange={(e) =>
+                              setChatroomForm((p) => ({...p, name: e.target.value}))
+                            }
+                            className={FIELD}
+                          />
+                        </Field>
+                        <div className="grid grid-cols-3 gap-2">
+                          <Field label="Short code" className="col-span-2">
+                            <Input
+                              maxLength={6}
+                              placeholder="Auto"
+                              value={chatroomForm.shortCode}
+                              onChange={(e) =>
+                                setChatroomForm((p) => ({
+                                  ...p,
+                                  shortCode: e.target.value
+                                    .toUpperCase()
+                                    .replace(/[^A-Z0-9-]/g, '')
+                                    .slice(0, 6),
+                                }))
+                              }
+                              className={FIELD}
+                            />
+                          </Field>
+                          <Field label="Accent">
+                            <input
+                              type="color"
+                              value={chatroomForm.accentColor}
+                              onChange={(e) =>
+                                setChatroomForm((p) => ({...p, accentColor: e.target.value}))
+                              }
+                              className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                            />
+                          </Field>
+                        </div>
+
+                        <Field label="Purpose / description *" className="sm:col-span-2">
+                          <Input
+                            required
+                            placeholder="What this room is used for"
+                            value={chatroomForm.description}
+                            onChange={(e) =>
+                              setChatroomForm((p) => ({...p, description: e.target.value}))
+                            }
+                            className={FIELD}
+                          />
+                        </Field>
+
+                        <Field label="Room guidelines (optional)" className="sm:col-span-2">
+                          <Textarea
+                            rows={2}
+                            placeholder="Optional room rules or etiquette"
+                            value={chatroomForm.rules}
+                            onChange={(e) =>
+                              setChatroomForm((p) => ({...p, rules: e.target.value}))
+                            }
+                            className={FIELD}
+                          />
+                        </Field>
+
+                        <ImagePickerDropzone
+                          className="sm:col-span-2"
+                          label="Chatroom icon (optional)"
+                          file={chatroomLogo}
+                          previewUrl={
+                            chatroomLogoPreview ||
+                            (!chatroomRemoveLogo ? editingChatroom?.logoUrl || null : null)
+                          }
+                          previewAlt="Chatroom icon preview"
+                          emptyTitle="Upload chatroom emblem (optional)"
+                          emptyDescription="Drag & drop, paste, or browse (PNG, JPG, WEBP, SVG, ICO under 5 MB)."
+                          filledDescription="Click, paste, or drop a new image to replace."
+                          onSelectFile={(f) => {
+                            setChatroomLogo(f);
+                            setChatroomRemoveLogo(false);
+                          }}
+                          onRemove={() => {
+                            setChatroomLogo(null);
+                            if (editingChatroom?.logoUrl) setChatroomRemoveLogo(true);
+                          }}
+                          onError={(msg) => setChatroomFormError(msg)}
+                        />
+                      </div>
+
+                      {!editingChatroom && (
+                        <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-semibold text-black dark:text-white">
+                                Initial members ({chatroomInitialMemberIds.length} selected)
+                              </div>
+                              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Pick citizens, department officers, or managers to add right away. You can also add or remove members anytime later.
+                              </p>
+                            </div>
+                            {chatroomInitialMemberIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setChatroomInitialMemberIds([])}
+                                className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                              >
+                                Clear selection
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="relative">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                            <Input
+                              type="search"
+                              value={chatroomInitialSearch}
+                              onChange={(e) => setChatroomInitialSearch(e.target.value)}
+                              placeholder="Filter users by name, email, phone, or role"
+                              className="w-full py-1.5 pl-8 pr-3 text-xs"
+                            />
+                          </div>
+
+                          <div className="max-h-52 divide-y divide-neutral-200/80 overflow-y-auto rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                            {filteredInitialChatroomUsers.length === 0 ? (
+                              <div className="p-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                                No matching active users found.
+                              </div>
+                            ) : (
+                              filteredInitialChatroomUsers.map((u) => {
+                                const checked = chatroomInitialMemberIds.includes(u.id);
+                                return (
+                                  <label
+                                    key={u.id}
+                                    className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setChatroomInitialMemberIds((prev) =>
+                                          prev.includes(u.id)
+                                            ? prev.filter((id) => id !== u.id)
+                                            : [...prev, u.id],
+                                        )
+                                      }
+                                      className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                                    />
+                                    <UserAvatar
+                                      name={u.name}
+                                      color={u.avatarColor}
+                                      src={u.avatarUrl}
+                                      size="xs"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate font-semibold text-black dark:text-white">
+                                        {u.name}
+                                      </div>
+                                      <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                                        {ROLE_LABELS[u.role] || u.role} · {u.email}
+                                      </div>
+                                    </div>
+                                  </label>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {chatroomFormError && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                        >
+                          {chatroomFormError}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setShowChatroomForm(false);
+                            resetChatroomForm();
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          disabled={
+                            isBusy('create-chatroom') ||
+                            Boolean(editingChatroom && isBusy(`chatroom-${editingChatroom.id}`)) ||
+                            !isOnline
+                          }
+                        >
+                          {editingChatroom ? 'Save chatroom' : 'Create chatroom'}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                {loadingOr(
+                  customChatrooms.length === 0 ? (
+                    <EmptyState>
+                      {isPrimaryAdmin
+                        ? 'No custom chatrooms yet. Create a chatroom to collaborate with selected citizens or staff.'
+                        : 'You have not been added to any custom centre chatrooms.'}
+                    </EmptyState>
+                  ) : (
+                    <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                      {customChatrooms.map((room) => {
+                        const members = room.members || [];
+                        return (
+                          <li
+                            key={room.id}
+                            className="flex flex-wrap items-center justify-between gap-4 py-4"
+                          >
+                            <div className="flex min-w-0 flex-1 items-start gap-3">
+                              <DeptBadge dept={room} />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold text-black dark:text-white">
+                                    {room.name}
+                                  </span>
+                                  <span
+                                    className="font-mono text-xs font-semibold"
+                                    style={{color: room.accentColor || '#DC2626'}}
+                                  >
+                                    {room.shortCode}
+                                  </span>
+                                  <StatusText blocked={room.isBlocked} />
+                                </div>
+                                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                                  {room.description}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                                  <span className="font-mono tabular-nums">
+                                    {room.memberCount} {room.memberCount === 1 ? 'member' : 'members'} ·{' '}
+                                    {room.messageCount} {room.messageCount === 1 ? 'message' : 'messages'}
+                                  </span>
+                                  {members.length > 0 && (
+                                    <div className="flex items-center -space-x-1.5">
+                                      {members.slice(0, 5).map((m) => (
+                                        <span
+                                          key={m.id}
+                                          title={m.name}
+                                          className="inline-block rounded-full ring-2 ring-white dark:ring-neutral-950"
+                                        >
+                                          <UserAvatar
+                                            name={m.name}
+                                            color={m.avatarColor}
+                                            src={m.avatarUrl}
+                                            size="2xs"
+                                          />
+                                        </span>
+                                      ))}
+                                      {members.length > 5 && (
+                                        <span className="pl-2.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                          +{members.length - 5}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isPrimaryAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openMemberManager(room)}
+                                  className={ROW_NEUTRAL}
+                                >
+                                  <Users className="h-3.5 w-3.5" />
+                                  <span>Members ({room.memberCount})</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openRoom(room.slug)}
+                                className={ROW_NEUTRAL}
+                              >
+                                <MessageSquare className="h-3.5 w-3.5" />
+                                <span>Open chat</span>
+                              </button>
+                              {isPrimaryAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditChatroom(room)}
+                                    className={ROW_NEUTRAL}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy(`chatroom-${room.id}`) || !isOnline}
+                                    onClick={() => void handleToggleChatroomBlock(room)}
+                                    className={room.isBlocked ? ROW_OK : ROW_WARN}
+                                  >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    <span>{room.isBlocked ? 'Unblock' : 'Block'}</span>
+                                  </button>
+                                  <ConfirmButton
+                                    label="Delete"
+                                    confirmLabel="Confirm delete"
+                                    icon={<Trash2 className="h-3.5 w-3.5" />}
+                                    disabled={isBusy(`chatroom-${room.id}`) || !isOnline}
+                                    onConfirm={() => handleDeleteChatroom(room)}
+                                  />
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ),
+                )}
+              </Section>
+            )}
+
+            {tab === 'events' && (
+              <>
+                <dl className="grid grid-cols-2 gap-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800 sm:grid-cols-4">
+                  {[
+                    {label: 'Upcoming', value: eventCounts.upcoming},
+                    {label: 'Today', value: eventCounts.today},
+                    {label: 'Total RSVPs', value: eventCounts.rsvps},
+                    {label: 'Cancelled', value: eventCounts.cancelled},
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="px-4 first:pl-0 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
+                    >
+                      <dt className="text-xs text-neutral-500 dark:text-neutral-400">{item.label}</dt>
+                      <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+                        {item.value.toLocaleString()}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <Section
+                  title="Huduma Centre events"
+                  description="Create outreach clinics, town halls, mobile desks, and service notices displayed on the centre page and workspace."
+                  actions={
+                    isPrimaryAdmin && (
+                      <button
+                        type="button"
+                        aria-expanded={showEventForm}
+                        onClick={() => {
+                          if (showEventForm) {
+                            setShowEventForm(false);
+                            resetEventForm();
+                          } else {
+                            openCreateEvent();
+                          }
+                        }}
+                        className={
+                          showEventForm
+                            ? ROW_NEUTRAL
+                            : `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`
+                        }
+                      >
+                        {showEventForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                        <span>{showEventForm ? 'Close composer' : 'Create event'}</span>
+                      </button>
+                    )
+                  }
+                >
+                  {isPrimaryAdmin && showEventForm && (
+                    <form
+                      onSubmit={(e) => void handleSaveEvent(e)}
+                      className="border-b border-neutral-200 py-6 dark:border-neutral-800"
+                    >
+                      <div className="grid items-start gap-8 lg:grid-cols-12">
+                        {/* Composer column */}
+                        <div className="space-y-4 lg:col-span-7">
+                          <div>
+                            <h3 className="font-display text-lg font-bold text-black dark:text-white">
+                              {editingEvent ? `Edit event: ${editingEvent.title}` : 'New Huduma Centre event'}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                              Preview how citizens will see this event live on the right as you type.
+                            </p>
+                          </div>
+
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Event title *" className="sm:col-span-2">
+                              <Input
+                                required
+                                placeholder="e.g. Saturday Huduma Mashinani Passport & ID Clinic"
+                                value={eventForm.title}
+                                onChange={(e) => setEventForm((p) => ({...p, title: e.target.value}))}
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <Field label="Category">
+                              <Select
+                                value={eventForm.category}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({
+                                    ...p,
+                                    category: e.target.value as EventCategory,
+                                  }))
+                                }
+                                className={FIELD}
+                              >
+                                {EVENT_CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
+                              </Select>
+                            </Field>
+
+                            <Field label="Event date *">
+                              <Input
+                                type="date"
+                                required
+                                value={eventForm.eventDate}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, eventDate: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <div className="sm:col-span-2">
+                              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                                <input
+                                  type="checkbox"
+                                  checked={eventForm.isAllDay}
+                                  onChange={(e) =>
+                                    setEventForm((p) => ({...p, isAllDay: e.target.checked}))
+                                  }
+                                  className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                                />
+                                <span>All-day event (no fixed start/end time)</span>
+                              </label>
+                            </div>
+
+                            {!eventForm.isAllDay && (
+                              <>
+                                <Field label="Start time">
+                                  <Input
+                                    type="time"
+                                    value={eventForm.startTime}
+                                    onChange={(e) =>
+                                      setEventForm((p) => ({...p, startTime: e.target.value}))
+                                    }
+                                    className={FIELD}
+                                  />
+                                </Field>
+                                <Field label="End time">
+                                  <Input
+                                    type="time"
+                                    value={eventForm.endTime}
+                                    onChange={(e) =>
+                                      setEventForm((p) => ({...p, endTime: e.target.value}))
+                                    }
+                                    className={FIELD}
+                                  />
+                                </Field>
+                              </>
+                            )}
+
+                            <Field label="Venue / location" className="sm:col-span-2">
+                              <Input
+                                placeholder={
+                                  data?.branding?.centerLocation || 'Main Huduma Centre Courtyard'
+                                }
+                                value={eventForm.location}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, location: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <Field label="Linked service room (optional)">
+                              <Select
+                                value={eventForm.linkedChannelId}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, linkedChannelId: e.target.value}))
+                                }
+                                className={FIELD}
+                              >
+                                <option value="">None</option>
+                                {linkableChannels.map((ch) => (
+                                  <option key={ch.id} value={String(ch.id)}>
+                                    {ch.isGeneral ? '#general' : `${ch.name} (${ch.shortCode})`}
+                                  </option>
+                                ))}
+                              </Select>
+                            </Field>
+
+                            <Field label="Attendance capacity (optional)">
+                              <Input
+                                type="number"
+                                min={1}
+                                max={50000}
+                                placeholder="Unlimited"
+                                value={eventForm.capacity}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, capacity: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <Field label="Event description / details" className="sm:col-span-2">
+                              <Textarea
+                                rows={3}
+                                placeholder="Explain what services or briefings will happen during this event."
+                                value={eventForm.summary}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, summary: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <Field
+                              label="What citizens should bring (optional)"
+                              hint="Separate multiple items with commas or short phrases."
+                              className="sm:col-span-2"
+                            >
+                              <Input
+                                placeholder="Original National ID, KRA PIN certificate, birth certificate copy"
+                                value={eventForm.requirements}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, requirements: e.target.value}))
+                                }
+                                className={FIELD}
+                              />
+                            </Field>
+
+                            <div className="sm:col-span-2">
+                              <span className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                                Accent color
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {ACCENT_SWATCHES.map((swatch) => (
+                                  <button
+                                    key={swatch}
+                                    type="button"
+                                    onClick={() =>
+                                      setEventForm((p) => ({...p, accentColor: swatch}))
+                                    }
+                                    aria-label={`Select accent color ${swatch}`}
+                                    style={{backgroundColor: swatch}}
+                                    className={`h-7 w-7 rounded-md transition ${
+                                      eventForm.accentColor.toLowerCase() === swatch.toLowerCase()
+                                        ? 'ring-2 ring-black ring-offset-2 dark:ring-white dark:ring-offset-neutral-950'
+                                        : 'opacity-80 hover:opacity-100'
+                                    }`}
+                                  />
+                                ))}
+                                <input
+                                  type="color"
+                                  aria-label="Custom event accent color"
+                                  value={eventForm.accentColor}
+                                  onChange={(e) =>
+                                    setEventForm((p) => ({...p, accentColor: e.target.value}))
+                                  }
+                                  className="h-7 w-10 cursor-pointer rounded border border-neutral-300 bg-white p-0.5 dark:border-neutral-700 dark:bg-neutral-900"
+                                />
+                              </div>
+                            </div>
+
+                            <ImagePickerDropzone
+                              className="sm:col-span-2"
+                              label="Cover photo or poster banner (optional)"
+                              file={eventCoverFile}
+                              previewUrl={
+                                eventCoverPreview ||
+                                (!eventRemoveCover ? editingEvent?.coverImageUrl || null : null)
+                              }
+                              previewAlt="Event cover preview"
+                              emptyTitle="Upload event cover image (optional)"
+                              emptyDescription="Drag & drop, paste, or browse (PNG, JPG, WEBP under 5 MB)."
+                              filledDescription="Click, paste, or drop a new image to replace."
+                              onSelectFile={(f) => {
+                                setEventCoverFile(f);
+                                setEventRemoveCover(false);
+                              }}
+                              onRemove={() => {
+                                setEventCoverFile(null);
+                                if (editingEvent?.coverImageUrl) setEventRemoveCover(true);
+                              }}
+                              onError={(msg) => setEventFormError(msg)}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
+                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-800 dark:text-neutral-200">
+                              <input
+                                type="checkbox"
+                                checked={eventForm.isPublished}
+                                onChange={(e) =>
+                                  setEventForm((p) => ({...p, isPublished: e.target.checked}))
+                                }
+                                className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                              />
+                              <span>Published on Huduma Centre page</span>
+                            </label>
+                            {!editingEvent && eventForm.isPublished && (
+                              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-800 dark:text-neutral-200">
+                                <input
+                                  type="checkbox"
+                                  checked={eventForm.announceInGeneral}
+                                  onChange={(e) =>
+                                    setEventForm((p) => ({
+                                      ...p,
+                                      announceInGeneral: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                                />
+                                <span>Also announce in #general lobby</span>
+                              </label>
+                            )}
+                          </div>
+
+                          {eventFormError && (
+                            <div
+                              role="alert"
+                              className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                            >
+                              {eventFormError}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => {
+                                setShowEventForm(false);
+                                resetEventForm();
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="submit"
+                              disabled={
+                                isBusy('create-event') ||
+                                Boolean(editingEvent && isBusy(`event-${editingEvent.id}`)) ||
+                                !isOnline
+                              }
+                            >
+                              {editingEvent ? 'Save changes' : 'Create event'}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {/* Live citizen preview */}
+                        <div className="lg:col-span-5">
+                          <div className="mb-2 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+                            Citizen preview
+                          </div>
+                          {(() => {
+                            const cal = getEventCalendarParts(eventForm.eventDate);
+                            const previewCover =
+                              eventCoverPreview ||
+                              (!eventRemoveCover ? editingEvent?.coverImageUrl || null : null);
+                            const timeLabel = formatEventTimeWindow({
+                              isAllDay: eventForm.isAllDay,
+                              startTime: eventForm.startTime,
+                              endTime: eventForm.endTime,
+                            });
+                            return (
+                              <article className="overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+                                <div
+                                  className="h-1 w-full"
+                                  style={{backgroundColor: eventForm.accentColor}}
+                                />
+                                {previewCover && (
+                                  <img
+                                    src={previewCover}
+                                    alt=""
+                                    className="aspect-[16/9] w-full border-b border-neutral-200 object-cover dark:border-neutral-800"
+                                  />
+                                )}
+                                <div className="p-5">
+                                  <div className="flex items-start gap-4">
+                                    <div className="flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-center dark:border-neutral-700 dark:bg-neutral-800">
+                                      <span
+                                        className="font-mono text-[10px] font-bold tracking-wider"
+                                        style={{color: eventForm.accentColor}}
+                                      >
+                                        {cal.monthShort}
+                                      </span>
+                                      <span className="font-display text-lg font-bold leading-none text-black tabular-nums dark:text-white">
+                                        {cal.dayNum}
+                                      </span>
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                                        <span style={{color: eventForm.accentColor}}>
+                                          {eventForm.category}
+                                        </span>
+                                        {' · '}
+                                        <span className="tabular-nums">{timeLabel}</span>
+                                        {!eventForm.isPublished ? ' · Draft' : ''}
+                                      </div>
+                                      <h4
+                                        className="mt-1 font-display text-base font-bold text-black dark:text-white"
+                                        style={{textWrap: 'balance'}}
+                                      >
+                                        {eventForm.title.trim() || 'Untitled centre event'}
+                                      </h4>
+                                      {(eventForm.location.trim() || data?.branding?.centerLocation) && (
+                                        <p className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                          <span>
+                                            {eventForm.location.trim() || data?.branding?.centerLocation}
+                                          </span>
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {eventForm.summary.trim() && (
+                                    <p className="mt-3 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                                      {eventForm.summary.trim()}
+                                    </p>
+                                  )}
+                                  {eventForm.requirements.trim() && (
+                                    <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                      <span className="font-semibold text-black dark:text-white">
+                                        Bring:
+                                      </span>{' '}
+                                      {eventForm.requirements.trim()}
+                                    </p>
+                                  )}
+                                  <div className="mt-4 flex items-center justify-between border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                                    <span className="font-mono tabular-nums">
+                                      0 attending
+                                      {eventForm.capacity.trim()
+                                        ? ` / ${eventForm.capacity.trim()} seats`
+                                        : ''}
+                                    </span>
+                                    <span className="font-semibold text-black dark:text-white">
+                                      Going · .ics
+                                    </span>
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Toolbar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 py-3 dark:border-neutral-800">
+                    <div
+                      role="group"
+                      aria-label="Filter events"
+                      className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
+                    >
+                      {(
+                        [
+                          {id: 'all', label: 'All'},
+                          {id: 'upcoming', label: 'Upcoming'},
+                          {id: 'past', label: 'Past'},
+                          {id: 'cancelled', label: 'Cancelled'},
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setEventFilter(opt.id)}
+                          className={`rounded-md px-3 py-1 text-xs font-semibold transition ${FOCUS_RING} ${
+                            eventFilter === opt.id
+                              ? 'bg-white text-black shadow-2xs dark:bg-neutral-800 dark:text-white'
+                              : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative w-full sm:w-64">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                      <Input
+                        type="search"
+                        value={eventSearch}
+                        onChange={(e) => setEventSearch(e.target.value)}
+                        placeholder="Search events or venues"
+                        className="w-full py-1.5 pl-8 pr-3 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {adminEventsQuery.isLoading ? (
+                    <EmptyState>Loading events…</EmptyState>
+                  ) : filteredAdminEvents.length === 0 ? (
+                    <EmptyState>
+                      {allAdminEvents.length === 0
+                        ? 'No centre events scheduled yet.'
+                        : 'No events match your current filter.'}
+                    </EmptyState>
+                  ) : (
+                    <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                      {filteredAdminEvents.map((ev) => {
+                        const cal = getEventCalendarParts(ev.eventDate);
+                        const schedState = getEventScheduleState(ev);
+                        const timeLabel = formatEventTimeWindow(ev);
+                        return (
+                          <li
+                            key={ev.id}
+                            className="flex flex-wrap items-start justify-between gap-4 py-4"
+                          >
+                            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                              <div className="flex h-12 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-center dark:border-neutral-800 dark:bg-neutral-900">
+                                <span
+                                  className="font-mono text-[10px] font-bold"
+                                  style={{color: ev.accentColor || '#DC2626'}}
+                                >
+                                  {cal.monthShort}
+                                </span>
+                                <span className="font-display text-base font-bold leading-none tabular-nums text-black dark:text-white">
+                                  {cal.dayNum}
+                                </span>
+                              </div>
+                              {ev.coverImageUrl && (
+                                <img
+                                  src={ev.coverImageUrl}
+                                  alt=""
+                                  className="hidden h-12 w-20 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800 sm:block"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span
+                                    className={`text-sm font-bold ${
+                                      ev.isCancelled
+                                        ? 'text-neutral-500 line-through dark:text-neutral-400'
+                                        : 'text-black dark:text-white'
+                                    }`}
+                                  >
+                                    {ev.title}
+                                  </span>
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      schedState === 'cancelled'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : !ev.isPublished
+                                          ? 'text-amber-700 dark:text-amber-300'
+                                          : schedState === 'today'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : schedState === 'past'
+                                              ? 'text-neutral-500 dark:text-neutral-400'
+                                              : 'text-sky-700 dark:text-sky-400'
+                                    }`}
+                                  >
+                                    {schedState === 'cancelled'
+                                      ? 'Cancelled'
+                                      : !ev.isPublished
+                                        ? 'Draft'
+                                        : schedState === 'today'
+                                          ? 'Today'
+                                          : schedState === 'past'
+                                            ? 'Completed'
+                                            : 'Upcoming'}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-neutral-600 dark:text-neutral-400">
+                                  {[
+                                    ev.category,
+                                    cal.fullDate,
+                                    timeLabel,
+                                    ev.location,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                                {ev.summary && (
+                                  <p className="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
+                                    {ev.summary}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-neutral-600 dark:text-neutral-400">
+                                  <span>
+                                    {ev.rsvpCount} {ev.rsvpCount === 1 ? 'RSVP' : 'RSVPs'}
+                                    {ev.capacity ? ` / ${ev.capacity} max` : ''}
+                                  </span>
+                                  {ev.linkedChannelName && (
+                                    <span className="font-sans">
+                                      Linked: {ev.linkedChannelName}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => downloadEventIcs(ev, data?.branding?.centerName)}
+                                className={ROW_NEUTRAL}
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                <span>.ics</span>
+                              </button>
+                              {isPrimaryAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditEvent(ev)}
+                                    className={ROW_NEUTRAL}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy(`event-${ev.id}`) || !isOnline}
+                                    onClick={() => void handleToggleEventPublished(ev)}
+                                    className={ROW_NEUTRAL}
+                                  >
+                                    {ev.isPublished ? 'Unpublish' : 'Publish'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy(`event-${ev.id}`) || !isOnline}
+                                    onClick={() => void handleToggleEventCancelled(ev)}
+                                    className={ev.isCancelled ? ROW_OK : ROW_WARN}
+                                  >
+                                    {ev.isCancelled ? (
+                                      <>
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                        <span>Restore</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Ban className="h-3.5 w-3.5" />
+                                        <span>Cancel</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  <ConfirmButton
+                                    label="Delete"
+                                    confirmLabel="Confirm delete"
+                                    icon={<Trash2 className="h-3.5 w-3.5" />}
+                                    disabled={isBusy(`event-${ev.id}`) || !isOnline}
+                                    onConfirm={() => handleDeleteEvent(ev)}
+                                  />
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </Section>
+              </>
+            )}
+
             {tab === 'broadcasts' && (
               <div className="grid items-start gap-10 lg:grid-cols-12">
                 {isPrimaryAdmin && (
@@ -3986,6 +5512,171 @@ export const AdminDashboardPage: React.FC = () => {
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{isBusy('user-delete') ? 'Deleting…' : 'Delete account'}</span>
               </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
+
+      {/* Manage Custom Chatroom Members */}
+      <Dialog
+        open={Boolean(memberMgmtRoom)}
+        onOpenChange={(open) => {
+          if (!open) setMemberMgmtRoom(null);
+        }}
+        maxWidthClassName="max-w-xl"
+      >
+        {memberMgmtRoom && (
+          <>
+            <DialogHeader onClose={() => setMemberMgmtRoom(null)}>
+              <DialogTitle>Members · {memberMgmtRoom.name}</DialogTitle>
+              <DialogDescription>
+                Add or remove citizens, department officers, or managers in this chatroom. Centre administrators always have access.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-5">
+              {/* Add users */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-black dark:text-white">
+                    Add people
+                  </span>
+                  {memberSelectedIds.length > 0 && (
+                    <Button
+                      size="sm"
+                      disabled={isBusy(`members-add-${memberMgmtRoom.id}`) || !isOnline}
+                      onClick={() => void handleAddMembersToRoom(memberSelectedIds)}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>Add selected ({memberSelectedIds.length})</span>
+                    </Button>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                  <Input
+                    type="search"
+                    value={memberAddSearch}
+                    onChange={(e) => setMemberAddSearch(e.target.value)}
+                    placeholder="Search active users by name, email, phone, or ID"
+                    className="w-full py-2 pl-8 pr-3 text-xs"
+                  />
+                </div>
+
+                <div className="max-h-48 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                  {nonMemberCandidates.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                      {activeChatroomUsers.every((u) => memberIdsInRoom.has(u.id))
+                        ? 'All active users are already members of this room.'
+                        : 'No matching users available to add.'}
+                    </div>
+                  ) : (
+                    nonMemberCandidates.map((u) => {
+                      const selected = memberSelectedIds.includes(u.id);
+                      return (
+                        <div
+                          key={u.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900"
+                        >
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={() =>
+                                setMemberSelectedIds((prev) =>
+                                  prev.includes(u.id)
+                                    ? prev.filter((id) => id !== u.id)
+                                    : [...prev, u.id],
+                                )
+                              }
+                              className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                            />
+                            <UserAvatar
+                              name={u.name}
+                              color={u.avatarColor}
+                              src={u.avatarUrl}
+                              size="xs"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-semibold text-black dark:text-white">
+                                {u.name}
+                              </div>
+                              <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                                {ROLE_LABELS[u.role] || u.role} · {u.email}
+                              </div>
+                            </div>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={isBusy(`members-add-${memberMgmtRoom.id}`) || !isOnline}
+                            onClick={() => void handleAddMembersToRoom([u.id])}
+                            className={ROW_NEUTRAL}
+                          >
+                            <UserPlus className="h-3 w-3" />
+                            <span>Add</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Current members */}
+              <div className="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                <div className="flex items-center justify-between text-xs font-semibold text-black dark:text-white">
+                  <span>Current members ({memberMgmtList.length})</span>
+                  {memberMgmtLoading && (
+                    <span className="text-[11px] font-normal text-neutral-500">Refreshing…</span>
+                  )}
+                </div>
+
+                {memberMgmtList.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                    No members added yet. Add citizens or officers above to grant them access.
+                  </p>
+                ) : (
+                  <ul className="max-h-56 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                    {memberMgmtList.map((m) => (
+                      <li
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <UserAvatar
+                            name={m.name}
+                            color={m.avatarColor}
+                            src={m.avatarUrl}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-black dark:text-white">
+                              {m.name}
+                            </div>
+                            <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                              {ROLE_LABELS[m.role] || m.role} · {m.email}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isBusy(`member-rm-${m.id}`) || !isOnline}
+                          onClick={() => void handleRemoveMemberFromRoom(m.id)}
+                          className={ROW_DANGER}
+                        >
+                          <UserMinus className="h-3 w-3" />
+                          <span>Remove</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setMemberMgmtRoom(null)}>
+                Done
+              </Button>
             </DialogFooter>
           </>
         )}

@@ -6,6 +6,9 @@ import {
   Bell,
   BookOpen,
   Building2,
+  CalendarCheck2,
+  CalendarDays,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -28,6 +31,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  MessagesSquare,
   MessageSquare,
   Mic,
   MoreHorizontal,
@@ -50,8 +54,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {AnimatePresence, motion} from 'motion/react';
+import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {CentreEventsModal} from '../components/CentreEventsModal.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
@@ -76,11 +81,19 @@ import {
   maskValue,
   type AppBranding,
   type AvailableDepartment,
+  type CentreEvent,
   type ChatParticipant,
   type DepartmentMentionTarget,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
-import {FAST_TRANSITION} from '../lib/motion.ts';
+import {
+  downloadEventIcs,
+  formatEventTimeWindow,
+  getEventCalendarParts,
+  getEventScheduleState,
+  todayIsoDate,
+} from '../lib/events.ts';
+import {EASE_OUT_EXPO, FAST_TRANSITION} from '../lib/motion.ts';
 import {
   cacheChannelMessages,
   cacheChannels,
@@ -1086,9 +1099,14 @@ export const ChatWorkspacePage: React.FC = () => {
     refreshOutboxCount,
   } = useHuduma();
   const toast = useToast();
+  const prefersReducedMotion = useReducedMotion();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [focusedEventId, setFocusedEventId] = useState<number | null>(null);
+  const [dismissedBannerEventId, setDismissedBannerEventId] = useState<number | null>(null);
+  const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
   const [revealClientContact, setRevealClientContact] = useState(false);
   const [clientListSearch, setClientListSearch] = useState('');
@@ -1117,6 +1135,7 @@ export const ChatWorkspacePage: React.FC = () => {
     items: Array<{url: string; name: string}>;
     index: number;
   } | null>(null);
+  const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
   const [selectedRecipient, setSelectedRecipient] = useState<ChatParticipant | null>(null);
   const [mentionTrigger, setMentionTrigger] = useState<{
@@ -1429,14 +1448,40 @@ export const ChatWorkspacePage: React.FC = () => {
     [channels, routeSlug],
   );
 
+  // If the user is removed from a custom room or visits an inaccessible room slug, fall back smoothly to #general.
+  useEffect(() => {
+    if (!channelsData || channels.length === 0) return;
+    if (routeSlug !== 'general' && !channels.some((c) => c.slug === routeSlug)) {
+      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}, replace: true});
+    }
+  }, [channelsData, channels, routeSlug, navigate]);
+
+  const {data: eventsData, isLoading: loadingEvents} = useQuery({
+    queryKey: ['events', user?.id ?? 'anon'],
+    enabled: Boolean(user && isOnline),
+    queryFn: () => api.getEvents(),
+  });
+  const allEvents = eventsData?.events || [];
+  const todayStr = todayIsoDate();
+  const upcomingEvents = useMemo(
+    () => allEvents.filter((ev) => !ev.isCancelled && ev.eventDate >= todayStr),
+    [allEvents, todayStr],
+  );
+  const hasTodayEvent = useMemo(
+    () => upcomingEvents.some((ev) => ev.eventDate === todayStr),
+    [upcomingEvents, todayStr],
+  );
+
+  const isCustomRoom = activeChannel?.roomType === 'custom';
+  const isDepartmentRoom = Boolean(activeChannel && !activeChannel.isGeneral && !isCustomRoom);
+
   const isReadOnlyManager = user?.role === 'manager';
   const isAdminOrManager = user?.role === 'admin' || user?.role === 'manager';
   const isDeptBlocked = Boolean(activeChannel && !activeChannel.isGeneral && activeChannel.isBlocked);
 
   const canManageInquiries = Boolean(
     user &&
-      activeChannel &&
-      !activeChannel.isGeneral &&
+      isDepartmentRoom &&
       (user.role === 'admin' || user.role === 'manager' || user.role === 'department'),
   );
 
@@ -1729,6 +1774,7 @@ export const ChatWorkspacePage: React.FC = () => {
     (t) =>
       activeChannel &&
       (activeChannel.isGeneral ||
+        activeChannel.roomType === 'custom' ||
         user.role === 'citizen' ||
         selectedCitizenId === null ||
         t.citizenId === selectedCitizenId),
@@ -1741,7 +1787,88 @@ export const ChatWorkspacePage: React.FC = () => {
   );
 
   const generalChannel = channels.find((c) => c.isGeneral);
-  const departmentChannels = channels.filter((c) => !c.isGeneral);
+  const departmentChannels = channels.filter((c) => !c.isGeneral && c.roomType !== 'custom');
+  const customChatrooms = channels.filter((c) => c.roomType === 'custom');
+
+  const openLightbox = (items: Array<{url: string; name: string}>, index: number) => {
+    setLightboxDirection(0);
+    setLightboxImage({items, index});
+  };
+
+  const stepLightbox = (delta: 1 | -1) => {
+    setLightboxDirection(delta);
+    setLightboxImage((cur) =>
+      cur
+        ? {
+            ...cur,
+            index: (cur.index + delta + cur.items.length) % cur.items.length,
+          }
+        : null,
+    );
+  };
+
+  const jumpLightbox = (targetIndex: number) => {
+    setLightboxImage((cur) => {
+      if (!cur || targetIndex === cur.index) return cur;
+      setLightboxDirection(targetIndex > cur.index ? 1 : -1);
+      return {...cur, index: targetIndex};
+    });
+  };
+
+  const openEventsHub = (eventId: number | null = null) => {
+    setFocusedEventId(eventId);
+    setEventsOpen(true);
+  };
+
+  const handleToggleEventRsvp = async (ev: CentreEvent) => {
+    if (!isOnline || rsvpBusyId === ev.id) return;
+    setRsvpBusyId(ev.id);
+    try {
+      await api.toggleEventRsvp(ev.id);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['events']}),
+        queryClient.invalidateQueries({queryKey: ['admin-events']}),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update your RSVP right now.');
+    } finally {
+      setRsvpBusyId(null);
+    }
+  };
+
+  const handleShareEventToChat = (ev: CentreEvent) => {
+    if (isReadOnlyManager || isDeptBlocked) return;
+    const lines = [
+      `Upcoming Event: ${ev.title} (${ev.category})`,
+      `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+      ev.location ? `Venue: ${ev.location}` : '',
+      ev.summary ? ev.summary : '',
+      ev.requirements ? `What to bring: ${ev.requirements}` : '',
+    ].filter(Boolean);
+    setDraft(lines.join('\n'));
+    setEventsOpen(false);
+    window.setTimeout(() => {
+      composerRef.current?.focus();
+    }, 60);
+  };
+
+  const matchEventFromMessage = (content: string): CentreEvent | null => {
+    if (!content || allEvents.length === 0) return null;
+    const firstLine = content.split('\n')[0]?.trim() || '';
+    const match = /^Upcoming Event:\s*(.+)$/i.exec(firstLine);
+    if (!match) return null;
+    const rawHeader = match[1].trim();
+    return (
+      allEvents.find((ev) => {
+        const expectedPrefix = `${ev.title} (${ev.category})`;
+        return (
+          rawHeader.toLowerCase() === expectedPrefix.toLowerCase() ||
+          rawHeader.toLowerCase() === ev.title.toLowerCase() ||
+          rawHeader.toLowerCase().startsWith(`${ev.title.toLowerCase()} (`)
+        );
+      }) || null
+    );
+  };
 
   const handleEnablePushQuick = async () => {
     try {
@@ -2269,7 +2396,7 @@ export const ChatWorkspacePage: React.FC = () => {
     }
 
     if (
-      !activeChannel.isGeneral &&
+      isDepartmentRoom &&
       (user.role === 'department' || user.role === 'admin') &&
       !selectedCitizenId
     ) {
@@ -2287,7 +2414,8 @@ export const ChatWorkspacePage: React.FC = () => {
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-    const targetCitizenId = activeChannel.isGeneral
+    const isGroupChannel = Boolean(activeChannel.isGeneral || isCustomRoom);
+    const targetCitizenId = isGroupChannel
       ? null
       : user.role === 'citizen'
         ? user.id
@@ -2295,17 +2423,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
     const myManagedDepartment =
       user.role === 'department' && user.departmentId
-        ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
+        ? channels.find((c) => c.id === user.departmentId && !c.isGeneral && c.roomType !== 'custom')
         : undefined;
     const hasActiveManagedDept = Boolean(myManagedDepartment && !myManagedDepartment.isBlocked);
     const isOwnDeptPrivateRoom = Boolean(
       hasActiveManagedDept &&
-        !activeChannel.isGeneral &&
+        isDepartmentRoom &&
         activeChannel.id === myManagedDepartment!.id,
     );
     const sendAsDeptFlag = isOwnDeptPrivateRoom
       ? true
-      : Boolean(hasActiveManagedDept && activeChannel.isGeneral && replyIdentity !== 'personal');
+      : Boolean(hasActiveManagedDept && isGroupChannel && replyIdentity !== 'personal');
 
     const replyIdToSend =
       replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null;
@@ -2346,7 +2474,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setShowComposerEmoji(false);
     setDismissedComposerUrls(new Set());
     setComposerPreviewUrl(null);
-    stopTyping(activeChannel.id, activeChannel.isGeneral, targetCitizenId);
+    stopTyping(activeChannel.id, isGroupChannel, targetCitizenId);
 
     const queueOffline = async () => {
       await enqueueOutboxMessage({
@@ -2647,8 +2775,9 @@ export const ChatWorkspacePage: React.FC = () => {
 
   /* ---------- Derived view state ---------- */
 
-  const inDept = Boolean(activeChannel && !activeChannel.isGeneral);
-  const deptAccent = inDept && activeChannel?.accentColor ? activeChannel.accentColor : null;
+  const inDept = isDepartmentRoom;
+  const deptAccent =
+    !activeChannel?.isGeneral && activeChannel?.accentColor ? activeChannel.accentColor : null;
   const centreName = branding?.centerName || 'Huduma Hub';
   const onlineCount = onlineUserIds.length || (wsConnected ? 1 : 0);
   const canEditActiveDesk = Boolean(
@@ -2671,7 +2800,7 @@ export const ChatWorkspacePage: React.FC = () => {
     Boolean(
       user.role === 'department' &&
         activeChannel &&
-        !activeChannel.isGeneral &&
+        isDepartmentRoom &&
         user.departmentId === activeChannel.id,
     );
   const deskLine = (ch: CachedChannel) =>
@@ -2685,16 +2814,18 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const myManagedDepartment =
     user.role === 'department' && user.departmentId
-      ? channels.find((c) => c.id === user.departmentId && !c.isGeneral)
+      ? channels.find((c) => c.id === user.departmentId && !c.isGeneral && c.roomType !== 'custom')
       : undefined;
   const hasActiveManagedDept = Boolean(myManagedDepartment && !myManagedDepartment.isBlocked);
   const isOwnDepartmentRoom = Boolean(
     hasActiveManagedDept &&
       activeChannel &&
-      !activeChannel.isGeneral &&
+      isDepartmentRoom &&
       activeChannel.id === myManagedDepartment!.id,
   );
-  const canToggleReplyIdentity = Boolean(hasActiveManagedDept && activeChannel?.isGeneral);
+  const canToggleReplyIdentity = Boolean(
+    hasActiveManagedDept && (activeChannel?.isGeneral || isCustomRoom),
+  );
   const effectiveReplyAsDept = isOwnDepartmentRoom
     ? true
     : canToggleReplyIdentity
@@ -2707,13 +2838,17 @@ export const ChatWorkspacePage: React.FC = () => {
       : hasActiveManagedDept
         ? `Message #general as ${user.name}`
         : 'Message #general'
-    : canManageInquiries && selectedInquiry
+    : isCustomRoom && activeChannel
       ? effectiveReplyAsDept && myManagedDepartment
-        ? `Reply to ${selectedInquiry.citizenName} as ${myManagedDepartment.shortCode}`
-        : `Message ${selectedInquiry.citizenName}`
-      : canManageInquiries
-        ? 'Select a conversation, or type @ to pick a client'
-        : `Message ${activeChannel?.name ?? 'the desk'}`;
+        ? `Message ${activeChannel.name} as ${myManagedDepartment.shortCode}`
+        : `Message ${activeChannel.name}`
+      : canManageInquiries && selectedInquiry
+        ? effectiveReplyAsDept && myManagedDepartment
+          ? `Reply to ${selectedInquiry.citizenName} as ${myManagedDepartment.shortCode}`
+          : `Message ${selectedInquiry.citizenName}`
+        : canManageInquiries
+          ? 'Select a conversation, or type @ to pick a client'
+          : `Message ${activeChannel?.name ?? 'the desk'}`;
 
   /* ---------- Menus ---------- */
 
@@ -2794,11 +2929,27 @@ export const ChatWorkspacePage: React.FC = () => {
             },
           );
         }
+      } else if (isCustomRoom && user.role === 'admin') {
+        items.push({
+          id: 'ws-manage-custom-members',
+          label: 'Manage room members',
+          icon: <Users />,
+          onSelect: () => void navigate({to: '/admin'}),
+        });
       }
       items.push({id: 'sep-ws-centre', separator: true});
     }
 
     items.push({id: 'hdr-centre', heading: centreName});
+    items.push({
+      id: 'ws-centre-events',
+      label:
+        upcomingEvents.length > 0
+          ? `Centre events (${upcomingEvents.length})`
+          : 'Centre events',
+      icon: <CalendarDays />,
+      onSelect: () => openEventsHub(null),
+    });
     if (isAdminOrManager) {
       items.push({
         id: 'ws-admin-console',
@@ -3096,6 +3247,31 @@ export const ChatWorkspacePage: React.FC = () => {
             </RailButton>
           ))}
 
+          {customChatrooms.length > 0 && (
+            <>
+              <div className="my-1 h-px w-8 bg-neutral-300 dark:bg-neutral-700" />
+              {customChatrooms.map((ch) => (
+                <RailButton
+                  key={ch.id}
+                  label={`${ch.name} · Chatroom (right-click for options)`}
+                  active={activeChannel?.slug === ch.slug}
+                  accentColor={ch.accentColor || '#0F766E'}
+                  onClick={() => openChannel(ch.slug)}
+                  onContextMenu={(e) => openRoomMenu(e, ch)}
+                >
+                  {ch.logoUrl ? (
+                    <img src={ch.logoUrl} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <MessagesSquare
+                      className="h-5 w-5"
+                      style={{color: ch.accentColor || undefined}}
+                    />
+                  )}
+                </RailButton>
+              ))}
+            </>
+          )}
+
           {user.role === 'citizen' && (
             <RailButton label="Browse and add departments" dashed onClick={openDiscover}>
               <Plus className="h-5 w-5" />
@@ -3194,6 +3370,42 @@ export const ChatWorkspacePage: React.FC = () => {
             </>
           ) : (
             <>
+              {/* Discord-style Events entry at top of server sidebar */}
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    openEventsHub(null);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
+                    eventsOpen
+                      ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+                      : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white'
+                  }`}
+                >
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center ${
+                      hasTodayEvent
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-neutral-500 dark:text-neutral-400'
+                    }`}
+                  >
+                    <CalendarDays className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">Events</span>
+                  {hasTodayEvent ? (
+                    <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      Today
+                    </span>
+                  ) : upcomingEvents.length > 0 ? (
+                    <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                      {upcomingEvents.length}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+
               <CategoryHeader label="Reception" />
               {generalChannel &&
                 channelRow(
@@ -3281,6 +3493,82 @@ export const ChatWorkspacePage: React.FC = () => {
                     deptMenu?.dept.id === ch.id,
                   ),
                 )
+              )}
+              {(customChatrooms.length > 0 || user.role === 'admin') && (
+                <>
+                  <CategoryHeader
+                    label="Centre chatrooms"
+                    action={
+                      user.role === 'admin' ? (
+                        <button
+                          type="button"
+                          onClick={() => void navigate({to: '/admin'})}
+                          aria-label="Create or manage chatrooms"
+                          title="Create or manage chatrooms"
+                          className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                  {customChatrooms.length === 0 ? (
+                    <p className="px-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      No custom chatrooms yet. Create one in Admin console.
+                    </p>
+                  ) : (
+                    customChatrooms.map((ch) =>
+                      channelRow(
+                        ch.id,
+                        activeChannel?.slug === ch.slug,
+                        () => openChannel(ch.slug),
+                        ch.logoUrl ? (
+                          <img src={ch.logoUrl} alt="" className="h-5 w-5 rounded object-cover" />
+                        ) : (
+                          <span style={{color: ch.accentColor || undefined}}>
+                            <MessagesSquare className="h-4 w-4" />
+                          </span>
+                        ),
+                        ch.name,
+                        ch.isBlocked ? (
+                          <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                            Blocked
+                          </span>
+                        ) : typeof ch.memberCount === 'number' ? (
+                          <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
+                            {ch.memberCount}
+                          </span>
+                        ) : null,
+                        (e) => openRoomMenu(e, ch),
+                        ch.accentColor || undefined,
+                        (e) => openRoomMenu(e, ch, true),
+                        deptMenu?.dept.id === ch.id,
+                      ),
+                    )
+                  )}
+                </>
+              )}
+              {isCustomRoom && activeChannel && (
+                <div className="mt-3 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+                  <div className="font-semibold text-black dark:text-white">
+                    {activeChannel.name}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Curated room · {activeChannel.memberCount ?? channelParticipants.length}{' '}
+                    {(activeChannel.memberCount ?? channelParticipants.length) === 1
+                      ? 'member'
+                      : 'members'}
+                  </p>
+                  {user.role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => void navigate({to: '/admin'})}
+                      className="mt-1.5 font-semibold text-red-600 hover:underline dark:text-red-400"
+                    >
+                      Add or remove members &rarr;
+                    </button>
+                  )}
+                </div>
               )}
               {isReadOnlyManager && (
                 <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
@@ -3389,17 +3677,17 @@ export const ChatWorkspacePage: React.FC = () => {
     return (
       <div className="mt-1.5 space-y-2">
         {images.length === 1 && (
-          <div className="inline-block max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="inline-block max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
             <button
               type="button"
-              onClick={() => setLightboxImage({items: galleryItems, index: 0})}
-              className="block"
+              onClick={() => openLightbox(galleryItems, 0)}
+              className="group/single block overflow-hidden"
             >
               <img
                 src={images[0].url}
                 alt={images[0].name || 'Image attachment'}
                 referrerPolicy="no-referrer"
-                className="max-h-72 max-w-full object-contain"
+                className="max-h-72 max-w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]"
               />
             </button>
             {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name) && (
@@ -3411,47 +3699,71 @@ export const ChatWorkspacePage: React.FC = () => {
           </div>
         )}
 
-        {images.length > 1 && (
-          <div
-            className={`grid max-w-lg gap-1.5 ${
-              images.length >= 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'
-            }`}
-          >
-            {images.map((img, idx) => (
-              <div
-                key={img.id ?? `${img.url}-${idx}`}
-                className="group/tile relative aspect-[4/3] overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxImage({items: galleryItems, index: idx})}
-                  aria-label={`View ${img.name || `photo ${idx + 1}`}`}
-                  className="block h-full w-full"
-                >
-                  <img
-                    src={img.url}
-                    alt={img.name || `Image ${idx + 1}`}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition duration-150 group-hover/tile:scale-[1.02]"
-                  />
-                </button>
-                {msg.senderId === user.id && msg.id > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDeleteConfirm({msg, mode: 'media', assetId: img.id, assetName: img.name})
-                    }
-                    aria-label={`Delete ${img.name || 'image'}`}
-                    title="Delete image"
-                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/65 text-white opacity-0 transition hover:bg-red-600 group-hover/tile:opacity-100 focus:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+        {images.length > 1 && (() => {
+          const visibleImages = images.length > 4 ? images.slice(0, 4) : images;
+          const extraCount = Math.max(0, images.length - 4);
+          const isThreeGrid = visibleImages.length === 3;
+          return (
+            <div className="group/bundle inline-block w-full max-w-[440px] overflow-hidden rounded-xl border border-neutral-200 bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-800">
+              <div className="grid grid-cols-2 gap-0.5">
+                {visibleImages.map((img, idx) => {
+                  const isThreeHero = isThreeGrid && idx === 0;
+                  const showOverflowBadge = extraCount > 0 && idx === 3;
+                  return (
+                    <div
+                      key={img.id ?? `${img.url}-${idx}`}
+                      className={`group/tile relative overflow-hidden bg-neutral-100 dark:bg-neutral-900 ${
+                        isThreeHero ? 'row-span-2 min-h-[210px]' : 'aspect-[4/3]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openLightbox(galleryItems, idx)}
+                        aria-label={
+                          showOverflowBadge
+                            ? `View all ${images.length} photos starting at photo 4`
+                            : `View ${img.name || `photo ${idx + 1}`}`
+                        }
+                        className="relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500"
+                      >
+                        <img
+                          src={img.url}
+                          alt={img.name || `Image ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover/tile:scale-[1.03]"
+                        />
+                        {showOverflowBadge && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-[1px] text-white transition-colors group-hover/tile:bg-black/50">
+                            <span className="font-display text-2xl font-bold tabular-nums">
+                              +{extraCount}
+                            </span>
+                            <span className="mt-0.5 text-[11px] font-medium text-neutral-200">
+                              {images.length} photos
+                            </span>
+                          </div>
+                        )}
+                      </button>
+                      {msg.senderId === user.id && msg.id > 0 && !showOverflowBadge && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteConfirm({msg, mode: 'media', assetId: img.id, assetName: img.name});
+                          }}
+                          aria-label={`Delete ${img.name || 'image'}`}
+                          title="Delete image"
+                          className="absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-black/65 text-white opacity-0 transition hover:bg-red-600 group-hover/tile:opacity-100 focus:opacity-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          );
+        })()}
 
         {videos.map((vid, idx) => (
           <div
@@ -3897,6 +4209,13 @@ export const ChatWorkspacePage: React.FC = () => {
                         aria-hidden
                         className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
                       />
+                    ) : isCustomRoom ? (
+                      <span
+                        className="shrink-0 text-neutral-500 dark:text-neutral-400"
+                        style={deptAccent ? {color: deptAccent} : undefined}
+                      >
+                        <MessagesSquare className="h-5 w-5" />
+                      </span>
                     ) : (
                       <span
                         className="shrink-0 text-neutral-500 dark:text-neutral-400"
@@ -3919,7 +4238,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
-                    {!activeChannel.isGeneral && activeChannel.shortCode && (
+                    {!activeChannel.isGeneral && !isCustomRoom && activeChannel.shortCode && (
                       <span
                         className="hidden shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold text-white sm:inline"
                         style={{backgroundColor: deptAccent || '#DC2626'}}
@@ -3941,9 +4260,11 @@ export const ChatWorkspacePage: React.FC = () => {
                     >
                       {canManageInquiries
                         ? `All conversations · ${inquiries.length} ${inquiries.length === 1 ? 'client' : 'clients'}`
-                        : user.role === 'citizen' && !activeChannel.isGeneral
-                          ? `Private chat with ${activeChannel.name} officers`
-                          : activeChannel.description || 'View rules & description'}
+                        : isCustomRoom
+                          ? `${activeChannel.memberCount ?? channelParticipants.length} members${activeChannel.description ? ` · ${activeChannel.description}` : ''}`
+                          : user.role === 'citizen' && isDepartmentRoom
+                            ? `Private chat with ${activeChannel.name} officers`
+                            : activeChannel.description || 'View rules & description'}
                     </button>
                   </div>
                 ))}
@@ -4018,6 +4339,27 @@ export const ChatWorkspacePage: React.FC = () => {
                 {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
               </IconButton>
 
+              <button
+                type="button"
+                aria-label="Centre events"
+                onClick={() => openEventsHub(null)}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
+                  eventsOpen
+                    ? 'bg-neutral-200 text-black dark:bg-neutral-800 dark:text-white'
+                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                }`}
+              >
+                <CalendarDays
+                  className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
+                />
+                <span className="hidden md:inline">Events</span>
+                {upcomingEvents.length > 0 && (
+                  <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                    {upcomingEvents.length}
+                  </span>
+                )}
+              </button>
+
               {activeChannel && (
                 <IconButton
                   label="Room rules & description"
@@ -4069,6 +4411,120 @@ export const ChatWorkspacePage: React.FC = () => {
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="flex min-w-0 flex-1 flex-col">
+              {/* Contextual next-event spotlight bar inside #general or event-linked rooms */}
+              {(() => {
+                if (!activeChannel) return null;
+                const linkedUpcoming = upcomingEvents.find(
+                  (ev) => ev.linkedChannelId === activeChannel.id,
+                );
+                const spotlightEvent =
+                  linkedUpcoming || (activeChannel.isGeneral ? upcomingEvents[0] : undefined);
+                if (!spotlightEvent || dismissedBannerEventId === spotlightEvent.id) return null;
+                const accent = spotlightEvent.accentColor || '#DC2626';
+                const parts = getEventCalendarParts(spotlightEvent.eventDate);
+                const isToday = spotlightEvent.eventDate === todayStr;
+                const hasCapacity = Boolean(
+                  spotlightEvent.capacity && spotlightEvent.capacity > 0,
+                );
+                const isFull = Boolean(
+                  hasCapacity &&
+                    spotlightEvent.rsvpCount >= (spotlightEvent.capacity || 0) &&
+                    !spotlightEvent.isRsvped,
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50/90 px-4 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900/70">
+                    <button
+                      type="button"
+                      onClick={() => openEventsHub(spotlightEvent.id)}
+                      className={`flex min-w-0 flex-1 items-center gap-2.5 text-left transition hover:opacity-85 ${FOCUS_RING}`}
+                    >
+                      <span
+                        className="flex h-7 w-7 shrink-0 flex-col items-center justify-center rounded-md border border-neutral-200 bg-white font-mono leading-none dark:border-neutral-700 dark:bg-neutral-950"
+                      >
+                        <span
+                          className="text-[8px] font-bold"
+                          style={{color: accent}}
+                        >
+                          {parts.monthShort}
+                        </span>
+                        <span className="text-[11px] font-bold text-black tabular-nums dark:text-white">
+                          {parts.dayNum}
+                        </span>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span
+                            className="font-semibold"
+                            style={{color: isToday ? accent : undefined}}
+                          >
+                            {isToday ? 'Today' : parts.weekday || 'Upcoming'}
+                          </span>
+                          <span aria-hidden="true" className="text-neutral-400">
+                            ·
+                          </span>
+                          <span className="truncate font-semibold text-black dark:text-white">
+                            {spotlightEvent.title}
+                          </span>
+                          <span className="hidden text-neutral-500 sm:inline dark:text-neutral-400">
+                            · {formatEventTimeWindow(spotlightEvent)}
+                            {spotlightEvent.location ? ` · ${spotlightEvent.location}` : ''}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!isOnline || isFull || rsvpBusyId === spotlightEvent.id}
+                        onClick={() => void handleToggleEventRsvp(spotlightEvent)}
+                        style={
+                          !spotlightEvent.isRsvped && !isFull
+                            ? {backgroundColor: accent}
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                          spotlightEvent.isRsvped
+                            ? 'border border-neutral-300 bg-white text-emerald-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-950 dark:text-emerald-400 dark:hover:bg-neutral-800'
+                            : isFull
+                              ? 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800'
+                              : 'text-white hover:opacity-90'
+                        }`}
+                      >
+                        {spotlightEvent.isRsvped ? (
+                          <>
+                            <Check className="h-3 w-3" />
+                            <span>Going ({spotlightEvent.rsvpCount})</span>
+                          </>
+                        ) : isFull ? (
+                          <span>Full</span>
+                        ) : (
+                          <>
+                            <CalendarCheck2 className="h-3 w-3" />
+                            <span>RSVP ({spotlightEvent.rsvpCount})</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEventsHub(spotlightEvent.id)}
+                        className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                      >
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDismissedBannerEventId(spotlightEvent.id)}
+                        aria-label="Dismiss event spotlight"
+                        className="rounded p-1 text-neutral-400 hover:bg-neutral-200/70 hover:text-black dark:hover:bg-neutral-800 dark:hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Message feed */}
               <div
                 ref={feedRef}
@@ -4125,7 +4581,11 @@ export const ChatWorkspacePage: React.FC = () => {
                           className="h-full w-full border-0"
                         />
                       ) : activeChannel ? (
-                        <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
+                        isCustomRoom ? (
+                          <MessagesSquare className="h-8 w-8" />
+                        ) : (
+                          <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
+                        )
                       ) : null}
                     </div>
                     <h2 className="mt-3 font-display text-3xl font-bold text-black dark:text-white">
@@ -4140,9 +4600,11 @@ export const ChatWorkspacePage: React.FC = () => {
                         ? activeChannel.description
                         : activeChannel?.isGeneral
                           ? 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
-                          : user.role === 'citizen'
-                            ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
-                            : 'No messages in this conversation yet.'}
+                          : isCustomRoom
+                            ? 'This is the start of this private Huduma Centre chatroom. Only added members and the administrator can see messages here.'
+                            : user.role === 'citizen'
+                              ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
+                              : 'No messages in this conversation yet.'}
                     </p>
                     {activeChannel && !selectedInquiry && (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -4429,6 +4891,155 @@ export const ChatWorkspacePage: React.FC = () => {
                             ) : null}
 
                             {renderAttachment(msg)}
+
+                            {(() => {
+                              const linkedEvent = !msg.pendingOffline
+                                ? matchEventFromMessage(msg.content || '')
+                                : null;
+                              if (!linkedEvent) return null;
+                              const accent = linkedEvent.accentColor || '#DC2626';
+                              const parts = getEventCalendarParts(linkedEvent.eventDate);
+                              const schedule = getEventScheduleState(linkedEvent);
+                              const hasCapacity = Boolean(
+                                linkedEvent.capacity && linkedEvent.capacity > 0,
+                              );
+                              const isFull = Boolean(
+                                hasCapacity &&
+                                  linkedEvent.rsvpCount >= (linkedEvent.capacity || 0) &&
+                                  !linkedEvent.isRsvped,
+                              );
+                              const rsvpDisabled =
+                                !isOnline ||
+                                linkedEvent.isCancelled ||
+                                schedule === 'past' ||
+                                isFull ||
+                                rsvpBusyId === linkedEvent.id;
+
+                              return (
+                                <div className="mt-2 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900">
+                                  <div className="h-0.5 w-full" style={{backgroundColor: accent}} />
+                                  {linkedEvent.coverImageUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEventsHub(linkedEvent.id)}
+                                      className="block h-32 w-full overflow-hidden border-b border-neutral-200 bg-neutral-900 dark:border-neutral-800"
+                                    >
+                                      <img
+                                        src={linkedEvent.coverImageUrl}
+                                        alt={linkedEvent.title}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
+                                      />
+                                    </button>
+                                  )}
+                                  <div className="p-3.5">
+                                    <div className="flex items-start gap-3">
+                                      <div className="flex w-11 shrink-0 flex-col items-center rounded-lg border border-neutral-200 bg-white py-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                                        <span
+                                          className="font-mono text-[9px] font-bold"
+                                          style={{color: accent}}
+                                        >
+                                          {parts.monthShort}
+                                        </span>
+                                        <span className="font-display text-base font-bold leading-tight text-black tabular-nums dark:text-white">
+                                          {parts.dayNum}
+                                        </span>
+                                      </div>
+
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                          <span
+                                            className="font-semibold"
+                                            style={{
+                                              color:
+                                                schedule === 'cancelled'
+                                                  ? '#DC2626'
+                                                  : schedule === 'today'
+                                                    ? accent
+                                                    : undefined,
+                                            }}
+                                          >
+                                            {schedule === 'cancelled'
+                                              ? 'Cancelled'
+                                              : schedule === 'today'
+                                                ? 'Today'
+                                                : schedule === 'past'
+                                                  ? 'Completed'
+                                                  : 'Event'}
+                                          </span>
+                                          <span aria-hidden="true">·</span>
+                                          <span className="tabular-nums">
+                                            {formatEventTimeWindow(linkedEvent)}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => openEventsHub(linkedEvent.id)}
+                                          className={`mt-0.5 block text-left font-display text-sm font-bold text-black hover:underline dark:text-white ${
+                                            linkedEvent.isCancelled ? 'line-through' : ''
+                                          }`}
+                                        >
+                                          {linkedEvent.title}
+                                        </button>
+                                        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                          {linkedEvent.location && (
+                                            <span className="truncate">{linkedEvent.location}</span>
+                                          )}
+                                          <span aria-hidden="true">·</span>
+                                          <span className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                                            {linkedEvent.rsvpCount}
+                                            {hasCapacity ? ` / ${linkedEvent.capacity}` : ''} going
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant={linkedEvent.isRsvped ? 'outline' : 'primary'}
+                                        disabled={rsvpDisabled}
+                                        style={
+                                          !linkedEvent.isRsvped && !rsvpDisabled
+                                            ? {backgroundColor: accent, borderColor: accent}
+                                            : undefined
+                                        }
+                                        onClick={() => void handleToggleEventRsvp(linkedEvent)}
+                                      >
+                                        {linkedEvent.isRsvped ? (
+                                          <>
+                                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                            <span>Going</span>
+                                          </>
+                                        ) : isFull ? (
+                                          <span>Full</span>
+                                        ) : (
+                                          <>
+                                            <CalendarCheck2 className="h-3.5 w-3.5" />
+                                            <span>RSVP Going</span>
+                                          </>
+                                        )}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => downloadEventIcs(linkedEvent, centreName)}
+                                      >
+                                        <Download className="h-3.5 w-3.5" />
+                                        <span>.ics</span>
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => openEventsHub(linkedEvent.id)}
+                                      >
+                                        <span>View details</span>
+                                      </Button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             {!msg.pendingOffline &&
                               extractUrls(msg.content || '')
@@ -4915,10 +5526,10 @@ export const ChatWorkspacePage: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() =>
-                                            setLightboxImage({
-                                              items: lightboxAttachedImages,
-                                              index: Math.max(0, imgIdx),
-                                            })
+                                            openLightbox(
+                                              lightboxAttachedImages,
+                                              Math.max(0, imgIdx),
+                                            )
                                           }
                                           aria-label={`Preview ${item.file.name}`}
                                           className="block h-full w-full"
@@ -5221,11 +5832,18 @@ export const ChatWorkspacePage: React.FC = () => {
                                   setDraft(val);
                                   detectMentionTrigger(val, e.target.selectionStart);
                                   if (activeChannel) {
-                                    const targetCid = user.role === 'citizen' ? user.id : selectedCitizenId;
+                                    const isGroupRoom = Boolean(
+                                      activeChannel.isGeneral || isCustomRoom,
+                                    );
+                                    const targetCid = isGroupRoom
+                                      ? null
+                                      : user.role === 'citizen'
+                                        ? user.id
+                                        : selectedCitizenId;
                                     if (val.trim().length > 0) {
-                                      sendTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                                      sendTyping(activeChannel.id, isGroupRoom, targetCid);
                                     } else {
-                                      stopTyping(activeChannel.id, activeChannel.isGeneral, targetCid);
+                                      stopTyping(activeChannel.id, isGroupRoom, targetCid);
                                     }
                                   }
                                 }}
@@ -5510,91 +6128,211 @@ export const ChatWorkspacePage: React.FC = () => {
         </DialogBody>
       </Dialog>
 
-      {/* Image lightbox — close button + multi-image navigation */}
-      <Dialog
-        open={Boolean(lightboxImage)}
-        onOpenChange={(open) => {
-          if (!open) setLightboxImage(null);
-        }}
-        maxWidthClassName="max-w-4xl"
-      >
+      {/* Animated Image Lightbox Gallery */}
+      <AnimatePresence>
         {lightboxImage && lightboxImage.items[lightboxImage.index] && (() => {
           const total = lightboxImage.items.length;
           const activeItem = lightboxImage.items[lightboxImage.index];
           return (
-            <DialogBody className="bg-black p-0">
+            <motion.div
+              key="chat-lightbox"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Image viewer: ${activeItem.name}`}
+              tabIndex={-1}
+              autoFocus
+              initial={prefersReducedMotion ? false : {opacity: 0}}
+              animate={{opacity: 1}}
+              exit={prefersReducedMotion ? undefined : {opacity: 0}}
+              transition={{duration: 0.18}}
+              onClick={() => setLightboxImage(null)}
+              onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setLightboxImage(null);
+                  return;
+                }
+                if (total <= 1) return;
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  stepLightbox(1);
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  stepLightbox(-1);
+                }
+              }}
+              className="fixed inset-0 z-[80] flex flex-col bg-black/92 text-white backdrop-blur-md focus:outline-none"
+            >
+              {/* Top control bar */}
               <div
-                tabIndex={0}
-                className="relative flex items-center justify-center focus:outline-none"
-                onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
-                  if (total <= 1) return;
-                  if (e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    setLightboxImage((cur) =>
-                      cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
-                    );
-                  } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    setLightboxImage((cur) =>
-                      cur
-                        ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
-                        : null,
-                    );
-                  }
-                }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex shrink-0 items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6"
               >
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label="Close"
-                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
-              >
-                <X className="h-5 w-5" />
-              </button>
-              {total > 1 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Previous image"
-                    onClick={() =>
-                      setLightboxImage((cur) =>
-                        cur
-                          ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
-                          : null,
-                      )
-                    }
-                    className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
-                  >
-                    <ChevronLeft className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next image"
-                    onClick={() =>
-                      setLightboxImage((cur) =>
-                        cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
-                      )
-                    }
-                    className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/75 focus:outline-none focus:ring-2 focus:ring-white/50"
-                  >
-                    <ChevronRight className="h-5 w-5" />
-                  </button>
-                  <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 font-mono text-xs text-white backdrop-blur-md tabular-nums">
-                    {lightboxImage.index + 1} / {total}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-white">
+                    {activeItem.name}
                   </div>
-                </>
-              )}
-              <img
-                src={activeItem.url}
-                alt={activeItem.name}
-                referrerPolicy="no-referrer"
-                className="max-h-[85vh] w-auto rounded-lg object-contain"
-              />
+                  {total > 1 && (
+                    <div className="font-mono text-xs text-neutral-400 tabular-nums">
+                      {lightboxImage.index + 1} / {total}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void downloadAttachment(activeItem.url, activeItem.name)}
+                    aria-label="Download image"
+                    title="Download image"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span className="hidden sm:inline">Download</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openExternal(activeItem.url)}
+                    aria-label="Open original in new tab"
+                    title="Open original"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImage(null)}
+                    aria-label="Close gallery"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white transition hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-white/40"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-            </DialogBody>
+
+              {/* Animated main media stage */}
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 sm:p-8">
+                {total > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous image"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepLightbox(-1);
+                      }}
+                      className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:left-5"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next image"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepLightbox(1);
+                      }}
+                      className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:right-5"
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                  </>
+                )}
+
+                <AnimatePresence mode="popLayout" custom={lightboxDirection}>
+                  <motion.img
+                    key={`${lightboxImage.index}-${activeItem.url}`}
+                    custom={lightboxDirection}
+                    src={activeItem.url}
+                    alt={activeItem.name}
+                    referrerPolicy="no-referrer"
+                    onClick={(e) => e.stopPropagation()}
+                    initial={
+                      prefersReducedMotion
+                        ? {opacity: 0}
+                        : lightboxDirection === 0
+                          ? {opacity: 0, scale: 0.92}
+                          : {opacity: 0, x: lightboxDirection * 48, scale: 0.97}
+                    }
+                    animate={{opacity: 1, x: 0, scale: 1}}
+                    exit={
+                      prefersReducedMotion
+                        ? {opacity: 0}
+                        : {opacity: 0, x: (lightboxDirection || 1) * -48, scale: 0.97}
+                    }
+                    transition={{duration: 0.2, ease: EASE_OUT_EXPO}}
+                    className="max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl"
+                  />
+                </AnimatePresence>
+              </div>
+
+              {/* Thumbnail filmstrip for bundled photos */}
+              {total > 1 && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex shrink-0 items-center justify-center gap-2 overflow-x-auto border-t border-white/10 px-4 py-3"
+                >
+                  {lightboxImage.items.map((item, idx) => {
+                    const isCurrent = idx === lightboxImage.index;
+                    return (
+                      <button
+                        key={`${item.url}-${idx}`}
+                        type="button"
+                        onClick={() => jumpLightbox(idx)}
+                        aria-label={`Jump to photo ${idx + 1}: ${item.name}`}
+                        className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg transition ${
+                          isCurrent
+                            ? 'opacity-100'
+                            : 'opacity-50 hover:opacity-85'
+                        }`}
+                      >
+                        <img
+                          src={item.url}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                        {isCurrent && (
+                          <motion.span
+                            layoutId="lightbox-active-thumb"
+                            transition={FAST_TRANSITION}
+                            className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-white"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </motion.div>
           );
         })()}
-      </Dialog>
+      </AnimatePresence>
+
+      {/* In-app Centre Events Hub */}
+      <CentreEventsModal
+        open={eventsOpen}
+        onOpenChange={setEventsOpen}
+        events={allEvents}
+        loading={loadingEvents}
+        initialEventId={focusedEventId}
+        centreName={centreName}
+        userRole={user.role}
+        isOnline={isOnline}
+        rsvpBusyId={rsvpBusyId}
+        canShareToChat={
+          Boolean(
+            activeChannel &&
+              !isReadOnlyManager &&
+              !isDeptBlocked &&
+              (activeChannel.isGeneral || isCustomRoom || selectedCitizenId !== null),
+          )
+        }
+        onToggleRsvp={(ev) => void handleToggleEventRsvp(ev)}
+        onOpenChannel={(slug) => openChannel(slug)}
+        onShareToChat={handleShareEventToChat}
+        onOpenAdminEvents={() => void navigate({to: '/admin'})}
+      />
 
       {contextMenu && (() => {
         const model = buildContextMenu(contextMenu);
@@ -5610,18 +6348,24 @@ export const ChatWorkspacePage: React.FC = () => {
         );
       })()}
 
-      {/* Room context menu (#general and departments) */}
+      {/* Room context menu (#general, departments, and custom chatrooms) */}
       {deptMenu && (() => {
         const room = deptMenu.dept;
+        const roomIsCustom = room.roomType === 'custom';
+        const roomIsDept = !room.isGeneral && !roomIsCustom;
         const canEditThisRoom = canEditRoomRules(user, room);
         const canEditThisDesk =
-          !room.isGeneral &&
+          roomIsDept &&
           (user.role === 'admin' ||
             (user.role === 'department' && user.departmentId === room.id));
         const items: MenuEntry[] = [
           {
             id: 'open-room',
-            label: room.isGeneral ? 'Open #general' : `Open ${room.shortCode} chat`,
+            label: room.isGeneral
+              ? 'Open #general'
+              : roomIsCustom
+                ? `Open ${room.name}`
+                : `Open ${room.shortCode} chat`,
             icon: <MessageSquare />,
             onSelect: () => openChannel(room.slug),
           },
@@ -5646,7 +6390,16 @@ export const ChatWorkspacePage: React.FC = () => {
           });
         }
 
-        if (!room.isGeneral) {
+        if (roomIsCustom && user.role === 'admin') {
+          items.push({
+            id: 'manage-custom-members',
+            label: 'Manage room members',
+            icon: <Users />,
+            onSelect: () => void navigate({to: '/admin'}),
+          });
+        }
+
+        if (roomIsDept) {
           items.push({
             id: 'public-dept',
             label: 'Public desk page',
@@ -5672,7 +6425,7 @@ export const ChatWorkspacePage: React.FC = () => {
           });
         }
 
-        if (!room.isGeneral && user.role === 'citizen') {
+        if (roomIsDept && user.role === 'citizen') {
           items.push(
             {id: 'sep-dept', separator: true},
             {

@@ -1,5 +1,8 @@
+import {and, eq} from 'drizzle-orm';
 import type {Server as HttpServer} from 'http';
 import {WebSocket, WebSocketServer} from 'ws';
+import {db} from '../src/db/index.ts';
+import {departments, roomMembers, type RoomType} from '../src/db/schema.ts';
 import {
   isDepartmentApprovedForUser,
   loadUserById,
@@ -96,17 +99,47 @@ function broadcastPresence() {
   }
 }
 
+function resolveChannelRoomType(channelId: number, channelIsGeneral: boolean): RoomType {
+  if (channelIsGeneral) return 'general';
+  const row = db
+    .select({isGeneral: departments.isGeneral, roomType: departments.roomType})
+    .from(departments)
+    .where(eq(departments.id, channelId))
+    .get();
+  if (!row) return 'department';
+  if (row.isGeneral || row.roomType === 'general') return 'general';
+  if (row.roomType === 'custom') return 'custom';
+  return 'department';
+}
+
+export function isUserCustomRoomMember(channelId: number, userId: number): boolean {
+  const row = db
+    .select({id: roomMembers.id})
+    .from(roomMembers)
+    .where(and(eq(roomMembers.channelId, channelId), eq(roomMembers.userId, userId)))
+    .get();
+  return Boolean(row);
+}
+
 export function canUserReceiveChannelMessage(
   user: AuthUser,
   channelIsGeneral: boolean,
   channelId: number,
   citizenId: number | null,
+  roomTypeHint?: RoomType,
 ): boolean {
   if (user.isBlocked) {
     return false;
   }
-  if (channelIsGeneral) {
+  if (channelIsGeneral || roomTypeHint === 'general') {
     return true;
+  }
+  const roomType = roomTypeHint ?? resolveChannelRoomType(channelId, channelIsGeneral);
+  if (roomType === 'general') {
+    return true;
+  }
+  if (roomType === 'custom') {
+    return user.role === 'admin' || isUserCustomRoomMember(channelId, user.id);
   }
   if (user.role === 'admin' || user.role === 'manager') {
     return true;
@@ -260,6 +293,18 @@ export function broadcastConfigUpdated() {
   }
 }
 
+export function broadcastEventUpdated(eventId?: number) {
+  const payload = JSON.stringify({
+    type: 'event:updated',
+    ...(typeof eventId === 'number' ? {eventId} : {}),
+  });
+  for (const c of clients) {
+    if (c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(payload);
+    }
+  }
+}
+
 export function broadcastPhoneChangeUpdated(userId: number) {
   const payload = JSON.stringify({
     type: 'phone-change:updated',
@@ -316,9 +361,13 @@ function canUserEmitTyping(
   user: AuthUser,
   channelIsGeneral: boolean,
   channelId: number,
+  roomType: RoomType,
 ): boolean {
   if (user.isBlocked || user.role === 'manager') return false;
-  if (channelIsGeneral) return true;
+  if (channelIsGeneral || roomType === 'general') return true;
+  if (roomType === 'custom') {
+    return user.role === 'admin' || isUserCustomRoomMember(channelId, user.id);
+  }
   if (user.role === 'admin' || user.role === 'citizen') return true;
   if (user.role === 'department') return user.departmentId === channelId;
   return false;
@@ -371,11 +420,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
           typeof data.channelId === 'number'
         ) {
           const isGeneral = Boolean(data.channelIsGeneral);
-          if (!canUserEmitTyping(user, isGeneral, data.channelId)) {
+          const roomType = resolveChannelRoomType(data.channelId, isGeneral);
+          if (!canUserEmitTyping(user, isGeneral, data.channelId, roomType)) {
             return;
           }
           const targetCitizenId =
-            isGeneral
+            isGeneral || roomType === 'custom'
               ? null
               : user.role === 'citizen'
                 ? user.id

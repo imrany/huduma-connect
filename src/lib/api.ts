@@ -139,6 +139,57 @@ export interface PhoneChangeRequestItem {
   reviewerName?: string | null;
 }
 
+export interface RoomMemberItem {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  avatarColor: string;
+  avatarUrl: string | null;
+  addedAt?: string;
+}
+
+export interface CustomChatroom extends CachedChannel {
+  roomType: 'custom';
+  createdById?: number | null;
+  memberCount: number;
+  members?: RoomMemberItem[];
+}
+
+export type EventCategory =
+  | 'Service Clinic'
+  | 'Outreach'
+  | 'Town Hall'
+  | 'Mobile Desk'
+  | 'Announcement';
+
+export interface CentreEvent {
+  id: number;
+  title: string;
+  summary: string;
+  category: EventCategory;
+  location: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  isAllDay: boolean;
+  requirements: string;
+  coverImageUrl: string | null;
+  accentColor: string;
+  capacity: number | null;
+  linkedChannelId: number | null;
+  linkedChannelSlug: string | null;
+  linkedChannelName: string | null;
+  isCancelled: boolean;
+  isPublished: boolean;
+  rsvpCount: number;
+  isRsvped: boolean;
+  createdById: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AdminOverviewData {
   branding: AppBranding;
   departmentSignupMode: DepartmentSignupMode;
@@ -150,6 +201,8 @@ export interface AdminOverviewData {
     resolvedInquiries: number;
     totalUsers: number;
     totalDepartments: number;
+    totalCustomChatrooms?: number;
+    totalEvents?: number;
     pendingDepartments?: number;
     pendingPhoneChanges?: number;
     emailsSent: number;
@@ -181,6 +234,7 @@ export interface AdminOverviewData {
   }>;
   users: UserProfile[];
   departments: CachedChannel[];
+  customChatrooms?: CustomChatroom[];
   phoneChangeRequests?: PhoneChangeRequestItem[];
   emailLogs: Array<{
     id: number;
@@ -986,4 +1040,99 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+
+  createChatroom: (form: FormData) =>
+    apiFetch<{chatroom: CustomChatroom}>('/api/admin/chatrooms', {
+      method: 'POST',
+      body: form,
+    }),
+
+  updateChatroom: (
+    id: number,
+    body:
+      | FormData
+      | {
+          name?: string;
+          shortCode?: string;
+          description?: string;
+          rules?: string;
+          accentColor?: string;
+          isBlocked?: boolean;
+          removeLogo?: boolean;
+        },
+  ) =>
+    apiFetch<{chatroom: CustomChatroom}>(`/api/admin/chatrooms/${id}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  deleteChatroom: (id: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/chatrooms/${id}`, {
+      method: 'DELETE',
+    }),
+
+  getChatroomMembers: (id: number) =>
+    apiFetch<{members: RoomMemberItem[]}>(`/api/admin/chatrooms/${id}/members`),
+
+  addChatroomMembers: (id: number, userIds: number[]) =>
+    apiFetch<{ok: boolean; members: RoomMemberItem[]}>(`/api/admin/chatrooms/${id}/members`, {
+      method: 'POST',
+      body: JSON.stringify({userIds}),
+    }),
+
+  removeChatroomMember: (id: number, userId: number) =>
+    apiFetch<{ok: boolean; members: RoomMemberItem[]}>(
+      `/api/admin/chatrooms/${id}/members/${userId}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  getEvents: () => apiFetch<{events: CentreEvent[]}>('/api/events'),
+
+  toggleEventRsvp: (eventId: number) =>
+    apiFetch<{ok: boolean; isRsvped: boolean; rsvpCount: number}>(`/api/events/${eventId}/rsvp`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  getAdminEvents: () => apiFetch<{events: CentreEvent[]}>('/api/admin/events'),
+
+  createEvent: (form: FormData) =>
+    apiFetch<{event: CentreEvent}>('/api/admin/events', {
+      method: 'POST',
+      body: form,
+    }),
+
+  updateEvent: (
+    id: number,
+    body:
+      | FormData
+      | {
+          title?: string;
+          summary?: string;
+          category?: EventCategory;
+          location?: string;
+          eventDate?: string;
+          startTime?: string;
+          endTime?: string;
+          isAllDay?: boolean;
+          requirements?: string;
+          accentColor?: string;
+          capacity?: number | null;
+          linkedChannelId?: number | null;
+          isPublished?: boolean;
+          isCancelled?: boolean;
+          removeCoverImage?: boolean;
+        },
+  ) =>
+    apiFetch<{event: CentreEvent}>(`/api/admin/events/${id}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  deleteEvent: (id: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/events/${id}`, {
+      method: 'DELETE',
+    }),
 };

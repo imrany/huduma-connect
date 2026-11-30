@@ -42,6 +42,7 @@ import {
   attachWebSocketServer,
   broadcastConfigUpdated,
   broadcastDepartmentUpdated,
+  broadcastEventUpdated,
   broadcastInquiryStatus,
   broadcastMessageDeleted,
   broadcastMessageUpdated,
@@ -52,6 +53,7 @@ import {
   disconnectDepartmentSockets,
   disconnectUserSockets,
   getOnlineUserIds,
+  isUserCustomRoomMember,
   type HydratedMessage,
   type MessageAttachment,
   type ReplyPreview,
@@ -66,8 +68,10 @@ import {
 import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
 import {
+  centreEvents,
   departments,
   emailLogs,
+  eventRsvps,
   mediaAssets,
   messages,
   passwordResetTokens,
@@ -75,9 +79,12 @@ import {
   pushSubscriptions,
   reactions,
   recoveryCodes,
+  roomMembers,
   userDepartments,
   users,
   type AttachmentKind,
+  type EventCategory,
+  type RoomType,
   type UserRole,
 } from './src/db/schema.ts';
 
@@ -730,6 +737,100 @@ function getBrandingPayload() {
   };
 }
 
+function getDeptRoomType(dept: {isGeneral?: boolean | number | null; roomType?: string | null}): RoomType {
+  if (dept.isGeneral || dept.roomType === 'general') return 'general';
+  if (dept.roomType === 'custom') return 'custom';
+  return 'department';
+}
+
+function readOptionalAuthUser(req: Request) {
+  const {token} = extractRequestToken(req);
+  if (!token) return null;
+  const payload = verifyAccessToken(token);
+  if (!payload) return null;
+  const user = loadUserById(payload.uid);
+  if (!user || user.isBlocked) return null;
+  return user;
+}
+
+const VALID_EVENT_CATEGORIES: ReadonlyArray<EventCategory> = [
+  'Service Clinic',
+  'Outreach',
+  'Town Hall',
+  'Mobile Desk',
+  'Announcement',
+];
+
+function normalizeEventCategory(raw: unknown): EventCategory {
+  if (typeof raw === 'string') {
+    const found = VALID_EVENT_CATEGORIES.find(
+      (c) => c.toLowerCase() === raw.trim().toLowerCase(),
+    );
+    if (found) return found;
+  }
+  return 'Service Clinic';
+}
+
+function serializeEventsList(
+  rows: Array<typeof centreEvents.$inferSelect>,
+  viewer: ReturnType<typeof readOptionalAuthUser>,
+) {
+  if (rows.length === 0) return [];
+  const eventIds = rows.map((r) => r.id);
+  const allRsvps = db
+    .select({eventId: eventRsvps.eventId, userId: eventRsvps.userId})
+    .from(eventRsvps)
+    .where(inArray(eventRsvps.eventId, eventIds))
+    .all();
+
+  const rsvpCountMap = new Map<number, number>();
+  const viewerRsvpSet = new Set<number>();
+  for (const r of allRsvps) {
+    rsvpCountMap.set(r.eventId, (rsvpCountMap.get(r.eventId) || 0) + 1);
+    if (viewer && r.userId === viewer.id) {
+      viewerRsvpSet.add(r.eventId);
+    }
+  }
+
+  const linkedIds = Array.from(
+    new Set(rows.map((r) => r.linkedChannelId).filter((id): id is number => typeof id === 'number')),
+  );
+  const linkedDepts =
+    linkedIds.length > 0
+      ? db.select().from(departments).where(inArray(departments.id, linkedIds)).all()
+      : [];
+  const linkedDeptMap = new Map(linkedDepts.map((d) => [d.id, d]));
+
+  return rows.map((ev) => {
+    const linked = ev.linkedChannelId ? linkedDeptMap.get(ev.linkedChannelId) : undefined;
+    let visibleLinkedSlug: string | null = null;
+    let visibleLinkedName: string | null = null;
+    if (linked && !linked.isBlocked) {
+      const rt = getDeptRoomType(linked);
+      if (rt !== 'custom') {
+        visibleLinkedSlug = linked.slug;
+        visibleLinkedName = linked.name;
+      } else if (
+        viewer &&
+        (viewer.role === 'admin' || isUserCustomRoomMember(linked.id, viewer.id))
+      ) {
+        visibleLinkedSlug = linked.slug;
+        visibleLinkedName = linked.name;
+      }
+    }
+    return {
+      ...ev,
+      isAllDay: Boolean(ev.isAllDay),
+      isCancelled: Boolean(ev.isCancelled),
+      isPublished: Boolean(ev.isPublished),
+      rsvpCount: rsvpCountMap.get(ev.id) || 0,
+      isRsvped: viewerRsvpSet.has(ev.id),
+      linkedChannelSlug: visibleLinkedSlug,
+      linkedChannelName: visibleLinkedName,
+    };
+  });
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -799,7 +900,12 @@ async function startServer() {
       .select()
       .from(departments)
       .all()
-      .filter((d) => !d.isBlocked && (d.isGeneral || Boolean(d.isApproved)));
+      .filter(
+        (d) =>
+          !d.isBlocked &&
+          getDeptRoomType(d) !== 'custom' &&
+          (d.isGeneral || Boolean(d.isApproved)),
+      );
     const citizenRow = db
       .select({count: sql<number>`count(*)`})
       .from(users)
@@ -1002,6 +1108,7 @@ async function startServer() {
               logoUrl: logoUrl || null,
               iconName: 'hash',
               accentColor: '#059669',
+              roomType: 'general',
               isGeneral: true,
               isApproved: true,
               createdAt: now,
@@ -2632,7 +2739,7 @@ async function startServer() {
   // Public Department Profile Page Data (no auth required; checks optional token for isJoined)
   app.get('/api/public/departments/:slug', (req: Request, res: Response) => {
     const dept = getDepartmentBySlug(String(req.params.slug));
-    if (!dept || dept.isGeneral || !dept.isApproved) {
+    if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
       res.status(404).json({error: 'Department not found'});
       return;
     }
@@ -2670,7 +2777,14 @@ async function startServer() {
       .select()
       .from(departments)
       .all()
-      .filter((d) => !d.isGeneral && !d.isBlocked && Boolean(d.isApproved) && d.id !== dept.id)
+      .filter(
+        (d) =>
+          !d.isGeneral &&
+          getDeptRoomType(d) === 'department' &&
+          !d.isBlocked &&
+          Boolean(d.isApproved) &&
+          d.id !== dept.id,
+      )
       .map((d) => ({
         id: d.id,
         slug: d.slug,
@@ -2708,7 +2822,7 @@ async function startServer() {
     });
   });
 
-  // Channels visible to current user (citizens see #general + joined departments)
+  // Channels visible to current user (citizens see #general + joined departments + invited custom rooms)
   app.get('/api/channels', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const allDepts = db
@@ -2716,6 +2830,13 @@ async function startServer() {
       .from(departments)
       .all()
       .filter((d) => d.isGeneral || Boolean(d.isApproved));
+
+    const customMembershipRows = db
+      .select({channelId: roomMembers.channelId})
+      .from(roomMembers)
+      .where(eq(roomMembers.userId, user.id))
+      .all();
+    const myCustomRoomIds = new Set(customMembershipRows.map((r) => r.channelId));
 
     let joinedDeptIds = new Set<number>();
     if (user.role === 'citizen') {
@@ -2737,26 +2858,50 @@ async function startServer() {
       }
     }
 
-    // Department officers see #general + ONLY their own room; citizens see #general + joined departments; admin & manager see #general + all approved departments
-    const visibleDepts =
-      user.role === 'department'
-        ? allDepts.filter((d) => d.isGeneral || d.id === user.departmentId)
-        : user.role === 'citizen'
-          ? allDepts.filter((d) => d.isGeneral || joinedDeptIds.has(d.id))
-          : allDepts;
+    // Department officers see #general + ONLY their own room + invited custom rooms;
+    // citizens see #general + joined departments + invited custom rooms;
+    // manager sees #general + all approved departments + invited custom rooms;
+    // admin sees #general + all approved departments + all custom rooms.
+    const visibleDepts = allDepts.filter((d) => {
+      const rt = getDeptRoomType(d);
+      if (rt === 'general') return true;
+      if (rt === 'custom') {
+        if (user.role === 'admin') return true;
+        return !d.isBlocked && myCustomRoomIds.has(d.id);
+      }
+      if (user.role === 'department') return d.id === user.departmentId;
+      if (user.role === 'citizen') return joinedDeptIds.has(d.id);
+      return true;
+    });
 
     const enriched = visibleDepts.map((dept) => {
+      const roomType = getDeptRoomType(dept);
       let messageCount = 0;
       let openInquiries = 0;
       let clientCount = 0;
+      let memberCount = 0;
 
-      if (dept.isGeneral) {
+      if (roomType === 'general') {
         messageCount =
           db
             .select({count: sql<number>`count(*)`})
             .from(messages)
             .where(eq(messages.channelId, dept.id))
             .get()?.count || 0;
+      } else if (roomType === 'custom') {
+        messageCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(messages)
+            .where(eq(messages.channelId, dept.id))
+            .get()?.count || 0;
+        memberCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(roomMembers)
+            .where(eq(roomMembers.channelId, dept.id))
+            .get()?.count || 0;
+        clientCount = memberCount;
       } else if (user.role === 'citizen') {
         messageCount =
           db
@@ -2797,19 +2942,22 @@ async function startServer() {
 
       return {
         ...dept,
+        roomType,
         isBlocked: Boolean(dept.isBlocked),
         messageCount,
         openInquiries,
         clientCount,
+        memberCount,
       };
     });
 
     const availableDepartments =
       user.role === 'citizen'
         ? allDepts
-            .filter((d) => !d.isGeneral && !d.isBlocked)
+            .filter((d) => !d.isGeneral && getDeptRoomType(d) === 'department' && !d.isBlocked)
             .map((d) => ({
               ...d,
+              roomType: 'department' as const,
               isBlocked: false,
               isJoined: joinedDeptIds.has(d.id),
             }))
@@ -2852,6 +3000,7 @@ async function startServer() {
                 and(
                   inArray(departments.id, requestedIds),
                   eq(departments.isGeneral, false),
+                  eq(departments.roomType, 'department'),
                   eq(departments.isApproved, true),
                   eq(departments.isBlocked, false),
                 ),
@@ -2885,7 +3034,7 @@ async function startServer() {
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
-      if (!dept || dept.isGeneral || !dept.isApproved) {
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
         res.status(404).json({error: 'Department not found or pending approval.'});
         return;
       }
@@ -2926,7 +3075,7 @@ async function startServer() {
         return;
       }
       const dept = getDepartmentBySlug(String(req.params.slug));
-      if (!dept || dept.isGeneral) {
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom') {
         res.status(404).json({error: 'Department not found'});
         return;
       }
@@ -3154,18 +3303,24 @@ async function startServer() {
     },
   );
 
-  // Fetch room rules & description for #general or a department room
+  // Fetch room rules & description for #general, department room, or custom chatroom
   app.get(
     '/api/channels/:slug/rules',
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
+      const roomType = dept ? getDeptRoomType(dept) : 'department';
       if (!dept || (!dept.isGeneral && !dept.isApproved && user.role !== 'admin')) {
         res.status(404).json({error: 'Room not found'});
         return;
       }
-      if (!dept.isGeneral && user.role === 'department' && user.departmentId !== dept.id) {
+      if (roomType === 'custom') {
+        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
+          res.status(403).json({error: 'You are not a member of this chatroom.'});
+          return;
+        }
+      } else if (!dept.isGeneral && user.role === 'department' && user.departmentId !== dept.id) {
         res.status(403).json({
           error: 'Department officers can only view #general and their own department room.',
         });
@@ -3175,13 +3330,14 @@ async function startServer() {
       res.json({
         channel: {
           ...dept,
+          roomType,
           isBlocked: Boolean(dept.isBlocked),
         },
       });
     },
   );
 
-  // Update room rules & description (admin for #general or any department; assigned department manager for their department)
+  // Update room rules & description (admin for #general, custom rooms, or any department; assigned department manager for their department)
   app.patch(
     '/api/channels/:slug/rules',
     requireAuth,
@@ -3192,6 +3348,7 @@ async function startServer() {
         res.status(404).json({error: 'Room not found'});
         return;
       }
+      const roomType = getDeptRoomType(dept);
 
       if (user.role === 'citizen' || user.role === 'manager') {
         res.status(403).json({
@@ -3200,10 +3357,10 @@ async function startServer() {
         return;
       }
 
-      if (dept.isGeneral) {
+      if (dept.isGeneral || roomType === 'custom') {
         if (user.role !== 'admin') {
           res.status(403).json({
-            error: 'Only the centre administrator can update #general rules and description.',
+            error: 'Only the centre administrator can update this room’s rules and description.',
           });
           return;
         }
@@ -3251,6 +3408,7 @@ async function startServer() {
       res.json({
         channel: {
           ...updated,
+          roomType: getDeptRoomType(updated),
           isBlocked: Boolean(updated.isBlocked),
         },
       });
@@ -3268,7 +3426,7 @@ async function startServer() {
         res.status(404).json({error: 'Channel not found'});
         return;
       }
-      if (dept.isGeneral) {
+      if (dept.isGeneral || getDeptRoomType(dept) === 'custom') {
         res.json({inquiries: []});
         return;
       }
@@ -3394,8 +3552,14 @@ async function startServer() {
         res.status(404).json({error: 'Channel not found'});
         return;
       }
+      const roomType = getDeptRoomType(dept);
 
-      if (
+      if (roomType === 'custom') {
+        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
+          res.status(403).json({error: 'You are not a member of this chatroom.'});
+          return;
+        }
+      } else if (
         !dept.isGeneral &&
         user.role === 'department' &&
         user.departmentId !== dept.id
@@ -3430,6 +3594,32 @@ async function startServer() {
           })
           .from(users)
           .where(eq(users.isBlocked, false))
+          .all();
+      } else if (roomType === 'custom') {
+        const memberUserIds = db
+          .select({userId: roomMembers.userId})
+          .from(roomMembers)
+          .where(eq(roomMembers.channelId, dept.id))
+          .all()
+          .map((m) => m.userId);
+        participantRows = db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            departmentId: users.departmentId,
+          })
+          .from(users)
+          .where(
+            and(
+              eq(users.isBlocked, false),
+              memberUserIds.length > 0
+                ? or(eq(users.role, 'admin'), inArray(users.id, memberUserIds))
+                : eq(users.role, 'admin'),
+            ),
+          )
           .all();
       } else {
         const staffAndAdmins = db
@@ -3500,38 +3690,40 @@ async function startServer() {
         participantRows = Array.from(dedup.values());
       }
 
-      const allMentionDepts = dept.isGeneral
-        ? db
-            .select({
-              id: departments.id,
-              slug: departments.slug,
-              name: departments.name,
-              shortCode: departments.shortCode,
-              logoUrl: departments.logoUrl,
-              accentColor: departments.accentColor,
-            })
-            .from(departments)
-            .where(
-              and(
-                eq(departments.isGeneral, false),
-                eq(departments.isApproved, true),
-                eq(departments.isBlocked, false),
-              ),
-            )
-            .orderBy(departments.name)
-            .all()
-        : dept.isApproved && !dept.isBlocked
-          ? [
-              {
-                id: dept.id,
-                slug: dept.slug,
-                name: dept.name,
-                shortCode: dept.shortCode,
-                logoUrl: dept.logoUrl || null,
-                accentColor: dept.accentColor,
-              },
-            ]
-          : [];
+      const allMentionDepts =
+        dept.isGeneral || roomType === 'custom'
+          ? db
+              .select({
+                id: departments.id,
+                slug: departments.slug,
+                name: departments.name,
+                shortCode: departments.shortCode,
+                logoUrl: departments.logoUrl,
+                accentColor: departments.accentColor,
+              })
+              .from(departments)
+              .where(
+                and(
+                  eq(departments.isGeneral, false),
+                  eq(departments.roomType, 'department'),
+                  eq(departments.isApproved, true),
+                  eq(departments.isBlocked, false),
+                ),
+              )
+              .orderBy(departments.name)
+              .all()
+          : dept.isApproved && !dept.isBlocked
+            ? [
+                {
+                  id: dept.id,
+                  slug: dept.slug,
+                  name: dept.name,
+                  shortCode: dept.shortCode,
+                  logoUrl: dept.logoUrl || null,
+                  accentColor: dept.accentColor,
+                },
+              ]
+            : [];
 
       const deptCodeMap = new Map(allMentionDepts.map((d) => [d.id, d.shortCode]));
 
@@ -3566,8 +3758,16 @@ async function startServer() {
         res.status(404).json({error: 'Channel not found'});
         return;
       }
+      const roomType = getDeptRoomType(dept);
 
-      if (
+      if (roomType === 'custom') {
+        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
+          res.status(403).json({
+            error: 'You are not a member of this private centre chatroom.',
+          });
+          return;
+        }
+      } else if (
         !dept.isGeneral &&
         user.role === 'department' &&
         user.departmentId !== dept.id
@@ -3583,7 +3783,7 @@ async function startServer() {
         : null;
 
       let rows: Array<typeof messages.$inferSelect> = [];
-      if (dept.isGeneral) {
+      if (dept.isGeneral || roomType === 'custom') {
         rows = db
           .select()
           .from(messages)
@@ -3619,7 +3819,7 @@ async function startServer() {
       }
 
       res.json({
-        channel: dept,
+        channel: {...dept, roomType},
         messages: hydrateMessages(rows, dept.slug),
       });
     },
@@ -3733,7 +3933,17 @@ async function startServer() {
           return;
         }
 
-        if (
+        const roomType = getDeptRoomType(dept);
+
+        if (roomType === 'custom') {
+          if (user.role !== 'admin' && !isUserCustomRoomMember(dept.id, user.id)) {
+            cleanupUploadedFiles();
+            res.status(403).json({
+              error: 'You are not a member of this private centre chatroom.',
+            });
+            return;
+          }
+        } else if (
           !dept.isGeneral &&
           user.role === 'department' &&
           user.departmentId !== dept.id
@@ -3788,7 +3998,7 @@ async function startServer() {
         }
 
         let targetCitizenId: number | null = null;
-        if (!dept.isGeneral) {
+        if (!dept.isGeneral && roomType === 'department') {
           if (user.role === 'citizen') {
             targetCitizenId = user.id;
           } else {
@@ -3828,7 +4038,7 @@ async function startServer() {
             if (
               parentMsg &&
               parentMsg.channelId === dept.id &&
-              (dept.isGeneral || parentMsg.citizenId === targetCitizenId)
+              (dept.isGeneral || roomType === 'custom' || parentMsg.citizenId === targetCitizenId)
             ) {
               validReplyToMessageId = parentMsg.id;
               replyParentSenderId = parentMsg.senderId;
@@ -3856,7 +4066,7 @@ async function startServer() {
           resolvedRecipientId = replyParentSenderId;
         }
 
-        if (!resolvedRecipientId && !dept.isGeneral) {
+        if (!resolvedRecipientId && !dept.isGeneral && roomType === 'department') {
           if (user.role === 'citizen') {
             const primaryStaff = db
               .select({id: users.id})
@@ -3900,7 +4110,7 @@ async function startServer() {
         const requestedAsDept =
           req.body.sendAsDepartment === true || req.body.sendAsDepartment === 'true';
         const sendAsDepartment = hasActiveManagedDept
-          ? !dept.isGeneral && senderDeptRow!.id === dept.id
+          ? !dept.isGeneral && roomType === 'department' && senderDeptRow!.id === dept.id
             ? true
             : dept.isGeneral
               ? requestedAsDept
@@ -3956,7 +4166,7 @@ async function startServer() {
             .run();
         }
 
-        if (!dept.isGeneral && targetCitizenId && user.role === 'citizen') {
+        if (!dept.isGeneral && roomType === 'department' && targetCitizenId && user.role === 'citizen') {
           db.insert(userDepartments)
             .values({
               userId: user.id,
@@ -3991,6 +4201,33 @@ async function startServer() {
               ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
               : user.name;
 
+          if (roomType === 'custom') {
+            const memberIds = db
+              .select({userId: roomMembers.userId})
+              .from(roomMembers)
+              .where(eq(roomMembers.channelId, dept.id))
+              .all()
+              .map((m) => m.userId);
+            const adminIds = db
+              .select({id: users.id})
+              .from(users)
+              .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+              .all()
+              .map((u) => u.id);
+            const notifyIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
+              (id) => id !== user.id,
+            );
+            if (notifyIds.length > 0) {
+              await sendPushToUsers(notifyIds, {
+                title: `${dept.name} — ${senderDisplayName}`,
+                body: previewText.slice(0, 120),
+                url: `/channels/${dept.slug}#msg-${inserted.id}`,
+                channelSlug: dept.slug,
+              });
+            }
+            return;
+          }
+
           // Match explicit @DepartmentName or @ShortCode mentions (separate from personal @User mentions)
           const matchesToken = (textBody: string, token: string): boolean => {
             const clean = token.trim();
@@ -4005,6 +4242,7 @@ async function startServer() {
             .where(
               and(
                 eq(departments.isGeneral, false),
+                eq(departments.roomType, 'department'),
                 eq(departments.isApproved, true),
                 eq(departments.isBlocked, false),
               ),
@@ -4284,7 +4522,7 @@ async function startServer() {
         return;
       }
 
-      if (!canUserReceiveChannelMessage(user, dept.isGeneral, dept.id, msg.citizenId)) {
+      if (!canUserReceiveChannelMessage(user, dept.isGeneral, dept.id, msg.citizenId, getDeptRoomType(dept))) {
         res.status(403).json({error: 'You do not have access to this message'});
         return;
       }
@@ -4754,7 +4992,8 @@ async function startServer() {
     '/api/admin/overview',
     requireAuth,
     requireMonitorAccess,
-    (_req: AuthenticatedRequest, res: Response) => {
+    (req: AuthenticatedRequest, res: Response) => {
+      const caller = req.user!;
       const allDepts = db.select().from(departments).all();
       const deptMap = new Map(allDepts.map((d) => [d.id, d]));
 
@@ -4779,6 +5018,42 @@ async function startServer() {
         .orderBy(desc(users.id))
         .all();
       const userMap = new Map(allUsers.map((u) => [u.id, u]));
+
+      const allRoomMembers = db.select().from(roomMembers).all();
+      const membersByChannel = new Map<
+        number,
+        Array<{
+          id: number;
+          name: string;
+          email: string;
+          phone: string;
+          role: UserRole;
+          avatarColor: string;
+          avatarUrl: string | null;
+          addedAt: string;
+        }>
+      >();
+      const callerCustomIds = new Set<number>();
+      for (const rm of allRoomMembers) {
+        if (rm.userId === caller.id) callerCustomIds.add(rm.channelId);
+        const memberUser = userMap.get(rm.userId);
+        if (!memberUser) continue;
+        let list = membersByChannel.get(rm.channelId);
+        if (!list) {
+          list = [];
+          membersByChannel.set(rm.channelId, list);
+        }
+        list.push({
+          id: memberUser.id,
+          name: memberUser.name,
+          email: memberUser.email,
+          phone: memberUser.phone,
+          role: memberUser.role,
+          avatarColor: memberUser.avatarColor,
+          avatarUrl: memberUser.avatarUrl,
+          addedAt: rm.createdAt,
+        });
+      }
 
       const allMessages = db
         .select()
@@ -4839,17 +5114,39 @@ async function startServer() {
         }
       }
 
-      const enrichedDepartments = allDepts.map((d) => {
-        const ds = deptStatsMap.get(d.id);
-        return {
-          ...d,
-          isApproved: Boolean(d.isApproved),
-          isBlocked: Boolean(d.isBlocked),
-          messageCount: ds?.messageCount || 0,
-          clientCount: ds?.clientIds.size || 0,
-          openInquiries: ds?.openClients.size || 0,
-        };
-      });
+      const enrichedDepartments = allDepts
+        .filter((d) => getDeptRoomType(d) !== 'custom')
+        .map((d) => {
+          const ds = deptStatsMap.get(d.id);
+          return {
+            ...d,
+            roomType: getDeptRoomType(d),
+            isApproved: Boolean(d.isApproved),
+            isBlocked: Boolean(d.isBlocked),
+            messageCount: ds?.messageCount || 0,
+            clientCount: ds?.clientIds.size || 0,
+            openInquiries: ds?.openClients.size || 0,
+          };
+        });
+
+      const customChatrooms = allDepts
+        .filter((d) => getDeptRoomType(d) === 'custom')
+        .filter((d) => caller.role === 'admin' || callerCustomIds.has(d.id))
+        .map((d) => {
+          const ds = deptStatsMap.get(d.id);
+          const members = membersByChannel.get(d.id) || [];
+          return {
+            ...d,
+            roomType: 'custom' as const,
+            isApproved: Boolean(d.isApproved),
+            isBlocked: Boolean(d.isBlocked),
+            messageCount: ds?.messageCount || 0,
+            clientCount: members.length,
+            openInquiries: 0,
+            memberCount: members.length,
+            members,
+          };
+        });
 
       const pushSubsCount =
         db.select({count: sql<number>`count(*)`}).from(pushSubscriptions).get()?.count || 0;
@@ -4864,36 +5161,45 @@ async function startServer() {
       const emailsSentCount =
         db.select({count: sql<number>`count(*)`}).from(emailLogs).get()?.count || 0;
 
-      const communications = allMessages.map((m) => {
-        const dept = deptMap.get(m.channelId);
-        const sender = userMap.get(m.senderId);
-        const senderDept =
-          sender?.role === 'department' && sender.departmentId ? deptMap.get(sender.departmentId) : null;
-        const citizen = m.citizenId ? userMap.get(m.citizenId) : null;
-        return {
-          id: m.id,
-          channelId: m.channelId,
-          channelSlug: dept?.slug || 'general',
-          channelName: dept?.name || 'Unknown',
-          channelCode: dept?.shortCode || 'GEN',
-          isGeneral: dept?.isGeneral || false,
-          senderId: m.senderId,
-          senderName: sender?.name || 'Unknown',
-          senderRole: sender?.role || 'citizen',
-          sendAsDepartment: Boolean(m.sendAsDepartment && senderDept),
-          senderDepartmentName: senderDept?.name || null,
-          senderDepartmentShortCode: senderDept?.shortCode || null,
-          citizenId: m.citizenId,
-          citizenName: citizen?.name || null,
-          citizenPhone: citizen?.phone || null,
-          content: m.content,
-          attachmentName: m.attachmentName,
-          attachmentType: m.attachmentType,
-          attachmentUrl: m.attachmentUrl,
-          status: m.status,
-          createdAt: m.createdAt,
-        };
-      });
+      const communications = allMessages
+        .filter((m) => {
+          const dept = deptMap.get(m.channelId);
+          if (!dept) return false;
+          if (getDeptRoomType(dept) === 'custom') {
+            return caller.role === 'admin' || callerCustomIds.has(dept.id);
+          }
+          return true;
+        })
+        .map((m) => {
+          const dept = deptMap.get(m.channelId);
+          const sender = userMap.get(m.senderId);
+          const senderDept =
+            sender?.role === 'department' && sender.departmentId ? deptMap.get(sender.departmentId) : null;
+          const citizen = m.citizenId ? userMap.get(m.citizenId) : null;
+          return {
+            id: m.id,
+            channelId: m.channelId,
+            channelSlug: dept?.slug || 'general',
+            channelName: dept?.name || 'Unknown',
+            channelCode: dept?.shortCode || 'GEN',
+            isGeneral: dept?.isGeneral || false,
+            senderId: m.senderId,
+            senderName: sender?.name || 'Unknown',
+            senderRole: sender?.role || 'citizen',
+            sendAsDepartment: Boolean(m.sendAsDepartment && senderDept),
+            senderDepartmentName: senderDept?.name || null,
+            senderDepartmentShortCode: senderDept?.shortCode || null,
+            citizenId: m.citizenId,
+            citizenName: citizen?.name || null,
+            citizenPhone: citizen?.phone || null,
+            content: m.content,
+            attachmentName: m.attachmentName,
+            attachmentType: m.attachmentType,
+            attachmentUrl: m.attachmentUrl,
+            status: m.status,
+            createdAt: m.createdAt,
+          };
+        });
 
       const rawPhoneRequests = db
         .select()
@@ -4917,6 +5223,8 @@ async function startServer() {
       });
 
       const signupPolicy = getDepartmentSignupPolicy();
+      const totalEvents =
+        db.select({count: sql<number>`count(*)`}).from(centreEvents).get()?.count || 0;
 
       res.json({
         branding: getBrandingPayload(),
@@ -4928,8 +5236,14 @@ async function startServer() {
           openInquiries: openInquiriesSet.size,
           resolvedInquiries: resolvedInquiriesSet.size,
           totalUsers: allUsers.length,
-          totalDepartments: allDepts.filter((d) => !d.isGeneral && Boolean(d.isApproved)).length,
-          pendingDepartments: allDepts.filter((d) => !d.isGeneral && !d.isApproved).length,
+          totalDepartments: allDepts.filter(
+            (d) => !d.isGeneral && getDeptRoomType(d) === 'department' && Boolean(d.isApproved),
+          ).length,
+          totalCustomChatrooms: customChatrooms.length,
+          totalEvents,
+          pendingDepartments: allDepts.filter(
+            (d) => !d.isGeneral && getDeptRoomType(d) === 'department' && !d.isApproved,
+          ).length,
           pendingPhoneChanges: rawPhoneRequests.filter((r) => r.status === 'pending').length,
           emailsSent: emailsSentCount,
           pushSubscribers: pushSubsCount,
@@ -4938,6 +5252,7 @@ async function startServer() {
         communications,
         users: allUsers.map((u) => ({...u, isBlocked: Boolean(u.isBlocked)})),
         departments: enrichedDepartments,
+        customChatrooms,
         phoneChangeRequests: enrichedPhoneRequests,
         emailLogs: recentEmails,
       });
@@ -6791,6 +7106,914 @@ async function startServer() {
     setAppConfigValue(key, '');
     res.json({ok: true});
   });
+
+  // =========================================================================
+  // Admin Custom Chatrooms & Member Management (Huduma Hub Centre Rooms)
+  // =========================================================================
+
+  app.post(
+    '/api/admin/chatrooms',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('logo'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const cleanupLogo = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
+      try {
+        const body = req.body as {
+          name?: string;
+          shortCode?: string;
+          description?: string;
+          rules?: string;
+          accentColor?: string;
+          memberIds?: unknown;
+        };
+
+        const cleanName = (body.name || '').trim().slice(0, 120);
+        const cleanDesc = (body.description || '').trim().slice(0, 600);
+        const cleanRules = (body.rules || '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
+        if (!cleanName || !cleanDesc) {
+          cleanupLogo();
+          res.status(400).json({error: 'Chatroom name and description are required.'});
+          return;
+        }
+
+        const rawCode = (body.shortCode || '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, '')
+          .slice(0, 6);
+        const derivedCode =
+          rawCode ||
+          cleanName
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, '')
+            .slice(0, 5) ||
+          'ROOM';
+
+        if (derivedCode === 'GEN') {
+          cleanupLogo();
+          res.status(400).json({error: 'Short code GEN is reserved for #general.'});
+          return;
+        }
+
+        const baseSlug = cleanName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
+        if (!baseSlug || baseSlug === 'general') {
+          cleanupLogo();
+          res.status(400).json({error: 'Choose a valid, unique chatroom name.'});
+          return;
+        }
+
+        const existing = getDepartmentBySlug(baseSlug);
+        if (existing) {
+          cleanupLogo();
+          res.status(409).json({
+            error: `A room named "${existing.name}" already uses "${baseSlug}". Choose a different name.`,
+          });
+          return;
+        }
+
+        const accentColor =
+          body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
+            ? body.accentColor
+            : '#DC2626';
+
+        let parsedMemberIds: number[] = [];
+        if (Array.isArray(body.memberIds)) {
+          parsedMemberIds = body.memberIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0);
+        } else if (typeof body.memberIds === 'string' && body.memberIds.trim()) {
+          try {
+            const parsed = JSON.parse(body.memberIds) as unknown;
+            if (Array.isArray(parsed)) {
+              parsedMemberIds = parsed
+                .map((id) => Number(id))
+                .filter((id) => Number.isInteger(id) && id > 0);
+            }
+          } catch {
+            parsedMemberIds = body.memberIds
+              .split(',')
+              .map((s) => Number(s.trim()))
+              .filter((id) => Number.isInteger(id) && id > 0);
+          }
+        }
+
+        const validMemberUsers =
+          parsedMemberIds.length > 0
+            ? db
+                .select({
+                  id: users.id,
+                  name: users.name,
+                  email: users.email,
+                  phone: users.phone,
+                  role: users.role,
+                  avatarColor: users.avatarColor,
+                  avatarUrl: users.avatarUrl,
+                })
+                .from(users)
+                .where(and(inArray(users.id, parsedMemberIds), eq(users.isBlocked, false)))
+                .all()
+            : [];
+
+        const branding = getBrandingPayload();
+        const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
+        const now = new Date().toISOString();
+
+        const createdRoom = db.transaction((tx) => {
+          const roomRow = tx
+            .insert(departments)
+            .values({
+              slug: baseSlug,
+              name: cleanName,
+              shortCode: derivedCode,
+              description: cleanDesc,
+              rules: cleanRules,
+              officeLocation: branding.centerLocation || null,
+              logoUrl,
+              iconName: 'messages-square',
+              accentColor,
+              roomType: 'custom',
+              createdById: req.user!.id,
+              isGeneral: false,
+              isApproved: true,
+              isBlocked: false,
+              createdAt: now,
+            })
+            .returning()
+            .get();
+
+          for (const member of validMemberUsers) {
+            tx.insert(roomMembers)
+              .values({
+                channelId: roomRow.id,
+                userId: member.id,
+                addedById: req.user!.id,
+                createdAt: now,
+              })
+              .onConflictDoNothing()
+              .run();
+          }
+
+          return roomRow;
+        });
+
+        broadcastDepartmentUpdated(createdRoom.id);
+        res.status(201).json({
+          chatroom: {
+            ...createdRoom,
+            roomType: 'custom' as const,
+            isApproved: true,
+            isBlocked: false,
+            messageCount: 0,
+            openInquiries: 0,
+            clientCount: validMemberUsers.length,
+            memberCount: validMemberUsers.length,
+            members: validMemberUsers.map((m) => ({...m, addedAt: now})),
+          },
+        });
+      } catch (err) {
+        cleanupLogo();
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to create chatroom',
+        });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/chatrooms/:id',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('logo'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const cleanupLogo = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
+      const roomId = Number(req.params.id);
+      if (!Number.isFinite(roomId)) {
+        cleanupLogo();
+        res.status(400).json({error: 'Invalid chatroom ID'});
+        return;
+      }
+
+      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      if (!room || getDeptRoomType(room) !== 'custom') {
+        cleanupLogo();
+        res.status(404).json({error: 'Custom chatroom not found'});
+        return;
+      }
+
+      const body = req.body as {
+        name?: string;
+        shortCode?: string;
+        description?: string;
+        rules?: string;
+        accentColor?: string;
+        isBlocked?: boolean | string;
+        removeLogo?: boolean | string;
+      };
+
+      const updates: Partial<typeof departments.$inferInsert> = {};
+      if (typeof body.name === 'string' && body.name.trim()) {
+        updates.name = body.name.trim().slice(0, 120);
+      }
+      if (typeof body.shortCode === 'string' && body.shortCode.trim()) {
+        const code = body.shortCode
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, '')
+          .slice(0, 6);
+        if (code && code !== 'GEN') {
+          updates.shortCode = code;
+        }
+      }
+      if (typeof body.description === 'string' && body.description.trim()) {
+        updates.description = body.description.trim().slice(0, 600);
+      }
+      if (typeof body.rules === 'string') {
+        updates.rules = body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000);
+      }
+      if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
+        updates.accentColor = body.accentColor;
+      }
+      if (typeof body.isBlocked === 'boolean') {
+        updates.isBlocked = body.isBlocked;
+      } else if (body.isBlocked === 'true' || body.isBlocked === 'false') {
+        updates.isBlocked = body.isBlocked === 'true';
+      }
+
+      if (req.file) {
+        if (room.logoUrl) deleteOldLogoFile(room.logoUrl);
+        updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+      } else if (body.removeLogo === true || body.removeLogo === 'true') {
+        if (room.logoUrl) deleteOldLogoFile(room.logoUrl);
+        updates.logoUrl = null;
+      }
+
+      const updated =
+        Object.keys(updates).length > 0
+          ? db.update(departments).set(updates).where(eq(departments.id, room.id)).returning().get()
+          : room;
+
+      broadcastDepartmentUpdated(room.id);
+      res.json({chatroom: {...updated, roomType: 'custom' as const}});
+    },
+  );
+
+  app.delete(
+    '/api/admin/chatrooms/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const roomId = Number(req.params.id);
+      if (!Number.isFinite(roomId)) {
+        res.status(400).json({error: 'Invalid chatroom ID'});
+        return;
+      }
+
+      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      if (!room || getDeptRoomType(room) !== 'custom') {
+        res.status(404).json({error: 'Custom chatroom not found'});
+        return;
+      }
+
+      const roomMsgs = db
+        .select({id: messages.id})
+        .from(messages)
+        .where(eq(messages.channelId, room.id))
+        .all();
+      for (const m of roomMsgs) {
+        unlinkMediaForMessage(m.id);
+      }
+
+      deleteOldLogoFile(room.logoUrl);
+      db.delete(departments).where(eq(departments.id, room.id)).run();
+      broadcastDepartmentUpdated(room.id);
+      res.json({ok: true});
+    },
+  );
+
+  app.get(
+    '/api/admin/chatrooms/:id/members',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const roomId = Number(req.params.id);
+      if (!Number.isFinite(roomId)) {
+        res.status(400).json({error: 'Invalid chatroom ID'});
+        return;
+      }
+
+      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      if (!room || getDeptRoomType(room) !== 'custom') {
+        res.status(404).json({error: 'Custom chatroom not found'});
+        return;
+      }
+
+      const rows = db
+        .select({
+          userId: roomMembers.userId,
+          addedAt: roomMembers.createdAt,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          role: users.role,
+          avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(roomMembers)
+        .innerJoin(users, eq(roomMembers.userId, users.id))
+        .where(eq(roomMembers.channelId, roomId))
+        .all();
+
+      res.json({
+        members: rows.map((r) => ({
+          id: r.userId,
+          name: r.name,
+          email: r.email,
+          phone: r.phone,
+          role: r.role,
+          avatarColor: r.avatarColor,
+          avatarUrl: r.avatarUrl,
+          addedAt: r.addedAt,
+        })),
+      });
+    },
+  );
+
+  app.post(
+    '/api/admin/chatrooms/:id/members',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const roomId = Number(req.params.id);
+      if (!Number.isFinite(roomId)) {
+        res.status(400).json({error: 'Invalid chatroom ID'});
+        return;
+      }
+
+      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      if (!room || getDeptRoomType(room) !== 'custom') {
+        res.status(404).json({error: 'Custom chatroom not found'});
+        return;
+      }
+
+      const body = req.body as {userId?: number; userIds?: number[]};
+      const targetIds = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(body.userIds) ? body.userIds : []),
+            ...(body.userId !== undefined ? [body.userId] : []),
+          ]
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0),
+        ),
+      );
+
+      if (targetIds.length === 0) {
+        res.status(400).json({error: 'Select at least one user to add.'});
+        return;
+      }
+
+      const validUsers = db
+        .select({id: users.id})
+        .from(users)
+        .where(and(inArray(users.id, targetIds), eq(users.isBlocked, false)))
+        .all();
+
+      if (validUsers.length === 0) {
+        res.status(404).json({error: 'No eligible active users found.'});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      for (const u of validUsers) {
+        db.insert(roomMembers)
+          .values({
+            channelId: room.id,
+            userId: u.id,
+            addedById: req.user!.id,
+            createdAt: now,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+
+      broadcastDepartmentUpdated(room.id);
+
+      const updatedMembers = db
+        .select({
+          userId: roomMembers.userId,
+          addedAt: roomMembers.createdAt,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          role: users.role,
+          avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(roomMembers)
+        .innerJoin(users, eq(roomMembers.userId, users.id))
+        .where(eq(roomMembers.channelId, room.id))
+        .all()
+        .map((r) => ({
+          id: r.userId,
+          name: r.name,
+          email: r.email,
+          phone: r.phone,
+          role: r.role,
+          avatarColor: r.avatarColor,
+          avatarUrl: r.avatarUrl,
+          addedAt: r.addedAt,
+        }));
+
+      res.json({ok: true, members: updatedMembers});
+    },
+  );
+
+  app.delete(
+    '/api/admin/chatrooms/:id/members/:userId',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const roomId = Number(req.params.id);
+      const targetUserId = Number(req.params.userId);
+      if (!Number.isFinite(roomId) || !Number.isFinite(targetUserId)) {
+        res.status(400).json({error: 'Invalid chatroom or user ID'});
+        return;
+      }
+
+      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      if (!room || getDeptRoomType(room) !== 'custom') {
+        res.status(404).json({error: 'Custom chatroom not found'});
+        return;
+      }
+
+      db.delete(roomMembers)
+        .where(and(eq(roomMembers.channelId, room.id), eq(roomMembers.userId, targetUserId)))
+        .run();
+
+      broadcastDepartmentUpdated(room.id);
+
+      const updatedMembers = db
+        .select({
+          userId: roomMembers.userId,
+          addedAt: roomMembers.createdAt,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          role: users.role,
+          avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(roomMembers)
+        .innerJoin(users, eq(roomMembers.userId, users.id))
+        .where(eq(roomMembers.channelId, room.id))
+        .all()
+        .map((r) => ({
+          id: r.userId,
+          name: r.name,
+          email: r.email,
+          phone: r.phone,
+          role: r.role,
+          avatarColor: r.avatarColor,
+          avatarUrl: r.avatarUrl,
+          addedAt: r.addedAt,
+        }));
+
+      res.json({ok: true, members: updatedMembers});
+    },
+  );
+
+  // =========================================================================
+  // Huduma Centre Events (Public Feed, Citizen RSVP, Admin CRUD)
+  // =========================================================================
+
+  app.get('/api/events', (req: Request, res: Response) => {
+    const viewer = readOptionalAuthUser(req);
+    const rows = db
+      .select()
+      .from(centreEvents)
+      .where(eq(centreEvents.isPublished, true))
+      .all()
+      .sort((a, b) => {
+        const cmp = a.eventDate.localeCompare(b.eventDate);
+        if (cmp !== 0) return cmp;
+        return (a.startTime || '').localeCompare(b.startTime || '');
+      });
+    res.json({events: serializeEventsList(rows, viewer)});
+  });
+
+  app.post(
+    '/api/events/:id/rsvp',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const ev = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      if (!ev || !ev.isPublished) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+      if (ev.isCancelled) {
+        res.status(400).json({error: 'This event has been cancelled.'});
+        return;
+      }
+
+      const existing = db
+        .select()
+        .from(eventRsvps)
+        .where(and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.userId, req.user!.id)))
+        .get();
+
+      let isRsvped = false;
+      if (existing) {
+        db.delete(eventRsvps).where(eq(eventRsvps.id, existing.id)).run();
+        isRsvped = false;
+      } else {
+        if (typeof ev.capacity === 'number' && ev.capacity > 0) {
+          const currentCount =
+            db
+              .select({count: sql<number>`count(*)`})
+              .from(eventRsvps)
+              .where(eq(eventRsvps.eventId, ev.id))
+              .get()?.count || 0;
+          if (currentCount >= ev.capacity) {
+            res.status(409).json({error: 'This event has reached full capacity.'});
+            return;
+          }
+        }
+        db.insert(eventRsvps)
+          .values({
+            eventId: ev.id,
+            userId: req.user!.id,
+            createdAt: new Date().toISOString(),
+          })
+          .onConflictDoNothing()
+          .run();
+        isRsvped = true;
+      }
+
+      const rsvpCount =
+        db
+          .select({count: sql<number>`count(*)`})
+          .from(eventRsvps)
+          .where(eq(eventRsvps.eventId, ev.id))
+          .get()?.count || 0;
+
+      broadcastEventUpdated(ev.id);
+      res.json({ok: true, isRsvped, rsvpCount});
+    },
+  );
+
+  app.get(
+    '/api/admin/events',
+    requireAuth,
+    requireMonitorAccess,
+    (req: AuthenticatedRequest, res: Response) => {
+      const rows = db
+        .select()
+        .from(centreEvents)
+        .all()
+        .sort((a, b) => {
+          const cmp = b.eventDate.localeCompare(a.eventDate);
+          if (cmp !== 0) return cmp;
+          return (a.startTime || '').localeCompare(b.startTime || '');
+        });
+      res.json({events: serializeEventsList(rows, req.user!)});
+    },
+  );
+
+  app.post(
+    '/api/admin/events',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('coverImage'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const cleanupCover = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
+      try {
+        const body = req.body as {
+          title?: string;
+          summary?: string;
+          category?: string;
+          location?: string;
+          eventDate?: string;
+          startTime?: string;
+          endTime?: string;
+          isAllDay?: boolean | string;
+          requirements?: string;
+          accentColor?: string;
+          capacity?: string | number;
+          linkedChannelId?: string | number;
+          isPublished?: boolean | string;
+          announceInGeneral?: boolean | string;
+        };
+
+        const title = (body.title || '').trim().slice(0, 140);
+        const summary = (body.summary || '').trim().slice(0, 2000);
+        const eventDate = (body.eventDate || '').trim();
+        const branding = getBrandingPayload();
+        const location = (body.location || '').trim().slice(0, 180) || branding.centerLocation || branding.centerName;
+
+        if (!title) {
+          cleanupCover();
+          res.status(400).json({error: 'Event title is required.'});
+          return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+          cleanupCover();
+          res.status(400).json({error: 'Provide a valid event date (YYYY-MM-DD).'});
+          return;
+        }
+
+        const isAllDay = body.isAllDay === true || body.isAllDay === 'true';
+        const startTime = isAllDay ? '' : (body.startTime || '').trim().slice(0, 10);
+        const endTime = isAllDay ? '' : (body.endTime || '').trim().slice(0, 10);
+        const requirements = (body.requirements || '').trim().slice(0, 600);
+        const category = normalizeEventCategory(body.category);
+        const accentColor =
+          body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
+            ? body.accentColor
+            : '#DC2626';
+
+        let capacity: number | null = null;
+        if (body.capacity !== undefined && body.capacity !== '' && body.capacity !== null) {
+          const cap = Number(body.capacity);
+          if (!Number.isInteger(cap) || cap < 1 || cap > 50000) {
+            cleanupCover();
+            res.status(400).json({error: 'Capacity must be a positive whole number.'});
+            return;
+          }
+          capacity = cap;
+        }
+
+        let linkedChannelId: number | null = null;
+        if (body.linkedChannelId !== undefined && body.linkedChannelId !== '' && body.linkedChannelId !== null) {
+          const rawCid = Number(body.linkedChannelId);
+          if (Number.isInteger(rawCid) && rawCid > 0) {
+            const exists = db.select({id: departments.id}).from(departments).where(eq(departments.id, rawCid)).get();
+            if (exists) linkedChannelId = exists.id;
+          }
+        }
+
+        const isPublished =
+          body.isPublished === undefined ? true : body.isPublished === true || body.isPublished === 'true';
+        const coverImageUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
+        const now = new Date().toISOString();
+
+        const created = db
+          .insert(centreEvents)
+          .values({
+            title,
+            summary,
+            category,
+            location,
+            eventDate,
+            startTime,
+            endTime,
+            isAllDay,
+            requirements,
+            coverImageUrl,
+            accentColor,
+            capacity,
+            linkedChannelId,
+            isCancelled: false,
+            isPublished,
+            createdById: req.user!.id,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning()
+          .get();
+
+        if (isPublished && (body.announceInGeneral === true || body.announceInGeneral === 'true')) {
+          const general = getDepartmentBySlug('general');
+          if (general) {
+            const timePart = isAllDay
+              ? 'All day'
+              : [startTime, endTime].filter(Boolean).join(' – ');
+            const lines = [
+              `Upcoming Event: ${title} (${category})`,
+              `Date: ${eventDate}${timePart ? ` · ${timePart}` : ''}`,
+              location ? `Venue: ${location}` : '',
+              summary || '',
+              requirements ? `What to bring: ${requirements}` : '',
+            ].filter(Boolean);
+            const msg = db
+              .insert(messages)
+              .values({
+                channelId: general.id,
+                senderId: req.user!.id,
+                citizenId: null,
+                content: lines.join('\n'),
+                status: 'open',
+                createdAt: now,
+              })
+              .returning()
+              .get();
+            const [hydrated] = hydrateMessages([msg], general.slug);
+            if (hydrated) {
+              broadcastNewMessage(hydrated, true);
+            }
+          }
+        }
+
+        broadcastEventUpdated(created.id);
+        const [serialized] = serializeEventsList([created], req.user!);
+        res.status(201).json({event: serialized});
+      } catch (err) {
+        cleanupCover();
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to create event',
+        });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/events/:id',
+    requireAuth,
+    requireAdmin,
+    logoUpload.single('coverImage'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const cleanupCover = () => {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
+      };
+
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        cleanupCover();
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const existing = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      if (!existing) {
+        cleanupCover();
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      const body = req.body as {
+        title?: string;
+        summary?: string;
+        category?: string;
+        location?: string;
+        eventDate?: string;
+        startTime?: string;
+        endTime?: string;
+        isAllDay?: boolean | string;
+        requirements?: string;
+        accentColor?: string;
+        capacity?: string | number | null;
+        linkedChannelId?: string | number | null;
+        isPublished?: boolean | string;
+        isCancelled?: boolean | string;
+        removeCoverImage?: boolean | string;
+      };
+
+      const updates: Partial<typeof centreEvents.$inferInsert> = {
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (typeof body.title === 'string' && body.title.trim()) {
+        updates.title = body.title.trim().slice(0, 140);
+      }
+      if (typeof body.summary === 'string') {
+        updates.summary = body.summary.trim().slice(0, 2000);
+      }
+      if (typeof body.category === 'string') {
+        updates.category = normalizeEventCategory(body.category);
+      }
+      if (typeof body.location === 'string' && body.location.trim()) {
+        updates.location = body.location.trim().slice(0, 180);
+      }
+      if (typeof body.eventDate === 'string') {
+        const cleanDate = body.eventDate.trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+          cleanupCover();
+          res.status(400).json({error: 'Provide a valid event date (YYYY-MM-DD).'});
+          return;
+        }
+        updates.eventDate = cleanDate;
+      }
+      if (body.isAllDay !== undefined) {
+        const nextAllDay = body.isAllDay === true || body.isAllDay === 'true';
+        updates.isAllDay = nextAllDay;
+        if (nextAllDay) {
+          updates.startTime = '';
+          updates.endTime = '';
+        }
+      }
+      if (typeof body.startTime === 'string' && !updates.isAllDay) {
+        updates.startTime = body.startTime.trim().slice(0, 10);
+      }
+      if (typeof body.endTime === 'string' && !updates.isAllDay) {
+        updates.endTime = body.endTime.trim().slice(0, 10);
+      }
+      if (typeof body.requirements === 'string') {
+        updates.requirements = body.requirements.trim().slice(0, 600);
+      }
+      if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
+        updates.accentColor = body.accentColor;
+      }
+      if (body.capacity !== undefined) {
+        if (body.capacity === '' || body.capacity === null) {
+          updates.capacity = null;
+        } else {
+          const cap = Number(body.capacity);
+          if (!Number.isInteger(cap) || cap < 1 || cap > 50000) {
+            cleanupCover();
+            res.status(400).json({error: 'Capacity must be a positive whole number.'});
+            return;
+          }
+          updates.capacity = cap;
+        }
+      }
+      if (body.linkedChannelId !== undefined) {
+        if (body.linkedChannelId === '' || body.linkedChannelId === null) {
+          updates.linkedChannelId = null;
+        } else {
+          const cid = Number(body.linkedChannelId);
+          if (Number.isInteger(cid) && cid > 0) {
+            const existsDept = db.select({id: departments.id}).from(departments).where(eq(departments.id, cid)).get();
+            updates.linkedChannelId = existsDept ? existsDept.id : null;
+          }
+        }
+      }
+      if (typeof body.isPublished === 'boolean' || body.isPublished === 'true' || body.isPublished === 'false') {
+        updates.isPublished = body.isPublished === true || body.isPublished === 'true';
+      }
+      if (typeof body.isCancelled === 'boolean' || body.isCancelled === 'true' || body.isCancelled === 'false') {
+        updates.isCancelled = body.isCancelled === true || body.isCancelled === 'true';
+      }
+
+      if (req.file) {
+        if (existing.coverImageUrl) deleteOldLogoFile(existing.coverImageUrl);
+        updates.coverImageUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
+      } else if (body.removeCoverImage === true || body.removeCoverImage === 'true') {
+        if (existing.coverImageUrl) deleteOldLogoFile(existing.coverImageUrl);
+        updates.coverImageUrl = null;
+      }
+
+      const updated = db
+        .update(centreEvents)
+        .set(updates)
+        .where(eq(centreEvents.id, existing.id))
+        .returning()
+        .get();
+
+      broadcastEventUpdated(updated.id);
+      const [serialized] = serializeEventsList([updated], req.user!);
+      res.json({event: serialized});
+    },
+  );
+
+  app.delete(
+    '/api/admin/events/:id',
+    requireAuth,
+    requireAdmin,
+    (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const existing = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      if (!existing) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      deleteOldLogoFile(existing.coverImageUrl);
+      db.delete(centreEvents).where(eq(centreEvents.id, existing.id)).run();
+      broadcastEventUpdated(existing.id);
+      res.json({ok: true});
+    },
+  );
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Server error';

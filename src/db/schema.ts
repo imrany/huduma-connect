@@ -3,6 +3,13 @@ import {integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
 export type AttachmentKind = 'image' | 'video' | 'audio' | 'document';
 export type InquiryStatus = 'open' | 'resolved';
+export type RoomType = 'general' | 'department' | 'custom';
+export type EventCategory =
+  | 'Service Clinic'
+  | 'Outreach'
+  | 'Town Hall'
+  | 'Mobile Desk'
+  | 'Announcement';
 
 export const departments = sqliteTable('departments', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -22,6 +29,8 @@ export const departments = sqliteTable('departments', {
   logoUrl: text('logo_url'),
   iconName: text('icon_name').notNull().default('building'),
   accentColor: text('accent_color').notNull().default('#059669'),
+  roomType: text('room_type').$type<RoomType>().notNull().default('department'),
+  createdById: integer('created_by_id'),
   isGeneral: integer('is_general', {mode: 'boolean'}).notNull().default(false),
   isApproved: integer('is_approved', {mode: 'boolean'}).notNull().default(true),
   isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
@@ -228,4 +237,67 @@ export const phoneChangeRequests = sqliteTable('phone_change_requests', {
   createdAt: text('created_at').notNull(),
   reviewedAt: text('reviewed_at'),
 });
+
+export const roomMembers = sqliteTable(
+  'room_members',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    channelId: integer('channel_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    addedById: integer('added_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('room_members_unique_idx').on(table.channelId, table.userId),
+  ],
+);
+
+export const centreEvents = sqliteTable('centre_events', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  title: text('title').notNull(),
+  summary: text('summary').notNull().default(''),
+  category: text('category').$type<EventCategory>().notNull().default('Service Clinic'),
+  location: text('location').notNull().default(''),
+  eventDate: text('event_date').notNull(),
+  startTime: text('start_time').notNull().default(''),
+  endTime: text('end_time').notNull().default(''),
+  isAllDay: integer('is_all_day', {mode: 'boolean'}).notNull().default(false),
+  requirements: text('requirements').notNull().default(''),
+  coverImageUrl: text('cover_image_url'),
+  accentColor: text('accent_color').notNull().default('#DC2626'),
+  capacity: integer('capacity'),
+  linkedChannelId: integer('linked_channel_id').references(() => departments.id, {
+    onDelete: 'set null',
+  }),
+  isCancelled: integer('is_cancelled', {mode: 'boolean'}).notNull().default(false),
+  isPublished: integer('is_published', {mode: 'boolean'}).notNull().default(true),
+  createdById: integer('created_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const eventRsvps = sqliteTable(
+  'event_rsvps',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    eventId: integer('event_id')
+      .notNull()
+      .references(() => centreEvents.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('event_rsvps_unique_idx').on(table.eventId, table.userId),
+  ],
+);
 
