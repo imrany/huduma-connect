@@ -3416,20 +3416,33 @@ async function startServer() {
         }
       }
 
-      const body = req.body as {description?: unknown; rules?: unknown};
+      const body = req.body as {name?: unknown; description?: unknown; rules?: unknown};
       if (typeof body.description !== 'string' || typeof body.rules !== 'string') {
         res.status(400).json({error: 'Both description and rules text fields are required.'});
         return;
       }
 
-      const cleanDescription = body.description.trim().slice(0, 600);
-      const cleanRules = body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000);
+      const updates: {name?: string; description: string; rules: string} = {
+        description: body.description.trim().slice(0, 600),
+        rules: body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000),
+      };
+
+      if (typeof body.name === 'string') {
+        const cleanName = body.name.trim().replace(/^#+/, '').trim().slice(0, 120);
+        if (user.role === 'admin') {
+          if (!cleanName) {
+            res.status(400).json({error: 'Chatroom name cannot be empty.'});
+            return;
+          }
+          updates.name = cleanName;
+        } else if (cleanName && cleanName !== dept.name) {
+          res.status(403).json({error: 'Only the centre administrator can rename a room.'});
+          return;
+        }
+      }
 
       db.update(departments)
-        .set({
-          description: cleanDescription,
-          rules: cleanRules,
-        })
+        .set(updates)
         .where(eq(departments.id, dept.id))
         .run();
 
@@ -3440,6 +3453,7 @@ async function startServer() {
         channel: {
           ...updated,
           roomType: getDeptRoomType(updated),
+          isPublic: Boolean(updated.isPublic),
           isBlocked: Boolean(updated.isBlocked),
         },
       });

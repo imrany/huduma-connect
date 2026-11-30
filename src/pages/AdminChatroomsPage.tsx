@@ -19,12 +19,10 @@ import {
   Settings,
   Shield,
   Trash2,
-  UserMinus,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
@@ -32,23 +30,18 @@ import {
   ADMIN_ROW_BTN,
   ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
-  ADMIN_ROW_OK,
-  ADMIN_ROW_WARN,
-  AdminConfirmButton,
   AdminEmptyState,
-  AdminEntityBadge,
   AdminField,
   AdminSection,
   AdminStatusText,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
-import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
-  DialogBody,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -62,8 +55,134 @@ import {
 import {Input, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api, type CustomChatroom, type RoomMemberItem} from '../lib/api.ts';
+import {api, type CustomChatroom} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+
+type RoomMenuEntry =
+  | {
+      id: string;
+      label: string;
+      icon?: React.ReactNode;
+      danger?: boolean;
+      disabled?: boolean;
+      onSelect: () => void;
+    }
+  | {id: string; heading: string}
+  | {id: string; separator: true};
+
+const RoomContextMenu: React.FC<{
+  x: number;
+  y: number;
+  ariaLabel: string;
+  items: RoomMenuEntry[];
+  onClose: () => void;
+}> = ({x, y, ariaLabel, items, onClose}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [pos, setPos] = useState({left: x, top: y});
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const {width, height} = el.getBoundingClientRect();
+    const pad = 8;
+    setPos({
+      left: Math.max(pad, Math.min(x, window.innerWidth - width - pad)),
+      top: Math.max(pad, Math.min(y, window.innerHeight - height - pad)),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({
+      preventScroll: true,
+    });
+  }, []);
+
+  useEffect(() => {
+    const close = () => onCloseRef.current();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const els = Array.from(
+        ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+      );
+      if (els.length === 0) return;
+      const i = els.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
+      els[next].focus();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('[data-room-menu-trigger]')) return;
+      if (!ref.current?.contains(target)) close();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={ariaLabel}
+      style={{left: pos.left, top: pos.top}}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-[70] w-56 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl dark:border-neutral-700 dark:bg-neutral-900"
+    >
+      {items.map((item) =>
+        'separator' in item ? (
+          <div
+            key={item.id}
+            role="separator"
+            className="mx-2 my-1 h-px bg-neutral-200 dark:bg-neutral-800"
+          />
+        ) : 'heading' in item ? (
+          <div
+            key={item.id}
+            className="truncate px-3 py-1 text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500"
+          >
+            {item.heading}
+          </div>
+        ) : (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+            className={`mx-1.5 flex w-[calc(100%-12px)] items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-[13px] font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
+              item.danger
+                ? 'text-red-600 hover:bg-red-600 hover:text-white focus:bg-red-600 focus:text-white dark:text-red-400 dark:hover:bg-red-600 dark:hover:text-white'
+                : 'text-neutral-800 hover:bg-neutral-900 hover:text-white focus:bg-neutral-900 focus:text-white dark:text-neutral-200 dark:hover:bg-neutral-800 dark:focus:bg-neutral-800'
+            }`}
+          >
+            <span className="truncate">{item.label}</span>
+            {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+};
 
 export const AdminChatroomsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -99,39 +218,28 @@ export const AdminChatroomsPage: React.FC = () => {
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
 
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [showChatroomForm, setShowChatroomForm] = useState(false);
   const [editingChatroom, setEditingChatroom] = useState<CustomChatroom | null>(null);
   const [roomSearch, setRoomSearch] = useState('');
   const [chatroomForm, setChatroomForm] = useState({
     name: '',
-    shortCode: '',
     description: '',
     rules: '',
-    accentColor: '#DC2626',
     isGeneral: false,
     isPublic: false,
   });
-  const [chatroomLogo, setChatroomLogo] = useState<File | null>(null);
-  const [chatroomLogoPreview, setChatroomLogoPreview] = useState<string | null>(null);
-  const [chatroomRemoveLogo, setChatroomRemoveLogo] = useState(false);
   const [chatroomInitialMemberIds, setChatroomInitialMemberIds] = useState<number[]>([]);
   const [chatroomInitialSearch, setChatroomInitialSearch] = useState('');
   const [chatroomFormError, setChatroomFormError] = useState<string | null>(null);
   const [memberMgmtRoom, setMemberMgmtRoom] = useState<CustomChatroom | null>(null);
-  const [memberMgmtList, setMemberMgmtList] = useState<RoomMemberItem[]>([]);
-  const [memberMgmtLoading, setMemberMgmtLoading] = useState(false);
-  const [memberAddSearch, setMemberAddSearch] = useState('');
-  const [memberSelectedIds, setMemberSelectedIds] = useState<number[]>([]);
-
-  useEffect(() => {
-    if (!chatroomLogo) {
-      setChatroomLogoPreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(chatroomLogo);
-    setChatroomLogoPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [chatroomLogo]);
+  const [roomMenu, setRoomMenu] = useState<{
+    room: CustomChatroom;
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
+  const [deleteConfirmRoom, setDeleteConfirmRoom] = useState<CustomChatroom | null>(null);
 
   const refreshAll = async () => {
     await Promise.all([
@@ -214,15 +322,11 @@ export const AdminChatroomsPage: React.FC = () => {
     setEditingChatroom(null);
     setChatroomForm({
       name: '',
-      shortCode: '',
       description: '',
       rules: '',
-      accentColor: '#DC2626',
       isGeneral: false,
       isPublic: false,
     });
-    setChatroomLogo(null);
-    setChatroomRemoveLogo(false);
     setChatroomInitialMemberIds([]);
     setChatroomInitialSearch('');
     setChatroomFormError(null);
@@ -237,15 +341,11 @@ export const AdminChatroomsPage: React.FC = () => {
     setEditingChatroom(null);
     setChatroomForm({
       name: 'General Lobby',
-      shortCode: 'GEN',
       description: 'Centre reception lobby for citizens, department officers, and administrators.',
       rules: '',
-      accentColor: '#059669',
       isGeneral: true,
       isPublic: true,
     });
-    setChatroomLogo(null);
-    setChatroomRemoveLogo(false);
     setChatroomInitialMemberIds([]);
     setChatroomInitialSearch('');
     setChatroomFormError(null);
@@ -256,25 +356,24 @@ export const AdminChatroomsPage: React.FC = () => {
     setEditingChatroom(room);
     setChatroomForm({
       name: room.name,
-      shortCode: room.shortCode,
       description: room.description,
       rules: room.rules || '',
-      accentColor: room.accentColor || (room.isGeneral ? '#059669' : '#DC2626'),
       isGeneral: Boolean(room.isGeneral),
       isPublic: Boolean(room.isPublic),
     });
-    setChatroomLogo(null);
-    setChatroomRemoveLogo(false);
     setChatroomInitialMemberIds([]);
     setChatroomFormError(null);
     setShowChatroomForm(true);
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    });
   };
 
   const handleSaveChatroom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isPrimaryAdmin) return;
     setChatroomFormError(null);
-    const cleanName = chatroomForm.name.trim();
+    const cleanName = chatroomForm.name.trim().replace(/^#+/, '').trim();
     const cleanDesc = chatroomForm.description.trim();
     if (!cleanName || !cleanDesc) {
       setChatroomFormError('Chatroom name and description are required.');
@@ -283,15 +382,12 @@ export const AdminChatroomsPage: React.FC = () => {
 
     const form = new FormData();
     form.append('name', cleanName);
-    if (chatroomForm.shortCode.trim()) form.append('shortCode', chatroomForm.shortCode.trim());
     form.append('description', cleanDesc);
     form.append('rules', chatroomForm.rules);
-    form.append('accentColor', chatroomForm.accentColor);
     form.append('isPublic', String(chatroomForm.isPublic));
-    if (chatroomLogo) form.append('logo', chatroomLogo);
 
     if (editingChatroom) {
-      if (chatroomRemoveLogo && !chatroomLogo) form.append('removeLogo', 'true');
+      if (editingChatroom.logoUrl) form.append('removeLogo', 'true');
       const ok = await runAction(
         `chatroom-${editingChatroom.id}`,
         async () => {
@@ -351,68 +447,8 @@ export const AdminChatroomsPage: React.FC = () => {
       'Failed to delete chatroom',
     );
 
-  const openMemberManager = async (room: CustomChatroom) => {
+  const openMemberManager = (room: CustomChatroom) => {
     setMemberMgmtRoom(room);
-    setMemberMgmtList(room.members || []);
-    setMemberAddSearch('');
-    setMemberSelectedIds([]);
-    if (!isOnline) return;
-    setMemberMgmtLoading(true);
-    try {
-      const res = await api.getChatroomMembers(room.id);
-      setMemberMgmtList(res.members);
-    } catch (err) {
-      toast.error(adminErrorText(err, 'Could not load chatroom members'));
-    } finally {
-      setMemberMgmtLoading(false);
-    }
-  };
-
-  const memberIdsInRoom = useMemo(
-    () => new Set(memberMgmtList.map((m) => m.id)),
-    [memberMgmtList],
-  );
-
-  const nonMemberCandidates = useMemo(() => {
-    const q = memberAddSearch.trim().toLowerCase();
-    return activeChatroomUsers
-      .filter((u) => !memberIdsInRoom.has(u.id))
-      .filter(
-        (u) =>
-          !q ||
-          [u.name, u.email, u.phone, u.nationalId, ADMIN_ROLE_LABELS[u.role] || u.role].some((v) =>
-            v?.toLowerCase().includes(q),
-          ),
-      );
-  }, [activeChatroomUsers, memberIdsInRoom, memberAddSearch]);
-
-  const handleAddMembersToRoom = async (idsToAdd: number[]) => {
-    if (!memberMgmtRoom || idsToAdd.length === 0) return;
-    await runAction(
-      `members-add-${memberMgmtRoom.id}`,
-      async () => {
-        const res = await api.addChatroomMembers(memberMgmtRoom.id, idsToAdd);
-        setMemberMgmtList(res.members);
-        setMemberSelectedIds((prev) => prev.filter((id) => !idsToAdd.includes(id)));
-        await refreshAll();
-        return 'Members added.';
-      },
-      'Failed to add members',
-    );
-  };
-
-  const handleRemoveMemberFromRoom = async (userId: number) => {
-    if (!memberMgmtRoom) return;
-    await runAction(
-      `member-rm-${userId}`,
-      async () => {
-        const res = await api.removeChatroomMember(memberMgmtRoom.id, userId);
-        setMemberMgmtList(res.members);
-        await refreshAll();
-        return 'Member removed.';
-      },
-      'Failed to remove member',
-    );
   };
 
   if (isAuthLoading || !user || !hasMonitorAccess) return null;
@@ -520,14 +556,6 @@ export const AdminChatroomsPage: React.FC = () => {
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void navigate({to: '/admin/events'})}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              <CalendarDays className="h-3.5 w-3.5" />
-              <span>Events</span>
-            </button>
           </div>
         </div>
 
@@ -596,10 +624,10 @@ export const AdminChatroomsPage: React.FC = () => {
         </dl>
 
         <AdminSection
-          title="Centre chatrooms"
+          title="Chatrooms"
           description={
             data
-              ? `${customChatrooms.length} ${customChatrooms.length === 1 ? 'chatroom' : 'chatrooms'} configured (${roomStats.publicCount} public · ${roomStats.privateCount} private)`
+              ? `${customChatrooms.length} ${customChatrooms.length === 1 ? 'chatroom' : 'chatrooms'} (${roomStats.publicCount} public · ${roomStats.privateCount} private) · Right-click any row or click its chevron for options`
               : 'Public reception and private centre chatrooms'
           }
           actions={
@@ -633,6 +661,7 @@ export const AdminChatroomsPage: React.FC = () => {
         >
           {isPrimaryAdmin && showChatroomForm && (
             <form
+              ref={formRef}
               onSubmit={(e) => void handleSaveChatroom(e)}
               className="border-b border-neutral-200 py-6 dark:border-neutral-800"
             >
@@ -642,10 +671,10 @@ export const AdminChatroomsPage: React.FC = () => {
                     {editingChatroom
                       ? editingChatroom.isGeneral
                         ? `Edit #general (${editingChatroom.name})`
-                        : `Edit ${editingChatroom.name}`
+                        : `Edit #${editingChatroom.name}`
                       : chatroomForm.isGeneral
-                        ? 'Create the #general chatroom'
-                        : 'Create a Huduma Hub chatroom'}
+                        ? 'Create #general chatroom'
+                        : 'Create a chatroom'}
                   </h3>
                   <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                     Choose whether every registered user can participate, or restrict access to
@@ -662,9 +691,6 @@ export const AdminChatroomsPage: React.FC = () => {
                           ...p,
                           isGeneral: false,
                           name: p.isGeneral && p.name === 'General Lobby' ? '' : p.name,
-                          shortCode: p.isGeneral && p.shortCode === 'GEN' ? '' : p.shortCode,
-                          accentColor:
-                            p.isGeneral && p.accentColor === '#059669' ? '#DC2626' : p.accentColor,
                         }))
                       }
                       className={`rounded-xl border px-4 py-3 text-left transition ${
@@ -673,11 +699,12 @@ export const AdminChatroomsPage: React.FC = () => {
                           : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
                       }`}
                     >
-                      <div className="text-xs font-bold text-black dark:text-white">
-                        Custom centre chatroom
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-black dark:text-white">
+                        <Hash className="h-3.5 w-3.5 text-red-600" />
+                        <span>Custom chatroom</span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                        Topic room, clinic group, or staff coordination room.
+                        Topic room, clinic group, or staff coordination channel.
                       </p>
                     </button>
                     <button
@@ -687,11 +714,9 @@ export const AdminChatroomsPage: React.FC = () => {
                           ...p,
                           isGeneral: true,
                           name: p.name.trim() ? p.name : 'General Lobby',
-                          shortCode: p.shortCode.trim() ? p.shortCode : 'GEN',
                           description: p.description.trim()
                             ? p.description
                             : 'Centre reception lobby for citizens, department officers, and administrators.',
-                          accentColor: '#059669',
                           isPublic: true,
                         }))
                       }
@@ -769,56 +794,30 @@ export const AdminChatroomsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4">
                   <AdminField label="Chatroom name *">
-                    <Input
-                      required
-                      placeholder={
-                        chatroomForm.isGeneral
-                          ? 'General Lobby'
-                          : 'e.g. Mombasa Youth Clinic Coordinators'
-                      }
-                      value={chatroomForm.name}
-                      onChange={(e) =>
-                        setChatroomForm((p) => ({...p, name: e.target.value}))
-                      }
-                      className={ADMIN_FIELD}
-                    />
-                  </AdminField>
-                  <div className="grid grid-cols-3 gap-2">
-                    <AdminField label="Short code" className="col-span-2">
+                    <div className="relative">
+                      <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
                       <Input
-                        maxLength={6}
-                        placeholder="Auto"
-                        value={chatroomForm.shortCode}
-                        onChange={(e) =>
-                          setChatroomForm((p) => ({
-                            ...p,
-                            shortCode: e.target.value
-                              .toUpperCase()
-                              .replace(/[^A-Z0-9-]/g, '')
-                              .slice(0, 6),
-                          }))
+                        required
+                        placeholder={
+                          chatroomForm.isGeneral
+                            ? 'general'
+                            : 'e.g. youth-clinic-coordinators'
                         }
-                        className={ADMIN_FIELD}
-                      />
-                    </AdminField>
-                    <AdminField label="Accent">
-                      <input
-                        type="color"
-                        value={chatroomForm.accentColor}
+                        value={chatroomForm.name}
                         onChange={(e) =>
-                          setChatroomForm((p) => ({...p, accentColor: e.target.value}))
+                          setChatroomForm((p) => ({...p, name: e.target.value}))
                         }
-                        className="h-10 w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                        className="w-full py-2 pl-8 pr-3 text-sm"
                       />
-                    </AdminField>
-                  </div>
+                    </div>
+                  </AdminField>
 
-                  <AdminField label="Purpose / description *" className="sm:col-span-2">
+                  <AdminField label="Purpose / description *">
                     <Input
                       required
-                      placeholder="What this room is used for"
+                      placeholder="What this channel is used for"
                       value={chatroomForm.description}
                       onChange={(e) =>
                         setChatroomForm((p) => ({...p, description: e.target.value}))
@@ -827,10 +826,10 @@ export const AdminChatroomsPage: React.FC = () => {
                     />
                   </AdminField>
 
-                  <AdminField label="Room guidelines (optional)" className="sm:col-span-2">
+                  <AdminField label="Room guidelines (optional)">
                     <Textarea
                       rows={2}
-                      placeholder="Optional room rules or etiquette"
+                      placeholder="Optional channel rules or etiquette"
                       value={chatroomForm.rules}
                       onChange={(e) =>
                         setChatroomForm((p) => ({...p, rules: e.target.value}))
@@ -838,29 +837,6 @@ export const AdminChatroomsPage: React.FC = () => {
                       className={ADMIN_FIELD}
                     />
                   </AdminField>
-
-                  <ImagePickerDropzone
-                    className="sm:col-span-2"
-                    label="Chatroom icon (optional)"
-                    file={chatroomLogo}
-                    previewUrl={
-                      chatroomLogoPreview ||
-                      (!chatroomRemoveLogo ? editingChatroom?.logoUrl || null : null)
-                    }
-                    previewAlt="Chatroom icon preview"
-                    emptyTitle="Upload chatroom emblem (optional)"
-                    emptyDescription="Drag & drop, paste, or browse (PNG, JPG, WEBP, SVG, ICO under 5 MB)."
-                    filledDescription="Click, paste, or drop a new image to replace."
-                    onSelectFile={(f) => {
-                      setChatroomLogo(f);
-                      setChatroomRemoveLogo(false);
-                    }}
-                    onRemove={() => {
-                      setChatroomLogo(null);
-                      if (editingChatroom?.logoUrl) setChatroomRemoveLogo(true);
-                    }}
-                    onError={(msg) => setChatroomFormError(msg)}
-                  />
                 </div>
 
                 {!editingChatroom && !chatroomForm.isPublic && (
@@ -1023,26 +999,47 @@ export const AdminChatroomsPage: React.FC = () => {
             <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
               {filteredChatrooms.map((room) => {
                 const members = room.members || [];
+                const menuOpen = roomMenu?.room.id === room.id;
+                const roomDisplayTitle = room.isGeneral ? '#general' : `#${room.name}`;
                 return (
                   <li
                     key={room.id}
-                    className="flex flex-wrap items-center justify-between gap-4 py-4"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setRoomMenu({
+                        room,
+                        x: e.clientX,
+                        y: e.clientY,
+                        viaButton: false,
+                      });
+                    }}
+                    className={`flex items-center justify-between gap-4 rounded-lg px-2 py-3.5 transition sm:px-3 ${
+                      menuOpen
+                        ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
+                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                    }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <AdminEntityBadge entity={room} />
+                      <span
+                        aria-hidden
+                        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                      >
+                        <Hash className="h-4.5 w-4.5" />
+                      </span>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-bold text-black dark:text-white">
-                            {room.isGeneral ? `#general · ${room.name}` : room.name}
+                            {roomDisplayTitle}
                           </span>
+                          {room.isGeneral &&
+                            room.name.trim() &&
+                            room.name.trim().toLowerCase() !== 'general' && (
+                              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                · {room.name}
+                              </span>
+                            )}
                           <span
-                            className="font-mono text-xs font-semibold"
-                            style={{color: room.accentColor || '#DC2626'}}
-                          >
-                            {room.shortCode}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                            className={`inline-flex items-center gap-1 text-xs font-medium ${
                               room.isPublic
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-neutral-600 dark:text-neutral-300'
@@ -1055,7 +1052,7 @@ export const AdminChatroomsPage: React.FC = () => {
                             )}
                             <span>{room.isPublic ? 'Public' : 'Private'}</span>
                           </span>
-                          <AdminStatusText blocked={room.isBlocked} />
+                          {room.isBlocked && <AdminStatusText blocked />}
                         </div>
                         <p className="text-xs text-neutral-600 dark:text-neutral-400">
                           {room.description}
@@ -1095,59 +1092,39 @@ export const AdminChatroomsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isPrimaryAdmin && !room.isPublic && (
-                        <button
-                          type="button"
-                          onClick={() => void openMemberManager(room)}
-                          className={ADMIN_ROW_NEUTRAL}
-                        >
-                          <Users className="h-3.5 w-3.5" />
-                          <span>Members ({room.memberCount})</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void navigate({
-                            to: '/channels/$channelId',
-                            params: {channelId: room.slug},
-                          })
+                    <button
+                      type="button"
+                      data-room-menu-trigger={room.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (menuOpen && roomMenu.viaButton) {
+                          setRoomMenu(null);
+                          return;
                         }
-                        className={ADMIN_ROW_NEUTRAL}
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" />
-                        <span>Open chat</span>
-                      </button>
-                      {isPrimaryAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEditChatroom(room)}
-                            className={ADMIN_ROW_NEUTRAL}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy(`chatroom-${room.id}`) || !isOnline}
-                            onClick={() => void handleToggleChatroomBlock(room)}
-                            className={room.isBlocked ? ADMIN_ROW_OK : ADMIN_ROW_WARN}
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                            <span>{room.isBlocked ? 'Unblock' : 'Block'}</span>
-                          </button>
-                          <AdminConfirmButton
-                            label="Delete"
-                            confirmLabel="Confirm delete"
-                            icon={<Trash2 className="h-3.5 w-3.5" />}
-                            disabled={isBusy(`chatroom-${room.id}`) || !isOnline}
-                            onConfirm={() => handleDeleteChatroom(room)}
-                          />
-                        </>
-                      )}
-                    </div>
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setRoomMenu({
+                          room,
+                          x: rect.right - 224,
+                          y: rect.bottom + 6,
+                          viaButton: true,
+                        });
+                      }}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      aria-label={`Actions for ${roomDisplayTitle}`}
+                      title="Actions (or right-click row)"
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${ADMIN_FOCUS_RING} ${
+                        menuOpen
+                          ? 'border-neutral-400 bg-neutral-200 text-black dark:border-neutral-600 dark:bg-neutral-800 dark:text-white'
+                          : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400 hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-neutral-500 dark:hover:text-white'
+                      }`}
+                    >
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-150 ${
+                          menuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
                   </li>
                 );
               })}
@@ -1157,168 +1134,122 @@ export const AdminChatroomsPage: React.FC = () => {
       </main>
 
       {/* Manage Custom Chatroom Members */}
+      <ChatroomMembersDialog
+        room={memberMgmtRoom}
+        onClose={() => setMemberMgmtRoom(null)}
+        isOnline={isOnline}
+        currentUserId={user.id}
+        users={allUsers}
+        initialMembers={memberMgmtRoom?.members}
+        onMembersChanged={refreshAll}
+      />
+
+      {/* Chatroom row context menu (right-click or chevron-down) */}
+      {roomMenu && (() => {
+        const room = roomMenu.room;
+        const roomLabel = room.isGeneral ? '#general' : `#${room.name}`;
+        const busy = isBusy(`chatroom-${room.id}`);
+        const items: RoomMenuEntry[] = [
+          {id: 'hdr-room', heading: roomLabel},
+          {
+            id: 'open-chat',
+            label: 'Open chat',
+            icon: <MessageSquare />,
+            onSelect: () =>
+              void navigate({
+                to: '/channels/$channelId',
+                params: {channelId: room.slug},
+              }),
+          },
+        ];
+
+        if (isPrimaryAdmin) {
+          items.push(
+            {
+              id: 'manage-members',
+              label: room.isPublic
+                ? 'Manage members'
+                : `Manage members (${room.memberCount})`,
+              icon: <Users />,
+              onSelect: () => openMemberManager(room),
+            },
+            {
+              id: 'edit-room',
+              label: 'Edit chatroom',
+              icon: <Pencil />,
+              onSelect: () => openEditChatroom(room),
+            },
+            {
+              id: 'toggle-block',
+              label: room.isBlocked ? 'Unblock chatroom' : 'Block chatroom',
+              icon: <Ban />,
+              disabled: busy || !isOnline,
+              onSelect: () => void handleToggleChatroomBlock(room),
+            },
+            {id: 'sep-danger', separator: true},
+            {
+              id: 'delete-room',
+              label: 'Delete chatroom',
+              icon: <Trash2 />,
+              danger: true,
+              disabled: busy || !isOnline,
+              onSelect: () => setDeleteConfirmRoom(room),
+            },
+          );
+        }
+
+        return (
+          <RoomContextMenu
+            x={roomMenu.x}
+            y={roomMenu.y}
+            ariaLabel={`Actions for ${roomLabel}`}
+            items={items}
+            onClose={() => setRoomMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Delete chatroom confirmation */}
       <Dialog
-        open={Boolean(memberMgmtRoom)}
+        open={Boolean(deleteConfirmRoom)}
         onOpenChange={(open) => {
-          if (!open) setMemberMgmtRoom(null);
+          if (!open) setDeleteConfirmRoom(null);
         }}
-        maxWidthClassName="max-w-xl"
+        maxWidthClassName="max-w-md"
       >
-        {memberMgmtRoom && (
+        {deleteConfirmRoom && (
           <>
-            <DialogHeader onClose={() => setMemberMgmtRoom(null)}>
-              <DialogTitle>Members · {memberMgmtRoom.name}</DialogTitle>
+            <DialogHeader onClose={() => setDeleteConfirmRoom(null)}>
+              <DialogTitle>
+                Delete {deleteConfirmRoom.isGeneral ? '#general' : `#${deleteConfirmRoom.name}`}?
+              </DialogTitle>
               <DialogDescription>
-                Add or remove citizens, department officers, or managers in this chatroom. Centre
-                administrators always have access.
+                This permanently removes the chatroom, its member list, and all messages in it.
+                This cannot be undone.
               </DialogDescription>
             </DialogHeader>
-            <DialogBody className="space-y-5">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-black dark:text-white">
-                    Add people
-                  </span>
-                  {memberSelectedIds.length > 0 && (
-                    <Button
-                      size="sm"
-                      disabled={isBusy(`members-add-${memberMgmtRoom.id}`) || !isOnline}
-                      onClick={() => void handleAddMembersToRoom(memberSelectedIds)}
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      <span>Add selected ({memberSelectedIds.length})</span>
-                    </Button>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                  <Input
-                    type="search"
-                    value={memberAddSearch}
-                    onChange={(e) => setMemberAddSearch(e.target.value)}
-                    placeholder="Search active users by name, email, phone, or ID"
-                    className="w-full py-2 pl-8 pr-3 text-xs"
-                  />
-                </div>
-
-                <div className="max-h-48 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                  {nonMemberCandidates.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                      {activeChatroomUsers.every((u) => memberIdsInRoom.has(u.id))
-                        ? 'All active users are already members of this room.'
-                        : 'No matching users available to add.'}
-                    </div>
-                  ) : (
-                    nonMemberCandidates.map((u) => {
-                      const selected = memberSelectedIds.includes(u.id);
-                      return (
-                        <div
-                          key={u.id}
-                          className="flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900"
-                        >
-                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                            <input
-                              type="checkbox"
-                              checked={selected}
-                              onChange={() =>
-                                setMemberSelectedIds((prev) =>
-                                  prev.includes(u.id)
-                                    ? prev.filter((id) => id !== u.id)
-                                    : [...prev, u.id],
-                                )
-                              }
-                              className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                            />
-                            <UserAvatar
-                              name={u.name}
-                              color={u.avatarColor}
-                              src={u.avatarUrl}
-                              size="xs"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate font-semibold text-black dark:text-white">
-                                {u.name}
-                              </div>
-                              <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                                {ADMIN_ROLE_LABELS[u.role] || u.role} · {u.email}
-                              </div>
-                            </div>
-                          </label>
-                          <button
-                            type="button"
-                            disabled={isBusy(`members-add-${memberMgmtRoom.id}`) || !isOnline}
-                            onClick={() => void handleAddMembersToRoom([u.id])}
-                            className={ADMIN_ROW_NEUTRAL}
-                          >
-                            <UserPlus className="h-3 w-3" />
-                            <span>Add</span>
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-                <div className="flex items-center justify-between text-xs font-semibold text-black dark:text-white">
-                  <span>Current members ({memberMgmtList.length})</span>
-                  {memberMgmtLoading && (
-                    <span className="text-[11px] font-normal text-neutral-500">Refreshing…</span>
-                  )}
-                </div>
-
-                {memberMgmtList.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                    No members added yet. Add citizens or officers above to grant them access.
-                  </p>
-                ) : (
-                  <ul className="max-h-56 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                    {memberMgmtList.map((m) => (
-                      <li
-                        key={m.id}
-                        className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <UserAvatar
-                            name={m.name}
-                            color={m.avatarColor}
-                            src={m.avatarUrl}
-                            size="xs"
-                          />
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-black dark:text-white">
-                              {m.name}
-                            </div>
-                            <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                              {ADMIN_ROLE_LABELS[m.role] || m.role} · {m.email}
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isBusy(`member-rm-${m.id}`) || !isOnline}
-                          onClick={() => void handleRemoveMemberFromRoom(m.id)}
-                          className={ADMIN_ROW_DANGER}
-                        >
-                          <UserMinus className="h-3 w-3" />
-                          <span>Remove</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </DialogBody>
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setMemberMgmtRoom(null)}
+                onClick={() => setDeleteConfirmRoom(null)}
               >
-                Done
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-red-600 text-white hover:bg-red-700"
+                disabled={isBusy(`chatroom-${deleteConfirmRoom.id}`) || !isOnline}
+                onClick={() => {
+                  const target = deleteConfirmRoom;
+                  setDeleteConfirmRoom(null);
+                  void handleDeleteChatroom(target);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete chatroom</span>
               </Button>
             </DialogFooter>
           </>

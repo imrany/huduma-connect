@@ -16,7 +16,7 @@ import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {RoomRulesContent, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {Button} from '../components/ui/button.tsx';
-import {Textarea} from '../components/ui/input.tsx';
+import {Input, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
@@ -63,18 +63,27 @@ export const RoomRulesPage: React.FC = () => {
   const canEdit = canEditRoomRules(user, channel);
   const backNav = useGoBack(
     `/channels/${slug}`,
-    channel?.isGeneral ? '#general' : channel?.name || 'chat',
+    channel?.isGeneral
+      ? '#general'
+      : channel?.roomType === 'custom'
+        ? `#${channel.name}`
+        : channel?.name || 'chat',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
     },
   );
 
+  const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [rules, setRules] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
+
+  const isAdmin = user?.role === 'admin';
+  const isCustomRoom = channel?.roomType === 'custom';
+  const isDeptRoom = Boolean(channel && !channel.isGeneral && !isCustomRoom);
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -84,43 +93,55 @@ export const RoomRulesPage: React.FC = () => {
     }
     if (channel && !canEdit) {
       toast.warning(
-        channel.isGeneral
-          ? 'Only the centre administrator can edit #general rules and description.'
+        channel.isGeneral || isCustomRoom
+          ? 'Only the centre administrator can edit this chatroom’s rules and description.'
           : 'Only assigned department desk managers or the centre administrator can edit this room.',
       );
       void navigate({to: '/channels/$channelId', params: {channelId: channel.slug}});
     }
-  }, [user, isAuthLoading, channel, canEdit, navigate, toast]);
+  }, [user, isAuthLoading, channel, isCustomRoom, canEdit, navigate, toast]);
 
   useEffect(() => {
     if (!channel) return;
+    setName(channel.name || '');
     setDescription(channel.description || '');
     setRules(channel.rules || '');
     setSavedBanner(false);
     setErrorMsg(null);
   }, [channel]);
 
+  const cleanEditedName = name.trim().replace(/^#+/, '').trim();
+
   const previewChannel = useMemo(() => {
     if (!channel) return null;
     return {
       ...channel,
+      name: isAdmin && cleanEditedName ? cleanEditedName : channel.name,
       description,
       rules,
     };
-  }, [channel, description, rules]);
+  }, [channel, isAdmin, cleanEditedName, description, rules]);
 
   const hasChanges = Boolean(
-    channel && (description !== (channel.description || '') || rules !== (channel.rules || '')),
+    channel &&
+      ((isAdmin && cleanEditedName !== (channel.name || '')) ||
+        description !== (channel.description || '') ||
+        rules !== (channel.rules || '')),
   );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!channel || !canEdit || saving || !isOnline) return;
+    if (isAdmin && !cleanEditedName) {
+      setErrorMsg('Chatroom name cannot be empty.');
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     setSavedBanner(false);
     try {
       await api.updateChannelRules(channel.slug, {
+        ...(isAdmin ? {name: cleanEditedName} : {}),
         description,
         rules,
       });
@@ -146,7 +167,8 @@ export const RoomRulesPage: React.FC = () => {
 
   const branding = bootstrap?.branding;
   const centreName = branding?.centerName || 'Huduma Hub';
-  const accent = channel && !channel.isGeneral && channel.accentColor ? channel.accentColor : '#DC2626';
+  const accent = isDeptRoom && channel?.accentColor ? channel.accentColor : '#DC2626';
+  const liveDisplayName = (isAdmin && cleanEditedName) || channel?.name || '';
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
@@ -167,7 +189,7 @@ export const RoomRulesPage: React.FC = () => {
                 <div
                   className="hidden h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 sm:flex dark:border-neutral-800 dark:bg-neutral-900"
                   style={
-                    !channel.isGeneral && !channel.logoUrl
+                    isDeptRoom && !channel.logoUrl
                       ? {borderColor: accent, color: accent}
                       : undefined
                   }
@@ -181,6 +203,8 @@ export const RoomRulesPage: React.FC = () => {
                       framed={false}
                       className="h-full w-full border-0"
                     />
+                  ) : isCustomRoom ? (
+                    <Hash className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
                   ) : channel.logoUrl ? (
                     <img src={channel.logoUrl} alt="" className="h-full w-full object-cover" />
                   ) : (
@@ -189,14 +213,18 @@ export const RoomRulesPage: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <h1 className="truncate font-display text-base font-bold text-black dark:text-white">
-                    {channel.isGeneral ? '#general Rules & Description' : `${channel.name} · Rules & Description`}
+                    {channel.isGeneral
+                      ? '#general Rules & Description'
+                      : isCustomRoom
+                        ? `#${liveDisplayName} · Rules & Description`
+                        : `${liveDisplayName} · Rules & Description`}
                   </h1>
                 </div>
               </div>
             )}
           </div>
 
-          {channel && !channel.isGeneral && (
+          {channel && isDeptRoom && (
             <Link
               to="/departments/$slug"
               params={{slug: channel.slug}}
@@ -239,7 +267,7 @@ export const RoomRulesPage: React.FC = () => {
                 <div className="flex items-start justify-between gap-4 border-b border-neutral-100 pb-4 dark:border-neutral-800">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                      {channel.isGeneral ? (
+                      {channel.isGeneral || isCustomRoom ? (
                         <Hash className="h-3.5 w-3.5" />
                       ) : (
                         <ScrollText className="h-3.5 w-3.5" />
@@ -247,7 +275,11 @@ export const RoomRulesPage: React.FC = () => {
                       <span>Edit Room Guidelines</span>
                     </div>
                     <h2 className="mt-1 font-display text-xl font-bold text-black dark:text-white">
-                      {channel.isGeneral ? '#general Reception Lobby' : channel.name}
+                      {channel.isGeneral
+                        ? `#general${liveDisplayName ? ` · ${liveDisplayName}` : ''}`
+                        : isCustomRoom
+                          ? `#${liveDisplayName}`
+                          : liveDisplayName}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                       Changes publish immediately to everyone who views this room’s Rules &amp; Description panel.
@@ -284,6 +316,56 @@ export const RoomRulesPage: React.FC = () => {
                 )}
 
                 <div className="mt-5 space-y-5">
+                  {isAdmin && (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="room-name-input"
+                          className="text-sm font-semibold text-black dark:text-white"
+                        >
+                          {channel.isGeneral
+                            ? 'Lobby Title'
+                            : isCustomRoom
+                              ? 'Chatroom Name'
+                              : 'Department Room Name'}
+                        </label>
+                        <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {name.length}/120
+                        </span>
+                      </div>
+                      {isCustomRoom ? (
+                        <div className="relative">
+                          <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                          <Input
+                            id="room-name-input"
+                            required
+                            maxLength={120}
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="e.g. youth-clinic-coordinators"
+                            className="w-full py-2 pl-8 pr-3 text-sm"
+                          />
+                        </div>
+                      ) : (
+                        <Input
+                          id="room-name-input"
+                          required
+                          maxLength={120}
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder={
+                            channel.isGeneral ? 'General Lobby' : 'Department room name'
+                          }
+                        />
+                      )}
+                      <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        {channel.isGeneral
+                          ? 'Shown alongside #general in room info panels.'
+                          : 'Updates the room name shown in the channel list, chat header, and Rules & Description panel.'}
+                      </p>
+                    </div>
+                  )}
+
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <label
@@ -326,9 +408,10 @@ export const RoomRulesPage: React.FC = () => {
                           type="button"
                           onClick={() =>
                             setRules((prev) => {
-                              const starter = channel.isGeneral
-                                ? GENERAL_STARTER_RULES
-                                : DEPARTMENT_STARTER_RULES;
+                              const starter =
+                                channel.isGeneral || isCustomRoom
+                                  ? GENERAL_STARTER_RULES
+                                  : DEPARTMENT_STARTER_RULES;
                               return prev.trim() ? `${prev.trim()}\n${starter}` : starter;
                             })
                           }
@@ -365,6 +448,7 @@ export const RoomRulesPage: React.FC = () => {
                     variant="outline"
                     disabled={!hasChanges || saving}
                     onClick={() => {
+                      setName(channel.name || '');
                       setDescription(channel.description || '');
                       setRules(channel.rules || '');
                       setSavedBanner(false);
@@ -386,7 +470,7 @@ export const RoomRulesPage: React.FC = () => {
                     <Button
                       type="submit"
                       disabled={saving || !isOnline}
-                      style={!channel.isGeneral ? {backgroundColor: accent, borderColor: accent} : undefined}
+                      style={isDeptRoom ? {backgroundColor: accent, borderColor: accent} : undefined}
                     >
                       <Save className="h-4 w-4" />
                       <span>{saving ? 'Saving…' : 'Save rules & description'}</span>

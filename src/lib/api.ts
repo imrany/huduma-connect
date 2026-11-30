@@ -634,7 +634,10 @@ export const api = {
   getChannelRules: (slug: string) =>
     apiFetch<{channel: CachedChannel}>(`/api/channels/${slug}/rules`),
 
-  updateChannelRules: (slug: string, body: {description: string; rules: string}) =>
+  updateChannelRules: (
+    slug: string,
+    body: {name?: string; description: string; rules: string},
+  ) =>
     apiFetch<{channel: CachedChannel}>(`/api/channels/${slug}/rules`, {
       method: 'PATCH',
       body: JSON.stringify(body),

@@ -3,7 +3,9 @@ import {
   BookOpen,
   Clock,
   ExternalLink,
+  Globe,
   Hash,
+  Lock,
   MapPin,
   Pencil,
   ScrollText,
@@ -54,6 +56,8 @@ export const RoomRulesContent: React.FC<{
     | 'iconName'
     | 'accentColor'
     | 'isGeneral'
+    | 'roomType'
+    | 'isPublic'
     | 'counterNumber'
     | 'floorWing'
     | 'officeLocation'
@@ -61,7 +65,9 @@ export const RoomRulesContent: React.FC<{
   >;
   branding?: AppBranding | null;
 }> = ({channel, branding}) => {
-  const accent = !channel.isGeneral && channel.accentColor ? channel.accentColor : '#DC2626';
+  const isCustomRoom = channel.roomType === 'custom';
+  const isDept = !channel.isGeneral && !isCustomRoom;
+  const accent = isDept && channel.accentColor ? channel.accentColor : '#DC2626';
   const centreName = branding?.centerName || 'Huduma Hub';
   const rulesList = parseRoomRules(channel.rules);
   const deskLocation = [
@@ -78,7 +84,7 @@ export const RoomRulesContent: React.FC<{
         <div
           className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
           style={
-            !channel.isGeneral && !channel.logoUrl
+            isDept && !channel.logoUrl
               ? {borderColor: accent, color: accent}
               : undefined
           }
@@ -92,6 +98,8 @@ export const RoomRulesContent: React.FC<{
               framed={false}
               className="h-full w-full border-0"
             />
+          ) : isCustomRoom ? (
+            <Hash className="h-5 w-5" />
           ) : channel.logoUrl ? (
             <img src={channel.logoUrl} alt={channel.name} className="h-full w-full object-cover" />
           ) : (
@@ -102,9 +110,13 @@ export const RoomRulesContent: React.FC<{
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-display text-lg font-bold text-black dark:text-white">
-              {channel.isGeneral ? '#general' : channel.name}
+              {channel.isGeneral
+                ? '#general'
+                : isCustomRoom
+                  ? `#${channel.name}`
+                  : channel.name}
             </h3>
-            {!channel.isGeneral && channel.shortCode ? (
+            {isDept && channel.shortCode ? (
               <span
                 className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
                 style={{backgroundColor: accent}}
@@ -112,21 +124,33 @@ export const RoomRulesContent: React.FC<{
                 {channel.shortCode}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                <Hash className="h-2.5 w-2.5" />
-                Reception
+              <span
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                  channel.isPublic === false
+                    ? 'bg-neutral-200/80 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
+              >
+                {channel.isPublic === false ? (
+                  <Lock className="h-2.5 w-2.5" aria-hidden />
+                ) : (
+                  <Globe className="h-2.5 w-2.5" aria-hidden />
+                )}
+                <span>{channel.isPublic === false ? 'Private' : 'Public'}</span>
               </span>
             )}
           </div>
           <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
             {channel.isGeneral
-              ? `${centreName} public reception lobby`
-              : `${centreName} · Service desk room`}
+              ? `${centreName}${channel.name.trim() && channel.name.trim().toLowerCase() !== 'general' ? ` · ${channel.name.trim()}` : ''} · ${channel.isPublic === false ? 'Private reception lobby' : 'Public reception lobby'}`
+              : isCustomRoom
+                ? `${centreName} · ${channel.isPublic === false ? 'Private chatroom' : 'Public chatroom'}`
+                : `${centreName} · Service desk room`}
           </p>
         </div>
       </div>
 
-      {!channel.isGeneral && (deskLocation || channel.serviceHours) && (
+      {isDept && (deskLocation || channel.serviceHours) && (
         <div
           className="space-y-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
           style={{borderLeftColor: accent, borderLeftWidth: '3px'}}
@@ -240,7 +264,7 @@ export const RoomRulesDrawer: React.FC<{
           <motion.aside
             role="dialog"
             aria-modal="true"
-            aria-label={`${channel.isGeneral ? '#general' : channel.name} rules and description`}
+            aria-label={`${channel.isGeneral ? '#general' : channel.roomType === 'custom' ? `#${channel.name}` : channel.name} rules and description`}
             initial={{x: '100%'}}
             animate={{x: 0}}
             exit={{x: '100%'}}
@@ -254,7 +278,12 @@ export const RoomRulesDrawer: React.FC<{
                   Room Information
                 </div>
                 <h2 className="truncate font-display text-base font-bold text-black dark:text-white">
-                  {channel.isGeneral ? '#general' : channel.name} · Rules &amp; Description
+                  {channel.isGeneral
+                    ? '#general'
+                    : channel.roomType === 'custom'
+                      ? `#${channel.name}`
+                      : channel.name}{' '}
+                  · Rules &amp; Description
                 </h2>
               </div>
               <button
@@ -295,7 +324,7 @@ export const RoomRulesDrawer: React.FC<{
                 </>
               ) : (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {channel.isGeneral
+                  {channel.isGeneral || channel.roomType === 'custom'
                     ? 'Managed by the Huduma Centre administrator.'
                     : `Managed by ${channel.name} desk officers and the centre administrator.`}
                 </p>
