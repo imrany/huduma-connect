@@ -36,7 +36,7 @@ export interface ImagePickerDropzoneProps {
   className?: string;
 }
 
-const DEFAULT_ALLOWED_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.svg'] as const;
+const DEFAULT_ALLOWED_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'] as const;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
@@ -53,11 +53,11 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
   file = null,
   previewUrl = null,
   emptyTitle = 'Choose an image',
-  emptyDescription = 'Drag & drop an image here, paste, or click to browse (PNG, JPG, WEBP, SVG up to 5 MB).',
+  emptyDescription = 'Drag & drop an image here, paste, or click to browse (PNG, JPG, WEBP, SVG, ICO up to 5 MB).',
   savedTitle = 'Current image',
   filledDescription = 'Click or drag & drop a new image to replace.',
   previewAlt = 'Selected image preview',
-  accept = 'image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg',
+  accept = 'image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.png,.jpg,.jpeg,.webp,.svg,.ico',
   allowedExtensions = DEFAULT_ALLOWED_EXTS,
   maxSizeBytes = DEFAULT_MAX_BYTES,
   busy = false,
@@ -110,14 +110,21 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
     const lowerName = candidate.name.toLowerCase();
     const hasExt = allowedExtensions.length > 0;
     const validExt = !hasExt || allowedExtensions.some((ext) => lowerName.endsWith(ext.toLowerCase()));
-    const validMime = !candidate.type || candidate.type.startsWith('image/');
+    const lowerType = (candidate.type || '').toLowerCase();
+    const isIcoMimeFallback =
+      lowerName.endsWith('.ico') &&
+      (!lowerType ||
+        lowerType === 'application/octet-stream' ||
+        lowerType === 'application/ico' ||
+        lowerType === 'application/x-icon');
+    const validMime = !lowerType || lowerType.startsWith('image/') || isIcoMimeFallback;
 
     if (!validMime || !validExt) {
       const extLabel = allowedExtensions
         .map((e) => e.replace(/^\./, '').toUpperCase())
         .filter((v, i, arr) => v !== 'JPEG' && arr.indexOf(v) === i)
         .join(', ');
-      reportError(`Choose a valid image file (${extLabel || 'PNG, JPG, WEBP, SVG'}).`);
+      reportError(`Choose a valid image file (${extLabel || 'PNG, JPG, WEBP, SVG, ICO'}).`);
       return;
     }
 

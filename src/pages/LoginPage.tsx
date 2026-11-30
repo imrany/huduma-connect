@@ -28,7 +28,7 @@ import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
-import {validateKenyanPhone} from '../lib/phone.ts';
+import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type LoginMethod = 'password' | 'passcode' | 'forgot';
@@ -83,13 +83,14 @@ const PasswordInput: React.FC<{
   mono?: boolean;
   minLength?: number;
   maxLength?: number;
+  required?: boolean;
   noun?: string;
-}> = ({id, vis, value, onChange, placeholder, autoComplete, mono, minLength, maxLength, noun = 'password'}) => (
+}> = ({id, vis, value, onChange, placeholder, autoComplete, mono, minLength, maxLength, required = true, noun = 'password'}) => (
   <div className="relative">
     <input
       id={id}
       type={vis.type}
-      required
+      required={required}
       value={value}
       minLength={minLength}
       maxLength={maxLength}
@@ -272,6 +273,8 @@ export const LoginPage: React.FC = () => {
   const passwordVis = usePasswordVisibility();
   const [confirmPassword, setConfirmPassword] = useState('');
   const confirmPasswordVis = usePasswordVisibility();
+  const [quickPasscode, setQuickPasscode] = useState('');
+  const quickPasscodeVis = usePasswordVisibility();
 
   // Passcode login + password reset fields
   const [clientIdentifier, setClientIdentifier] = usePersistedInput('', {
@@ -316,7 +319,7 @@ export const LoginPage: React.FC = () => {
     appName.trim() &&
       centerLocation.trim() &&
       supportEmail.trim().includes('@') &&
-      validateKenyanPhone(supportPhone).valid,
+      validateKenyanSupportPhone(supportPhone).valid,
   );
   const effectiveSetupStep: SetupStep = !step1Ready ? 1 : setupStep;
   const reachableSetupStep: SetupStep = !step1Ready
@@ -419,10 +422,20 @@ export const LoginPage: React.FC = () => {
 
   const handleFilePreview = (file: File | undefined) => {
     if (!file) return;
-    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'];
     const lowerName = file.name.toLowerCase();
-    if ((file.type && !file.type.startsWith('image/')) || !allowedExts.some((ext) => lowerName.endsWith(ext))) {
-      fail('Choose a PNG, JPG, WEBP, or SVG emblem image.', 'Unsupported image format');
+    const lowerType = (file.type || '').toLowerCase();
+    const isIcoFallback =
+      lowerName.endsWith('.ico') &&
+      (!lowerType ||
+        lowerType === 'application/octet-stream' ||
+        lowerType === 'application/ico' ||
+        lowerType === 'application/x-icon');
+    if (
+      (lowerType && !lowerType.startsWith('image/') && !isIcoFallback) ||
+      !allowedExts.some((ext) => lowerName.endsWith(ext))
+    ) {
+      fail('Choose a PNG, JPG, WEBP, SVG, or ICO emblem image.', 'Unsupported image format');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -488,9 +501,9 @@ export const LoginPage: React.FC = () => {
         fail('Enter a valid support email address.');
         return;
       }
-      const check = validateKenyanPhone(supportPhone);
+      const check = validateKenyanSupportPhone(supportPhone);
       if (!check.valid) {
-        fail(`Support phone: ${check.error}`, 'Invalid Kenyan phone number');
+        fail(`Support phone: ${check.error}`, 'Invalid support phone number');
         return;
       }
       setSupportPhone(check.normalized);
@@ -515,9 +528,11 @@ export const LoginPage: React.FC = () => {
       fail(adminPhoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
-    const supportPhoneCheck = validateKenyanPhone(supportPhone || adminPhoneCheck.normalized);
+    const supportPhoneCheck = supportPhone.trim()
+      ? validateKenyanSupportPhone(supportPhone)
+      : adminPhoneCheck;
     if (!supportPhoneCheck.valid) {
-      fail(`Support phone: ${supportPhoneCheck.error}`, 'Invalid Kenyan phone number');
+      fail(`Support phone: ${supportPhoneCheck.error}`, 'Invalid support phone number');
       return;
     }
     const strength = evaluatePasswordStrength(password);
@@ -549,6 +564,15 @@ export const LoginPage: React.FC = () => {
       form.append('nationalId', nationalId.trim());
       form.append('password', password);
       form.append('acceptedTerms', 'true');
+      if (quickPasscode.trim()) {
+        const cleanQuick = quickPasscode.trim();
+        if (cleanQuick.length < 4 || cleanQuick.length > 12) {
+          setSubmitting(false);
+          fail('Quick-login passcode must be between 4 and 12 characters or digits.', 'Invalid passcode');
+          return;
+        }
+        form.append('quickPasscode', cleanQuick);
+      }
       if (adminPasscode) form.append('passcode', adminPasscode);
       if (appLogoFile) form.append('logo', appLogoFile);
 
@@ -1111,8 +1135,8 @@ export const LoginPage: React.FC = () => {
                       <Field label="Official support email">
                         {(id) => <input id={id} type="email" required value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="support@hudumacentre.go.ke" className={inputCls} />}
                       </Field>
-                      <Field label="Support phone number (Kenyan)">
-                        {(id) => <input id={id} type="tel" required value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
+                      <Field label="Support phone number (Kenyan or 4-digit)">
+                        {(id) => <input id={id} type="tel" required value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+254 712 345 678 or 1919" className={inputCls} />}
                       </Field>
                     </div>
 
@@ -1158,7 +1182,7 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     <ImagePickerDropzone
-                      label="Huduma Centre emblem (optional, PNG, JPG, WEBP, SVG up to 5 MB)"
+                      label="Huduma Centre emblem (optional, PNG, JPG, WEBP, SVG, ICO up to 5 MB)"
                       file={appLogoFile}
                       previewUrl={appLogoPreview}
                       previewAlt={`${appName || 'Huduma Centre'} emblem preview`}
@@ -1230,6 +1254,14 @@ export const LoginPage: React.FC = () => {
                         </div>
                       )}
 
+                      <Field
+                        label="Quick-login passcode (optional)"
+                        hint="4–12 letters or digits. Lets you sign in fast with your email, phone, or ID."
+                        className="sm:col-span-2"
+                      >
+                        {(id) => <PasswordInput id={id} vis={quickPasscodeVis} value={quickPasscode} onChange={setQuickPasscode} required={false} minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" placeholder="e.g. 2580" />}
+                      </Field>
+
                       {bootstrap?.adminPasscodeRequired && (
                         <Field label="Server setup passcode" className="sm:col-span-2">
                           {(id) => <PasswordInput id={id} vis={adminPasscodeVis} value={adminPasscode} onChange={setAdminPasscode} placeholder="Enter ADMIN_PASSCODE" noun="passcode" />}
@@ -1279,7 +1311,7 @@ export const LoginPage: React.FC = () => {
                   }}
                   options={[
                     {value: 'password', label: 'Email & password'},
-                    {value: 'passcode', label: 'Client passcode', icon: <KeyRound className="h-3.5 w-3.5" />},
+                    {value: 'passcode', label: 'Passcode', icon: <KeyRound className="h-3.5 w-3.5" />},
                   ]}
                 />
               )}
@@ -1446,8 +1478,8 @@ export const LoginPage: React.FC = () => {
                 <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-5">
                   {loginMethod === 'passcode' ? (
                     <>
-                      <Field label="Citizen email, phone number, or national ID">
-                        {(id) => <input id={id} type="text" required autoComplete="username" value={clientIdentifier} onChange={(e) => setClientIdentifier(e.target.value)} placeholder="e.g. 34567890 or +254712345678" className={inputCls} />}
+                      <Field label="Email, phone number, or National ID">
+                        {(id) => <input id={id} type="text" required autoComplete="username" value={clientIdentifier} onChange={(e) => setClientIdentifier(e.target.value)} placeholder="name@example.com, +254712345678, or ID" className={inputCls} />}
                       </Field>
                       <Field label="Quick-login passcode">
                         {(id) => <PasswordInput id={id} vis={loginPasscodeVis} value={loginPasscodeInput} onChange={setLoginPasscodeInput} placeholder="4–12 character passcode" minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" />}

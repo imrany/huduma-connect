@@ -147,7 +147,6 @@ function roleBadge(role: string): string | null {
   return null;
 }
 
-const MAX_MESSAGE_MEDIA_BYTES = 5 * 1024 * 1024;
 const MAX_MESSAGE_MEDIA_COUNT = 10;
 
 type LocalMediaKind = 'image' | 'video' | 'audio' | 'document';
@@ -1079,6 +1078,8 @@ export const ChatWorkspacePage: React.FC = () => {
     onlineUserIds,
     typingUsers,
     webpushSupported,
+    maxMessageMediaMb,
+    maxMessageMediaBytes,
     logout,
     sendTyping,
     stopTyping,
@@ -1275,8 +1276,8 @@ export const ChatWorkspacePage: React.FC = () => {
         errors.push(`Maximum ${MAX_MESSAGE_MEDIA_COUNT} files can be sent in one message.`);
         break;
       }
-      if (runningBytes + file.size >= MAX_MESSAGE_MEDIA_BYTES) {
-        errors.push(`Total attachments per message must be less than 5 MB (${file.name} skipped).`);
+      if (runningBytes + file.size >= maxMessageMediaBytes) {
+        errors.push(`Total attachments per message must be less than ${maxMessageMediaMb} MB (${file.name} skipped).`);
         continue;
       }
       runningCount += 1;
@@ -1777,8 +1778,8 @@ export const ChatWorkspacePage: React.FC = () => {
       toast.warning(msg);
       return;
     }
-    if (usedBytes >= MAX_MESSAGE_MEDIA_BYTES - 1024) {
-      const msg = 'Not enough space under the 5 MB limit for a voice note.';
+    if (usedBytes >= maxMessageMediaBytes - 1024) {
+      const msg = `Not enough space under the ${maxMessageMediaMb} MB limit for a voice note.`;
       setSendError(msg);
       toast.warning(msg);
       return;
@@ -2260,8 +2261,8 @@ export const ChatWorkspacePage: React.FC = () => {
     if (!text && filesToSend.length === 0) return;
 
     const totalMediaBytes = filesToSend.reduce((sum, item) => sum + item.file.size, 0);
-    if (totalMediaBytes >= MAX_MESSAGE_MEDIA_BYTES) {
-      const msg = 'Total attachments per message must be less than 5 MB.';
+    if (totalMediaBytes >= maxMessageMediaBytes) {
+      const msg = `Total attachments per message must be less than ${maxMessageMediaMb} MB.`;
       setSendError(msg);
       toast.warning(msg);
       return;
@@ -3820,7 +3821,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   Drop media or documents
                 </p>
                 <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                  Attach up to {MAX_MESSAGE_MEDIA_COUNT} files · Less than 5 MB total per message
+                  Attach up to {MAX_MESSAGE_MEDIA_COUNT} files · Less than {maxMessageMediaMb} MB total per message
                 </p>
               </div>
             </div>
@@ -4800,7 +4801,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       const totalAttachedBytes = attachedFiles.reduce((s, f) => s + f.file.size, 0);
                       const capacityPct = Math.min(
                         100,
-                        Math.round((totalAttachedBytes / MAX_MESSAGE_MEDIA_BYTES) * 100),
+                        Math.round((totalAttachedBytes / maxMessageMediaBytes) * 100),
                       );
                       const lightboxAttachedImages = attachedFiles
                         .filter((f) => f.kind === 'image')
@@ -4866,7 +4867,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   </span>
                                   <span>·</span>
                                   <span className="font-mono tabular-nums">
-                                    {formatBytes(totalAttachedBytes)} / 5 MB
+                                    {formatBytes(totalAttachedBytes)} / {maxMessageMediaMb} MB
                                   </span>
                                   <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800 sm:inline-block">
                                     <span
@@ -4881,7 +4882,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 </div>
                                 <div className="flex items-center gap-2">
                                   {attachedFiles.length < MAX_MESSAGE_MEDIA_COUNT &&
-                                    totalAttachedBytes < MAX_MESSAGE_MEDIA_BYTES - 1024 && (
+                                    totalAttachedBytes < maxMessageMediaBytes - 1024 && (
                                       <button
                                         type="button"
                                         onClick={() => fileInputRef.current?.click()}
@@ -5521,25 +5522,27 @@ export const ChatWorkspacePage: React.FC = () => {
           const total = lightboxImage.items.length;
           const activeItem = lightboxImage.items[lightboxImage.index];
           return (
-            <DialogBody
-              className="relative flex items-center justify-center bg-black p-0 focus:outline-none"
-              onKeyDown={(e) => {
-                if (total <= 1) return;
-                if (e.key === 'ArrowRight') {
-                  e.preventDefault();
-                  setLightboxImage((cur) =>
-                    cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
-                  );
-                } else if (e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  setLightboxImage((cur) =>
-                    cur
-                      ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
-                      : null,
-                  );
-                }
-              }}
-            >
+            <DialogBody className="bg-black p-0">
+              <div
+                tabIndex={0}
+                className="relative flex items-center justify-center focus:outline-none"
+                onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                  if (total <= 1) return;
+                  if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    setLightboxImage((cur) =>
+                      cur ? {...cur, index: (cur.index + 1) % cur.items.length} : null,
+                    );
+                  } else if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    setLightboxImage((cur) =>
+                      cur
+                        ? {...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length}
+                        : null,
+                    );
+                  }
+                }}
+              >
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
@@ -5587,6 +5590,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 referrerPolicy="no-referrer"
                 className="max-h-[85vh] w-auto rounded-lg object-contain"
               />
+              </div>
             </DialogBody>
           );
         })()}

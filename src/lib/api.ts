@@ -69,6 +69,7 @@ export interface BootstrapStatus {
   capabilities?: {
     emailSupported: boolean;
     webpushSupported: boolean;
+    maxMessageMediaMb?: number;
   };
   theme?: {
     mode: ThemeMode;
@@ -142,6 +143,7 @@ export interface AdminOverviewData {
   branding: AppBranding;
   departmentSignupMode: DepartmentSignupMode;
   departmentSignupCode: string;
+  maxMessageMediaMb?: number;
   kpis: {
     totalMessages: number;
     openInquiries: number;
@@ -446,7 +448,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  updateClientPasscode: (body: {currentPassword: string; passcode: string}) =>
+  updatePasscode: (body: {currentPassword: string; passcode: string}) =>
     apiFetch<{user: UserProfile; hasPasscode: boolean}>('/api/auth/security/passcode', {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -863,6 +865,7 @@ export const api = {
     nationalId?: string;
     location?: string;
     password: string;
+    passcode?: string;
     role: UserRole;
     departmentId?: number | null;
   }) =>
@@ -920,6 +923,12 @@ export const api = {
     apiFetch<AdminConfig>('/api/admin/config', {
       method: 'PATCH',
       body: JSON.stringify(body),
+    }),
+
+  updateMessageMediaLimit: (maxMessageMediaMb: number) =>
+    apiFetch<{maxMessageMediaMb: number}>('/api/admin/media-limit', {
+      method: 'PATCH',
+      body: JSON.stringify({maxMessageMediaMb}),
     }),
 
   getDepartmentManagers: (slug: string) =>

@@ -64,7 +64,7 @@ import {
   setAppConfigValue,
 } from './src/db/index.ts';
 import {evaluatePasswordStrength} from './src/lib/password.ts';
-import {validateKenyanPhone} from './src/lib/phone.ts';
+import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
 import {
   departments,
   emailLogs,
@@ -125,7 +125,9 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-const MAX_MESSAGE_MEDIA_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_MESSAGE_MEDIA_MB = 5;
+const MIN_MAX_MESSAGE_MEDIA_MB = 1;
+const MAX_CONFIGURABLE_MESSAGE_MEDIA_MB = 100;
 
 const ALLOWED_EXTENSIONS = new Set([
   '.jpg',
@@ -155,46 +157,55 @@ const ALLOWED_EXTENSIONS = new Set([
   '.csv',
 ]);
 
-const ALLOWED_LOGO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg']);
-const ALLOWED_AVATAR_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const ALLOWED_LOGO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico']);
+const ALLOWED_AVATAR_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.ico']);
 
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, uploadsDir),
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase();
-      const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
-      cb(null, `${crypto.randomUUID()}${safeExt}`);
-    },
-  }),
-  limits: {
-    fileSize: MAX_MESSAGE_MEDIA_BYTES - 1,
-    files: 10,
-  },
-  fileFilter: (_req, file, cb) => {
+function isAllowedImageOrIco(ext: string, mime: string, allowed: Set<string>): boolean {
+  if (!allowed.has(ext)) return false;
+  if (mime.startsWith('image/')) return true;
+  if (ext === '.ico') {
+    return (
+      mime === '' ||
+      mime === 'application/octet-stream' ||
+      mime === 'application/ico' ||
+      mime === 'application/x-icon'
+    );
+  }
+  return false;
+}
+
+const messageUploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, uploadsDir),
+  filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const mime = file.mimetype.toLowerCase();
-    if (
-      mime.startsWith('image/') ||
-      mime.startsWith('video/') ||
-      mime.startsWith('audio/') ||
-      mime === 'application/pdf' ||
-      mime === 'text/plain' ||
-      mime === 'text/csv' ||
-      mime.includes('wordprocessingml') ||
-      mime === 'application/msword' ||
-      ALLOWED_EXTENSIONS.has(ext)
-    ) {
-      cb(null, true);
-    } else {
-      cb(
-        new Error(
-          'Unsupported file format. Upload photos, videos, voice notes, PDF, or documents.',
-        ),
-      );
-    }
+    const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
+    cb(null, `${crypto.randomUUID()}${safeExt}`);
   },
 });
+
+const messageUploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = file.mimetype.toLowerCase();
+  if (
+    mime.startsWith('image/') ||
+    mime.startsWith('video/') ||
+    mime.startsWith('audio/') ||
+    mime === 'application/pdf' ||
+    mime === 'text/plain' ||
+    mime === 'text/csv' ||
+    mime.includes('wordprocessingml') ||
+    mime === 'application/msword' ||
+    ALLOWED_EXTENSIONS.has(ext)
+  ) {
+    cb(null, true);
+  } else {
+    cb(
+      new Error(
+        'Unsupported file format. Upload photos, videos, voice notes, PDF, or documents.',
+      ),
+    );
+  }
+};
 
 const logoUpload = multer({
   storage: multer.diskStorage({
@@ -210,11 +221,11 @@ const logoUpload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const mime = file.mimetype.toLowerCase();
-    if (mime.startsWith('image/') && ALLOWED_LOGO_EXTENSIONS.has(ext)) {
+    const mime = (file.mimetype || '').toLowerCase();
+    if (isAllowedImageOrIco(ext, mime, ALLOWED_LOGO_EXTENSIONS)) {
       cb(null, true);
     } else {
-      cb(new Error('Logo must be a PNG, JPG, WEBP, or SVG image under 5MB.'));
+      cb(new Error('Logo must be a PNG, JPG, WEBP, SVG, or ICO image under 5MB.'));
     }
   },
 });
@@ -233,11 +244,11 @@ const avatarUpload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    const mime = file.mimetype.toLowerCase();
-    if (mime.startsWith('image/') && ALLOWED_AVATAR_EXTENSIONS.has(ext)) {
+    const mime = (file.mimetype || '').toLowerCase();
+    if (isAllowedImageOrIco(ext, mime, ALLOWED_AVATAR_EXTENSIONS)) {
       cb(null, true);
     } else {
-      cb(new Error('Profile photo must be a PNG, JPG, WEBP, or GIF image under 5MB.'));
+      cb(new Error('Profile photo must be a PNG, JPG, WEBP, GIF, or ICO image under 5MB.'));
     }
   },
 });
@@ -607,6 +618,40 @@ function findDuplicateUser(
   return null;
 }
 
+const PASSCODE_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const PASSCODE_MAX_FAILURES = 10;
+const passcodeFailureBuckets = new Map<string, {count: number; resetAt: number}>();
+
+function getPasscodeThrottleRemainingMs(key: string): number {
+  const entry = passcodeFailureBuckets.get(key);
+  if (!entry) return 0;
+  const now = Date.now();
+  if (now >= entry.resetAt) {
+    passcodeFailureBuckets.delete(key);
+    return 0;
+  }
+  return entry.count >= PASSCODE_MAX_FAILURES ? entry.resetAt - now : 0;
+}
+
+function recordPasscodeFailure(key: string) {
+  const now = Date.now();
+  const entry = passcodeFailureBuckets.get(key);
+  if (!entry || now >= entry.resetAt) {
+    passcodeFailureBuckets.set(key, {count: 1, resetAt: now + PASSCODE_FAIL_WINDOW_MS});
+  } else {
+    entry.count += 1;
+  }
+  if (passcodeFailureBuckets.size > 5000) {
+    for (const [k, v] of passcodeFailureBuckets.entries()) {
+      if (now >= v.resetAt) passcodeFailureBuckets.delete(k);
+    }
+  }
+}
+
+function clearPasscodeFailures(key: string) {
+  passcodeFailureBuckets.delete(key);
+}
+
 function findUserByIdentifier(identifier: string) {
   const raw = identifier.trim();
   if (!raw) return null;
@@ -648,6 +693,23 @@ function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string}
     mode,
     code: (cfg.department_signup_code || '').trim(),
   };
+}
+
+function getMessageMediaLimitMb(): number {
+  const cfg = getAppConfigMap();
+  const raw = Number(cfg.max_message_media_mb);
+  if (
+    Number.isInteger(raw) &&
+    raw >= MIN_MAX_MESSAGE_MEDIA_MB &&
+    raw <= MAX_CONFIGURABLE_MESSAGE_MEDIA_MB
+  ) {
+    return raw;
+  }
+  return DEFAULT_MAX_MESSAGE_MEDIA_MB;
+}
+
+function getMessageMediaLimitBytes(): number {
+  return getMessageMediaLimitMb() * 1024 * 1024;
 }
 
 function getBrandingPayload() {
@@ -695,6 +757,9 @@ async function startServer() {
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    if (resolvedPath.toLowerCase().endsWith('.ico')) {
+      res.type('image/x-icon');
+    }
     res.sendFile(resolvedPath);
   });
 
@@ -714,7 +779,11 @@ async function startServer() {
       res.status(404).json({error: 'Avatar not found'});
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    if (resolvedPath.toLowerCase().endsWith('.ico')) {
+      res.type('image/x-icon');
+    }
     res.sendFile(resolvedPath);
   });
 
@@ -752,6 +821,7 @@ async function startServer() {
       capabilities: {
         emailSupported: isEmailConfigured(),
         webpushSupported: isWebPushConfigured(),
+        maxMessageMediaMb: getMessageMediaLimitMb(),
       },
       theme: getThemePayload(),
       stats: {
@@ -787,6 +857,7 @@ async function startServer() {
           nationalId?: string;
           password?: string;
           passcode?: string;
+          quickPasscode?: string;
           acceptedTerms?: boolean | string;
         };
 
@@ -866,7 +937,9 @@ async function startServer() {
           return;
         }
 
-        const supportPhoneCheck = validateKenyanPhone(rawSupportPhone || phoneCheck.normalized);
+        const supportPhoneCheck = rawSupportPhone
+          ? validateKenyanSupportPhone(rawSupportPhone)
+          : phoneCheck;
         if (!supportPhoneCheck.valid) {
           cleanupUploadedLogo();
           res.status(400).json({error: `Support phone: ${supportPhoneCheck.error}`});
@@ -881,6 +954,18 @@ async function startServer() {
         if (!strength.valid) {
           cleanupUploadedLogo();
           res.status(400).json({error: strength.error});
+          return;
+        }
+
+        const cleanQuickPasscode = (body.quickPasscode || '').trim();
+        if (
+          cleanQuickPasscode &&
+          (cleanQuickPasscode.length < 4 || cleanQuickPasscode.length > 12)
+        ) {
+          cleanupUploadedLogo();
+          res.status(400).json({
+            error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
+          });
           return;
         }
 
@@ -937,6 +1022,9 @@ async function startServer() {
         }
 
         const passwordHash = await hashPassword(password);
+        const adminQuickPasscodeHash = cleanQuickPasscode
+          ? await hashPassword(cleanQuickPasscode)
+          : null;
         const inserted = db
           .insert(users)
           .values({
@@ -947,6 +1035,7 @@ async function startServer() {
             nationalId: cleanNationalId,
             location: cleanLocation,
             passwordHash,
+            passcodeHash: adminQuickPasscodeHash,
             role: 'admin',
             departmentId: null,
             avatarColor: '#059669',
@@ -1203,6 +1292,7 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           password?: string;
+          passcode?: string;
           signupCode?: string;
           acceptedTerms?: boolean | string;
         };
@@ -1283,7 +1373,7 @@ async function startServer() {
           return;
         }
 
-        const companyPhoneCheck = validateKenyanPhone(rawCompanyPhone);
+        const companyPhoneCheck = validateKenyanSupportPhone(rawCompanyPhone);
         if (!companyPhoneCheck.valid) {
           deleteOldLogoFile(uploadedLogoUrl);
           res.status(400).json({error: `Department phone: ${companyPhoneCheck.error}`});
@@ -1317,6 +1407,7 @@ async function startServer() {
           phone: string;
           nationalId: string;
           passwordHash: string;
+          passcodeHash: string | null;
         } | null = null;
 
         const {token: currentReqToken} = extractRequestToken(req);
@@ -1484,6 +1575,18 @@ async function startServer() {
             return;
           }
 
+          const cleanOfficerPasscode = (body.passcode || '').trim();
+          if (
+            cleanOfficerPasscode &&
+            (cleanOfficerPasscode.length < 4 || cleanOfficerPasscode.length > 12)
+          ) {
+            deleteOldLogoFile(uploadedLogoUrl);
+            res.status(400).json({
+              error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
+            });
+            return;
+          }
+
           const officerDuplicate = findDuplicateUser(
             officerEmail,
             officerPhoneCheck.normalized,
@@ -1502,6 +1605,7 @@ async function startServer() {
             phone: officerPhoneCheck.normalized,
             nationalId: officerNationalId,
             passwordHash: await hashPassword(password),
+            passcodeHash: cleanOfficerPasscode ? await hashPassword(cleanOfficerPasscode) : null,
           };
         }
 
@@ -1573,6 +1677,7 @@ async function startServer() {
                 nationalId: newOfficerValues!.nationalId,
                 location: officeLocation,
                 passwordHash: newOfficerValues!.passwordHash,
+                passcodeHash: newOfficerValues!.passcodeHash,
                 role: 'department',
                 departmentId: insertedDept.id,
                 avatarColor: accentColor,
@@ -1691,7 +1796,7 @@ async function startServer() {
     }
   });
 
-  // Citizen / Client Quick Passcode Login (Email, Phone, or National ID + Passcode)
+  // Quick-Login Passcode Authentication for All User Roles (Email, Phone, or National ID + Passcode)
   app.post('/api/auth/login-passcode', async (req: Request, res: Response) => {
     try {
       const {identifier, passcode, acceptedTerms} = req.body as {
@@ -1704,9 +1809,7 @@ async function startServer() {
         return;
       }
       const rawIdentifier = (identifier || '').trim();
-      const cleanLower = rawIdentifier.toLowerCase();
       const rawPasscode = (passcode || '').trim();
-      const phoneLookup = validateKenyanPhone(rawIdentifier);
 
       if (!rawIdentifier || !rawPasscode) {
         res.status(400).json({
@@ -1715,31 +1818,34 @@ async function startServer() {
         return;
       }
 
-      const userRow = db
-        .select()
-        .from(users)
-        .where(
-          or(
-            eq(users.email, cleanLower),
-            eq(users.phone, rawIdentifier),
-            ...(phoneLookup.valid ? [eq(users.phone, phoneLookup.normalized)] : []),
-            eq(users.nationalId, rawIdentifier),
-          ),
-        )
-        .get();
+      const throttleKey = `${req.ip || 'unknown'}:${rawIdentifier.toLowerCase()}`;
+      const waitMs = getPasscodeThrottleRemainingMs(throttleKey);
+      if (waitMs > 0) {
+        const waitMinutes = Math.max(1, Math.ceil(waitMs / 60000));
+        res.status(429).json({
+          error: `Too many failed passcode attempts. Try again in ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'} or sign in with your password.`,
+        });
+        return;
+      }
+
+      const userRow = findUserByIdentifier(rawIdentifier);
 
       if (!userRow || !userRow.passcodeHash) {
+        recordPasscodeFailure(throttleKey);
         res.status(401).json({
-          error: 'Invalid client identifier or quick login passcode is not configured.',
+          error: 'Invalid account identifier or quick-login passcode is not configured.',
         });
         return;
       }
 
       const valid = await verifyPassword(rawPasscode, userRow.passcodeHash);
       if (!valid) {
-        res.status(401).json({error: 'Invalid client identifier or quick login passcode.'});
+        recordPasscodeFailure(throttleKey);
+        res.status(401).json({error: 'Invalid account identifier or quick-login passcode.'});
         return;
       }
+
+      clearPasscodeFailures(throttleKey);
 
       if (userRow.isBlocked) {
         res.status(403).json({
@@ -1748,17 +1854,10 @@ async function startServer() {
         return;
       }
 
-      if (userRow.role === 'department' && !isDepartmentApprovedForUser(userRow)) {
+      if (!isDepartmentApprovedForUser(userRow)) {
         res.status(403).json({
           error:
             'Your department desk registration is pending approval by the centre administrator or manager.',
-        });
-        return;
-      }
-
-      if (userRow.role !== 'citizen') {
-        res.status(403).json({
-          error: 'Quick login passcode is available for citizen accounts only. Sign in with email and password.',
         });
         return;
       }
@@ -2068,7 +2167,7 @@ async function startServer() {
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (!req.file) {
-        res.status(400).json({error: 'Please select an image file (PNG, JPG, WEBP, or GIF).'});
+        res.status(400).json({error: 'Please select an image file (PNG, JPG, WEBP, GIF, or ICO).'});
         return;
       }
 
@@ -2240,16 +2339,12 @@ async function startServer() {
     },
   );
 
-  // Set, Update, or Clear Client Quick Login Passcode
+  // Set, Update, or Clear Quick-Login Passcode (all signed-in user accounts)
   app.patch(
     '/api/auth/security/passcode',
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role !== 'citizen') {
-        res.status(403).json({error: 'Quick login passcode is for citizen accounts only.'});
-        return;
-      }
       const {currentPassword, passcode} = req.body as {
         currentPassword?: string;
         passcode?: string;
@@ -2262,7 +2357,7 @@ async function startServer() {
       const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
       if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
         res.status(400).json({
-          error: 'Quick login passcode must be between 4 and 12 characters or digits.',
+          error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
         });
         return;
       }
@@ -3017,7 +3112,7 @@ async function startServer() {
       if (typeof body.companyPhone === 'string') {
         const rawPhone = body.companyPhone.trim();
         if (rawPhone) {
-          const phoneCheck = validateKenyanPhone(rawPhone);
+          const phoneCheck = validateKenyanSupportPhone(rawPhone);
           if (!phoneCheck.valid) {
             res.status(400).json({error: phoneCheck.error});
             return;
@@ -3530,13 +3625,23 @@ async function startServer() {
     },
   );
 
-  // Post a message (supports text, replyToMessageId, recipientId, and multiple attachments < 5 MB total)
+  // Post a message (supports text, replyToMessageId, recipientId, and multiple attachments under configurable MB limit)
   const uploadChannelAttachments = (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction,
   ) => {
-    upload.fields([
+    const limitMb = getMessageMediaLimitMb();
+    const limitBytes = limitMb * 1024 * 1024;
+    const dynamicUpload = multer({
+      storage: messageUploadStorage,
+      limits: {
+        fileSize: limitBytes - 1,
+        files: 10,
+      },
+      fileFilter: messageUploadFileFilter,
+    });
+    dynamicUpload.fields([
       {name: 'attachments', maxCount: 10},
       {name: 'attachment', maxCount: 1},
     ])(req, res, (err: unknown) => {
@@ -3544,13 +3649,25 @@ async function startServer() {
         next();
         return;
       }
+      const partialFiles = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
+      for (const f of [...(partialFiles.attachments || []), ...(partialFiles.attachment || [])]) {
+        try {
+          if (f.path && fs.existsSync(f.path)) {
+            fs.unlinkSync(f.path);
+          }
+        } catch {
+          // ignore partial cleanup error
+        }
+      }
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
-          res.status(400).json({error: 'Total media upload size must be less than 5 MB.'});
+          res.status(400).json({error: `Total media upload size must be less than ${limitMb} MB.`});
           return;
         }
         if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
-          res.status(400).json({error: 'You can upload up to 10 files per message (under 5 MB total).'});
+          res.status(400).json({
+            error: `You can upload up to 10 files per message (under ${limitMb} MB total).`,
+          });
           return;
         }
       }
@@ -3628,11 +3745,13 @@ async function startServer() {
           return;
         }
 
+        const limitMb = getMessageMediaLimitMb();
+        const limitBytes = getMessageMediaLimitBytes();
         const totalUploadedBytes = uploadedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
-        if (totalUploadedBytes >= MAX_MESSAGE_MEDIA_BYTES) {
+        if (totalUploadedBytes >= limitBytes) {
           cleanupUploadedFiles();
           res.status(400).json({
-            error: 'Total media upload size must be less than 5 MB.',
+            error: `Total media upload size must be less than ${limitMb} MB.`,
           });
           return;
         }
@@ -4803,6 +4922,7 @@ async function startServer() {
         branding: getBrandingPayload(),
         departmentSignupMode: signupPolicy.mode,
         departmentSignupCode: signupPolicy.code,
+        maxMessageMediaMb: getMessageMediaLimitMb(),
         kpis: {
           totalMessages: totalMessagesCount,
           openInquiries: openInquiriesSet.size,
@@ -4868,6 +4988,30 @@ async function startServer() {
     },
   );
 
+  // Admin & Manager: Configure multi-media chat upload size limit (MB, default 5 MB)
+  app.patch(
+    '/api/admin/media-limit',
+    requireAuth,
+    requireMonitorAccess,
+    (req: AuthenticatedRequest, res: Response) => {
+      const raw = (req.body as {maxMessageMediaMb?: unknown})?.maxMessageMediaMb;
+      const parsed = Number(raw);
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < MIN_MAX_MESSAGE_MEDIA_MB ||
+        parsed > MAX_CONFIGURABLE_MESSAGE_MEDIA_MB
+      ) {
+        res.status(400).json({
+          error: `Media upload limit must be a whole number between ${MIN_MAX_MESSAGE_MEDIA_MB} and ${MAX_CONFIGURABLE_MESSAGE_MEDIA_MB} MB.`,
+        });
+        return;
+      }
+      setAppConfigValue('max_message_media_mb', String(parsed));
+      broadcastConfigUpdated();
+      res.json({maxMessageMediaMb: parsed});
+    },
+  );
+
   // Primary Admin: Update dedicated Huduma Centre profile (centerLocation is locked once set)
   app.patch(
     '/api/admin/centre',
@@ -4910,7 +5054,7 @@ async function startServer() {
       if (typeof body.supportPhone === 'string') {
         const rawPhone = body.supportPhone.trim();
         if (rawPhone) {
-          const phoneCheck = validateKenyanPhone(rawPhone);
+          const phoneCheck = validateKenyanSupportPhone(rawPhone);
           if (!phoneCheck.valid) {
             res.status(400).json({error: phoneCheck.error});
             return;
@@ -5295,7 +5439,7 @@ async function startServer() {
         const rawCompanyPhone = (body.companyPhone || '').trim();
         let normalizedCompanyPhone: string | null = null;
         if (rawCompanyPhone) {
-          const phoneCheck = validateKenyanPhone(rawCompanyPhone);
+          const phoneCheck = validateKenyanSupportPhone(rawCompanyPhone);
           if (!phoneCheck.valid) {
             cleanupLogo();
             res.status(400).json({error: phoneCheck.error});
@@ -5702,7 +5846,7 @@ async function startServer() {
     requireAdmin,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
-        const {name, email, phone, nationalId, location, password, role, departmentId} =
+        const {name, email, phone, nationalId, location, password, passcode, role, departmentId} =
           req.body as {
             name?: string;
             email?: string;
@@ -5710,6 +5854,7 @@ async function startServer() {
             nationalId?: string;
             location?: string;
             password?: string;
+            passcode?: string;
             role?: UserRole;
             departmentId?: number | null;
           };
@@ -5719,6 +5864,14 @@ async function startServer() {
         const rawPhone = (phone || '').trim();
         const cleanNationalId = (nationalId || '').trim();
         const cleanLocation = (location || '').trim();
+        const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
+
+        if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
+          res.status(400).json({
+            error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
+          });
+          return;
+        }
 
         let cleanPhone = '';
         if (rawPhone) {
@@ -5766,6 +5919,7 @@ async function startServer() {
         }
 
         const passwordHash = await hashPassword(password);
+        const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
         const created = db
           .insert(users)
           .values({
@@ -5775,6 +5929,7 @@ async function startServer() {
             nationalId: cleanNationalId,
             location: cleanLocation,
             passwordHash,
+            passcodeHash,
             role: validRole,
             departmentId: validRole === 'department' ? departmentId || null : null,
             avatarColor: pickAvatarColor(cleanEmail),

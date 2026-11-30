@@ -30,7 +30,7 @@ import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
-import {validateKenyanPhone} from '../lib/phone.ts';
+import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
@@ -261,6 +261,8 @@ export const RegisterPage: React.FC = () => {
   const confirmPasswordVis = usePasswordVisibility();
   const [citizenPasscode, setCitizenPasscode] = useState('');
   const citizenPasscodeVis = usePasswordVisibility();
+  const [officerPasscode, setOfficerPasscode] = useState('');
+  const officerPasscodeVis = usePasswordVisibility();
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
@@ -340,7 +342,7 @@ export const RegisterPage: React.FC = () => {
   const deptStep2Ready = Boolean(
     deptStep1Ready &&
     companyEmail.includes('@') &&
-    validateKenyanPhone(companyPhone).valid &&
+    validateKenyanSupportPhone(companyPhone).valid &&
     resolvedDeptLocation,
   );
 
@@ -701,9 +703,9 @@ export const RegisterPage: React.FC = () => {
         setError('Enter a valid official department email.');
         return;
       }
-      const companyPhoneCheck = validateKenyanPhone(companyPhone);
+      const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
       if (!companyPhoneCheck.valid) {
-        fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
+        fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
         return;
       }
       setCompanyPhone(companyPhoneCheck.normalized);
@@ -814,10 +816,10 @@ export const RegisterPage: React.FC = () => {
       fail('Enter a valid official department email.');
       return;
     }
-    const companyPhoneCheck = validateKenyanPhone(companyPhone);
+    const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
     if (!companyPhoneCheck.valid) {
       goToDeptStep(2);
-      fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid Kenyan phone number');
+      fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
       return;
     }
     if (!lockedLocation) {
@@ -853,6 +855,11 @@ export const RegisterPage: React.FC = () => {
       }
       if (password !== confirmPassword) {
         fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
+        return;
+      }
+      const cleanOfficerPasscode = officerPasscode.trim();
+      if (cleanOfficerPasscode && (cleanOfficerPasscode.length < 4 || cleanOfficerPasscode.length > 12)) {
+        fail('Quick-login passcode must be between 4 and 12 characters or digits.', 'Invalid passcode');
         return;
       }
     }
@@ -898,6 +905,7 @@ export const RegisterPage: React.FC = () => {
         form.append('phone', normalizedOfficerPhone);
         form.append('nationalId', nationalId);
         form.append('password', password);
+        if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
       }
       form.append('acceptedTerms', 'true');
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
@@ -1675,7 +1683,7 @@ export const RegisterPage: React.FC = () => {
                         previewUrl={deptLogoPreview}
                         previewAlt="Department logo preview"
                         emptyTitle="Upload official department logo"
-                        emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG up to 5 MB)."
+                        emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG, ICO up to 5 MB)."
                         filledDescription="Click, paste, or drag & drop a new image to replace."
                         onSelectFile={handleFilePreview}
                         onRemove={() => {
@@ -1744,8 +1752,8 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Official department email">
                         {(id) => <input id={id} type="email" required value={companyEmail} onChange={(e) => setCompanyEmail(e.target.value)} placeholder="desk@agency.go.ke" className={inputCls} />}
                       </Field>
-                      <Field label="Department phone line (Kenyan)">
-                        {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
+                      <Field label="Department phone line (Kenyan or 4-digit)">
+                        {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678 or 1919" className={inputCls} />}
                       </Field>
                       <div className="sm:col-span-2">
                         <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300">
@@ -2028,6 +2036,15 @@ export const RegisterPage: React.FC = () => {
                           {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
                         </Field>
                         {passwordFields}
+                        <Field
+                          label="Quick-login passcode (optional)"
+                          hint="4–12 letters or digits. Lets the officer sign in fast with email, phone, or ID."
+                          className="sm:col-span-2"
+                        >
+                          {(id) => (
+                            <PasswordInput id={id} vis={officerPasscodeVis} value={officerPasscode} onChange={setOfficerPasscode} required={false} minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" placeholder="e.g. 2580" />
+                          )}
+                        </Field>
                       </div>
                     )}
 

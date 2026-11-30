@@ -37,6 +37,8 @@ interface HudumaContextValue {
   isSyncingOutbox: boolean;
   emailSupported: boolean;
   webpushSupported: boolean;
+  maxMessageMediaMb: number;
+  maxMessageMediaBytes: number;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -99,6 +101,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
   const emailSupported = Boolean(bootstrap?.capabilities?.emailSupported);
   const webpushSupported = Boolean(bootstrap?.capabilities?.webpushSupported);
+  const rawMaxMediaMb = bootstrap?.capabilities?.maxMessageMediaMb;
+  const maxMessageMediaMb =
+    typeof rawMaxMediaMb === 'number' && Number.isFinite(rawMaxMediaMb) && rawMaxMediaMb >= 1
+      ? Math.round(rawMaxMediaMb)
+      : 5;
+  const maxMessageMediaBytes = maxMessageMediaMb * 1024 * 1024;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
   const themeForced = Boolean(bootstrap?.theme?.forced);
 
@@ -567,6 +575,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         isSyncingOutbox,
         emailSupported,
         webpushSupported,
+        maxMessageMediaMb,
+        maxMessageMediaBytes,
         themeMode,
         themeForced,
         userThemePreference,

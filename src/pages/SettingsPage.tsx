@@ -376,11 +376,18 @@ export const SettingsPage: React.FC = () => {
 
   const handleAvatarSelected = async (file: File | undefined) => {
     if (!file || uploadingAvatar || !isOnline) return;
-    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico'];
     const lowerName = file.name.toLowerCase();
     const validExt = allowedExts.some((ext) => lowerName.endsWith(ext));
-    if ((file.type && !file.type.startsWith('image/')) || !validExt) {
-      toast.warning('Choose a PNG, JPG, WEBP, or GIF image.');
+    const lowerType = (file.type || '').toLowerCase();
+    const isIcoFallback =
+      lowerName.endsWith('.ico') &&
+      (!lowerType ||
+        lowerType === 'application/octet-stream' ||
+        lowerType === 'application/ico' ||
+        lowerType === 'application/x-icon');
+    if ((lowerType && !lowerType.startsWith('image/') && !isIcoFallback) || !validExt) {
+      toast.warning('Choose a PNG, JPG, WEBP, GIF, or ICO image.');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -646,7 +653,7 @@ export const SettingsPage: React.FC = () => {
     e.preventDefault();
     setSecuritySaving(true);
     try {
-      const res = await api.updateClientPasscode({
+      const res = await api.updatePasscode({
         currentPassword: passcodePassword,
         passcode: clear ? '' : passcodeValue,
       });
@@ -795,7 +802,7 @@ export const SettingsPage: React.FC = () => {
               <input
                 ref={avatarInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.png,.jpg,.jpeg,.webp,.gif,.ico"
                 onChange={(e) => {
                   const chosen = e.target.files?.[0];
                   e.target.value = '';
@@ -1301,9 +1308,9 @@ export const SettingsPage: React.FC = () => {
             icon={<ShieldCheck className="h-4 w-4" />}
             title="Security"
             description={
-              user.role === 'citizen'
+              canEditRecovery
                 ? 'Manage your password, backup recovery codes, and quick-login passcode.'
-                : 'Manage your password, recovery email and backup codes.'
+                : 'Set or update your quick-login passcode for faster sign-in.'
             }
           >
             <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-4">
@@ -1404,42 +1411,40 @@ export const SettingsPage: React.FC = () => {
               </div>
             )}
 
-            {user.role === 'citizen' && (
-              <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold">
-                    <KeyRound className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
-                    Quick-login passcode
-                  </h3>
-                  <span className={`text-xs font-medium ${hasPasscode ? 'text-green-700 dark:text-green-400' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                    {hasPasscode ? 'Active' : 'Not set'}
-                  </span>
-                </div>
-                <form onSubmit={(e) => void handleUpdatePasscode(e, false)} className="grid gap-4 sm:grid-cols-2">
-                  <Field label={hasPasscode ? 'New passcode' : 'Passcode'} hint="4–12 letters or digits.">
-                    {(p) => <PasswordInput {...p} required minLength={4} maxLength={12} autoComplete="off" value={passcodeValue} onChange={(e) => setPasscodeValue(e.target.value)} />}
-                  </Field>
-                  <Field label="Your password" hint="Confirms it’s you.">
-                    {(p) => <PasswordInput {...p} required autoComplete="current-password" value={passcodePassword} onChange={(e) => setPasscodePassword(e.target.value)} />}
-                  </Field>
-                  <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
-                    {hasPasscode && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={(e) => void handleUpdatePasscode(e, true)}
-                        disabled={securitySaving || !isOnline || !passcodePassword}
-                      >
-                        Remove passcode
-                      </Button>
-                    )}
-                    <Button type="submit" disabled={securitySaving || !isOnline}>
-                      {hasPasscode ? 'Update passcode' : 'Set passcode'}
-                    </Button>
-                  </div>
-                </form>
+            <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  <KeyRound className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                  Quick-login passcode
+                </h3>
+                <span className={`text-xs font-medium ${hasPasscode ? 'text-green-700 dark:text-green-400' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                  {hasPasscode ? 'Active' : 'Not set'}
+                </span>
               </div>
-            )}
+              <form onSubmit={(e) => void handleUpdatePasscode(e, false)} className="grid gap-4 sm:grid-cols-2">
+                <Field label={hasPasscode ? 'New passcode' : 'Passcode'} hint="4–12 letters or digits. Sign in with your email, phone, or ID.">
+                  {(p) => <PasswordInput {...p} required minLength={4} maxLength={12} autoComplete="off" value={passcodeValue} onChange={(e) => setPasscodeValue(e.target.value)} />}
+                </Field>
+                <Field label="Your password" hint="Confirms it’s you.">
+                  {(p) => <PasswordInput {...p} required autoComplete="current-password" value={passcodePassword} onChange={(e) => setPasscodePassword(e.target.value)} />}
+                </Field>
+                <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
+                  {hasPasscode && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={(e) => void handleUpdatePasscode(e, true)}
+                      disabled={securitySaving || !isOnline || !passcodePassword}
+                    >
+                      Remove passcode
+                    </Button>
+                  )}
+                  <Button type="submit" disabled={securitySaving || !isOnline}>
+                    {hasPasscode ? 'Update passcode' : 'Set passcode'}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </Section>
 
           {/* Offline */}

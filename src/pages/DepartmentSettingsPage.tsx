@@ -48,7 +48,7 @@ import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
-import {validateKenyanPhone} from '../lib/phone.ts';
+import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 
 export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -199,9 +199,9 @@ export const DepartmentSettingsPage: React.FC = () => {
 
     let normalizedPhone = '';
     if (companyPhone.trim()) {
-      const phoneCheck = validateKenyanPhone(companyPhone);
+      const phoneCheck = validateKenyanSupportPhone(companyPhone);
       if (!phoneCheck.valid) {
-        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number.';
+        const msg = phoneCheck.error || 'Enter a valid Kenyan phone number or 4-digit support code.';
         setErrorMsg(msg);
         toast.warning(msg);
         return;
@@ -712,7 +712,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="tel"
                       value={companyPhone}
                       onChange={(e) => setCompanyPhone(e.target.value)}
-                      placeholder="+254 7XX XXX XXX"
+                      placeholder="+254 7XX XXX XXX or 1919"
                     />
                   </div>
 
@@ -723,7 +723,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                     previewUrl={logoPreview}
                     previewAlt={`${name || 'Department'} logo preview`}
                     emptyTitle="Choose a department logo"
-                    emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG up to 5 MB)."
+                    emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG, ICO up to 5 MB)."
                     savedTitle="Current department logo"
                     filledDescription={
                       logoFile

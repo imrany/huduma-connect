@@ -92,7 +92,7 @@ import {
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
-import {validateKenyanPhone} from '../lib/phone.ts';
+import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const ADMIN_TABS = [
@@ -176,6 +176,7 @@ const EMPTY_STAFF = {
   nationalId: '',
   password: '',
   confirmPassword: '',
+  passcode: '',
   role: 'department' as UserRole,
   departmentId: '',
 };
@@ -232,14 +233,16 @@ const Section: React.FC<{
   </section>
 );
 
-const Field: React.FC<{label: string; className?: string; children: React.ReactNode}> = ({
+const Field: React.FC<{label: string; hint?: string; className?: string; children: React.ReactNode}> = ({
   label,
+  hint,
   className = '',
   children,
 }) => (
   <label className={`block min-w-0 ${className}`}>
     <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
     {children}
+    {hint && <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>}
   </label>
 );
 
@@ -485,7 +488,7 @@ export const AdminDashboardPage: React.FC = () => {
   const adminDeptStep2Ready = Boolean(
     adminDeptStep1Ready &&
       (!deptForm.companyEmail.trim() || deptForm.companyEmail.trim().includes('@')) &&
-      (!deptForm.companyPhone.trim() || validateKenyanPhone(deptForm.companyPhone).valid),
+      (!deptForm.companyPhone.trim() || validateKenyanSupportPhone(deptForm.companyPhone).valid),
   );
   const deptCreateStep: 1 | 2 | 3 =
     deptCreateStepRaw === '3' && adminDeptStep2Ready
@@ -591,6 +594,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [policyDraft, setPolicyDraft] = useState<{mode: DepartmentSignupMode; code: string} | null>(
     null,
   );
+  const [mediaLimitDraft, setMediaLimitDraft] = useState<string | null>(null);
   const [profileDraft, setProfileDraft] = useState<{
     centerName: string;
     centerLocation: string;
@@ -672,6 +676,16 @@ export const AdminDashboardPage: React.FC = () => {
     const result = validateKenyanPhone(value);
     if (!result.valid) {
       toast.warning(result.error || 'Enter a valid Kenyan phone number.');
+      return null;
+    }
+    return result.normalized;
+  };
+
+  const checkSupportPhone = (value: string) => {
+    if (!value.trim()) return '';
+    const result = validateKenyanSupportPhone(value);
+    if (!result.valid) {
+      toast.warning(result.error || 'Enter a valid Kenyan phone number or 4-digit support code.');
       return null;
     }
     return result.normalized;
@@ -857,6 +871,19 @@ export const AdminDashboardPage: React.FC = () => {
   };
   const policy = policyDraft ?? savedPolicy;
   const policyDirty = policy.mode !== savedPolicy.mode || policy.code !== savedPolicy.code;
+
+  const savedMediaLimitMb =
+    typeof data?.maxMessageMediaMb === 'number' && data.maxMessageMediaMb >= 1
+      ? data.maxMessageMediaMb
+      : 5;
+  const mediaLimitInput = mediaLimitDraft ?? String(savedMediaLimitMb);
+  const parsedMediaLimitMb = Number(mediaLimitInput.trim());
+  const mediaLimitValid =
+    Number.isInteger(parsedMediaLimitMb) &&
+    parsedMediaLimitMb >= 1 &&
+    parsedMediaLimitMb <= 100;
+  const mediaLimitDirty =
+    mediaLimitDraft !== null && parsedMediaLimitMb !== savedMediaLimitMb;
 
   const savedProfile = {
     centerName: data?.branding?.centerName || '',
@@ -1069,9 +1096,9 @@ export const AdminDashboardPage: React.FC = () => {
         failStep('Enter a valid official department email address.');
         return;
       }
-      const phone = checkPhone(deptForm.companyPhone);
+      const phone = checkSupportPhone(deptForm.companyPhone);
       if (phone === null) {
-        setDeptFormError('Enter a valid Kenyan phone number (or leave blank).');
+        setDeptFormError('Enter a valid Kenyan phone number or 4-digit support code (or leave blank).');
         return;
       }
       if (phone) {
@@ -1111,10 +1138,10 @@ export const AdminDashboardPage: React.FC = () => {
       fail('Enter a valid official department email address.', 2);
       return;
     }
-    const phone = checkPhone(deptForm.companyPhone);
+    const phone = checkSupportPhone(deptForm.companyPhone);
     if (phone === null) {
       setDeptCreateStepRaw('2');
-      setDeptFormError('Enter a valid Kenyan phone number (or leave blank).');
+      setDeptFormError('Enter a valid Kenyan phone number or 4-digit support code (or leave blank).');
       return;
     }
 
@@ -1246,6 +1273,13 @@ export const AdminDashboardPage: React.FC = () => {
     }
     const phone = checkPhone(staffForm.phone);
     if (phone === null) return;
+    const cleanPasscode = staffForm.passcode.trim();
+    if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
+      toast.warning('Quick-login passcode must be between 4 and 12 characters or digits.', {
+        title: 'Invalid passcode',
+      });
+      return;
+    }
 
     await runAction(
       'create-user',
@@ -1256,6 +1290,7 @@ export const AdminDashboardPage: React.FC = () => {
           phone,
           nationalId: staffForm.nationalId,
           password: staffForm.password,
+          passcode: cleanPasscode || undefined,
           role: staffForm.role,
           departmentId: staffForm.role === 'department' ? Number(staffForm.departmentId) : null,
         });
@@ -1337,6 +1372,27 @@ export const AdminDashboardPage: React.FC = () => {
     );
   };
 
+  const handleSaveMediaLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mediaLimitValid) {
+      toast.warning('Enter a whole number between 1 and 100 MB.');
+      return;
+    }
+    await runAction(
+      'media-limit',
+      async () => {
+        const res = await api.updateMessageMediaLimit(parsedMediaLimitMb);
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old ? {...old, maxMessageMediaMb: res.maxMessageMediaMb} : old,
+        );
+        setMediaLimitDraft(null);
+        await refreshAll();
+        return `Chat media upload limit set to ${res.maxMessageMediaMb} MB.`;
+      },
+      'Failed to update chat media upload limit',
+    );
+  };
+
   const handleApprovePhoneRequest = (reqItem: PhoneChangeRequestItem) =>
     runAction(
       `phone-req-${reqItem.id}`,
@@ -1372,10 +1428,17 @@ export const AdminDashboardPage: React.FC = () => {
   const handleUploadCentreLogo = async (file: File | undefined) => {
     if (!file || isBusy('centre-logo') || !isOnline) return;
     const lowerName = file.name.toLowerCase();
-    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'];
     const hasAllowedExt = allowedExts.some((ext) => lowerName.endsWith(ext));
-    if (!hasAllowedExt || (file.type && !file.type.startsWith('image/'))) {
-      toast.warning('Choose a PNG, JPG, WEBP, or SVG emblem image.');
+    const lowerType = (file.type || '').toLowerCase();
+    const isIcoFallback =
+      lowerName.endsWith('.ico') &&
+      (!lowerType ||
+        lowerType === 'application/octet-stream' ||
+        lowerType === 'application/ico' ||
+        lowerType === 'application/x-icon');
+    if (!hasAllowedExt || (lowerType && !lowerType.startsWith('image/') && !isIcoFallback)) {
+      toast.warning('Choose a PNG, JPG, WEBP, SVG, or ICO emblem image.');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -1415,7 +1478,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supportPhone = checkPhone(profile.supportPhone);
+    const supportPhone = checkSupportPhone(profile.supportPhone);
     if (supportPhone === null) return;
 
     await runAction(
@@ -1625,7 +1688,7 @@ export const AdminDashboardPage: React.FC = () => {
             <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
             <p>
               <span className="font-semibold text-black dark:text-white">Manager access.</span> You can view all
-              rooms and logs, set the desk sign-up policy, and approve or deny new desks. Other
+              rooms and logs, set the desk sign-up policy and chat upload limit, and approve or deny new desks. Other
               changes need the primary administrator.
             </p>
           </div>
@@ -1998,7 +2061,7 @@ export const AdminDashboardPage: React.FC = () => {
                                   previewUrl={deptLogoPreview}
                                   previewAlt="Selected department logo"
                                   emptyTitle="Upload official department logo (optional)"
-                                  emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG under 5 MB)."
+                                  emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG, ICO under 5 MB)."
                                   filledDescription="Click, paste, or drag & drop a new image to replace."
                                   onSelectFile={handleDeptLogoFile}
                                   onRemove={() => setDeptLogo(null)}
@@ -2067,7 +2130,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 <Field label="Department phone line (optional)">
                                   <Input
                                     type="tel"
-                                    placeholder="+254 712 345 678"
+                                    placeholder="+254 712 345 678 or 1919"
                                     value={deptForm.companyPhone}
                                     onChange={(e) => editDept({companyPhone: e.target.value})}
                                     className={FIELD}
@@ -2834,6 +2897,9 @@ export const AdminDashboardPage: React.FC = () => {
                             <PasswordStrengthHints password={staffForm.password} confirmPassword={staffForm.confirmPassword} />
                           </div>
                         )}
+                        <Field label="Quick-login passcode (optional)" hint="4–12 letters or digits for fast sign-in." className="sm:col-span-2">
+                          <Input type="password" minLength={4} maxLength={12} autoComplete="off" placeholder="e.g. 2580" value={staffForm.passcode} onChange={(e) => editStaff({passcode: e.target.value})} className={`${FIELD} font-mono`} />
+                        </Field>
                       </div>
                       <div className="mt-4 flex justify-end">
                         <Button type="submit" disabled={isBusy('create-user') || !isOnline}>
@@ -3395,6 +3461,65 @@ export const AdminDashboardPage: React.FC = () => {
                   )}
                 </Section>
 
+                <Section
+                  title="Chat media upload limit"
+                  description="Maximum combined size for photos, videos, voice notes, and documents in a single message. Default is 5 MB."
+                >
+                  {loadingOr(
+                    <form onSubmit={(e) => void handleSaveMediaLimit(e)} className="space-y-4 pt-5">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <Field
+                          label="Maximum total per message (MB)"
+                          hint="Whole number between 1 and 100 MB. Applies to up to 10 attachments per message."
+                          className="min-w-[240px] flex-1 max-w-sm"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step={1}
+                              required
+                              value={mediaLimitInput}
+                              onChange={(e) => setMediaLimitDraft(e.target.value)}
+                              className={`${FIELD} font-mono tabular-nums`}
+                            />
+                            <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+                              MB
+                            </span>
+                          </div>
+                        </Field>
+                        {parsedMediaLimitMb !== 5 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setMediaLimitDraft('5')}
+                          >
+                            Reset to 5 MB default
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        {mediaLimitDirty && (
+                          <>
+                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
+                            <Button type="button" variant="outline" onClick={() => setMediaLimitDraft(null)}>
+                              Discard
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          type="submit"
+                          disabled={!mediaLimitDirty || !mediaLimitValid || isBusy('media-limit') || !isOnline}
+                        >
+                          {isBusy('media-limit') ? 'Saving…' : 'Save upload limit'}
+                        </Button>
+                      </div>
+                    </form>,
+                  )}
+                </Section>
+
                 {isPrimaryAdmin && (
                   <Section
                     title="Centre public profile"
@@ -3414,7 +3539,7 @@ export const AdminDashboardPage: React.FC = () => {
                             <input
                               ref={centreLogoInputRef}
                               type="file"
-                              accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg"
+                              accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.png,.jpg,.jpeg,.webp,.svg,.ico"
                               onChange={(e) => {
                                 const chosen = e.target.files?.[0];
                                 e.target.value = '';
@@ -3556,7 +3681,7 @@ export const AdminDashboardPage: React.FC = () => {
                               <Input type="email" value={profile.supportEmail} onChange={(e) => editProfile({supportEmail: e.target.value})} className={FIELD} />
                             </Field>
                             <Field label="Support phone">
-                              <Input type="tel" placeholder="+254 700 000 000" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className={FIELD} />
+                              <Input type="tel" placeholder="+254 700 000 000 or 1919" value={profile.supportPhone} onChange={(e) => editProfile({supportPhone: e.target.value})} className={FIELD} />
                             </Field>
                             <Field label="Service hours" className="sm:col-span-2">
                               <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className={FIELD} />
