@@ -9,13 +9,18 @@ const MAX_CACHE_ENTRIES = 500;
 const cache = new Map<string, {at: number; data: LinkPreviewPayload}>();
 const TTL_MS = 60 * 60 * 1000;
 
-interface LinkPreviewPayload {
+export interface LinkPreviewPayload {
   url: string;
   title: string | null;
   description: string | null;
   siteName: string | null;
   imageUrl: string | null;
 }
+
+export type InternalLinkResolver = (
+  url: URL,
+  req: Request,
+) => LinkPreviewPayload | null | Promise<LinkPreviewPayload | null>;
 
 function isPrivateAddress(ip: string): boolean {
   if (net.isIPv6(ip)) {
@@ -58,11 +63,15 @@ async function assertPublicUrl(target: URL): Promise<boolean> {
     return !isPrivateAddress(host);
   }
 
-  const addresses = await dns.lookup(host, {all: true});
-  if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
+  try {
+    const addresses = await dns.lookup(host, {all: true});
+    if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
+      return false;
+    }
+    return true;
+  } catch {
     return false;
   }
-  return true;
 }
 
 function decodeHtmlEntities(raw: string): string {
@@ -115,6 +124,81 @@ function extractMetaMap(html: string): Map<string, string> {
   return map;
 }
 
+function isBotChallengeTitle(title: string | null): boolean {
+  if (!title) return false;
+  return /^(just a moment|attention required|before you continue to youtube|access denied|robot check)/i.test(
+    title.trim(),
+  );
+}
+
+function isYoutubeUrl(target: URL): boolean {
+  const host = target.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  return (
+    host === 'youtube.com' ||
+    host === 'youtu.be' ||
+    host === 'youtube-nocookie.com' ||
+    host === 'music.youtube.com'
+  );
+}
+
+async function fetchYoutubeOembed(
+  target: URL,
+  deadlineAt: number,
+): Promise<LinkPreviewPayload | null> {
+  const remainingMs = deadlineAt - Date.now();
+  if (remainingMs <= 400) return null;
+
+  const oembedUrl = new URL('https://www.youtube.com/oembed');
+  oembedUrl.searchParams.set('url', target.href);
+  oembedUrl.searchParams.set('format', 'json');
+
+  if (!(await assertPublicUrl(oembedUrl))) return null;
+
+  try {
+    const response = await fetch(oembedUrl, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(Math.min(remainingMs, 4500)),
+      headers: {
+        'user-agent': 'Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)',
+        accept: 'application/json',
+      },
+    });
+    if (!response.ok) {
+      void response.body?.cancel();
+      return null;
+    }
+    const json = (await response.json()) as {
+      title?: string;
+      author_name?: string;
+      provider_name?: string;
+      thumbnail_url?: string;
+    };
+    if (!json.title && !json.thumbnail_url) return null;
+
+    let imageUrl: string | null = null;
+    if (json.thumbnail_url) {
+      try {
+        const resolved = new URL(json.thumbnail_url);
+        if (resolved.protocol === 'https:') {
+          imageUrl = resolved.href;
+        }
+      } catch {
+        imageUrl = null;
+      }
+    }
+
+    return {
+      url: target.href,
+      title: json.title ? json.title.trim() : null,
+      description: json.author_name ? `Video by ${json.author_name.trim()}` : null,
+      siteName: json.provider_name?.trim() || 'YouTube',
+      imageUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchWithSafeRedirects(
   initialUrl: URL,
   userAgent: string,
@@ -158,117 +242,167 @@ async function fetchWithSafeRedirects(
   return null;
 }
 
-export async function linkPreviewHandler(req: Request, res: Response) {
-  // Require a signed-in user here so the endpoint can't be used as an open proxy.
-  let url: URL;
+async function fetchHtmlWithFallback(
+  url: URL,
+  deadlineAt: number,
+): Promise<{response: globalThis.Response; finalUrl: URL} | null> {
+  const defaultUa = 'Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)';
+  const browserUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+
+  let result: {response: globalThis.Response; finalUrl: URL} | null = null;
   try {
-    url = new URL(String(req.query.url || ''));
-  } catch {
-    return res.json(null);
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return res.json(null);
-
-  const hit = cache.get(url.href);
-  if (hit && Date.now() - hit.at < TTL_MS) return res.json(hit.data);
-
-  try {
-    const deadlineAt = Date.now() + REQUEST_TIMEOUT_MS;
-    let result = await fetchWithSafeRedirects(
-      url,
-      'Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)',
-      deadlineAt,
-    );
-
-    if (result && result.response.status === 403) {
+    result = await fetchWithSafeRedirects(url, defaultUa, deadlineAt);
+    if (result && (result.response.status === 403 || result.response.status === 406)) {
       void result.response.body?.cancel();
-      result = await fetchWithSafeRedirects(
-        url,
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-        deadlineAt,
-      );
+      result = await fetchWithSafeRedirects(url, browserUa, deadlineAt);
     }
+    return result;
+  } catch {
+    // Retry bare apex domains with www. when TLS cert only matches *.domain or www.domain (e.g. kra.go.ke)
+    if (!url.hostname.startsWith('www.') && url.hostname.includes('.') && !net.isIP(url.hostname)) {
+      try {
+        const wwwUrl = new URL(url.href);
+        wwwUrl.hostname = `www.${url.hostname}`;
+        result = await fetchWithSafeRedirects(wwwUrl, browserUa, deadlineAt);
+        return result;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
 
-    if (!result) return res.json(null);
+function storeInCache(key: string, data: LinkPreviewPayload) {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
+  cache.set(key, {at: Date.now(), data});
+}
 
-    const {response, finalUrl} = result;
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-    if (
-      !response.ok ||
-      (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml'))
-    ) {
-      void response.body?.cancel();
+export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolver) {
+  return async function linkPreviewHandler(req: Request, res: Response) {
+    // Require a signed-in user here so the endpoint can't be used as an open proxy.
+    let url: URL;
+    try {
+      url = new URL(String(req.query.url || ''));
+    } catch {
       return res.json(null);
     }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return res.json(null);
 
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let html = '';
-    let received = 0;
-    while (reader && received < MAX_BYTES) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      received += value.length;
-      html += decoder.decode(value, {stream: true});
-      if (/<\/head>/i.test(html)) break;
-    }
-    html += decoder.decode();
-    void reader?.cancel();
-
-    const metas = extractMetaMap(html);
-    const rawTitleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-    const title =
-      metas.get('og:title') ??
-      metas.get('twitter:title') ??
-      (rawTitleTag ? decodeHtmlEntities(rawTitleTag) || null : null);
-
-    const description =
-      metas.get('og:description') ??
-      metas.get('twitter:description') ??
-      metas.get('description') ??
-      null;
-
-    const siteName =
-      metas.get('og:site_name') ??
-      metas.get('application-name') ??
-      null;
-
-    const rawImage =
-      metas.get('og:image:secure_url') ??
-      metas.get('og:image') ??
-      metas.get('twitter:image') ??
-      metas.get('twitter:image:src') ??
-      null;
-
-    let imageUrl: string | null = null;
-    if (rawImage) {
+    if (resolveInternalUrl) {
       try {
-        const resolved = new URL(rawImage, finalUrl.href);
-        if (resolved.protocol === 'https:') {
-          imageUrl = resolved.href;
+        const internal = await resolveInternalUrl(url, req);
+        if (internal) {
+          return res.json(internal);
         }
       } catch {
-        imageUrl = null;
+        // Fall through to normal cache/outbound lookup
       }
     }
 
-    if (!title && !description && !imageUrl) {
+    const hit = cache.get(url.href);
+    if (hit && Date.now() - hit.at < TTL_MS) return res.json(hit.data);
+
+    try {
+      const deadlineAt = Date.now() + REQUEST_TIMEOUT_MS;
+
+      // YouTube frequently serves an EU GDPR consent page to cloud IPs; oEmbed resolves cleanly.
+      if (isYoutubeUrl(url)) {
+        const yt = await fetchYoutubeOembed(url, deadlineAt);
+        if (yt) {
+          storeInCache(url.href, yt);
+          return res.json(yt);
+        }
+      }
+
+      const result = await fetchHtmlWithFallback(url, deadlineAt);
+      if (!result) return res.json(null);
+
+      const {response, finalUrl} = result;
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (
+        !response.ok ||
+        (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml'))
+      ) {
+        void response.body?.cancel();
+        return res.json(null);
+      }
+
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let html = '';
+      let received = 0;
+      while (reader && received < MAX_BYTES) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        received += value.length;
+        html += decoder.decode(value, {stream: true});
+        if (/<\/head>/i.test(html)) break;
+      }
+      html += decoder.decode();
+      void reader?.cancel();
+
+      const metas = extractMetaMap(html);
+      const rawTitleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+      const titleCandidate =
+        metas.get('og:title') ??
+        metas.get('twitter:title') ??
+        metas.get('title') ??
+        (rawTitleTag ? decodeHtmlEntities(rawTitleTag) || null : null);
+      const title = titleCandidate && !isBotChallengeTitle(titleCandidate) ? titleCandidate : null;
+
+      const description =
+        metas.get('og:description') ??
+        metas.get('twitter:description') ??
+        metas.get('description') ??
+        null;
+
+      const siteName =
+        metas.get('og:site_name') ??
+        metas.get('application-name') ??
+        null;
+
+      const rawImage =
+        metas.get('og:image:secure_url') ??
+        metas.get('og:image:url') ??
+        metas.get('og:image') ??
+        metas.get('twitter:image') ??
+        metas.get('twitter:image:src') ??
+        null;
+
+      let imageUrl: string | null = null;
+      if (rawImage) {
+        try {
+          const resolved = new URL(rawImage, finalUrl.href);
+          if (resolved.protocol === 'https:') {
+            imageUrl = resolved.href;
+          }
+        } catch {
+          imageUrl = null;
+        }
+      }
+
+      if (!title && !description && !imageUrl) {
+        return res.json(null);
+      }
+
+      const data: LinkPreviewPayload = {
+        url: finalUrl.href,
+        title,
+        description,
+        siteName,
+        imageUrl,
+      };
+      storeInCache(url.href, data);
+      return res.json(data);
+    } catch {
       return res.json(null);
     }
-
-    const data: LinkPreviewPayload = {
-      url: finalUrl.href,
-      title,
-      description,
-      siteName,
-      imageUrl,
-    };
-    if (cache.size >= MAX_CACHE_ENTRIES) {
-      const oldestKey = cache.keys().next().value;
-      if (oldestKey) cache.delete(oldestKey);
-    }
-    cache.set(url.href, {at: Date.now(), data});
-    return res.json(data);
-  } catch {
-    return res.json(null);
-  }
+  };
 }
+
+export const linkPreviewHandler = createLinkPreviewHandler();

@@ -318,9 +318,10 @@ export const RegisterPage: React.FC = () => {
   });
   const useDifferentAccount = useDifferentAccountRaw === '1';
   const setUseDifferentAccount = (v: boolean) => setUseDifferentAccountRaw(v ? '1' : '');
-  const [inlineAuthOpen, setInlineAuthOpen] = useState(false);
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const autoPulledUserIdRef = useRef<number | null>(null);
+  const lastPulledContactRef = useRef<{email: string; phone: string}>({email: '', phone: ''});
+  const prevSignedInUserIdRef = useRef<number | null>(user?.id ?? null);
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
 
@@ -429,6 +430,19 @@ export const RegisterPage: React.FC = () => {
     if (effectiveCenterLocation) setOfficeLocation(effectiveCenterLocation);
   }, [effectiveCenterLocation]);
 
+  // When a user signs in (including returning from /login), activate their signed-in account automatically
+  useEffect(() => {
+    const nextUserId = user?.id ?? null;
+    if (nextUserId !== prevSignedInUserIdRef.current) {
+      prevSignedInUserIdRef.current = nextUserId;
+      if (nextUserId !== null) {
+        setUseDifferentAccountRaw('');
+        setVerifiedExistingAccount(null);
+        autoPulledUserIdRef.current = null;
+      }
+    }
+  }, [user?.id]);
+
   // Pull fresh account details when an authenticated eligible user sets up a department desk
   useEffect(() => {
     if (mode !== 'department' || !currentUserEligibleForDept || !user) {
@@ -451,21 +465,13 @@ export const RegisterPage: React.FC = () => {
     };
   }, [mode, currentUserEligibleForDept, user]);
 
-  // Auto-select existing mode and pull missing department contact fields once per authenticated account
+  // Auto-select existing mode and pull department contact fields whenever an eligible account is authenticated
   useEffect(() => {
     if (mode !== 'department' || !activeDeptAccount) return;
     if (autoPulledUserIdRef.current === activeDeptAccount.id) return;
     autoPulledUserIdRef.current = activeDeptAccount.id;
     setDeptUserModeRaw('existing');
-    if (!companyEmail.trim() && activeDeptAccount.email) {
-      setCompanyEmail(activeDeptAccount.email);
-    }
-    if (!companyPhone.trim() && activeDeptAccount.phone) {
-      setCompanyPhone(activeDeptAccount.phone);
-    }
-    if (!effectiveCenterLocation && !officeLocation.trim() && activeDeptAccount.location) {
-      setOfficeLocation(activeDeptAccount.location);
-    }
+    pullContactFromAccount(activeDeptAccount, false);
   }, [mode, activeDeptAccount, effectiveCenterLocation]);
 
   if (isFirstRunSetup) return <Navigate to="/login" />;
@@ -500,10 +506,10 @@ export const RegisterPage: React.FC = () => {
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);
-    setInlineAuthOpen(false);
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     autoPulledUserIdRef.current = null;
+    lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
   };
 
@@ -714,11 +720,22 @@ export const RegisterPage: React.FC = () => {
   };
 
   const pullContactFromAccount = (account: UserProfile, overwrite = false) => {
-    if (overwrite || !companyEmail.trim()) {
+    const canPullEmail =
+      overwrite ||
+      !companyEmail.trim() ||
+      companyEmail.trim() === lastPulledContactRef.current.email;
+    const canPullPhone =
+      overwrite ||
+      !companyPhone.trim() ||
+      companyPhone.trim() === lastPulledContactRef.current.phone;
+
+    if (canPullEmail && account.email) {
       setCompanyEmail(account.email);
+      lastPulledContactRef.current.email = account.email;
     }
-    if (overwrite || !companyPhone.trim()) {
+    if (canPullPhone && account.phone) {
       setCompanyPhone(account.phone);
+      lastPulledContactRef.current.phone = account.phone;
     }
     if (!effectiveCenterLocation && (overwrite || !officeLocation.trim()) && account.location) {
       setOfficeLocation(account.location);
@@ -741,25 +758,20 @@ export const RegisterPage: React.FC = () => {
 
     setVerifyingAccount(true);
     try {
-      const previousAccount = activeDeptAccount;
       const res = await api.verifyDepartmentAccount({
         identifier: ident,
         ...(existingAuthMethod === 'passcode' ? {passcode: cred} : {password: cred}),
       });
+      autoPulledUserIdRef.current = res.user.id;
       setVerifiedExistingAccount({user: res.user, linkToken: res.linkToken});
       setUseDifferentAccount(false);
       setDeptUserMode('existing');
       setExistingPassword('');
       setExistingPasscode('');
-      setInlineAuthOpen(false);
-      const overwritePreviousContact = Boolean(
-        previousAccount &&
-          previousAccount.id !== res.user.id &&
-          companyEmail.trim() === previousAccount.email,
-      );
-      pullContactFromAccount(res.user, overwritePreviousContact);
-      const msg = `Verified ${res.user.name}. Account details pulled for department setup.`;
+      pullContactFromAccount(res.user, true);
+      const msg = `Authenticated ${res.user.name}. Officer profile and department contact details pulled automatically.`;
       setNotice(msg);
+      toast.success(`Details pulled from ${res.user.name}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
@@ -1477,109 +1489,137 @@ export const RegisterPage: React.FC = () => {
                     />
 
                     {activeDeptAccount ? (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="flex items-center gap-2.5 text-neutral-700 dark:text-neutral-200">
-                          <UserCheck className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                          <span>
-                            Authenticated as{' '}
-                            <span className="font-semibold text-black dark:text-white">
-                              {activeDeptAccount.name}
-                            </span>{' '}
-                            ({activeDeptAccount.email}) — account details pulled for this desk.
-                          </span>
+                      <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 text-neutral-700 dark:text-neutral-200">
+                            <UserCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>
+                              Authenticated as{' '}
+                              <span className="font-semibold text-black dark:text-white">
+                                {activeDeptAccount.name}
+                              </span>{' '}
+                              — officer &amp; contact details pulled for setup.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVerifiedExistingAccount(null);
+                              setUseDifferentAccount(true);
+                              setDeptUserMode('existing');
+                              resetFeedback();
+                            }}
+                            className="shrink-0 font-semibold text-red-600 hover:underline dark:text-red-400"
+                          >
+                            Switch account
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVerifiedExistingAccount(null);
-                            setUseDifferentAccount(true);
-                            setInlineAuthOpen(true);
-                            resetFeedback();
-                          }}
-                          className="shrink-0 font-semibold text-red-600 hover:underline dark:text-red-400"
-                        >
-                          Switch account
-                        </button>
+                        <dl className="grid gap-2 border-t border-neutral-200 pt-2.5 text-[11px] sm:grid-cols-3 dark:border-neutral-800">
+                          <div>
+                            <dt className="text-neutral-500 dark:text-neutral-400">Pulled email</dt>
+                            <dd className="mt-0.5 truncate font-medium text-neutral-900 dark:text-neutral-100">
+                              {activeDeptAccount.email}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-neutral-500 dark:text-neutral-400">Pulled phone</dt>
+                            <dd className="mt-0.5 truncate font-medium text-neutral-900 dark:text-neutral-100">
+                              {activeDeptAccount.phone || 'Not set'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-neutral-500 dark:text-neutral-400">Staff / National ID</dt>
+                            <dd className="mt-0.5 truncate font-medium text-neutral-900 dark:text-neutral-100">
+                              {activeDeptAccount.nationalId || 'Not set'}
+                            </dd>
+                          </div>
+                        </dl>
                       </div>
                     ) : (
-                      <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                      <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-neutral-700 dark:text-neutral-300">
-                            {user && !currentUserEligibleForDept ? (
-                              <>
-                                Signed in as{' '}
-                                <span className="font-semibold text-black dark:text-white">{user.name}</span>{' '}
-                                ({user.role === 'admin' ? 'Administrator' : 'Desk officer'}). Verify another eligible user account to link it, or create a new officer account in Step 3.
-                              </>
-                            ) : (
-                              'Already have a Huduma Hub account? Authenticate first to pull your details automatically.'
-                            )}
+                          <span className="font-semibold text-black dark:text-white">
+                            Officer account setup
                           </span>
-                          <div className="flex flex-wrap items-center gap-3">
-                            {currentUserEligibleForDept && useDifferentAccount && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUseDifferentAccount(false);
-                                  setInlineAuthOpen(false);
-                                  resetFeedback();
-                                }}
-                                className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
-                              >
-                                Use signed-in account ({user?.name})
-                              </button>
-                            )}
+                          <div
+                            role="tablist"
+                            aria-label="Officer account choice"
+                            className="inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 dark:border-neutral-700 dark:bg-neutral-950"
+                          >
                             <button
                               type="button"
+                              role="tab"
+                              aria-selected={deptUserMode === 'existing'}
                               onClick={() => {
-                                setInlineAuthOpen((v) => !v);
+                                setDeptUserMode('existing');
                                 resetFeedback();
                               }}
-                              className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                                deptUserMode === 'existing'
+                                  ? 'bg-red-600 text-white'
+                                  : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                              }`}
                             >
-                              {inlineAuthOpen ? 'Hide sign in' : 'Verify & pull account'}
+                              Use existing account
                             </button>
-                            {!user && (
-                              <Link
-                                to="/login"
-                                search={{
-                                  ...(loginSearch || {}),
-                                  returnTo: 'register-department',
-                                }}
-                                className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
-                              >
-                                Open login page
-                              </Link>
-                            )}
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={deptUserMode === 'new'}
+                              onClick={() => {
+                                setDeptUserMode('new');
+                                resetFeedback();
+                              }}
+                              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                                deptUserMode === 'new'
+                                  ? 'bg-red-600 text-white'
+                                  : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                              }`}
+                            >
+                              Create new officer
+                            </button>
                           </div>
                         </div>
 
-                        {inlineAuthOpen && (
-                          <div className="mt-3 space-y-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setExistingAuthMethod('password')}
-                                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                                  existingAuthMethod === 'password'
-                                    ? 'bg-red-600 text-white'
-                                    : 'border border-neutral-300 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300'
-                                }`}
-                              >
-                                Password
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setExistingAuthMethod('passcode')}
-                                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                                  existingAuthMethod === 'passcode'
-                                    ? 'bg-red-600 text-white'
-                                    : 'border border-neutral-300 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300'
-                                }`}
-                              >
-                                <KeyRound className="h-3 w-3" />
-                                <span>Quick passcode</span>
-                              </button>
+                        {deptUserMode === 'existing' ? (
+                          <div className="space-y-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-neutral-600 dark:text-neutral-400">
+                                {user && !currentUserEligibleForDept ? (
+                                  <>
+                                    Signed in as{' '}
+                                    <span className="font-semibold text-black dark:text-white">{user.name}</span>{' '}
+                                    ({user.role === 'admin' ? 'Administrator' : 'Desk officer'}). Verify an eligible citizen or manager account below to pull its details.
+                                  </>
+                                ) : (
+                                  'Authenticate your Huduma Hub account to auto-fill contact and officer details for this desk.'
+                                )}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setExistingAuthMethod('password')}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    existingAuthMethod === 'password'
+                                      ? 'bg-red-600 text-white'
+                                      : 'border border-neutral-300 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300'
+                                  }`}
+                                >
+                                  Password
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExistingAuthMethod('passcode')}
+                                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    existingAuthMethod === 'passcode'
+                                      ? 'bg-red-600 text-white'
+                                      : 'border border-neutral-300 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300'
+                                  }`}
+                                >
+                                  <KeyRound className="h-3 w-3" />
+                                  <span>Quick passcode</span>
+                                </button>
+                              </div>
                             </div>
                             <div className="grid gap-3 sm:grid-cols-2">
                               <Field label="Email, phone, or National ID">
@@ -1631,7 +1671,34 @@ export const RegisterPage: React.FC = () => {
                                 </Field>
                               )}
                             </div>
-                            <div className="flex justify-end">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-3">
+                                {currentUserEligibleForDept && useDifferentAccount && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUseDifferentAccount(false);
+                                      autoPulledUserIdRef.current = null;
+                                      resetFeedback();
+                                    }}
+                                    className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+                                  >
+                                    Use signed-in account ({user?.name})
+                                  </button>
+                                )}
+                                {!user && (
+                                  <Link
+                                    to="/login"
+                                    search={{
+                                      ...(loginSearch || {}),
+                                      returnTo: 'register-department',
+                                    }}
+                                    className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                                  >
+                                    Open login page
+                                  </Link>
+                                )}
+                              </div>
                               <button
                                 type="button"
                                 disabled={verifyingAccount || !isOnline}
@@ -1643,6 +1710,18 @@ export const RegisterPage: React.FC = () => {
                               </button>
                             </div>
                           </div>
+                        ) : (
+                          <p className="text-neutral-600 dark:text-neutral-400">
+                            You will create a dedicated officer login in Step 3. Switch to{' '}
+                            <button
+                              type="button"
+                              onClick={() => setDeptUserMode('existing')}
+                              className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                            >
+                              Use existing account
+                            </button>{' '}
+                            if you already have a Huduma Hub account.
+                          </p>
                         )}
                       </div>
                     )}

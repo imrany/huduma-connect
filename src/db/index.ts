@@ -20,11 +20,13 @@ sqlite.pragma('foreign_keys = ON');
 
 export const db = drizzle(sqlite, {schema});
 
-function ensureColumn(table: string, column: string, definition: string) {
+function ensureColumn(table: string, column: string, definition: string): boolean {
   const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{name: string}>;
   if (!cols.some((c) => c.name === column)) {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    return true;
   }
+  return false;
 }
 
 export function initDatabase() {
@@ -48,6 +50,7 @@ export function initDatabase() {
       icon_name TEXT NOT NULL DEFAULT 'building',
       accent_color TEXT NOT NULL DEFAULT '#059669',
       is_general INTEGER NOT NULL DEFAULT 0,
+      is_public INTEGER NOT NULL DEFAULT 1,
       is_approved INTEGER NOT NULL DEFAULT 1,
       is_blocked INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
@@ -252,13 +255,19 @@ export function initDatabase() {
   ensureColumn('departments', 'logo_url', 'TEXT');
   ensureColumn('departments', 'room_type', "TEXT NOT NULL DEFAULT 'department'");
   ensureColumn('departments', 'created_by_id', 'INTEGER');
+  const addedIsPublic = ensureColumn('departments', 'is_public', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('departments', 'is_approved', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
 
-  // Ensure #general carries room_type = 'general'
+  // Ensure #general carries room_type = 'general' and migrate existing custom rooms to private
   sqlite.exec(`
     UPDATE departments SET room_type = 'general' WHERE is_general = 1 AND room_type != 'general';
   `);
+  if (addedIsPublic) {
+    sqlite.exec(`
+      UPDATE departments SET is_public = 0 WHERE room_type = 'custom';
+    `);
+  }
 
   ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'national_id', "TEXT NOT NULL DEFAULT ''");

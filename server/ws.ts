@@ -103,17 +103,39 @@ function broadcastPresence() {
   }
 }
 
-function resolveChannelRoomType(channelId: number, channelIsGeneral: boolean): RoomType {
-  if (channelIsGeneral) return 'general';
+function getChannelAccessMeta(
+  channelId: number,
+  channelIsGeneral: boolean,
+  roomTypeHint?: RoomType,
+): {roomType: RoomType; isPublic: boolean; isBlocked: boolean} {
   const row = db
-    .select({isGeneral: departments.isGeneral, roomType: departments.roomType})
+    .select({
+      isGeneral: departments.isGeneral,
+      roomType: departments.roomType,
+      isPublic: departments.isPublic,
+      isBlocked: departments.isBlocked,
+    })
     .from(departments)
     .where(eq(departments.id, channelId))
     .get();
-  if (!row) return 'department';
-  if (row.isGeneral || row.roomType === 'general') return 'general';
-  if (row.roomType === 'custom') return 'custom';
-  return 'department';
+  if (!row) {
+    return {
+      roomType: roomTypeHint ?? (channelIsGeneral ? 'general' : 'department'),
+      isPublic: Boolean(channelIsGeneral),
+      isBlocked: false,
+    };
+  }
+  const roomType: RoomType =
+    row.isGeneral || row.roomType === 'general'
+      ? 'general'
+      : row.roomType === 'custom'
+        ? 'custom'
+        : 'department';
+  return {
+    roomType,
+    isPublic: Boolean(row.isPublic),
+    isBlocked: Boolean(row.isBlocked),
+  };
 }
 
 export function isUserCustomRoomMember(channelId: number, userId: number): boolean {
@@ -135,15 +157,12 @@ export function canUserReceiveChannelMessage(
   if (user.isBlocked) {
     return false;
   }
-  if (channelIsGeneral || roomTypeHint === 'general') {
-    return true;
-  }
-  const roomType = roomTypeHint ?? resolveChannelRoomType(channelId, channelIsGeneral);
-  if (roomType === 'general') {
-    return true;
-  }
-  if (roomType === 'custom') {
-    return user.role === 'admin' || isUserCustomRoomMember(channelId, user.id);
+  const meta = getChannelAccessMeta(channelId, channelIsGeneral, roomTypeHint);
+  if (meta.roomType === 'general' || meta.roomType === 'custom') {
+    if (user.role === 'admin') return true;
+    if (meta.isBlocked) return false;
+    if (meta.isPublic) return true;
+    return isUserCustomRoomMember(channelId, user.id);
   }
   if (user.role === 'admin' || user.role === 'manager') {
     return true;
@@ -365,16 +384,28 @@ function canUserEmitTyping(
   user: AuthUser,
   channelIsGeneral: boolean,
   channelId: number,
-  roomType: RoomType,
-): boolean {
-  if (user.isBlocked || user.role === 'manager') return false;
-  if (channelIsGeneral || roomType === 'general') return true;
-  if (roomType === 'custom') {
-    return user.role === 'admin' || isUserCustomRoomMember(channelId, user.id);
+): {allowed: boolean; roomType: RoomType} {
+  const meta = getChannelAccessMeta(channelId, channelIsGeneral);
+  if (user.isBlocked || user.role === 'manager') {
+    return {allowed: false, roomType: meta.roomType};
   }
-  if (user.role === 'admin' || user.role === 'citizen') return true;
-  if (user.role === 'department') return user.departmentId === channelId;
-  return false;
+  if (meta.isBlocked) {
+    return {allowed: false, roomType: meta.roomType};
+  }
+  if (meta.roomType === 'general' || meta.roomType === 'custom') {
+    const allowed =
+      user.role === 'admin' ||
+      meta.isPublic ||
+      isUserCustomRoomMember(channelId, user.id);
+    return {allowed, roomType: meta.roomType};
+  }
+  if (user.role === 'admin' || user.role === 'citizen') {
+    return {allowed: true, roomType: meta.roomType};
+  }
+  if (user.role === 'department') {
+    return {allowed: user.departmentId === channelId, roomType: meta.roomType};
+  }
+  return {allowed: false, roomType: meta.roomType};
 }
 
 export function attachWebSocketServer(httpServer: HttpServer) {
@@ -424,12 +455,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
           typeof data.channelId === 'number'
         ) {
           const isGeneral = Boolean(data.channelIsGeneral);
-          const roomType = resolveChannelRoomType(data.channelId, isGeneral);
-          if (!canUserEmitTyping(user, isGeneral, data.channelId, roomType)) {
+          const {allowed, roomType} = canUserEmitTyping(user, isGeneral, data.channelId);
+          if (!allowed) {
             return;
           }
           const targetCitizenId =
-            isGeneral || roomType === 'custom'
+            roomType === 'general' || roomType === 'custom'
               ? null
               : user.role === 'citizen'
                 ? user.id

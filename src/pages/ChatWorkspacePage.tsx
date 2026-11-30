@@ -217,7 +217,7 @@ function attachmentSummaryLabel(
 }
 
 const URL_PATTERN =
-  /\b(?:https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|ai|info|biz|co|me|tv|ke|go\.ke|co\.ke|ac\.ke|or\.ke|ne\.ke|sc\.ke)(?:\/[^\s<>"']*)?)/gi;
+  /\b(?:https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|ai|info|biz|co|me|tv|be|ly|gg|uk|za|tz|ug|rw|ke|go\.ke|co\.ke|ac\.ke|or\.ke|ne\.ke|sc\.ke)(?:\/[^\s<>"']*)?)/gi;
 
 /** Splits trailing punctuation off a matched URL so "see https://x.go.ke." links correctly. */
 function cleanUrlMatch(raw: string): string {
@@ -1453,11 +1453,15 @@ export const ChatWorkspacePage: React.FC = () => {
     [channels, routeSlug],
   );
 
-  // If the user is removed from a custom room or visits an inaccessible room slug, fall back smoothly to #general.
+  // If the user is removed from a private room or visits an inaccessible room slug, fall back to their first available room.
   useEffect(() => {
     if (!channelsData || channels.length === 0) return;
-    if (routeSlug !== 'general' && !channels.some((c) => c.slug === routeSlug)) {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}, replace: true});
+    if (!channels.some((c) => c.slug === routeSlug)) {
+      void navigate({
+        to: '/channels/$channelId',
+        params: {channelId: channels[0].slug},
+        replace: true,
+      });
     }
   }, [channelsData, channels, routeSlug, navigate]);
 
@@ -2822,7 +2826,11 @@ export const ChatWorkspacePage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['inquiries']}),
       ]);
       if (action === 'leave' && routeSlug === dept.slug) {
-        void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+        const fallbackSlug =
+          generalChannel?.slug ||
+          channels.find((c) => c.slug !== dept.slug)?.slug ||
+          'general';
+        void navigate({to: '/channels/$channelId', params: {channelId: fallbackSlug}});
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to complete department action';
@@ -3000,12 +3008,15 @@ export const ChatWorkspacePage: React.FC = () => {
             },
           );
         }
-      } else if (isCustomRoom && user.role === 'admin') {
+      } else if (
+        (isCustomRoom || (activeChannel.isGeneral && activeChannel.isPublic === false)) &&
+        user.role === 'admin'
+      ) {
         items.push({
           id: 'ws-manage-custom-members',
           label: 'Manage room members',
           icon: <Users />,
-          onSelect: () => void navigate({to: '/admin'}),
+          onSelect: () => void navigate({to: '/admin/chatrooms'}),
         });
       }
       items.push({id: 'sep-ws-centre', separator: true});
@@ -3282,23 +3293,37 @@ export const ChatWorkspacePage: React.FC = () => {
         className="flex w-[72px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
-          <RailButton
-            label={generalChannel ? `${centreName} · #general (right-click for options)` : 'Home'}
-            active={Boolean(activeChannel?.isGeneral)}
-            onClick={() => openChannel('general')}
-            onContextMenu={generalChannel ? (e) => openRoomMenu(e, generalChannel) : undefined}
-          >
-            <CentreLogo
-              logoUrl={generalChannel?.logoUrl || branding?.logoUrl}
-              centerName={centreName}
-              alt={centreName}
-              size="md"
-              framed={false}
-              className="h-full w-full border-0"
-            />
-          </RailButton>
+          {generalChannel ? (
+            <RailButton
+              label={`${centreName} · #general${generalChannel.isPublic === false ? ' (Private)' : ''} (right-click for options)`}
+              active={Boolean(activeChannel?.isGeneral)}
+              accentColor={generalChannel.accentColor || '#059669'}
+              onClick={() => openChannel(generalChannel.slug)}
+              onContextMenu={(e) => openRoomMenu(e, generalChannel)}
+            >
+              <CentreLogo
+                logoUrl={generalChannel.logoUrl || branding?.logoUrl}
+                centerName={centreName}
+                alt={centreName}
+                size="md"
+                framed={false}
+                className="h-full w-full border-0"
+              />
+            </RailButton>
+          ) : user.role === 'admin' ? (
+            <RailButton
+              label="Create #general or centre chatroom"
+              dashed
+              onClick={() => void navigate({to: '/admin/chatrooms'})}
+            >
+              <Plus className="h-5 w-5" />
+            </RailButton>
+          ) : null}
 
-          <div className="my-1 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+          {(generalChannel || user.role === 'admin') &&
+            (departmentChannels.length > 0 || customChatrooms.length > 0) && (
+              <div className="my-1 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+            )}
 
           {departmentChannels.map((ch) => (
             <RailButton
@@ -3477,24 +3502,72 @@ export const ChatWorkspacePage: React.FC = () => {
                 </button>
               </div>
 
-              <CategoryHeader label="Reception" />
-              {generalChannel &&
-                channelRow(
-                  generalChannel.id,
-                  activeChannel?.slug === generalChannel.slug,
-                  () => openChannel(generalChannel.slug),
-                  <Hash className="h-4 w-4" />,
-                  'general',
-                  generalChannel.messageCount > 0 ? (
-                    <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                      {generalChannel.messageCount}
-                    </span>
-                  ) : null,
-                  (e) => openRoomMenu(e, generalChannel),
-                  undefined,
-                  (e) => openRoomMenu(e, generalChannel, true),
-                  deptMenu?.dept.id === generalChannel.id,
-                )}
+              {(generalChannel || user.role === 'admin') && (
+                <>
+                  <CategoryHeader
+                    label="Reception"
+                    action={
+                      !generalChannel && user.role === 'admin' ? (
+                        <button
+                          type="button"
+                          onClick={() => void navigate({to: '/admin/chatrooms'})}
+                          aria-label="Create #general chatroom"
+                          title="Create #general chatroom"
+                          className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                  {generalChannel ? (
+                    channelRow(
+                      generalChannel.id,
+                      activeChannel?.slug === generalChannel.slug,
+                      () => openChannel(generalChannel.slug),
+                      generalChannel.isPublic === false ? (
+                        <Lock className="h-4 w-4" />
+                      ) : (
+                        <Hash className="h-4 w-4" />
+                      ),
+                      'general',
+                      generalChannel.isBlocked ? (
+                        <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                          Blocked
+                        </span>
+                      ) : generalChannel.isPublic === false ? (
+                        <span className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
+                          Private
+                        </span>
+                      ) : generalChannel.messageCount > 0 ? (
+                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
+                          {generalChannel.messageCount}
+                        </span>
+                      ) : null,
+                      (e) => openRoomMenu(e, generalChannel),
+                      undefined,
+                      (e) => openRoomMenu(e, generalChannel, true),
+                      deptMenu?.dept.id === generalChannel.id,
+                    )
+                  ) : (
+                    <div className="px-2">
+                      <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                        No #general chatroom yet. Create it when needed and choose public or
+                        private access.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 w-full"
+                        onClick={() => void navigate({to: '/admin/chatrooms'})}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create #general</span>
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
 
               <CategoryHeader
                 label={
@@ -3573,7 +3646,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       user.role === 'admin' ? (
                         <button
                           type="button"
-                          onClick={() => void navigate({to: '/admin'})}
+                          onClick={() => void navigate({to: '/admin/chatrooms'})}
                           aria-label="Create or manage chatrooms"
                           title="Create or manage chatrooms"
                           className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
@@ -3585,7 +3658,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   />
                   {customChatrooms.length === 0 ? (
                     <p className="px-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                      No custom chatrooms yet. Create one in Admin console.
+                      No custom chatrooms yet. Use + above to create one.
                     </p>
                   ) : (
                     customChatrooms.map((ch) =>
@@ -3605,6 +3678,10 @@ export const ChatWorkspacePage: React.FC = () => {
                           <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
                             Blocked
                           </span>
+                        ) : ch.isPublic !== false ? (
+                          <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                            Public
+                          </span>
                         ) : typeof ch.memberCount === 'number' ? (
                           <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
                             {ch.memberCount}
@@ -3619,31 +3696,33 @@ export const ChatWorkspacePage: React.FC = () => {
                   )}
                 </>
               )}
-              {isCustomRoom && activeChannel && (
-                <div className="mt-3 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-                  <div className="font-semibold text-black dark:text-white">
-                    {activeChannel.name}
+              {(isCustomRoom || (activeChannel?.isGeneral && activeChannel.isPublic === false)) &&
+                activeChannel && (
+                  <div className="mt-3 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+                    <div className="font-semibold text-black dark:text-white">
+                      {activeChannel.isGeneral ? '#general' : activeChannel.name}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                      {activeChannel.isPublic !== false
+                        ? 'Public room · Open to all centre users'
+                        : `Private room · ${activeChannel.memberCount ?? channelParticipants.length} ${(activeChannel.memberCount ?? channelParticipants.length) === 1 ? 'member' : 'members'}`}
+                    </p>
+                    {user.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => void navigate({to: '/admin/chatrooms'})}
+                        className="mt-1.5 font-semibold text-red-600 hover:underline dark:text-red-400"
+                      >
+                        {activeChannel.isPublic !== false
+                          ? 'Manage chatroom settings →'
+                          : 'Add or remove members →'}
+                      </button>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    Curated room · {activeChannel.memberCount ?? channelParticipants.length}{' '}
-                    {(activeChannel.memberCount ?? channelParticipants.length) === 1
-                      ? 'member'
-                      : 'members'}
-                  </p>
-                  {user.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => void navigate({to: '/admin'})}
-                      className="mt-1.5 font-semibold text-red-600 hover:underline dark:text-red-400"
-                    >
-                      Add or remove members &rarr;
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
               {isReadOnlyManager && (
                 <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Read-only monitoring across #general and all department rooms.
+                  Read-only monitoring across accessible centre rooms and department desks.
                 </p>
               )}
             </>
@@ -4223,8 +4302,8 @@ export const ChatWorkspacePage: React.FC = () => {
                 <Menu className="h-5 w-5" />
               </IconButton>
 
-              {activeChannel &&
-                (selectedInquiry ? (
+              {activeChannel ? (
+                selectedInquiry ? (
                   <>
                     <UserAvatar
                       name={selectedInquiry.citizenName}
@@ -4276,10 +4355,17 @@ export const ChatWorkspacePage: React.FC = () => {
                         className="h-6 w-6 shrink-0 rounded object-cover"
                       />
                     ) : activeChannel.isGeneral ? (
-                      <Hash
-                        aria-hidden
-                        className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
-                      />
+                      activeChannel.isPublic === false ? (
+                        <Lock
+                          aria-hidden
+                          className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400"
+                        />
+                      ) : (
+                        <Hash
+                          aria-hidden
+                          className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
+                        />
+                      )
                     ) : isCustomRoom ? (
                       <span
                         className="shrink-0 text-neutral-500 dark:text-neutral-400"
@@ -4317,6 +4403,11 @@ export const ChatWorkspacePage: React.FC = () => {
                         {activeChannel.shortCode}
                       </span>
                     )}
+                    {activeChannel.isGeneral && activeChannel.isPublic === false && (
+                      <span className="hidden shrink-0 text-xs font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
+                        Private
+                      </span>
+                    )}
                     {activeChannel.isBlocked && (
                       <span className="shrink-0 text-xs font-semibold text-red-600 dark:text-red-400">
                         Blocked
@@ -4332,13 +4423,20 @@ export const ChatWorkspacePage: React.FC = () => {
                       {canManageInquiries
                         ? `All conversations · ${inquiries.length} ${inquiries.length === 1 ? 'client' : 'clients'}`
                         : isCustomRoom
-                          ? `${activeChannel.memberCount ?? channelParticipants.length} members${activeChannel.description ? ` · ${activeChannel.description}` : ''}`
+                          ? `${activeChannel.isPublic !== false ? 'Public chatroom' : `${activeChannel.memberCount ?? channelParticipants.length} members`}${activeChannel.description ? ` · ${activeChannel.description}` : ''}`
                           : user.role === 'citizen' && isDepartmentRoom
                             ? `Private chat with ${activeChannel.name} officers`
-                            : activeChannel.description || 'View rules & description'}
+                            : activeChannel.isGeneral && activeChannel.isPublic === false
+                              ? `Private reception · ${activeChannel.memberCount ?? channelParticipants.length} members`
+                              : activeChannel.description || 'View rules & description'}
                     </button>
                   </div>
-                ))}
+                )
+              ) : (
+                <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+                  {centreName}
+                </h1>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
@@ -4763,19 +4861,59 @@ export const ChatWorkspacePage: React.FC = () => {
                       Clear search
                     </button>
                   </div>
+                ) : !activeChannel ? (
+                  <div className="flex h-full flex-col justify-end px-4 pb-8 pt-16">
+                    <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                      <CentreLogo
+                        logoUrl={branding?.logoUrl}
+                        centerName={centreName}
+                        alt={centreName}
+                        size="lg"
+                        className="h-full w-full border-0"
+                      />
+                    </div>
+                    <h2 className="mt-3 font-display text-3xl font-bold text-black dark:text-white">
+                      Welcome to {centreName}
+                    </h2>
+                    <p className="mt-1.5 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
+                      {user.role === 'admin'
+                        ? 'No #general chatroom or accessible centre room exists yet. Create #general or a centre chatroom with public or private access.'
+                        : user.role === 'citizen'
+                          ? 'No chatrooms are available for your account yet. Browse service departments to start a private conversation with a desk.'
+                          : 'No chatrooms are currently available for your account. Your centre administrator can create public or private rooms for staff and citizens.'}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {user.role === 'admin' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => void navigate({to: '/admin/chatrooms'})}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Create #general or chatroom</span>
+                        </Button>
+                      )}
+                      {user.role === 'citizen' && (
+                        <Button type="button" size="sm" onClick={openDiscover}>
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Browse departments</span>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 ) : filteredMessages.length === 0 ? (
                   <div className="flex h-full flex-col justify-end px-4 pb-6 pt-16">
                     <div
                       className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
                       style={
-                        !activeChannel?.isGeneral && !activeChannel?.logoUrl && deptAccent
+                        !activeChannel.isGeneral && !activeChannel.logoUrl && deptAccent
                           ? {backgroundColor: deptAccent, color: '#FFFFFF'}
                           : undefined
                       }
                     >
-                      {activeChannel?.logoUrl && !activeChannel.isGeneral ? (
+                      {activeChannel.logoUrl && !activeChannel.isGeneral ? (
                         <img src={activeChannel.logoUrl} alt="" className="h-full w-full object-cover" />
-                      ) : activeChannel?.isGeneral ? (
+                      ) : activeChannel.isGeneral ? (
                         <CentreLogo
                           logoUrl={generalChannel?.logoUrl || branding?.logoUrl}
                           centerName={centreName}
@@ -4783,33 +4921,35 @@ export const ChatWorkspacePage: React.FC = () => {
                           size="lg"
                           className="h-full w-full border-0"
                         />
-                      ) : activeChannel ? (
-                        isCustomRoom ? (
-                          <MessagesSquare className="h-8 w-8" />
-                        ) : (
-                          <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
-                        )
-                      ) : null}
+                      ) : isCustomRoom ? (
+                        <MessagesSquare className="h-8 w-8" />
+                      ) : (
+                        <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
+                      )}
                     </div>
                     <h2 className="mt-3 font-display text-3xl font-bold text-black dark:text-white">
                       {selectedInquiry
                         ? selectedInquiry.citizenName
-                        : activeChannel?.isGeneral
+                        : activeChannel.isGeneral
                           ? 'Welcome to #general'
-                          : `Welcome to ${activeChannel?.name}`}
+                          : `Welcome to ${activeChannel.name}`}
                     </h2>
                     <p className="mt-1.5 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
-                      {activeChannel?.description?.trim()
+                      {activeChannel.description?.trim()
                         ? activeChannel.description
-                        : activeChannel?.isGeneral
-                          ? 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
+                        : activeChannel.isGeneral
+                          ? activeChannel.isPublic === false
+                            ? 'This is the start of private #general. Only invited members and the administrator can see messages here.'
+                            : 'This is the start of #general. Messages here are visible to all citizens, department officers and administrators.'
                           : isCustomRoom
-                            ? 'This is the start of this private Huduma Centre chatroom. Only added members and the administrator can see messages here.'
+                            ? activeChannel.isPublic !== false
+                              ? 'This is the start of a public Huduma Centre chatroom open to all registered users.'
+                              : 'This is the start of this private Huduma Centre chatroom. Only added members and the administrator can see messages here.'
                             : user.role === 'citizen'
                               ? 'This is the start of your private chat with this desk. Share documents, photos or voice notes anytime.'
                               : 'No messages in this conversation yet.'}
                     </p>
-                    {activeChannel && !selectedInquiry && (
+                    {!selectedInquiry && (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
@@ -5551,45 +5691,46 @@ export const ChatWorkspacePage: React.FC = () => {
               </div>
 
               {/* Composer */}
-              <div className="shrink-0 px-4 pb-1 pt-1">
-                {isReadOnlyManager ? (
-                  <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
-                    <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
-                    <span>You’re monitoring this room in read-only mode and can’t send messages.</span>
-                  </div>
-                ) : isDeptBlocked ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-                    <Lock className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
-                    <span>This room is blocked by the centre administrator. New messages are disabled.</span>
-                  </div>
-                ) : (
-                  <>
-                    {sendError && (
-                      <div
-                        role="alert"
-                        className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-                      >
-                        <span>{sendError}</span>
-                        <button
-                          type="button"
-                          onClick={() => setSendError(null)}
-                          aria-label="Dismiss error"
-                          className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-200"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    {canToggleReplyIdentity && myManagedDepartment && (
-                      <div className="mb-2 flex flex-wrap items-center gap-2 px-1 text-xs">
-                        <span className="shrink-0 font-medium text-neutral-500 dark:text-neutral-400">
-                          Replying as
-                        </span>
+              {activeChannel && (
+                <div className="shrink-0 px-4 pb-1 pt-1">
+                  {isReadOnlyManager ? (
+                    <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+                      <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
+                      <span>You’re monitoring this room in read-only mode and can’t send messages.</span>
+                    </div>
+                  ) : isDeptBlocked ? (
+                    <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                      <Lock className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+                      <span>This room is blocked by the centre administrator. New messages are disabled.</span>
+                    </div>
+                  ) : (
+                    <>
+                      {sendError && (
                         <div
-                          role="radiogroup"
-                          aria-label="Reply identity in #general"
-                          onKeyDown={(e) => {
+                          role="alert"
+                          className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                        >
+                          <span>{sendError}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSendError(null)}
+                            aria-label="Dismiss error"
+                            className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-200"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      {canToggleReplyIdentity && myManagedDepartment && (
+                        <div className="mb-2 flex flex-wrap items-center gap-2 px-1 text-xs">
+                          <span className="shrink-0 font-medium text-neutral-500 dark:text-neutral-400">
+                            Replying as
+                          </span>
+                          <div
+                            role="radiogroup"
+                            aria-label={`Reply identity in ${activeChannel.isGeneral ? '#general' : activeChannel.name}`}
+                            onKeyDown={(e) => {
                             if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                               e.preventDefault();
                               setReplyIdentity(effectiveReplyAsDept ? 'personal' : 'department');
@@ -6268,6 +6409,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   </AnimatePresence>
                 </div>
               </div>
+              )}
             </div>
 
             {sidePanelOpen && sidePanel}
@@ -6593,7 +6735,7 @@ export const ChatWorkspacePage: React.FC = () => {
         onToggleRsvp={(ev) => void handleToggleEventRsvp(ev)}
         onOpenChannel={(slug) => openChannel(slug)}
         onShareToChat={handleShareEventToChat}
-        onOpenAdminEvents={() => void navigate({to: '/admin'})}
+        onOpenAdminEvents={() => void navigate({to: '/admin/events'})}
       />
 
       {contextMenu && (() => {
@@ -6652,12 +6794,15 @@ export const ChatWorkspacePage: React.FC = () => {
           });
         }
 
-        if (roomIsCustom && user.role === 'admin') {
+        if (
+          (roomIsCustom || (room.isGeneral && room.isPublic === false)) &&
+          user.role === 'admin'
+        ) {
           items.push({
             id: 'manage-custom-members',
             label: 'Manage room members',
             icon: <Users />,
-            onSelect: () => void navigate({to: '/admin'}),
+            onSelect: () => void navigate({to: '/admin/chatrooms'}),
           });
         }
 

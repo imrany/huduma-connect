@@ -19,6 +19,7 @@ export interface CachedChannel {
   iconName: string;
   accentColor: string;
   isGeneral: boolean;
+  isPublic?: boolean;
   roomType?: 'general' | 'department' | 'custom';
   isApproved?: boolean;
   isBlocked?: boolean;

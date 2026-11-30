@@ -153,6 +153,11 @@ export const CentrePublicPage: React.FC = () => {
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
 
+  const hasPublicGeneral = useMemo(
+    () => (bootstrap?.departments || []).some((d) => d.isGeneral),
+    [bootstrap?.departments],
+  );
+
   const liveDepts = useMemo(
     () => (bootstrap?.departments || []).filter((d) => !d.isGeneral),
     [bootstrap?.departments],
@@ -472,7 +477,7 @@ export const CentrePublicPage: React.FC = () => {
           <div className="mt-7 flex flex-wrap items-center gap-3">
             {user ? (
               <Link to="/channels/$channelId" params={{channelId: 'general'}} className={HERO_PRIMARY}>
-                <span>Enter #general reception</span>
+                <span>{hasPublicGeneral ? 'Enter #general reception' : 'Open chat workspace'}</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
             ) : isFirstRunSetup ? (
@@ -663,15 +668,27 @@ export const CentrePublicPage: React.FC = () => {
           <div className="lg:col-span-7">
             <div className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
               <Hash className="h-4 w-4" aria-hidden />
-              <span>Public reception room</span>
+              <span>{hasPublicGeneral ? 'Public reception room' : 'Service desk messaging'}</span>
             </div>
             <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-              The #general lobby at {centerName}
+              {hasPublicGeneral
+                ? `The #general lobby at ${centerName}`
+                : `Connect with ${centerName}`}
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Citizens, desk officers and centre administrators all meet in{' '}
-              <span className="font-semibold text-black dark:text-white">#general</span> for counter directions, queue
-              updates, document checklists and centre-wide announcements.
+              {hasPublicGeneral ? (
+                <>
+                  Citizens, desk officers and centre administrators all meet in{' '}
+                  <span className="font-semibold text-black dark:text-white">#general</span> for
+                  counter directions, queue updates, document checklists and centre-wide
+                  announcements.
+                </>
+              ) : (
+                <>
+                  Connect directly with verified service desk officers at {centerName} or open any
+                  centre chatrooms assigned to your account.
+                </>
+              )}
             </p>
             <div className="mt-5">
               <Button
@@ -683,7 +700,15 @@ export const CentrePublicPage: React.FC = () => {
                     : void navigate({to: '/login'})
                 }
               >
-                <span>{user ? 'Open #general' : 'Sign in to join #general'}</span>
+                <span>
+                  {user
+                    ? hasPublicGeneral
+                      ? 'Open #general'
+                      : 'Open chat workspace'
+                    : hasPublicGeneral
+                      ? 'Sign in to join #general'
+                      : 'Sign in to chat'}
+                </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </div>

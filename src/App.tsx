@@ -16,7 +16,9 @@ import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {recordVisitedRoute} from './lib/navigationHistory.ts';
+import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
+import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
@@ -209,6 +211,18 @@ const adminRoute = createRoute({
   component: AdminDashboardPage,
 });
 
+const adminChatroomsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/chatrooms',
+  component: AdminChatroomsPage,
+});
+
+const adminEventsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/events',
+  component: AdminEventsPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -269,6 +283,8 @@ const routeTree = rootRoute.addChildren([
   channelRoute,
   channelRulesRoute,
   adminRoute,
+  adminChatroomsRoute,
+  adminEventsRoute,
   settingsRoute,
   departmentSettingsRoute,
   posterRoute,

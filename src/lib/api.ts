@@ -151,7 +151,8 @@ export interface RoomMemberItem {
 }
 
 export interface CustomChatroom extends CachedChannel {
-  roomType: 'custom';
+  roomType: 'general' | 'custom';
+  isPublic: boolean;
   createdById?: number | null;
   memberCount: number;
   members?: RoomMemberItem[];
@@ -257,7 +258,11 @@ export function getAuthToken(): string | null {
   return inMemoryToken;
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  options: {allowNull?: boolean} = {},
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-Requested-With', 'XMLHttpRequest');
   if (inMemoryToken) {
@@ -289,6 +294,9 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!res.ok) {
     throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  if (data === null && options.allowNull) {
+    return null as T;
   }
   if (!data || typeof data !== 'object') {
     throw new Error('Unexpected response from server. Please refresh and try again.');
@@ -357,7 +365,12 @@ export type LinkPreview = {
 export const api = {
   getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
   
- getLinkPreview: (url: string) => apiFetch<LinkPreview | null>(`/api/link-preview?url=${encodeURIComponent(url)}`),
+  getLinkPreview: (url: string) =>
+    apiFetch<LinkPreview | null>(
+      `/api/link-preview?url=${encodeURIComponent(url)}`,
+      {},
+      {allowNull: true},
+    ),
 
   claimAdmin: (form: FormData) =>
     apiFetch<{
@@ -1039,7 +1052,7 @@ export const api = {
     }),
 
   broadcastAnnouncement: (body: {title: string; content: string; sendEmail: boolean}) =>
-    apiFetch<{message: ChatMessage; pushSent: number; emailsQueued: number}>(
+    apiFetch<{message: ChatMessage | null; pushSent: number; emailsQueued: number}>(
       '/api/admin/broadcast',
       {
         method: 'POST',
@@ -1063,6 +1076,7 @@ export const api = {
           description?: string;
           rules?: string;
           accentColor?: string;
+          isPublic?: boolean;
           isBlocked?: boolean;
           removeLogo?: boolean;
         },

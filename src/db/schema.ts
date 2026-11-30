@@ -32,6 +32,7 @@ export const departments = sqliteTable('departments', {
   roomType: text('room_type').$type<RoomType>().notNull().default('department'),
   createdById: integer('created_by_id'),
   isGeneral: integer('is_general', {mode: 'boolean'}).notNull().default(false),
+  isPublic: integer('is_public', {mode: 'boolean'}).notNull().default(true),
   isApproved: integer('is_approved', {mode: 'boolean'}).notNull().default(true),
   isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),

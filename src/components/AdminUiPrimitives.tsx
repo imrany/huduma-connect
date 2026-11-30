@@ -1,0 +1,169 @@
+import React, {useState} from 'react';
+import type {EventCategory} from '../lib/api.ts';
+
+export const ADMIN_FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
+export const ADMIN_ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${ADMIN_FOCUS_RING}`;
+export const ADMIN_ROW_NEUTRAL = `${ADMIN_ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white`;
+export const ADMIN_ROW_DANGER = `${ADMIN_ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50`;
+export const ADMIN_ROW_SOLID_DANGER = `${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`;
+export const ADMIN_ROW_WARN = `${ADMIN_ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-300 dark:hover:bg-amber-950/50`;
+export const ADMIN_ROW_OK = `${ADMIN_ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950`;
+export const ADMIN_FIELD = 'w-full px-3 py-2 text-sm';
+
+export const ADMIN_ROLE_LABELS: Record<string, string> = {
+  admin: 'Primary admin',
+  manager: 'Manager (read-only)',
+  department: 'Department officer',
+  citizen: 'Citizen',
+};
+
+export const ADMIN_EVENT_CATEGORIES: ReadonlyArray<EventCategory> = [
+  'Service Clinic',
+  'Outreach',
+  'Town Hall',
+  'Mobile Desk',
+  'Announcement',
+];
+
+export const ADMIN_ACCENT_SWATCHES = [
+  '#DC2626',
+  '#059669',
+  '#0284C7',
+  '#D97706',
+  '#7C3AED',
+  '#0F172A',
+] as const;
+
+export const adminErrorText = (err: unknown, fallback: string) =>
+  err instanceof Error ? err.message : fallback;
+
+/** A flat section: a heading row with a hairline under it, then content. No box around it. */
+export const AdminSection: React.FC<{
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}> = ({title, description, actions, className = '', children}) => (
+  <section className={`min-w-0 ${className}`}>
+    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+      <div className="min-w-0">
+        <h2 className="font-display text-base font-semibold text-black dark:text-white">{title}</h2>
+        {description && (
+          <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+    {children}
+  </section>
+);
+
+export const AdminField: React.FC<{
+  label: string;
+  hint?: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({label, hint, className = '', children}) => (
+  <label className={`block min-w-0 ${className}`}>
+    <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+      {label}
+    </span>
+    {children}
+    {hint && (
+      <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
+    )}
+  </label>
+);
+
+export const AdminEmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
+);
+
+export const AdminStatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
+  <span
+    className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+      blocked
+        ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
+        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+    }`}
+  >
+    {blocked ? 'Blocked' : 'Active'}
+  </span>
+);
+
+export const AdminEntityBadge: React.FC<{
+  entity: {logoUrl?: string | null; accentColor?: string | null; shortCode: string};
+}> = ({entity}) =>
+  entity.logoUrl ? (
+    <img
+      src={entity.logoUrl}
+      alt=""
+      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
+    />
+  ) : (
+    <span
+      aria-hidden
+      style={{backgroundColor: entity.accentColor || '#DC2626'}}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+    >
+      {entity.shortCode}
+    </span>
+  );
+
+/** A destructive action that needs a second, explicit click. */
+export const AdminConfirmButton: React.FC<{
+  label: string;
+  confirmLabel: string;
+  icon?: React.ReactNode;
+  iconOnly?: boolean;
+  disabled?: boolean;
+  onConfirm: () => Promise<unknown>;
+}> = ({label, confirmLabel, icon, iconOnly, disabled, onConfirm}) => {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!armed) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setArmed(true)}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        className={ADMIN_ROW_DANGER}
+      >
+        {icon}
+        {!iconOnly && <span>{label}</span>}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        disabled={disabled || busy}
+        onClick={async () => {
+          setBusy(true);
+          await onConfirm();
+          setBusy(false);
+          setArmed(false);
+        }}
+        className={ADMIN_ROW_SOLID_DANGER}
+      >
+        {busy ? 'Working…' : confirmLabel}
+      </button>
+      <button
+        type="button"
+        autoFocus
+        disabled={busy}
+        onClick={() => setArmed(false)}
+        className={ADMIN_ROW_NEUTRAL}
+      >
+        Cancel
+      </button>
+    </span>
+  );
+};

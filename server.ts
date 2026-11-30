@@ -37,7 +37,7 @@ import {
   sendEmailNotification,
   sendPushToUsers,
 } from './server/notifications.ts';
-import {linkPreviewHandler} from './server/link-preview.ts';
+import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {
   attachWebSocketServer,
   broadcastConfigUpdated,
@@ -748,6 +748,22 @@ function getDeptRoomType(dept: {isGeneral?: boolean | number | null; roomType?: 
   return 'department';
 }
 
+function canUserAccessCentreRoom(
+  room: {
+    id: number;
+    isGeneral?: boolean | number | null;
+    roomType?: string | null;
+    isPublic?: boolean | number | null;
+    isBlocked?: boolean | number | null;
+  },
+  user: {id: number; role: UserRole},
+): boolean {
+  if (user.role === 'admin') return true;
+  if (room.isBlocked) return false;
+  if (Boolean(room.isPublic)) return true;
+  return isUserCustomRoomMember(room.id, user.id);
+}
+
 function readOptionalAuthUser(req: Request) {
   const {token} = extractRequestToken(req);
   if (!token) return null;
@@ -812,12 +828,13 @@ function serializeEventsList(
     let visibleLinkedName: string | null = null;
     if (linked && !linked.isBlocked) {
       const rt = getDeptRoomType(linked);
-      if (rt !== 'custom') {
+      if (rt === 'department' && Boolean(linked.isApproved)) {
         visibleLinkedSlug = linked.slug;
         visibleLinkedName = linked.name;
       } else if (
-        viewer &&
-        (viewer.role === 'admin' || isUserCustomRoomMember(linked.id, viewer.id))
+        (rt === 'general' || rt === 'custom') &&
+        (Boolean(linked.isPublic) ||
+          (viewer && (viewer.role === 'admin' || isUserCustomRoomMember(linked.id, viewer.id))))
       ) {
         visibleLinkedSlug = linked.slug;
         visibleLinkedName = linked.name;
@@ -905,12 +922,13 @@ async function startServer() {
       .select()
       .from(departments)
       .all()
-      .filter(
-        (d) =>
-          !d.isBlocked &&
-          getDeptRoomType(d) !== 'custom' &&
-          (d.isGeneral || Boolean(d.isApproved)),
-      );
+      .filter((d) => {
+        if (d.isBlocked) return false;
+        const rt = getDeptRoomType(d);
+        if (rt === 'general') return Boolean(d.isPublic);
+        if (rt === 'department') return Boolean(d.isApproved);
+        return false;
+      });
     const citizenRow = db
       .select({count: sql<number>`count(*)`})
       .from(users)
@@ -1097,32 +1115,11 @@ async function startServer() {
           setAppConfigValue('app_logo_url', logoUrl);
         }
 
-        const now = new Date().toISOString();
-        // Ensure #general public reception room exists and stays synced with Huduma Centre branding
+        // Do not create #general by default; only sync branding if a legacy #general row already exists.
         const existingGeneral = getDepartmentBySlug('general');
-        if (!existingGeneral) {
-          db.insert(departments)
-            .values({
-              slug: 'general',
-              name: 'General Lobby',
-              shortCode: 'GEN',
-              description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
-              companyEmail: effectiveSupportEmail,
-              companyPhone: cleanSupportPhone,
-              officeLocation: cleanLocation,
-              logoUrl: logoUrl || null,
-              iconName: 'hash',
-              accentColor: '#059669',
-              roomType: 'general',
-              isGeneral: true,
-              isApproved: true,
-              createdAt: now,
-            })
-            .run();
-        } else {
+        if (existingGeneral) {
           db.update(departments)
             .set({
-              description: `Public reception chat room for ${cleanCenterName} on Huduma Hub.`,
               companyEmail: effectiveSupportEmail,
               companyPhone: cleanSupportPhone,
               officeLocation: cleanLocation,
@@ -1153,7 +1150,7 @@ async function startServer() {
             avatarColor: '#059669',
             emailNotifications: true,
             pushNotifications: true,
-            createdAt: now,
+            createdAt: new Date().toISOString(),
           })
           .returning()
           .get();
@@ -1724,22 +1721,6 @@ async function startServer() {
         const now = new Date().toISOString();
 
         const {createdDept, attachedOfficer} = db.transaction((tx) => {
-          if (!getDepartmentBySlug('general')) {
-            tx.insert(departments)
-              .values({
-                slug: 'general',
-                name: 'General Lobby',
-                shortCode: 'GEN',
-                description: 'Public reception chat room for all users.',
-                iconName: 'hash',
-                accentColor: '#059669',
-                isGeneral: true,
-                isApproved: true,
-                createdAt: now,
-              })
-              .run();
-          }
-
           const insertedDept = tx
             .insert(departments)
             .values({
@@ -2268,8 +2249,59 @@ async function startServer() {
     res.json({user: req.user});
   });
 
-  // Link preview (requires auth so it can't be used as an open proxy)
-  app.get('/api/link-preview', requireAuth, linkPreviewHandler);
+  // Link preview (requires auth so it can't be used as an open proxy; resolves same-host Huduma Hub links directly from DB)
+  app.get(
+    '/api/link-preview',
+    requireAuth,
+    createLinkPreviewHandler((targetUrl, req) => {
+      const forwardedHost = (req.get('x-forwarded-host') || '').split(',')[0]?.trim().toLowerCase();
+      const requestHost = (req.get('host') || '').trim().toLowerCase();
+      const targetHost = targetUrl.host.toLowerCase();
+      if (!targetHost || (targetHost !== requestHost && targetHost !== forwardedHost)) {
+        return null;
+      }
+
+      const branding = getBrandingPayload();
+      const deptMatch = targetUrl.pathname.match(/^\/(?:departments|channels)\/([^/?#]+)\/?$/i);
+      if (deptMatch) {
+        const slug = decodeURIComponent(deptMatch[1]);
+        const dept = getDepartmentBySlug(slug);
+        if (dept && !dept.isBlocked) {
+          const rt = getDeptRoomType(dept);
+          const isPublicPreviewable =
+            (rt === 'department' && Boolean(dept.isApproved)) ||
+            ((rt === 'general' || rt === 'custom') && Boolean(dept.isPublic));
+          if (isPublicPreviewable) {
+            return {
+              url: targetUrl.href,
+              title: dept.isGeneral
+                ? `#general — ${branding.centerName}`
+                : `${dept.name} (${dept.shortCode})`,
+              description: dept.description || branding.centerDescription,
+              siteName: branding.centerName,
+              imageUrl: dept.logoUrl || branding.logoUrl || null,
+            };
+          }
+        }
+      }
+
+      if (
+        targetUrl.pathname === '/' ||
+        targetUrl.pathname.startsWith('/centre') ||
+        targetUrl.pathname.startsWith('/info')
+      ) {
+        return {
+          url: targetUrl.href,
+          title: branding.centerName,
+          description: branding.centerDescription || branding.centerLocation,
+          siteName: 'Huduma Hub',
+          imageUrl: branding.heroImageUrl || branding.logoUrl || null,
+        };
+      }
+
+      return null;
+    }),
+  );
 
   // Upload or replace profile photo (all authenticated users; deletes old avatar file cleanly)
   app.post(
@@ -2863,16 +2895,14 @@ async function startServer() {
       }
     }
 
-    // Department officers see #general + ONLY their own room + invited custom rooms;
-    // citizens see #general + joined departments + invited custom rooms;
-    // manager sees #general + all approved departments + invited custom rooms;
-    // admin sees #general + all approved departments + all custom rooms.
+    // Centre chatrooms (#general + custom): admin sees all; others see unblocked rooms that are public or where they are a member.
+    // Department desks: officers see ONLY their own room; citizens see joined departments; managers/admins see all approved.
     const visibleDepts = allDepts.filter((d) => {
       const rt = getDeptRoomType(d);
-      if (rt === 'general') return true;
-      if (rt === 'custom') {
+      if (rt === 'general' || rt === 'custom') {
         if (user.role === 'admin') return true;
-        return !d.isBlocked && myCustomRoomIds.has(d.id);
+        if (d.isBlocked) return false;
+        return Boolean(d.isPublic) || myCustomRoomIds.has(d.id);
       }
       if (user.role === 'department') return d.id === user.departmentId;
       if (user.role === 'citizen') return joinedDeptIds.has(d.id);
@@ -2881,19 +2911,13 @@ async function startServer() {
 
     const enriched = visibleDepts.map((dept) => {
       const roomType = getDeptRoomType(dept);
+      const isPublic = Boolean(dept.isPublic);
       let messageCount = 0;
       let openInquiries = 0;
       let clientCount = 0;
       let memberCount = 0;
 
-      if (roomType === 'general') {
-        messageCount =
-          db
-            .select({count: sql<number>`count(*)`})
-            .from(messages)
-            .where(eq(messages.channelId, dept.id))
-            .get()?.count || 0;
-      } else if (roomType === 'custom') {
+      if (roomType === 'general' || roomType === 'custom') {
         messageCount =
           db
             .select({count: sql<number>`count(*)`})
@@ -2948,6 +2972,7 @@ async function startServer() {
       return {
         ...dept,
         roomType,
+        isPublic,
         isBlocked: Boolean(dept.isBlocked),
         messageCount,
         openInquiries,
@@ -3320,14 +3345,14 @@ async function startServer() {
         res.status(404).json({error: 'Room not found'});
         return;
       }
-      if (roomType === 'custom') {
-        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
-          res.status(403).json({error: 'You are not a member of this chatroom.'});
+      if (roomType === 'general' || roomType === 'custom') {
+        if (!canUserAccessCentreRoom(dept, user)) {
+          res.status(403).json({error: 'You do not have access to this chatroom.'});
           return;
         }
-      } else if (!dept.isGeneral && user.role === 'department' && user.departmentId !== dept.id) {
+      } else if (user.role === 'department' && user.departmentId !== dept.id) {
         res.status(403).json({
-          error: 'Department officers can only view #general and their own department room.',
+          error: 'Department officers can only view their own department room or accessible centre chatrooms.',
         });
         return;
       }
@@ -3336,6 +3361,7 @@ async function startServer() {
         channel: {
           ...dept,
           roomType,
+          isPublic: Boolean(dept.isPublic),
           isBlocked: Boolean(dept.isBlocked),
         },
       });
@@ -3559,18 +3585,17 @@ async function startServer() {
       }
       const roomType = getDeptRoomType(dept);
 
-      if (roomType === 'custom') {
-        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
-          res.status(403).json({error: 'You are not a member of this chatroom.'});
+      if (roomType === 'general' || roomType === 'custom') {
+        if (!canUserAccessCentreRoom(dept, user)) {
+          res.status(403).json({error: 'You do not have access to this chatroom.'});
           return;
         }
       } else if (
-        !dept.isGeneral &&
         user.role === 'department' &&
         user.departmentId !== dept.id
       ) {
         res.status(403).json({
-          error: 'Department staff can only view participants in #general and their own room.',
+          error: 'Department staff can only view participants in their own department room or accessible centre chatrooms.',
         });
         return;
       }
@@ -3587,45 +3612,47 @@ async function startServer() {
         departmentId: number | null;
       }> = [];
 
-      if (dept.isGeneral) {
-        participantRows = db
-          .select({
-            id: users.id,
-            name: users.name,
-            role: users.role,
-            avatarColor: users.avatarColor,
-            avatarUrl: users.avatarUrl,
-            departmentId: users.departmentId,
-          })
-          .from(users)
-          .where(eq(users.isBlocked, false))
-          .all();
-      } else if (roomType === 'custom') {
-        const memberUserIds = db
-          .select({userId: roomMembers.userId})
-          .from(roomMembers)
-          .where(eq(roomMembers.channelId, dept.id))
-          .all()
-          .map((m) => m.userId);
-        participantRows = db
-          .select({
-            id: users.id,
-            name: users.name,
-            role: users.role,
-            avatarColor: users.avatarColor,
-            avatarUrl: users.avatarUrl,
-            departmentId: users.departmentId,
-          })
-          .from(users)
-          .where(
-            and(
-              eq(users.isBlocked, false),
-              memberUserIds.length > 0
-                ? or(eq(users.role, 'admin'), inArray(users.id, memberUserIds))
-                : eq(users.role, 'admin'),
-            ),
-          )
-          .all();
+      if (roomType === 'general' || roomType === 'custom') {
+        if (Boolean(dept.isPublic)) {
+          participantRows = db
+            .select({
+              id: users.id,
+              name: users.name,
+              role: users.role,
+              avatarColor: users.avatarColor,
+              avatarUrl: users.avatarUrl,
+              departmentId: users.departmentId,
+            })
+            .from(users)
+            .where(eq(users.isBlocked, false))
+            .all();
+        } else {
+          const memberUserIds = db
+            .select({userId: roomMembers.userId})
+            .from(roomMembers)
+            .where(eq(roomMembers.channelId, dept.id))
+            .all()
+            .map((m) => m.userId);
+          participantRows = db
+            .select({
+              id: users.id,
+              name: users.name,
+              role: users.role,
+              avatarColor: users.avatarColor,
+              avatarUrl: users.avatarUrl,
+              departmentId: users.departmentId,
+            })
+            .from(users)
+            .where(
+              and(
+                eq(users.isBlocked, false),
+                memberUserIds.length > 0
+                  ? or(eq(users.role, 'admin'), inArray(users.id, memberUserIds))
+                  : eq(users.role, 'admin'),
+              ),
+            )
+            .all();
+        }
       } else {
         const staffAndAdmins = db
           .select({
@@ -3765,20 +3792,19 @@ async function startServer() {
       }
       const roomType = getDeptRoomType(dept);
 
-      if (roomType === 'custom') {
-        if (user.role !== 'admin' && (dept.isBlocked || !isUserCustomRoomMember(dept.id, user.id))) {
+      if (roomType === 'general' || roomType === 'custom') {
+        if (!canUserAccessCentreRoom(dept, user)) {
           res.status(403).json({
-            error: 'You are not a member of this private centre chatroom.',
+            error: 'You do not have access to this chatroom.',
           });
           return;
         }
       } else if (
-        !dept.isGeneral &&
         user.role === 'department' &&
         user.departmentId !== dept.id
       ) {
         res.status(403).json({
-          error: 'Department staff can only access #general and their own department room.',
+          error: 'Department staff can only access their own department room or accessible centre chatrooms.',
         });
         return;
       }
@@ -3788,7 +3814,7 @@ async function startServer() {
         : null;
 
       let rows: Array<typeof messages.$inferSelect> = [];
-      if (dept.isGeneral || roomType === 'custom') {
+      if (roomType === 'general' || roomType === 'custom') {
         rows = db
           .select()
           .from(messages)
@@ -3824,7 +3850,7 @@ async function startServer() {
       }
 
       res.json({
-        channel: {...dept, roomType},
+        channel: {...dept, roomType, isPublic: Boolean(dept.isPublic)},
         messages: hydrateMessages(rows, dept.slug),
       });
     },
@@ -3930,18 +3956,18 @@ async function startServer() {
           return;
         }
 
-        if (!dept.isGeneral && dept.isBlocked) {
+        if (dept.isBlocked) {
           cleanupUploadedFiles();
           res.status(403).json({
-            error: 'This department room is currently blocked by the centre administrator.',
+            error: 'This room is currently blocked by the centre administrator.',
           });
           return;
         }
 
         const roomType = getDeptRoomType(dept);
 
-        if (roomType === 'custom') {
-          if (user.role !== 'admin' && !isUserCustomRoomMember(dept.id, user.id)) {
+        if (roomType === 'general' || roomType === 'custom') {
+          if (!canUserAccessCentreRoom(dept, user)) {
             cleanupUploadedFiles();
             res.status(403).json({
               error: 'You are not a member of this private centre chatroom.',
@@ -3949,13 +3975,12 @@ async function startServer() {
             return;
           }
         } else if (
-          !dept.isGeneral &&
           user.role === 'department' &&
           user.departmentId !== dept.id
         ) {
           cleanupUploadedFiles();
           res.status(403).json({
-            error: 'Department officers can only post in #general or their own department room.',
+            error: 'Department officers can only post in their own department room or accessible centre chatrooms.',
           });
           return;
         }
@@ -4099,7 +4124,7 @@ async function startServer() {
 
         // Validate department identity sending strictly server-side:
         // - In their own department's private chats, department managers ALWAYS send as the department handle.
-        // - In #general, department managers may toggle between department handle and personal handle.
+        // - In #general or centre chatrooms, department managers may toggle between department handle and personal handle.
         let senderDeptRow: typeof departments.$inferSelect | null = null;
         if (user.role === 'department' && user.departmentId) {
           senderDeptRow =
@@ -4115,9 +4140,9 @@ async function startServer() {
         const requestedAsDept =
           req.body.sendAsDepartment === true || req.body.sendAsDepartment === 'true';
         const sendAsDepartment = hasActiveManagedDept
-          ? !dept.isGeneral && roomType === 'department' && senderDeptRow!.id === dept.id
+          ? roomType === 'department' && senderDeptRow!.id === dept.id
             ? true
-            : dept.isGeneral
+            : roomType === 'general' || roomType === 'custom'
               ? requestedAsDept
               : false
           : false;
@@ -4206,61 +4231,52 @@ async function startServer() {
               ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
               : user.name;
 
-          if (roomType === 'custom') {
-            const memberIds = db
-              .select({userId: roomMembers.userId})
-              .from(roomMembers)
-              .where(eq(roomMembers.channelId, dept.id))
-              .all()
-              .map((m) => m.userId);
-            const adminIds = db
-              .select({id: users.id})
-              .from(users)
-              .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-              .all()
-              .map((u) => u.id);
-            const notifyIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
-              (id) => id !== user.id,
-            );
-            if (notifyIds.length > 0) {
-              await sendPushToUsers(notifyIds, {
-                title: `${dept.name} — ${senderDisplayName}`,
-                body: previewText.slice(0, 120),
-                url: `/channels/${dept.slug}#msg-${inserted.id}`,
-                channelSlug: dept.slug,
-              });
+          if (roomType === 'general' || roomType === 'custom') {
+            const roomLabel = dept.isGeneral ? '#general' : dept.name;
+            const isPublicRoom = Boolean(dept.isPublic);
+            let allowedNotifyIdSet: Set<number> | null = null;
+            if (!isPublicRoom) {
+              const memberIds = db
+                .select({userId: roomMembers.userId})
+                .from(roomMembers)
+                .where(eq(roomMembers.channelId, dept.id))
+                .all()
+                .map((m) => m.userId);
+              const adminIds = db
+                .select({id: users.id})
+                .from(users)
+                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+                .all()
+                .map((u) => u.id);
+              allowedNotifyIdSet = new Set([...memberIds, ...adminIds]);
             }
-            return;
-          }
 
-          // Match explicit @DepartmentName or @ShortCode mentions (separate from personal @User mentions)
-          const matchesToken = (textBody: string, token: string): boolean => {
-            const clean = token.trim();
-            if (!clean) return false;
-            const esc = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            return new RegExp(`(?:^|\\s)@${esc}(?=$|\\s|[.,!?:;)])`, 'i').test(textBody);
-          };
+            const matchesToken = (textBody: string, token: string): boolean => {
+              const clean = token.trim();
+              if (!clean) return false;
+              const esc = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              return new RegExp(`(?:^|\\s)@${esc}(?=$|\\s|[.,!?:;)])`, 'i').test(textBody);
+            };
 
-          const approvedDepts = db
-            .select()
-            .from(departments)
-            .where(
-              and(
-                eq(departments.isGeneral, false),
-                eq(departments.roomType, 'department'),
-                eq(departments.isApproved, true),
-                eq(departments.isBlocked, false),
-              ),
-            )
-            .all();
-
-          const mentionedDepts = content
-            ? approvedDepts.filter(
-                (d) => matchesToken(content, d.shortCode) || matchesToken(content, d.name),
+            const approvedDepts = db
+              .select()
+              .from(departments)
+              .where(
+                and(
+                  eq(departments.isGeneral, false),
+                  eq(departments.roomType, 'department'),
+                  eq(departments.isApproved, true),
+                  eq(departments.isBlocked, false),
+                ),
               )
-            : [];
+              .all();
 
-          if (dept.isGeneral) {
+            const mentionedDepts = content
+              ? approvedDepts.filter(
+                  (d) => matchesToken(content, d.shortCode) || matchesToken(content, d.name),
+                )
+              : [];
+
             const mentionedDeptIds = new Set(mentionedDepts.map((d) => d.id));
             const mentionedDeptOfficers =
               mentionedDeptIds.size > 0
@@ -4281,13 +4297,16 @@ async function startServer() {
                       ),
                     )
                     .all()
-                    .filter((u) => u.id !== user.id)
+                    .filter(
+                      (u) =>
+                        u.id !== user.id &&
+                        (!allowedNotifyIdSet || allowedNotifyIdSet.has(u.id)),
+                    )
                 : [];
 
             const mentionedOfficerIdSet = new Set(mentionedDeptOfficers.map((u) => u.id));
             const deptById = new Map(mentionedDepts.map((d) => [d.id, d]));
 
-            // Personal @user mention (only for that personal account, never triggers department-wide alert)
             let personalRecipient: typeof users.$inferSelect | null = null;
             if (resolvedRecipientId && resolvedRecipientId !== user.id) {
               const candidate = db
@@ -4295,7 +4314,11 @@ async function startServer() {
                 .from(users)
                 .where(and(eq(users.id, resolvedRecipientId), eq(users.isBlocked, false)))
                 .get();
-              if (candidate && (!content || matchesToken(content, candidate.name))) {
+              if (
+                candidate &&
+                (!allowedNotifyIdSet || allowedNotifyIdSet.has(candidate.id)) &&
+                (!content || matchesToken(content, candidate.name))
+              ) {
                 personalRecipient = candidate;
               }
             }
@@ -4307,7 +4330,10 @@ async function startServer() {
                 .all();
               personalRecipient =
                 allActiveUsers.find(
-                  (u) => u.id !== user.id && matchesToken(content, u.name),
+                  (u) =>
+                    u.id !== user.id &&
+                    (!allowedNotifyIdSet || allowedNotifyIdSet.has(u.id)) &&
+                    matchesToken(content, u.name),
                 ) || null;
             }
 
@@ -4315,7 +4341,7 @@ async function startServer() {
               await sendPushToUsers(
                 mentionedDeptOfficers.map((o) => o.id),
                 {
-                  title: `Department mentioned in #general`,
+                  title: `Department mentioned in ${roomLabel}`,
                   body: `${senderDisplayName}: ${previewText.slice(0, 110)}`,
                   url: `/channels/${dept.slug}#msg-${inserted.id}`,
                   channelSlug: dept.slug,
@@ -4326,9 +4352,9 @@ async function startServer() {
                 if (officer.emailNotifications && targetDept) {
                   await sendEmailNotification({
                     to: officer.email,
-                    subject: `[${targetDept.shortCode}] Mentioned in #general by ${senderDisplayName}`,
-                    text: `Hello ${officer.name},\n\n${senderDisplayName} mentioned @${targetDept.shortCode} (${targetDept.name}) in #general:\n"${previewText}"`,
-                    html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned <strong>@${escapeHtml(targetDept.shortCode)}</strong> (${escapeHtml(targetDept.name)}) in <strong>#general</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                    subject: `[${targetDept.shortCode}] Mentioned in ${roomLabel} by ${senderDisplayName}`,
+                    text: `Hello ${officer.name},\n\n${senderDisplayName} mentioned @${targetDept.shortCode} (${targetDept.name}) in ${roomLabel}:\n"${previewText}"`,
+                    html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned <strong>@${escapeHtml(targetDept.shortCode)}</strong> (${escapeHtml(targetDept.name)}) in <strong>${escapeHtml(roomLabel)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
                   });
                 }
               }
@@ -4344,9 +4370,9 @@ async function startServer() {
               if (personalRecipient.emailNotifications) {
                 await sendEmailNotification({
                   to: personalRecipient.email,
-                  subject: `You were personally mentioned in #general`,
-                  text: `Hello ${personalRecipient.name},\n\n${senderDisplayName} mentioned you personally in #general:\n"${previewText}"`,
-                  html: `<p>Hello <strong>${escapeHtml(personalRecipient.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned you personally in <strong>#general</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                  subject: `You were personally mentioned in ${roomLabel}`,
+                  text: `Hello ${personalRecipient.name},\n\n${senderDisplayName} mentioned you personally in ${roomLabel}:\n"${previewText}"`,
+                  html: `<p>Hello <strong>${escapeHtml(personalRecipient.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> mentioned you personally in <strong>${escapeHtml(roomLabel)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
                 });
               }
             }
@@ -4356,86 +4382,93 @@ async function startServer() {
               ...mentionedDeptOfficers.map((o) => o.id),
               ...(personalRecipient ? [personalRecipient.id] : []),
             ]);
-            const remainingUserIds = db
-              .select({id: users.id})
-              .from(users)
-              .where(eq(users.isBlocked, false))
-              .all()
-              .map((u) => u.id)
-              .filter((id) => !alreadyAlerted.has(id));
+            const remainingUserIds = (
+              allowedNotifyIdSet
+                ? Array.from(allowedNotifyIdSet)
+                : db
+                    .select({id: users.id})
+                    .from(users)
+                    .where(eq(users.isBlocked, false))
+                    .all()
+                    .map((u) => u.id)
+            ).filter((id) => !alreadyAlerted.has(id));
             if (remainingUserIds.length > 0) {
               await sendPushToUsers(remainingUserIds, {
-                title: `#general — ${senderDisplayName}`,
+                title: `${roomLabel} — ${senderDisplayName}`,
                 body: previewText.slice(0, 120),
                 url: `/channels/${dept.slug}#msg-${inserted.id}`,
                 channelSlug: dept.slug,
               });
             }
-          } else if (user.role === 'citizen') {
-            const deptStaff = db
-              .select({
-                id: users.id,
-                email: users.email,
-                name: users.name,
-                emailNotifications: users.emailNotifications,
-              })
-              .from(users)
-              .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)))
-              .all();
+          } else {
+            if (user.role === 'citizen') {
+              const deptStaff = db
+                .select({
+                  id: users.id,
+                  email: users.email,
+                  name: users.name,
+                  emailNotifications: users.emailNotifications,
+                })
+                .from(users)
+                .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)))
+                .all();
 
-            const admins = db
-              .select({
-                id: users.id,
-                email: users.email,
-                name: users.name,
-                emailNotifications: users.emailNotifications,
-              })
-              .from(users)
-              .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-              .all();
+              const admins = db
+                .select({
+                  id: users.id,
+                  email: users.email,
+                  name: users.name,
+                  emailNotifications: users.emailNotifications,
+                })
+                .from(users)
+                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+                .all();
 
-            const recipients = deptStaff.length > 0 ? deptStaff : admins;
-            const recipientIds = recipients.map((r) => r.id).filter((id) => id !== user.id);
+              const recipients = deptStaff.length > 0 ? deptStaff : admins;
+              const recipientIds = recipients.map((r) => r.id).filter((id) => id !== user.id);
 
-            await sendPushToUsers(recipientIds, {
-              title: `New Inquiry · ${dept.name}`,
-              body: `${user.name}: ${previewText.slice(0, 100)}`,
-              url: `/channels/${dept.slug}`,
-              channelSlug: dept.slug,
-            });
-
-            for (const staff of recipients) {
-              if (staff.emailNotifications) {
-                await sendEmailNotification({
-                  to: staff.email,
-                  subject: `[${dept.shortCode}] New Citizen Inquiry from ${user.name}`,
-                  text: `Hello ${staff.name},\n\n${user.name} (${user.phone} · ID ${user.nationalId}) submitted an inquiry in ${dept.name}:\n"${previewText}"`,
-                  html: `<p>Hello <strong>${escapeHtml(staff.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> (Phone: ${escapeHtml(user.phone)}, ID: ${escapeHtml(user.nationalId)}) submitted a private inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
-                });
-              }
-            }
-          } else if (targetCitizenId) {
-            const citizen = db
-              .select()
-              .from(users)
-              .where(eq(users.id, targetCitizenId))
-              .get();
-            if (citizen && !citizen.isBlocked) {
-              await sendPushToUsers([citizen.id], {
-                title: sendAsDepartment ? `${dept.name} (${dept.shortCode}) Replied` : `${dept.name} Officer Replied`,
-                body: sendAsDepartment
-                  ? previewText.slice(0, 110)
-                  : `${user.name}: ${previewText.slice(0, 100)}`,
+              await sendPushToUsers(recipientIds, {
+                title: `New Inquiry · ${dept.name}`,
+                body: `${user.name}: ${previewText.slice(0, 100)}`,
                 url: `/channels/${dept.slug}`,
                 channelSlug: dept.slug,
               });
-              if (citizen.emailNotifications) {
-                await sendEmailNotification({
-                  to: citizen.email,
-                  subject: `[${dept.shortCode}] Reply from ${senderDisplayName}`,
-                  text: `Hello ${citizen.name},\n\n${senderDisplayName} replied to your inquiry in ${dept.name}:\n"${previewText}"`,
-                  html: `<p>Hello <strong>${escapeHtml(citizen.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> replied to your inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+
+              for (const staff of recipients) {
+                if (staff.emailNotifications) {
+                  await sendEmailNotification({
+                    to: staff.email,
+                    subject: `[${dept.shortCode}] New Citizen Inquiry from ${user.name}`,
+                    text: `Hello ${staff.name},\n\n${user.name} (${user.phone} · ID ${user.nationalId}) submitted an inquiry in ${dept.name}:\n"${previewText}"`,
+                    html: `<p>Hello <strong>${escapeHtml(staff.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> (Phone: ${escapeHtml(user.phone)}, ID: ${escapeHtml(user.nationalId)}) submitted a private inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                  });
+                }
+              }
+            } else if (targetCitizenId) {
+              const citizen = db
+                .select()
+                .from(users)
+                .where(eq(users.id, targetCitizenId))
+                .get();
+              if (citizen && !citizen.isBlocked) {
+                await sendPushToUsers([citizen.id], {
+                  title: sendAsDepartment
+                    ? `${dept.name} (${dept.shortCode}) Replied`
+                    : `${dept.name} Officer Replied`,
+                  body: sendAsDepartment
+                    ? previewText.slice(0, 110)
+                    : `${user.name}: ${previewText.slice(0, 100)}`,
+                  url: `/channels/${dept.slug}`,
+                  channelSlug: dept.slug,
                 });
+                if (citizen.emailNotifications) {
+                  await sendEmailNotification({
+                    to: citizen.email,
+                    subject: `[${dept.shortCode}] Reply from ${senderDisplayName}`,
+                    text: `Hello ${citizen.name},\n\n${senderDisplayName} replied to your inquiry in ${dept.name}:\n"${previewText}"`,
+                    html: `<p>Hello <strong>${escapeHtml(citizen.name)}</strong>,</p><p><strong>${escapeHtml(senderDisplayName)}</strong> replied to your inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                  });
+                }
               }
             }
           }
@@ -5168,12 +5201,13 @@ async function startServer() {
       }
 
       const enrichedDepartments = allDepts
-        .filter((d) => getDeptRoomType(d) !== 'custom')
+        .filter((d) => getDeptRoomType(d) === 'department')
         .map((d) => {
           const ds = deptStatsMap.get(d.id);
           return {
             ...d,
             roomType: getDeptRoomType(d),
+            isPublic: Boolean(d.isPublic),
             isApproved: Boolean(d.isApproved),
             isBlocked: Boolean(d.isBlocked),
             messageCount: ds?.messageCount || 0,
@@ -5183,14 +5217,24 @@ async function startServer() {
         });
 
       const customChatrooms = allDepts
-        .filter((d) => getDeptRoomType(d) === 'custom')
-        .filter((d) => caller.role === 'admin' || callerCustomIds.has(d.id))
+        .filter((d) => {
+          const rt = getDeptRoomType(d);
+          return rt === 'general' || rt === 'custom';
+        })
+        .filter((d) => caller.role === 'admin' || Boolean(d.isPublic) || callerCustomIds.has(d.id))
+        .sort((a, b) => {
+          if (Boolean(a.isGeneral) !== Boolean(b.isGeneral)) return a.isGeneral ? -1 : 1;
+          return b.id - a.id;
+        })
         .map((d) => {
           const ds = deptStatsMap.get(d.id);
           const members = membersByChannel.get(d.id) || [];
+          const rt = getDeptRoomType(d) as 'general' | 'custom';
           return {
             ...d,
-            roomType: 'custom' as const,
+            roomType: rt,
+            isGeneral: Boolean(d.isGeneral),
+            isPublic: Boolean(d.isPublic),
             isApproved: Boolean(d.isApproved),
             isBlocked: Boolean(d.isBlocked),
             messageCount: ds?.messageCount || 0,
@@ -5218,7 +5262,8 @@ async function startServer() {
         .filter((m) => {
           const dept = deptMap.get(m.channelId);
           if (!dept) return false;
-          if (getDeptRoomType(dept) === 'custom') {
+          const rt = getDeptRoomType(dept);
+          if (rt === 'custom' || (rt === 'general' && !dept.isPublic)) {
             return caller.role === 'admin' || callerCustomIds.has(dept.id);
           }
           return true;
@@ -6471,7 +6516,7 @@ async function startServer() {
     },
   );
 
-  // Admin: Broadcast Announcement to #general + Web Push + Email
+  // Admin: Broadcast Announcement to #general (if created) + Web Push + Email
   app.post(
     '/api/admin/broadcast',
     requireAuth,
@@ -6493,37 +6538,53 @@ async function startServer() {
       }
 
       const general = getDepartmentBySlug('general');
-      if (!general) {
-        res.status(404).json({error: 'General channel missing'});
+      if (!general && !isWebPushConfigured() && !(sendEmail && isEmailConfigured())) {
+        res.status(400).json({
+          error:
+            'No #general chatroom exists yet. Create #general under Centre Chatrooms first, or enable Web Push / SMTP.',
+        });
         return;
       }
 
-      const inserted = db
-        .insert(messages)
-        .values({
-          channelId: general.id,
-          senderId: user.id,
-          citizenId: null,
-          content: `${cleanTitle}\n${cleanContent}`,
-          status: 'open',
-          createdAt: new Date().toISOString(),
-        })
-        .returning()
-        .get();
+      let hydrated: ReturnType<typeof hydrateMessages>[number] | null = null;
+      if (general) {
+        const inserted = db
+          .insert(messages)
+          .values({
+            channelId: general.id,
+            senderId: user.id,
+            citizenId: null,
+            content: `${cleanTitle}\n${cleanContent}`,
+            status: 'open',
+            createdAt: new Date().toISOString(),
+          })
+          .returning()
+          .get();
 
-      const [hydrated] = hydrateMessages([inserted], general.slug);
-      broadcastNewMessage(hydrated, true);
+        [hydrated] = hydrateMessages([inserted], general.slug);
+        if (hydrated) {
+          broadcastNewMessage(hydrated, true);
+        }
+      }
 
       const allUsers = db.select().from(users).where(eq(users.isBlocked, false)).all();
-      const pushSent = await sendPushToUsers(
-        allUsers.map((u) => u.id),
-        {
-          title: cleanTitle,
-          body: cleanContent.slice(0, 120),
-          url: '/channels/general',
-          channelSlug: 'general',
-        },
-      );
+      let pushTargetIds = allUsers.map((u) => u.id);
+      if (general && !general.isPublic) {
+        const memberIds = db
+          .select({userId: roomMembers.userId})
+          .from(roomMembers)
+          .where(eq(roomMembers.channelId, general.id))
+          .all()
+          .map((m) => m.userId);
+        const adminIds = allUsers.filter((u) => u.role === 'admin').map((u) => u.id);
+        pushTargetIds = Array.from(new Set([...memberIds, ...adminIds]));
+      }
+      const pushSent = await sendPushToUsers(pushTargetIds, {
+        title: cleanTitle,
+        body: cleanContent.slice(0, 120),
+        url: general ? '/channels/general' : '/centre',
+        channelSlug: general ? 'general' : undefined,
+      });
 
       let emailsQueued = 0;
       if (sendEmail) {
@@ -6534,7 +6595,7 @@ async function startServer() {
               to: recipient.email,
               subject: `[${branding.appName}] ${cleanTitle}`,
               text: cleanContent,
-              html: `<h3>${cleanTitle}</h3><p>${cleanContent}</p>`,
+              html: `<h3>${escapeHtml(cleanTitle)}</h3><p>${escapeHtml(cleanContent)}</p>`,
             });
           }
         }
@@ -7161,7 +7222,7 @@ async function startServer() {
   });
 
   // =========================================================================
-  // Admin Custom Chatrooms & Member Management (Huduma Hub Centre Rooms)
+  // Admin Centre Chatrooms & Member Management (#general + Custom Chatrooms)
   // =========================================================================
 
   app.post(
@@ -7183,11 +7244,27 @@ async function startServer() {
           description?: string;
           rules?: string;
           accentColor?: string;
+          isGeneral?: boolean | string;
+          isPublic?: boolean | string;
           memberIds?: unknown;
         };
 
-        const cleanName = (body.name || '').trim().slice(0, 120);
-        const cleanDesc = (body.description || '').trim().slice(0, 600);
+        const createAsGeneral =
+          body.isGeneral === true || body.isGeneral === 'true';
+        const isPublic =
+          body.isPublic === undefined
+            ? createAsGeneral
+            : body.isPublic === true || body.isPublic === 'true';
+
+        const cleanName = (body.name || (createAsGeneral ? 'General Lobby' : ''))
+          .trim()
+          .slice(0, 120);
+        const cleanDesc = (
+          body.description ||
+          (createAsGeneral ? 'Centre reception lobby for citizens, department officers, and administrators.' : '')
+        )
+          .trim()
+          .slice(0, 600);
         const cleanRules = (body.rules || '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
         if (!cleanName || !cleanDesc) {
           cleanupLogo();
@@ -7200,27 +7277,32 @@ async function startServer() {
           .toUpperCase()
           .replace(/[^A-Z0-9-]/g, '')
           .slice(0, 6);
-        const derivedCode =
-          rawCode ||
-          cleanName
-            .toUpperCase()
-            .replace(/[^A-Z0-9]+/g, '')
-            .slice(0, 5) ||
-          'ROOM';
+        const derivedCode = createAsGeneral
+          ? rawCode || 'GEN'
+          : rawCode ||
+            cleanName
+              .toUpperCase()
+              .replace(/[^A-Z0-9]+/g, '')
+              .slice(0, 5) ||
+            'ROOM';
 
-        if (derivedCode === 'GEN') {
+        if (!createAsGeneral && derivedCode === 'GEN') {
           cleanupLogo();
-          res.status(400).json({error: 'Short code GEN is reserved for #general.'});
+          res.status(400).json({error: 'Short code GEN is reserved for the #general chatroom.'});
           return;
         }
 
-        const baseSlug = cleanName
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '');
-        if (!baseSlug || baseSlug === 'general') {
+        const baseSlug = createAsGeneral
+          ? 'general'
+          : cleanName
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/(^-|-$)/g, '');
+        if (!baseSlug || (!createAsGeneral && baseSlug === 'general')) {
           cleanupLogo();
-          res.status(400).json({error: 'Choose a valid, unique chatroom name.'});
+          res.status(400).json({
+            error: 'Choose a valid, unique chatroom name (or create #general using the General option).',
+          });
           return;
         }
 
@@ -7228,7 +7310,9 @@ async function startServer() {
         if (existing) {
           cleanupLogo();
           res.status(409).json({
-            error: `A room named "${existing.name}" already uses "${baseSlug}". Choose a different name.`,
+            error: createAsGeneral
+              ? 'The #general chatroom already exists. Edit or delete the existing #general room instead.'
+              : `A room named "${existing.name}" already uses "${baseSlug}". Choose a different name.`,
           });
           return;
         }
@@ -7236,7 +7320,9 @@ async function startServer() {
         const accentColor =
           body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
             ? body.accentColor
-            : '#DC2626';
+            : createAsGeneral
+              ? '#059669'
+              : '#DC2626';
 
         let parsedMemberIds: number[] = [];
         if (Array.isArray(body.memberIds)) {
@@ -7260,7 +7346,7 @@ async function startServer() {
         }
 
         const validMemberUsers =
-          parsedMemberIds.length > 0
+          !isPublic && parsedMemberIds.length > 0
             ? db
                 .select({
                   id: users.id,
@@ -7277,7 +7363,11 @@ async function startServer() {
             : [];
 
         const branding = getBrandingPayload();
-        const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
+        const logoUrl = req.file
+          ? `/api/logos/${encodeURIComponent(req.file.filename)}`
+          : createAsGeneral
+            ? branding.logoUrl || null
+            : null;
         const now = new Date().toISOString();
 
         const createdRoom = db.transaction((tx) => {
@@ -7289,13 +7379,16 @@ async function startServer() {
               shortCode: derivedCode,
               description: cleanDesc,
               rules: cleanRules,
+              companyEmail: createAsGeneral ? branding.supportEmail || null : null,
+              companyPhone: createAsGeneral ? branding.supportPhone || null : null,
               officeLocation: branding.centerLocation || null,
               logoUrl,
-              iconName: 'messages-square',
+              iconName: createAsGeneral ? 'hash' : 'messages-square',
               accentColor,
-              roomType: 'custom',
+              roomType: createAsGeneral ? 'general' : 'custom',
               createdById: req.user!.id,
-              isGeneral: false,
+              isGeneral: createAsGeneral,
+              isPublic,
               isApproved: true,
               isBlocked: false,
               createdAt: now,
@@ -7322,7 +7415,9 @@ async function startServer() {
         res.status(201).json({
           chatroom: {
             ...createdRoom,
-            roomType: 'custom' as const,
+            roomType: createAsGeneral ? ('general' as const) : ('custom' as const),
+            isGeneral: createAsGeneral,
+            isPublic,
             isApproved: true,
             isBlocked: false,
             messageCount: 0,
@@ -7361,9 +7456,10 @@ async function startServer() {
       }
 
       const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
-      if (!room || getDeptRoomType(room) !== 'custom') {
+      const rt = room ? getDeptRoomType(room) : null;
+      if (!room || (rt !== 'custom' && rt !== 'general')) {
         cleanupLogo();
-        res.status(404).json({error: 'Custom chatroom not found'});
+        res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
@@ -7373,6 +7469,7 @@ async function startServer() {
         description?: string;
         rules?: string;
         accentColor?: string;
+        isPublic?: boolean | string;
         isBlocked?: boolean | string;
         removeLogo?: boolean | string;
       };
@@ -7387,7 +7484,7 @@ async function startServer() {
           .toUpperCase()
           .replace(/[^A-Z0-9-]/g, '')
           .slice(0, 6);
-        if (code && code !== 'GEN') {
+        if (code && (rt === 'general' || code !== 'GEN')) {
           updates.shortCode = code;
         }
       }
@@ -7400,6 +7497,11 @@ async function startServer() {
       if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
         updates.accentColor = body.accentColor;
       }
+      if (typeof body.isPublic === 'boolean') {
+        updates.isPublic = body.isPublic;
+      } else if (body.isPublic === 'true' || body.isPublic === 'false') {
+        updates.isPublic = body.isPublic === 'true';
+      }
       if (typeof body.isBlocked === 'boolean') {
         updates.isBlocked = body.isBlocked;
       } else if (body.isBlocked === 'true' || body.isBlocked === 'false') {
@@ -7407,10 +7509,14 @@ async function startServer() {
       }
 
       if (req.file) {
-        if (room.logoUrl) deleteOldLogoFile(room.logoUrl);
+        if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+          deleteOldLogoFile(room.logoUrl);
+        }
         updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
       } else if (body.removeLogo === true || body.removeLogo === 'true') {
-        if (room.logoUrl) deleteOldLogoFile(room.logoUrl);
+        if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+          deleteOldLogoFile(room.logoUrl);
+        }
         updates.logoUrl = null;
       }
 
@@ -7420,7 +7526,15 @@ async function startServer() {
           : room;
 
       broadcastDepartmentUpdated(room.id);
-      res.json({chatroom: {...updated, roomType: 'custom' as const}});
+      res.json({
+        chatroom: {
+          ...updated,
+          roomType: rt as 'general' | 'custom',
+          isGeneral: Boolean(updated.isGeneral),
+          isPublic: Boolean(updated.isPublic),
+          isBlocked: Boolean(updated.isBlocked),
+        },
+      });
     },
   );
 
@@ -7436,8 +7550,9 @@ async function startServer() {
       }
 
       const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
-      if (!room || getDeptRoomType(room) !== 'custom') {
-        res.status(404).json({error: 'Custom chatroom not found'});
+      const rt = room ? getDeptRoomType(room) : null;
+      if (!room || (rt !== 'custom' && rt !== 'general')) {
+        res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
@@ -7450,7 +7565,9 @@ async function startServer() {
         unlinkMediaForMessage(m.id);
       }
 
-      deleteOldLogoFile(room.logoUrl);
+      if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+        deleteOldLogoFile(room.logoUrl);
+      }
       db.delete(departments).where(eq(departments.id, room.id)).run();
       broadcastDepartmentUpdated(room.id);
       res.json({ok: true});
@@ -7469,8 +7586,9 @@ async function startServer() {
       }
 
       const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
-      if (!room || getDeptRoomType(room) !== 'custom') {
-        res.status(404).json({error: 'Custom chatroom not found'});
+      const rt = room ? getDeptRoomType(room) : null;
+      if (!room || (rt !== 'custom' && rt !== 'general')) {
+        res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
@@ -7517,8 +7635,9 @@ async function startServer() {
       }
 
       const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
-      if (!room || getDeptRoomType(room) !== 'custom') {
-        res.status(404).json({error: 'Custom chatroom not found'});
+      const rt = room ? getDeptRoomType(room) : null;
+      if (!room || (rt !== 'custom' && rt !== 'general')) {
+        res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
@@ -7608,8 +7727,9 @@ async function startServer() {
       }
 
       const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
-      if (!room || getDeptRoomType(room) !== 'custom') {
-        res.status(404).json({error: 'Custom chatroom not found'});
+      const rt = room ? getDeptRoomType(room) : null;
+      if (!room || (rt !== 'custom' && rt !== 'general')) {
+        res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
