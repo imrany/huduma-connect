@@ -30,6 +30,7 @@ import {animate, AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {RoomRulesDrawer, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
@@ -372,19 +373,35 @@ export const CentrePublicPage: React.FC = () => {
         }}
       >
         {branding?.heroImageUrl ? (
-          <img
+          <MediaImage
             src={branding.heroImageUrl}
             alt=""
             referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover"
+            wrapperClassName="absolute inset-0 h-full w-full"
+            placeholderClassName="bg-neutral-900 text-neutral-500"
+            placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+                <Building2 className="h-12 w-12 text-red-500" aria-hidden />
+              </div>
+            }
+            className="h-full w-full object-cover"
           />
         ) : !backdropFailed ? (
-          <img
+          <MediaImage
             src={civicBackdropImg}
             alt=""
             referrerPolicy="no-referrer"
+            wrapperClassName="absolute inset-0 h-full w-full"
+            placeholderClassName="bg-neutral-900 text-neutral-500"
+            placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+                <Building2 className="h-12 w-12 text-red-500" aria-hidden />
+              </div>
+            }
             onError={() => setBackdropFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="h-full w-full object-cover"
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
@@ -989,10 +1006,12 @@ export const CentrePublicPage: React.FC = () => {
 
                       {ev.coverImageUrl && !coverBroken && (
                         <div className="aspect-[16/9] w-full overflow-hidden border-b border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950">
-                          <img
+                          <MediaImage
                             src={ev.coverImageUrl}
                             alt={ev.title}
                             referrerPolicy="no-referrer"
+                            wrapperClassName="h-full w-full"
+                            placeholderContent={<CalendarDays className="h-6 w-6 opacity-50" />}
                             onError={() =>
                               setFailedEventCovers((prev) => ({...prev, [ev.id]: true}))
                             }
@@ -1355,12 +1374,19 @@ export const CentrePublicPage: React.FC = () => {
                         />
 
                         {dept.logoUrl && !logoFailed ? (
-                          <img
+                          <MediaImage
                             src={dept.logoUrl}
                             alt=""
                             referrerPolicy="no-referrer"
+                            wrapperClassName="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
+                            placeholderContent={<Building2 className="h-5 w-5 opacity-45" aria-hidden />}
+                            fallback={
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">
+                                <Building2 className="h-5 w-5" aria-hidden />
+                              </div>
+                            }
                             onError={() => setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))}
-                            className="h-12 w-12 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
+                            className="h-full w-full object-cover"
                           />
                         ) : (
                           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">

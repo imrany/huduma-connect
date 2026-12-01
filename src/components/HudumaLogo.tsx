@@ -1,6 +1,7 @@
 import {Building2} from 'lucide-react';
 import React from 'react';
 import {cn} from '../lib/utils.ts';
+import {MediaImage} from './MediaPlaceholder.tsx';
 
 interface HudumaLogoMarkProps {
   className?: string;
@@ -127,22 +128,7 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
   framed = false,
   className,
 }) => {
-  if (logoUrl) {
-    return (
-      <img
-        src={logoUrl}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        className={cn(
-          'shrink-0 border border-neutral-200 bg-white object-cover dark:border-neutral-700',
-          CONTAINER_SIZES[size],
-          className,
-        )}
-      />
-    );
-  }
-
-  return (
+  const markFallback = (
     <div
       className={cn(
         'flex shrink-0 items-center justify-center bg-white dark:bg-neutral-900',
@@ -155,6 +141,26 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
       <HudumaLogoMark className="h-full w-full" />
     </div>
   );
+
+  if (logoUrl) {
+    return (
+      <MediaImage
+        src={logoUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        wrapperClassName={cn(
+          'shrink-0 border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
+          CONTAINER_SIZES[size],
+          className,
+        )}
+        placeholderContent={<HudumaLogoMark className="h-3/4 w-3/4 opacity-50" />}
+        fallback={markFallback}
+        className="h-full w-full object-cover"
+      />
+    );
+  }
+
+  return markFallback;
 };
 
 interface CentreLogoProps extends HudumaLogoProps {
@@ -175,22 +181,7 @@ export const CentreLogo: React.FC<CentreLogoProps> = ({
   className,
 }) => {
   const label = alt || centerName || 'Huduma Centre';
-  if (logoUrl) {
-    return (
-      <img
-        src={logoUrl}
-        alt={label}
-        referrerPolicy="no-referrer"
-        className={cn(
-          'shrink-0 border border-neutral-200 bg-white object-cover dark:border-neutral-700',
-          CONTAINER_SIZES[size],
-          className,
-        )}
-      />
-    );
-  }
-
-  return (
+  const crestFallback = (
     <div
       aria-label={label}
       className={cn(
@@ -204,5 +195,25 @@ export const CentreLogo: React.FC<CentreLogoProps> = ({
       <Building2 className={CENTRE_ICON_SIZES[size]} aria-hidden />
     </div>
   );
+
+  if (logoUrl) {
+    return (
+      <MediaImage
+        src={logoUrl}
+        alt={label}
+        referrerPolicy="no-referrer"
+        wrapperClassName={cn(
+          'shrink-0 border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900',
+          CONTAINER_SIZES[size],
+          className,
+        )}
+        placeholderContent={<Building2 className={cn(CENTRE_ICON_SIZES[size], 'opacity-45')} />}
+        fallback={crestFallback}
+        className="h-full w-full object-cover"
+      />
+    );
+  }
+
+  return crestFallback;
 };
 

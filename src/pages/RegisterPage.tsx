@@ -21,7 +21,9 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
+import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -1303,7 +1305,21 @@ export const RegisterPage: React.FC = () => {
                       <li key={dept.id} className="flex items-start justify-between gap-4 p-4 transition hover:bg-neutral-50 dark:hover:bg-neutral-800/60">
                         <div className="flex min-w-0 items-start gap-3">
                           {dept.logoUrl ? (
-                            <img src={dept.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700" />
+                            <MediaImage
+                              src={dept.logoUrl}
+                              alt=""
+                              wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
+                              placeholderContent={<Building2 className="h-4 w-4 opacity-50" aria-hidden />}
+                              fallback={
+                                <div
+                                  style={{borderColor: deptAccent}}
+                                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 bg-neutral-50 text-black dark:bg-neutral-800 dark:text-white"
+                                >
+                                  <Building2 className="h-4 w-4" aria-hidden />
+                                </div>
+                              }
+                              className="h-full w-full object-cover"
+                            />
                           ) : (
                             <div
                               style={{borderColor: deptAccent}}
@@ -2004,20 +2020,12 @@ export const RegisterPage: React.FC = () => {
                         <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
                             <div className="flex items-center gap-3">
-                              {activeDeptAccount.avatarUrl ? (
-                                <img
-                                  src={activeDeptAccount.avatarUrl}
-                                  alt=""
-                                  className="h-10 w-10 rounded-full border border-neutral-200 object-cover dark:border-neutral-700"
-                                />
-                              ) : (
-                                <div
-                                  style={{backgroundColor: activeDeptAccount.avatarColor || '#DC2626'}}
-                                  className="flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold text-white"
-                                >
-                                  {activeDeptAccount.name.slice(0, 2).toUpperCase()}
-                                </div>
-                              )}
+                              <UserAvatar
+                                name={activeDeptAccount.name}
+                                color={activeDeptAccount.avatarColor || '#DC2626'}
+                                src={activeDeptAccount.avatarUrl}
+                                size="md"
+                              />
                               <div>
                                 <div className="flex items-center gap-1.5 text-sm font-semibold text-black dark:text-white">
                                   <span>{activeDeptAccount.name}</span>

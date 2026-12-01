@@ -1,6 +1,7 @@
 import {ChevronDown} from 'lucide-react';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {EventCategory} from '../lib/api.ts';
+import {MediaImage} from './MediaPlaceholder.tsx';
 
 export const ADMIN_FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -96,14 +97,8 @@ export const AdminStatusText: React.FC<{blocked?: boolean | null}> = ({blocked})
 
 export const AdminEntityBadge: React.FC<{
   entity: {logoUrl?: string | null; accentColor?: string | null; shortCode: string};
-}> = ({entity}) =>
-  entity.logoUrl ? (
-    <img
-      src={entity.logoUrl}
-      alt=""
-      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
-    />
-  ) : (
+}> = ({entity}) => {
+  const badgeFallback = (
     <span
       aria-hidden
       style={{backgroundColor: entity.accentColor || '#DC2626'}}
@@ -112,6 +107,19 @@ export const AdminEntityBadge: React.FC<{
       {entity.shortCode}
     </span>
   );
+  return entity.logoUrl ? (
+    <MediaImage
+      src={entity.logoUrl}
+      alt=""
+      wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
+      placeholderContent={<span className="text-[10px] font-bold">{entity.shortCode}</span>}
+      fallback={badgeFallback}
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    badgeFallback
+  );
+};
 
 /** A destructive action that needs a second, explicit click. */
 export const AdminConfirmButton: React.FC<{

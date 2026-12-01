@@ -65,6 +65,7 @@ import {
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -347,14 +348,8 @@ const StatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
   </span>
 );
 
-const DeptBadge: React.FC<{dept: Dept}> = ({dept}) =>
-  dept.logoUrl ? (
-    <img
-      src={dept.logoUrl}
-      alt=""
-      className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
-    />
-  ) : (
+const DeptBadge: React.FC<{dept: Dept}> = ({dept}) => {
+  const badgeFallback = (
     <span
       aria-hidden
       style={{backgroundColor: dept.accentColor || '#DC2626'}}
@@ -363,6 +358,19 @@ const DeptBadge: React.FC<{dept: Dept}> = ({dept}) =>
       {dept.shortCode}
     </span>
   );
+  return dept.logoUrl ? (
+    <MediaImage
+      src={dept.logoUrl}
+      alt=""
+      wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
+      placeholderContent={<span className="text-[10px] font-bold">{dept.shortCode}</span>}
+      fallback={badgeFallback}
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    badgeFallback
+  );
+};
 
 /** A destructive action that needs a second, explicit click. */
 const ConfirmButton: React.FC<{

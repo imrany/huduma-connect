@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
 import {cn} from '../../lib/utils.ts';
 
 interface UserAvatarProps {
@@ -26,10 +26,22 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   online,
   className,
 }) => {
-  const [imgError, setImgError] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [imgState, setImgState] = useState<'loading' | 'loaded' | 'error'>(
+    src ? 'loading' : 'error',
+  );
 
-  useEffect(() => {
-    setImgError(false);
+  useLayoutEffect(() => {
+    if (!src) {
+      setImgState('error');
+      return;
+    }
+    const el = imgRef.current;
+    if (el && el.complete) {
+      setImgState(el.naturalWidth > 0 ? 'loaded' : 'error');
+    } else {
+      setImgState('loading');
+    }
   }, [src]);
 
   const initials = (name || 'U')
@@ -41,34 +53,50 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     .toUpperCase()
     .slice(0, 2);
 
-  const showImage = Boolean(src && !imgError);
+  const showImage = Boolean(src && imgState !== 'error');
+  const isImgLoaded = showImage && imgState === 'loaded';
 
   return (
     <div className={cn('relative inline-flex shrink-0', className)}>
       <div
-        style={{backgroundColor: showImage ? undefined : color}}
+        style={{backgroundColor: isImgLoaded ? undefined : color}}
         className={cn(
-          'flex items-center justify-center overflow-hidden rounded-full font-bold text-white',
-          showImage && 'border border-neutral-200 bg-neutral-100',
+          'relative flex items-center justify-center overflow-hidden rounded-full font-bold text-white',
+          showImage && 'border border-neutral-200 dark:border-neutral-700',
+          isImgLoaded && 'bg-neutral-100 dark:bg-neutral-800',
           SIZE_MAP[size],
         )}
       >
-        {showImage ? (
+        {!isImgLoaded && (
+          <span
+            aria-hidden={showImage}
+            className={cn(
+              'flex h-full w-full items-center justify-center select-none',
+              showImage && 'animate-pulse',
+            )}
+          >
+            {initials || 'U'}
+          </span>
+        )}
+        {showImage && (
           <img
+            ref={imgRef}
             src={src!}
             alt={name}
-            onError={() => setImgError(true)}
-            className="h-full w-full object-cover"
+            onLoad={() => setImgState('loaded')}
+            onError={() => setImgState('error')}
+            className={cn(
+              'absolute inset-0 h-full w-full object-cover transition-opacity duration-200',
+              isImgLoaded ? 'opacity-100' : 'opacity-0',
+            )}
           />
-        ) : (
-          initials || 'U'
         )}
       </div>
       {typeof online === 'boolean' && (
         <span
           className={cn(
-            'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white',
-            online ? 'bg-emerald-500' : 'bg-neutral-300',
+            'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-neutral-950',
+            online ? 'bg-emerald-500' : 'bg-neutral-300 dark:bg-neutral-600',
           )}
         />
       )}

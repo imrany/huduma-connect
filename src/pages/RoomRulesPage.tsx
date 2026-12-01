@@ -21,6 +21,7 @@ import {
 } from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {RoomRulesContent, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -226,7 +227,14 @@ export const RoomRulesPage: React.FC = () => {
                   ) : isCustomRoom ? (
                     <Hash className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
                   ) : channel.logoUrl ? (
-                    <img src={channel.logoUrl} alt="" className="h-full w-full object-cover" />
+                    <MediaImage
+                      src={channel.logoUrl}
+                      alt=""
+                      wrapperClassName="h-full w-full"
+                      placeholderContent={<DepartmentIcon name={channel.iconName} className="h-4 w-4 opacity-50" />}
+                      fallback={<DepartmentIcon name={channel.iconName} className="h-4 w-4" />}
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
                     <DepartmentIcon name={channel.iconName} className="h-4 w-4" />
                   )}

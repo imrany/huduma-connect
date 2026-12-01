@@ -62,6 +62,7 @@ import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
@@ -532,11 +533,13 @@ const LinkPreviewCard: React.FC<{
       )}
       {data.imageUrl && !imageFailed && (
         <button type="button" onClick={() => onOpen(url)} className="mt-2 block" aria-label={`Open ${host}`}>
-          <img
+          <MediaImage
             src={data.imageUrl}
             alt=""
             loading="lazy"
             referrerPolicy="no-referrer"
+            wrapperClassName="rounded"
+            loadingWrapperClassName="h-36 w-64 max-w-full bg-neutral-200 dark:bg-neutral-800"
             onError={() => setImageFailed(true)}
             className="max-h-56 max-w-full rounded object-cover"
           />
@@ -584,12 +587,13 @@ const ComposerLinkPreviewCard: React.FC<{
   return (
     <div className="flex items-start gap-3 border-b border-neutral-200 bg-neutral-100 px-3 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900">
       {data?.imageUrl && !imageFailed ? (
-        <img
+        <MediaImage
           src={data.imageUrl}
           alt=""
           referrerPolicy="no-referrer"
+          wrapperClassName="h-12 w-12 shrink-0 rounded border border-neutral-200 dark:border-neutral-700"
           onError={() => setImageFailed(true)}
-          className="h-12 w-12 shrink-0 rounded border border-neutral-200 object-cover dark:border-neutral-700"
+          className="h-full w-full object-cover"
         />
       ) : (
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-neutral-200 bg-white text-sky-600 dark:border-neutral-700 dark:bg-neutral-950 dark:text-sky-400">
@@ -633,6 +637,78 @@ const ComposerLinkPreviewCard: React.FC<{
       >
         <X className="h-3.5 w-3.5" />
       </button>
+    </div>
+  );
+};
+
+const LightboxStageImage: React.FC<{
+  url: string;
+  name: string;
+  index: number;
+  direction: number;
+  prefersReducedMotion: boolean | null;
+}> = ({url, name, index, direction, prefersReducedMotion}) => {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+
+  useLayoutEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete) {
+      setStatus(el.naturalWidth > 0 ? 'loaded' : 'error');
+    } else {
+      setStatus('loading');
+    }
+  }, [url]);
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="relative flex h-full w-full items-center justify-center"
+    >
+      {status === 'loading' && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-neutral-300"
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
+            <Loader2 className="h-6 w-6 animate-spin text-white" />
+          </div>
+          <span className="text-xs font-medium text-neutral-300">Loading image…</span>
+        </div>
+      )}
+      {status === 'error' ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-8 text-center text-neutral-300">
+          <ImageIcon className="h-7 w-7 text-neutral-400" />
+          <p className="text-sm font-medium text-white">Unable to preview image</p>
+          <p className="text-xs text-neutral-400">You can still download or open the original file above.</p>
+        </div>
+      ) : (
+        <motion.img
+          ref={imgRef}
+          key={`${index}-${url}`}
+          custom={direction}
+          src={url}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onLoad={() => setStatus('loaded')}
+          onError={() => setStatus('error')}
+          initial={
+            prefersReducedMotion
+              ? {opacity: 0}
+              : direction === 0
+                ? {opacity: 0, scale: 0.92}
+                : {opacity: 0, x: direction * 48, scale: 0.97}
+          }
+          animate={{opacity: status === 'loaded' ? 1 : 0, x: 0, scale: 1}}
+          exit={
+            prefersReducedMotion
+              ? {opacity: 0}
+              : {opacity: 0, x: (direction || 1) * -48, scale: 0.97}
+          }
+          transition={{duration: 0.2, ease: EASE_OUT_EXPO}}
+          className="max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl"
+        />
+      )}
     </div>
   );
 };
@@ -804,9 +880,10 @@ const VoiceNotePlayer: React.FC<{
   const [duration, setDuration] = useState(durationHint);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
+  const [audioLoading, setAudioLoading] = useState(true);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     probingDurationRef.current = false;
     setPlaying(false);
     setProgress(0);
@@ -814,6 +891,8 @@ const VoiceNotePlayer: React.FC<{
     setDuration(durationHint > 0 && Number.isFinite(durationHint) ? durationHint : 0);
     setPlaybackRate(1);
     setAudioError(null);
+    const el = audioRef.current;
+    setAudioLoading(!(el && el.readyState >= 1));
   }, [src, durationHint]);
 
   useEffect(() => {
@@ -898,6 +977,7 @@ const VoiceNotePlayer: React.FC<{
         src={src}
         preload="metadata"
         onLoadedMetadata={(e) => {
+          setAudioLoading(false);
           const el = e.currentTarget;
           if (Number.isFinite(el.duration) && el.duration > 0) {
             setDuration(el.duration);
@@ -911,7 +991,9 @@ const VoiceNotePlayer: React.FC<{
             }
           }
         }}
+        onCanPlay={() => setAudioLoading(false)}
         onDurationChange={(e) => {
+          setAudioLoading(false);
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) {
             setDuration(d);
@@ -951,6 +1033,7 @@ const VoiceNotePlayer: React.FC<{
         onPause={() => setPlaying(false)}
         onError={() => {
           probingDurationRef.current = false;
+          setAudioLoading(false);
           setPlaying(false);
           setAudioError('Audio file could not be loaded.');
         }}
@@ -958,11 +1041,13 @@ const VoiceNotePlayer: React.FC<{
       <button
         type="button"
         onClick={() => void toggle()}
-        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
+        aria-label={playing ? 'Pause voice note' : audioLoading ? 'Loading voice note' : 'Play voice note'}
         style={{backgroundColor: accentColor}}
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:opacity-90 ${FOCUS_RING}`}
       >
-        {playing ? (
+        {audioLoading && !playing ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : playing ? (
           <Pause className="h-4 w-4 fill-current" />
         ) : (
           <Play className="h-4 w-4 translate-x-px fill-current" />
@@ -972,6 +1057,10 @@ const VoiceNotePlayer: React.FC<{
         {audioError ? (
           <div className="text-[11px] font-medium text-red-600 dark:text-red-400">
             {audioError}
+          </div>
+        ) : audioLoading && resolvedDuration <= 0 ? (
+          <div className="flex h-4 items-center" aria-label="Loading audio track">
+            <div className="h-1.5 w-full animate-pulse rounded-full bg-neutral-200 dark:bg-neutral-700" />
           </div>
         ) : (
           <div
@@ -1008,8 +1097,14 @@ const VoiceNotePlayer: React.FC<{
         )}
         <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-neutral-500 tabular-nums dark:text-neutral-400">
           <span>
-            {fmt(currentTime)}
-            {resolvedDuration > 0 ? ` / ${fmt(resolvedDuration)}` : ''}
+            {audioLoading && resolvedDuration <= 0 ? (
+              'Loading…'
+            ) : (
+              <>
+                {fmt(currentTime)}
+                {resolvedDuration > 0 ? ` / ${fmt(resolvedDuration)}` : ''}
+              </>
+            )}
           </span>
           <span className="truncate px-1 text-neutral-400 dark:text-neutral-500">{name}</span>
           <button
@@ -3429,7 +3524,18 @@ export const ChatWorkspacePage: React.FC = () => {
               onContextMenu={(e) => openRoomMenu(e, ch)}
             >
               {ch.logoUrl ? (
-                <img src={ch.logoUrl} alt="" className="h-full w-full object-cover" />
+                <MediaImage
+                  src={ch.logoUrl}
+                  alt=""
+                  wrapperClassName="h-full w-full"
+                  placeholderContent={
+                    <span className="text-[10px] font-bold" style={{color: ch.accentColor || undefined}}>
+                      {ch.shortCode}
+                    </span>
+                  }
+                  fallback={<span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>}
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 <span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>
               )}
@@ -3760,7 +3866,18 @@ export const ChatWorkspacePage: React.FC = () => {
                     activeChannel?.slug === ch.slug,
                     () => openChannel(ch.slug),
                     ch.logoUrl ? (
-                      <img src={ch.logoUrl} alt="" className="h-5 w-5 rounded object-cover" />
+                      <MediaImage
+                        src={ch.logoUrl}
+                        alt=""
+                        wrapperClassName="h-5 w-5 shrink-0 rounded"
+                        placeholderContent={<DepartmentIcon name={ch.iconName} className="h-3.5 w-3.5 opacity-50" />}
+                        fallback={
+                          <span style={{color: ch.accentColor || undefined}}>
+                            <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
+                          </span>
+                        }
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <span style={{color: ch.accentColor || undefined}}>
                         <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
@@ -3905,10 +4022,17 @@ export const ChatWorkspacePage: React.FC = () => {
               onClick={() => openLightbox(galleryItems, 0)}
               className="group/single block overflow-hidden"
             >
-              <img
+              <MediaImage
                 src={images[0].url}
                 alt={images[0].name || 'Image attachment'}
                 referrerPolicy="no-referrer"
+                loadingWrapperClassName="h-44 w-64 max-w-full"
+                placeholderContent={
+                  <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
+                    <ImageIcon className="h-6 w-6" />
+                    <span className="text-[11px] font-medium">Loading photo…</span>
+                  </div>
+                }
                 className="max-h-72 max-w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]"
               />
             </button>
@@ -3948,14 +4072,15 @@ export const ChatWorkspacePage: React.FC = () => {
                         }
                         className="relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500"
                       >
-                        <img
+                        <MediaImage
                           src={img.url}
                           alt={img.name || `Image ${idx + 1}`}
                           referrerPolicy="no-referrer"
+                          wrapperClassName="h-full w-full"
                           className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover/tile:scale-[1.03]"
                         />
                         {showOverflowBadge && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-[1px] text-white transition-colors group-hover/tile:bg-black/50">
+                          <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center bg-black/60 backdrop-blur-[1px] text-white transition-colors group-hover/tile:bg-black/50">
                             <span className="font-display text-2xl font-bold tabular-nums">
                               +{extraCount}
                             </span>
@@ -3992,7 +4117,13 @@ export const ChatWorkspacePage: React.FC = () => {
             key={vid.id ?? `${vid.url}-${idx}`}
             className="max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-800"
           >
-            <video controls preload="metadata" playsInline src={vid.url} className="max-h-80 w-full" />
+            <MediaVideo
+              controls
+              preload="metadata"
+              playsInline
+              src={vid.url}
+              className="max-h-80 w-full"
+            />
             <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
               <span className="truncate font-medium text-black dark:text-white">
                 {vid.name || 'Video clip'}
@@ -4200,10 +4331,22 @@ export const ChatWorkspacePage: React.FC = () => {
                       className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60"
                     >
                       {dept.logoUrl ? (
-                        <img
+                        <MediaImage
                           src={dept.logoUrl}
                           alt={dept.name}
-                          className="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                          wrapperClassName="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
+                          placeholderContent={
+                            <span className="text-[10px] font-bold">{dept.shortCode}</span>
+                          }
+                          fallback={
+                            <div
+                              style={{backgroundColor: dept.accentColor || '#059669'}}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                            >
+                              {dept.shortCode}
+                            </div>
+                          }
+                          className="h-full w-full object-cover"
                         />
                       ) : (
                         <div
@@ -4426,10 +4569,20 @@ export const ChatWorkspacePage: React.FC = () => {
                         className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
                       />
                     ) : activeChannel.logoUrl ? (
-                      <img
+                      <MediaImage
                         src={activeChannel.logoUrl}
                         alt=""
-                        className="h-6 w-6 shrink-0 rounded object-cover"
+                        wrapperClassName="h-6 w-6 shrink-0 rounded"
+                        placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-4 w-4 opacity-50" />}
+                        fallback={
+                          <span
+                            className="shrink-0 text-neutral-500 dark:text-neutral-400"
+                            style={deptAccent ? {color: deptAccent} : undefined}
+                          >
+                            <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
+                          </span>
+                        }
+                        className="h-full w-full object-cover"
                       />
                     ) : (
                       <span
@@ -4987,7 +5140,14 @@ export const ChatWorkspacePage: React.FC = () => {
                       ) : isCustomRoom ? (
                         <Hash className="h-8 w-8" />
                       ) : activeChannel.logoUrl ? (
-                        <img src={activeChannel.logoUrl} alt="" className="h-full w-full object-cover" />
+                        <MediaImage
+                          src={activeChannel.logoUrl}
+                          alt=""
+                          wrapperClassName="h-full w-full"
+                          placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-6 w-6 opacity-50" />}
+                          fallback={<DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />}
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
                       )}
@@ -5120,11 +5280,25 @@ export const ChatWorkspacePage: React.FC = () => {
                               </span>
                             ) : asDept ? (
                               msg.senderDepartmentLogoUrl ? (
-                                <img
+                                <MediaImage
                                   src={msg.senderDepartmentLogoUrl}
                                   alt={displaySenderName}
                                   referrerPolicy="no-referrer"
-                                  className="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
+                                  wrapperClassName="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 dark:border-neutral-700"
+                                  placeholderContent={
+                                    <span className="text-[10px] font-bold">
+                                      {officerShortCode || 'DEPT'}
+                                    </span>
+                                  }
+                                  fallback={
+                                    <div
+                                      style={{backgroundColor: officerAccentColor || '#059669'}}
+                                      className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
+                                    >
+                                      {officerShortCode || 'DEPT'}
+                                    </div>
+                                  }
+                                  className="h-full w-full object-cover"
                                 />
                               ) : (
                                 <div
@@ -5353,12 +5527,19 @@ export const ChatWorkspacePage: React.FC = () => {
                                       <button
                                         type="button"
                                         onClick={() => openEventsHub(linkedEvent.id)}
-                                        className="block h-36 w-full overflow-hidden border-y border-neutral-200 bg-neutral-900 dark:border-neutral-800"
+                                        className="block h-36 w-full overflow-hidden border-y border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
                                       >
-                                        <img
+                                        <MediaImage
                                           src={linkedEvent.coverImageUrl}
                                           alt={linkedEvent.title}
                                           referrerPolicy="no-referrer"
+                                          wrapperClassName="h-full w-full"
+                                          placeholderContent={
+                                            <div className="flex flex-col items-center gap-1 text-neutral-400 dark:text-neutral-500">
+                                              <CalendarDays className="h-5 w-5" />
+                                              <span className="text-[11px] font-medium">Loading event photo…</span>
+                                            </div>
+                                          }
                                           className="h-full w-full object-cover transition duration-200 hover:scale-[1.02]"
                                         />
                                       </button>
@@ -5705,10 +5886,22 @@ export const ChatWorkspacePage: React.FC = () => {
                         {uploadingMessage.sendAsDepartment &&
                         uploadingMessage.senderDepartmentName ? (
                           uploadingMessage.senderDepartmentLogoUrl ? (
-                            <img
+                            <MediaImage
                               src={uploadingMessage.senderDepartmentLogoUrl}
                               alt=""
-                              className="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
+                              wrapperClassName="mt-0.5 h-9 w-9 rounded-xl border border-neutral-200 dark:border-neutral-700"
+                              fallback={
+                                <div
+                                  style={{
+                                    backgroundColor:
+                                      uploadingMessage.senderDepartmentAccentColor || '#059669',
+                                  }}
+                                  className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl text-[11px] font-bold text-white"
+                                >
+                                  {uploadingMessage.senderDepartmentShortCode || 'DEPT'}
+                                </div>
+                              }
+                              className="h-full w-full object-cover"
                             />
                           ) : (
                             <div
@@ -5838,10 +6031,20 @@ export const ChatWorkspacePage: React.FC = () => {
                             }`}
                           >
                             {myManagedDepartment.logoUrl ? (
-                              <img
+                              <MediaImage
                                 src={myManagedDepartment.logoUrl}
                                 alt=""
-                                className="h-5 w-5 shrink-0 rounded object-cover"
+                                wrapperClassName="h-5 w-5 shrink-0 rounded"
+                                fallback={
+                                  <span
+                                    aria-hidden
+                                    style={{backgroundColor: myManagedDepartment.accentColor || '#059669'}}
+                                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-bold leading-none text-white"
+                                  >
+                                    {myManagedDepartment.shortCode.slice(0, 2)}
+                                  </span>
+                                }
+                                className="h-full w-full object-cover"
                               />
                             ) : (
                               <span
@@ -6025,9 +6228,10 @@ export const ChatWorkspacePage: React.FC = () => {
                                           aria-label={`Preview ${item.file.name}`}
                                           className="block h-full w-full"
                                         >
-                                          <img
+                                          <MediaImage
                                             src={item.previewUrl}
                                             alt={item.file.name}
+                                            wrapperClassName="h-full w-full"
                                             className="h-full w-full object-cover"
                                           />
                                         </button>
@@ -6052,10 +6256,11 @@ export const ChatWorkspacePage: React.FC = () => {
                                         key={item.id}
                                         className="relative flex w-44 shrink-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-700"
                                       >
-                                        <video
+                                        <MediaVideo
                                           src={item.previewUrl}
                                           muted
                                           preload="metadata"
+                                          compact
                                           className="h-14 w-full object-cover"
                                         />
                                         <div className="flex items-center justify-between gap-1.5 bg-white px-2 py-1 text-[11px] dark:bg-neutral-950">
@@ -6182,10 +6387,19 @@ export const ChatWorkspacePage: React.FC = () => {
                                             >
                                               <div className="flex min-w-0 items-center gap-2.5">
                                                 {d.logoUrl ? (
-                                                  <img
+                                                  <MediaImage
                                                     src={d.logoUrl}
                                                     alt={d.name}
-                                                    className="h-6 w-6 shrink-0 rounded-md border border-neutral-200 object-cover dark:border-neutral-700"
+                                                    wrapperClassName="h-6 w-6 shrink-0 rounded-md border border-neutral-200 dark:border-neutral-700"
+                                                    fallback={
+                                                      <div
+                                                        style={{backgroundColor: d.accentColor || '#059669'}}
+                                                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-bold text-white"
+                                                      >
+                                                        {d.shortCode}
+                                                      </div>
+                                                    }
+                                                    className="h-full w-full object-cover"
                                                   />
                                                 ) : (
                                                   <div
@@ -6540,10 +6754,19 @@ export const ChatWorkspacePage: React.FC = () => {
             >
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 {dept.logoUrl ? (
-                  <img
+                  <MediaImage
                     src={dept.logoUrl}
                     alt=""
-                    className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                    wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
+                    fallback={
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+                        style={dept.accentColor ? {borderColor: dept.accentColor} : undefined}
+                      >
+                        <Building2 className="h-4 w-4" style={dept.accentColor ? {color: dept.accentColor} : undefined} />
+                      </div>
+                    }
+                    className="h-full w-full object-cover"
                   />
                 ) : (
                   <div
@@ -6732,28 +6955,13 @@ export const ChatWorkspacePage: React.FC = () => {
                 )}
 
                 <AnimatePresence mode="popLayout" custom={lightboxDirection}>
-                  <motion.img
+                  <LightboxStageImage
                     key={`${lightboxImage.index}-${activeItem.url}`}
-                    custom={lightboxDirection}
-                    src={activeItem.url}
-                    alt={activeItem.name}
-                    referrerPolicy="no-referrer"
-                    onClick={(e) => e.stopPropagation()}
-                    initial={
-                      prefersReducedMotion
-                        ? {opacity: 0}
-                        : lightboxDirection === 0
-                          ? {opacity: 0, scale: 0.92}
-                          : {opacity: 0, x: lightboxDirection * 48, scale: 0.97}
-                    }
-                    animate={{opacity: 1, x: 0, scale: 1}}
-                    exit={
-                      prefersReducedMotion
-                        ? {opacity: 0}
-                        : {opacity: 0, x: (lightboxDirection || 1) * -48, scale: 0.97}
-                    }
-                    transition={{duration: 0.2, ease: EASE_OUT_EXPO}}
-                    className="max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl"
+                    url={activeItem.url}
+                    name={activeItem.name}
+                    index={lightboxImage.index}
+                    direction={lightboxDirection}
+                    prefersReducedMotion={prefersReducedMotion}
                   />
                 </AnimatePresence>
               </div>
@@ -6778,10 +6986,12 @@ export const ChatWorkspacePage: React.FC = () => {
                             : 'opacity-50 hover:opacity-85'
                         }`}
                       >
-                        <img
+                        <MediaImage
                           src={item.url}
                           alt=""
                           referrerPolicy="no-referrer"
+                          wrapperClassName="h-full w-full"
+                          placeholderClassName="bg-neutral-800 text-neutral-500"
                           className="h-full w-full object-cover"
                         />
                         {isCurrent && (

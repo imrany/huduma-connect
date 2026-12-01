@@ -24,6 +24,7 @@ import {
   todayIsoDate,
 } from '../lib/events.ts';
 import {EASE_OUT_EXPO, SPRING_SNAPPY} from '../lib/motion.ts';
+import {MediaImage} from './MediaPlaceholder.tsx';
 import {Button} from './ui/button.tsx';
 
 type EventFilterTab = 'upcoming' | 'going' | 'past' | 'all';
@@ -531,18 +532,25 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
                       <>
                         {/* Hero visual / Architectural banner */}
                         {ev.coverImageUrl && !coverBroken ? (
-                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-900 dark:border-neutral-800">
-                            <img
+                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+                            <MediaImage
                               src={ev.coverImageUrl}
                               alt={ev.title}
                               referrerPolicy="no-referrer"
+                              wrapperClassName="h-full w-full"
+                              placeholderContent={
+                                <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
+                                  <CalendarDays className="h-6 w-6" />
+                                  <span className="text-xs font-medium">Loading event cover…</span>
+                                </div>
+                              }
                               onError={() =>
                                 setFailedCovers((prev) => ({...prev, [ev.id]: true}))
                               }
                               className="h-full w-full object-cover"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-                            <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between gap-3 text-white">
+                            <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                            <div className="pointer-events-none absolute bottom-3 left-4 right-4 z-[3] flex items-end justify-between gap-3 text-white">
                               <div className="text-xs font-medium text-neutral-200">
                                 {parts.fullDate}
                               </div>

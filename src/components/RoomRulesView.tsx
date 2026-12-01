@@ -22,6 +22,7 @@ import type {CachedChannel} from '../lib/offlineDb.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {DepartmentIcon} from './DepartmentIcon.tsx';
 import {CentreLogo} from './HudumaLogo.tsx';
+import {MediaImage} from './MediaPlaceholder.tsx';
 import {Button} from './ui/button.tsx';
 
 export function canEditRoomRules(
@@ -114,7 +115,14 @@ export const RoomRulesContent: React.FC<{
           ) : isCustomRoom ? (
             <Hash className="h-5 w-5" />
           ) : channel.logoUrl ? (
-            <img src={channel.logoUrl} alt={channel.name} className="h-full w-full object-cover" />
+            <MediaImage
+              src={channel.logoUrl}
+              alt={channel.name}
+              wrapperClassName="h-full w-full"
+              placeholderContent={<DepartmentIcon name={channel.iconName} className="h-5 w-5 opacity-50" />}
+              fallback={<DepartmentIcon name={channel.iconName} className="h-5 w-5" />}
+              className="h-full w-full object-cover"
+            />
           ) : (
             <DepartmentIcon name={channel.iconName} className="h-5 w-5" />
           )}

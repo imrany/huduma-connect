@@ -24,6 +24,7 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
 import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
@@ -197,11 +198,21 @@ export const DepartmentPublicPage: React.FC = () => {
               <div className="lg:col-span-8">
                 <div className="flex items-start gap-5">
                   {dept.logoUrl ? (
-                    <img
+                    <MediaImage
                       src={dept.logoUrl}
                       alt={dept.name}
                       referrerPolicy="no-referrer"
-                      className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover dark:border-neutral-700"
+                      wrapperClassName="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 dark:border-neutral-700"
+                      placeholderContent={<span className="text-sm font-bold">{dept.shortCode}</span>}
+                      fallback={
+                        <div
+                          className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-lg font-bold text-white"
+                          style={{backgroundColor: deptAccent}}
+                        >
+                          {dept.shortCode || <Building2 className="h-8 w-8" />}
+                        </div>
+                      }
+                      className="h-full w-full object-cover"
                     />
                   ) : (
                     <div
@@ -675,10 +686,17 @@ export const DepartmentPublicPage: React.FC = () => {
                       className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600"
                     >
                       {other.logoUrl ? (
-                        <img
+                        <MediaImage
                           src={other.logoUrl}
                           alt={other.name}
-                          className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                          wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
+                          placeholderContent={<Building2 className="h-4 w-4 opacity-50" />}
+                          fallback={
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white">
+                              <Building2 className="h-4 w-4" />
+                            </div>
+                          }
+                          className="h-full w-full object-cover"
                         />
                       ) : (
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white">

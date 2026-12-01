@@ -1,6 +1,7 @@
 import {ImagePlus, RefreshCw, Trash2, Upload} from 'lucide-react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {cn} from '../lib/utils.ts';
+import {MediaImage} from './MediaPlaceholder.tsx';
 
 export interface ImagePickerDropzoneProps {
   id?: string;
@@ -258,10 +259,13 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
           )}
         >
           {resolvedPreview ? (
-            <img
+            <MediaImage
               src={resolvedPreview}
               alt={previewAlt}
               referrerPolicy="no-referrer"
+              wrapperClassName="h-full w-full"
+              placeholderContent={<ImagePlus className="h-4 w-4 opacity-60" aria-hidden />}
+              fallback={<ImagePlus className="h-5 w-5 text-neutral-400" aria-hidden />}
               onLoad={(e) => {
                 const img = e.currentTarget;
                 if (img.naturalWidth > 0 && img.naturalHeight > 0) {

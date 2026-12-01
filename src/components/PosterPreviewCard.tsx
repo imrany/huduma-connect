@@ -4,6 +4,7 @@ import React from 'react';
 import {FAST_TRANSITION} from '../lib/motion.ts';
 import type {PosterRenderData} from '../lib/posterCanvas.ts';
 import {CentreLogo} from './HudumaLogo.tsx';
+import {MediaImage} from './MediaPlaceholder.tsx';
 import {QrCodeSvg} from './QrCodeSvg.tsx';
 
 interface PosterPreviewCardProps {
@@ -34,11 +35,25 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
           {/* Header: Official Logo + Title */}
           <div className="flex items-start gap-5">
             {data.logoUrl ? (
-              <img
+              <MediaImage
                 src={data.logoUrl}
                 alt={data.title}
                 referrerPolicy="no-referrer"
-                className="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 object-cover sm:h-24 sm:w-24"
+                wrapperClassName="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 sm:h-24 sm:w-24"
+                placeholderContent={<Building2 className="h-8 w-8 opacity-45" />}
+                fallback={
+                  data.mode === 'centre' ? (
+                    <CentreLogo centerName={data.title} alt={data.title} size="xl" framed />
+                  ) : (
+                    <div
+                      style={{backgroundColor: accent}}
+                      className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-white sm:h-24 sm:w-24"
+                    >
+                      <Building2 className="h-10 w-10" />
+                    </div>
+                  )
+                }
+                className="h-full w-full object-cover"
               />
             ) : data.mode === 'centre' ? (
               <CentreLogo centerName={data.title} alt={data.title} size="xl" framed />

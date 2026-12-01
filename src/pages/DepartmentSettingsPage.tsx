@@ -21,6 +21,7 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -498,11 +499,21 @@ export const DepartmentSettingsPage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   {logoPreview ? (
-                    <img
+                    <MediaImage
                       src={logoPreview}
                       alt={name || 'Department Logo'}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-14 shrink-0 rounded-xl border border-neutral-200 object-cover dark:border-neutral-700"
+                      wrapperClassName="h-14 w-14 shrink-0 rounded-xl border border-neutral-200 dark:border-neutral-700"
+                      placeholderContent={<span className="text-xs font-bold">{shortCode || 'DEPT'}</span>}
+                      fallback={
+                        <div
+                          style={{backgroundColor: deskAccent}}
+                          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
+                        >
+                          {shortCode || 'DEPT'}
+                        </div>
+                      }
+                      className="h-full w-full object-cover"
                     />
                   ) : (
                     <div

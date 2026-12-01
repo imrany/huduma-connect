@@ -36,6 +36,7 @@ import {
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
@@ -1043,10 +1044,11 @@ export const AdminEventsPage: React.FC = () => {
                           style={{backgroundColor: eventForm.accentColor}}
                         />
                         {previewCover && (
-                          <img
+                          <MediaImage
                             src={previewCover}
                             alt=""
-                            className="aspect-[16/9] w-full border-b border-neutral-200 object-cover dark:border-neutral-800"
+                            wrapperClassName="aspect-[16/9] w-full border-b border-neutral-200 dark:border-neutral-800"
+                            className="h-full w-full object-cover"
                           />
                         )}
                         <div className="p-5">
@@ -1222,10 +1224,11 @@ export const AdminEventsPage: React.FC = () => {
                         </span>
                       </div>
                       {ev.coverImageUrl && (
-                        <img
+                        <MediaImage
                           src={ev.coverImageUrl}
                           alt=""
-                          className="hidden h-12 w-20 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800 sm:block"
+                          wrapperClassName="hidden h-12 w-20 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800 sm:block"
+                          className="h-full w-full object-cover"
                         />
                       )}
                       <div className="min-w-0 flex-1 space-y-1">
