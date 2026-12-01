@@ -216,7 +216,7 @@ export const InfoPage: React.FC = () => {
               className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
               style={{textWrap: 'balance'}}
             >
-              Structured chatrooms for every public service inquiry.
+              Every Huduma desk, one direct conversation away.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
               Huduma Hub replaces crowded reception queues and lost ticket slips with governed
