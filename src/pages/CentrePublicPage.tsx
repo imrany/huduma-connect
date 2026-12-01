@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Download,
+  Globe,
   Hash,
   ImagePlus,
   Mail,
@@ -18,6 +19,7 @@ import {
   Phone,
   Printer,
   QrCode,
+  ScrollText,
   Search,
   ShieldCheck,
   Trash2,
@@ -29,6 +31,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
+import {RoomRulesDrawer, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -37,6 +40,7 @@ import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CentreEvent} from '../lib/api.ts';
+import type {CachedChannel} from '../lib/offlineDb.ts';
 import {
   downloadEventIcs,
   formatEventTimeWindow,
@@ -129,6 +133,7 @@ export const CentrePublicPage: React.FC = () => {
   const [failedEventCovers, setFailedEventCovers] = useState<Record<number, boolean>>({});
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [showPastEvents, setShowPastEvents] = useState(false);
+  const [inspectingRoom, setInspectingRoom] = useState<CachedChannel | null>(null);
 
   const [heroDragActive, setHeroDragActive] = useState(false);
   const [heroUploading, setHeroUploading] = useState(false);
@@ -153,10 +158,25 @@ export const CentrePublicPage: React.FC = () => {
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
   const deptSignupDisabled = bootstrap?.departmentSignupMode === 'disabled';
 
-  const hasPublicGeneral = useMemo(
-    () => (bootstrap?.departments || []).some((d) => d.isGeneral),
-    [bootstrap?.departments],
+  const publicChatrooms = useMemo(
+    () => bootstrap?.publicChatrooms || [],
+    [bootstrap?.publicChatrooms],
   );
+
+  const generalChannel = useMemo(
+    () =>
+      publicChatrooms.find((d) => d.isGeneral) ||
+      (bootstrap?.departments || []).find((d) => d.isGeneral) ||
+      null,
+    [publicChatrooms, bootstrap?.departments],
+  );
+
+  const publicCustomRooms = useMemo(
+    () => publicChatrooms.filter((d) => !d.isGeneral && d.roomType === 'custom'),
+    [publicChatrooms],
+  );
+
+  const hasPublicGeneral = Boolean(generalChannel);
 
   const liveDepts = useMemo(
     () => (bootstrap?.departments || []).filter((d) => !d.isGeneral),
@@ -555,8 +575,8 @@ export const CentrePublicPage: React.FC = () => {
           </div>
 
           {isLoading ? (
-            <div className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-              {[0, 1, 2].map((idx) => (
+            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
+              {[0, 1, 2, 3].map((idx) => (
                 <div key={idx} className="space-y-2">
                   <div className="h-7 w-14 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
                   <div className="h-3 w-16 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
@@ -564,9 +584,13 @@ export const CentrePublicPage: React.FC = () => {
               ))}
             </div>
           ) : bootstrap?.hasAdmin ? (
-            <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+            <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
               {[
-                {label: 'Active desks', value: bootstrap.stats.departmentCount},
+                {label: 'Listed desks', value: bootstrap.stats.departmentCount},
+                {
+                  label: 'Public chatrooms',
+                  value: bootstrap.stats.publicChatroomCount ?? publicChatrooms.length,
+                },
                 {label: 'Citizens', value: bootstrap.stats.citizenCount},
                 {label: 'Messages', value: bootstrap.stats.messageCount},
               ].map((m) => (
@@ -666,31 +690,58 @@ export const CentrePublicPage: React.FC = () => {
           className="grid gap-8 border-b border-neutral-200 py-10 dark:border-neutral-800 lg:grid-cols-12 lg:items-center"
         >
           <div className="lg:col-span-7">
-            <div className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
               <Hash className="h-4 w-4" aria-hidden />
-              <span>{hasPublicGeneral ? 'Public reception room' : 'Service desk messaging'}</span>
+              <span>{hasPublicGeneral ? 'Public reception room' : 'Private lobby · Service messaging'}</span>
             </div>
             <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white">
               {hasPublicGeneral
-                ? `The #general lobby at ${centerName}`
+                ? `#general${
+                    generalChannel?.name &&
+                    generalChannel.name.trim().toLowerCase() !== 'general'
+                      ? ` · ${generalChannel.name.trim()}`
+                      : ` lobby at ${centerName}`
+                  }`
                 : `Connect with ${centerName}`}
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
               {hasPublicGeneral ? (
-                <>
-                  Citizens, desk officers and centre administrators all meet in{' '}
-                  <span className="font-semibold text-black dark:text-white">#general</span> for
-                  counter directions, queue updates, document checklists and centre-wide
-                  announcements.
-                </>
+                generalChannel?.description?.trim() ? (
+                  generalChannel.description.trim()
+                ) : (
+                  <>
+                    Citizens, desk officers and centre administrators meet in{' '}
+                    <span className="font-semibold text-black dark:text-white">#general</span> for
+                    counter directions, queue updates, document checklists and centre-wide
+                    announcements.
+                  </>
+                )
               ) : (
                 <>
-                  Connect directly with verified service desk officers at {centerName} or open any
-                  centre chatrooms assigned to your account.
+                  The #general reception lobby is currently restricted to invited members. You can
+                  still connect directly with public or QR-linked service desks at {centerName}.
                 </>
               )}
             </p>
-            <div className="mt-5">
+
+            {hasPublicGeneral && generalChannel && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+                <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
+                  <Globe className="h-3.5 w-3.5" aria-hidden />
+                  <span>Public for all users</span>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {(generalChannel.messageCount || 0).toLocaleString()} messages
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {parseRoomRules(generalChannel.rules).length} rules posted
+                </span>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <Button
                 variant="outline"
                 size="sm"
@@ -711,6 +762,17 @@ export const CentrePublicPage: React.FC = () => {
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
+              {hasPublicGeneral && generalChannel && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setInspectingRoom(generalChannel)}
+                >
+                  <ScrollText className="h-3.5 w-3.5" aria-hidden />
+                  <span>Rules &amp; details</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -748,6 +810,115 @@ export const CentrePublicPage: React.FC = () => {
             </div>
           </div>
         </motion.section>
+
+        {/* Public centre chatrooms */}
+        {publicCustomRooms.length > 0 && (
+          <motion.section
+            id="chatrooms"
+            {...sectionReveal}
+            className="scroll-mt-24 border-b border-neutral-200 py-10 dark:border-neutral-800"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+                  Public centre chatrooms
+                </h2>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Open topic rooms for all registered visitors and officers. Private rooms are only visible to invited members.
+                </p>
+              </div>
+              {user?.role === 'admin' && (
+                <Link
+                  to="/admin/chatrooms"
+                  className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Manage chatrooms &rarr;
+                </Link>
+              )}
+            </div>
+
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+              {publicCustomRooms.map((room) => {
+                const ruleCount = parseRoomRules(room.rules).length;
+                return (
+                  <article
+                    key={room.id}
+                    className="relative flex flex-col justify-between overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 transition-colors hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-600"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-0.5 bg-red-600/80"
+                    />
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-red-600 dark:border-neutral-800 dark:bg-neutral-800 dark:text-red-400">
+                            <Hash className="h-4 w-4" aria-hidden />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate font-display text-base font-bold text-black dark:text-white">
+                              #{room.name}
+                            </h3>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                              <span className="inline-flex items-center gap-1 font-medium text-[#15803D] dark:text-emerald-400">
+                                <Globe className="h-3 w-3" aria-hidden />
+                                <span>Public room</span>
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">
+                                {(room.messageCount || 0).toLocaleString()} messages
+                              </span>
+                              {ruleCount > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {ruleCount} {ruleCount === 1 ? 'rule' : 'rules'}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                        {room.description?.trim() ||
+                          `Public discussion and coordination chatroom at ${centerName}.`}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3.5 dark:border-neutral-800">
+                      <button
+                        type="button"
+                        onClick={() => setInspectingRoom(room)}
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 ${FOCUS_RING}`}
+                      >
+                        <ScrollText className="h-3.5 w-3.5" aria-hidden />
+                        <span>Rules &amp; details</span>
+                      </button>
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          user
+                            ? void navigate({
+                                to: '/channels/$channelId',
+                                params: {channelId: room.slug},
+                              })
+                            : void navigate({to: '/login'})
+                        }
+                      >
+                        <span>{user ? 'Open room' : 'Sign in to join'}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </motion.section>
+        )}
 
         {/* Centre events */}
         {allEvents.length > 0 && (
@@ -996,7 +1167,7 @@ export const CentrePublicPage: React.FC = () => {
                 Service desks &amp; counters
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Open a desk to see requirements and hours, or start a private 1-to-1 chat.
+                Publicly listed desks with 1-to-1 private inquiry rooms. Unlisted desks remain reachable via direct link or counter QR poster.
               </p>
             </div>
 
@@ -1231,6 +1402,13 @@ export const CentrePublicPage: React.FC = () => {
                                   {dept.serviceHours}
                                 </span>
                               )}
+                              {parseRoomRules(dept.rules).length > 0 && (
+                                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                                  <ScrollText className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                                  {parseRoomRules(dept.rules).length}{' '}
+                                  {parseRoomRules(dept.rules).length === 1 ? 'rule' : 'rules'}
+                                </span>
+                              )}
                             </div>
                             <span
                               className="inline-flex items-center gap-1 whitespace-nowrap font-semibold"
@@ -1253,6 +1431,13 @@ export const CentrePublicPage: React.FC = () => {
           )}
         </motion.section>
       </main>
+
+      <RoomRulesDrawer
+        channel={inspectingRoom}
+        branding={branding}
+        canEdit={Boolean(inspectingRoom && user?.role === 'admin')}
+        onClose={() => setInspectingRoom(null)}
+      />
 
       <SiteFooter branding={branding} />
     </div>

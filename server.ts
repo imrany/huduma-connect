@@ -919,17 +919,45 @@ async function startServer() {
       .where(eq(users.role, 'admin'))
       .get();
 
-    const deptRows = db
-      .select()
-      .from(departments)
-      .all()
+    const allActiveRows = db.select().from(departments).all();
+
+    const deptRows = allActiveRows.filter((d) => {
+      if (d.isBlocked) return false;
+      const rt = getDeptRoomType(d);
+      if (rt === 'general') return Boolean(d.isPublic);
+      if (rt === 'department') return Boolean(d.isApproved) && Boolean(d.isPublic);
+      return false;
+    });
+
+    const publicChatrooms = allActiveRows
       .filter((d) => {
         if (d.isBlocked) return false;
         const rt = getDeptRoomType(d);
-        if (rt === 'general') return Boolean(d.isPublic);
-        if (rt === 'department') return Boolean(d.isApproved) && Boolean(d.isPublic);
-        return false;
+        return (rt === 'general' || rt === 'custom') && Boolean(d.isPublic);
+      })
+      .map((room) => {
+        const messageCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(messages)
+            .where(eq(messages.channelId, room.id))
+            .get()?.count || 0;
+        const memberCount =
+          db
+            .select({count: sql<number>`count(*)`})
+            .from(roomMembers)
+            .where(eq(roomMembers.channelId, room.id))
+            .get()?.count || 0;
+        return {
+          ...room,
+          roomType: getDeptRoomType(room),
+          isPublic: true,
+          messageCount,
+          openInquiries: 0,
+          memberCount,
+        };
       });
+
     const citizenRow = db
       .select({count: sql<number>`count(*)`})
       .from(users)
@@ -948,6 +976,7 @@ async function startServer() {
       departmentSignupRestricted: signupPolicy.mode === 'restricted',
       branding: getBrandingPayload(),
       departments: deptRows,
+      publicChatrooms,
       capabilities: {
         emailSupported: isEmailConfigured(),
         webpushSupported: isWebPushConfigured(),
@@ -956,6 +985,7 @@ async function startServer() {
       theme: getThemePayload(),
       stats: {
         departmentCount: deptRows.filter((d) => !d.isGeneral).length,
+        publicChatroomCount: publicChatrooms.length,
         citizenCount: citizenRow?.count || 0,
         messageCount: messageRow?.count || 0,
       },
@@ -2904,6 +2934,7 @@ async function startServer() {
         servicesOffered: dept.servicesOffered,
         logoUrl: dept.logoUrl,
         accentColor: dept.accentColor,
+        isPublic: Boolean(dept.isPublic),
         isBlocked: Boolean(dept.isBlocked),
       },
       joinedCount,

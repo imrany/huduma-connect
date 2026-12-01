@@ -6,17 +6,24 @@ import {
   Building2,
   Check,
   Clock,
+  EyeOff,
+  Globe,
   Hash,
+  Lock,
   Mail,
   MapPin,
   MessageSquare,
+  Pencil,
   Phone,
   QrCode,
+  ScrollText,
+  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
+import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -514,6 +521,132 @@ export const DepartmentPublicPage: React.FC = () => {
                 </dl>
               </motion.div>
             </motion.section>
+
+            {/* Chatroom Rules & Access Visibility */}
+            {(() => {
+              const deptRules = parseRoomRules(dept.rules);
+              const canEditDeptChatroom = canEditRoomRules(user, {
+                id: dept.id,
+                isGeneral: false,
+                isBlocked: dept.isBlocked,
+              });
+              const isPublicListing = dept.isPublic !== false;
+
+              return (
+                <section className="grid gap-8 border-b border-neutral-200 pb-12 dark:border-neutral-800 lg:grid-cols-12">
+                  <div className="space-y-4 lg:col-span-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-xl font-bold text-black dark:text-white">
+                        Access &amp; Visibility
+                      </h2>
+                    </div>
+                    <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 text-xs dark:border-neutral-800 dark:bg-neutral-900/70">
+                      <div className="flex items-start gap-2.5">
+                        {isPublicListing ? (
+                          <Globe
+                            className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D] dark:text-emerald-400"
+                            aria-hidden
+                          />
+                        ) : (
+                          <EyeOff
+                            className="mt-0.5 h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-300"
+                            aria-hidden
+                          />
+                        )}
+                        <div>
+                          <div className="font-semibold text-black dark:text-white">
+                            {isPublicListing
+                              ? 'Public directory — Open to all citizens'
+                              : 'Unlisted — Direct link & QR only'}
+                          </div>
+                          <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            {isPublicListing
+                              ? 'Listed in the Huduma Centre directory and citizen onboarding so anyone can start an inquiry.'
+                              : 'Hidden from public directory browsing. Citizens reach this desk strictly via direct link, counter QR poster, or existing chats.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5 border-t border-neutral-200/80 pt-3 dark:border-neutral-800">
+                        <Lock
+                          className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400"
+                          aria-hidden
+                        />
+                        <div>
+                          <div className="font-semibold text-black dark:text-white">
+                            Private 1-to-1 desk threads
+                          </div>
+                          <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            Citizens only view their own conversation with {dept.name} officers; centre administrators and managers retain oversight access.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4 lg:col-span-7">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ScrollText className="h-4 w-4" style={{color: deptAccent}} aria-hidden />
+                        <h2 className="font-display text-xl font-bold text-black dark:text-white">
+                          Chatroom Rules &amp; Guidelines
+                        </h2>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {deptRules.length > 0 && (
+                          <span className="font-mono text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
+                            {deptRules.length} {deptRules.length === 1 ? 'rule' : 'rules'}
+                          </span>
+                        )}
+                        {canEditDeptChatroom && (
+                          <Link
+                            to="/channels/$channelId/rules"
+                            params={{channelId: dept.slug}}
+                            className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                            style={{color: deptAccent}}
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden />
+                            <span>Edit chatroom</span>
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+
+                    {deptRules.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50/40 px-5 py-6 text-center dark:border-neutral-700 dark:bg-neutral-900/40">
+                        <ShieldCheck
+                          className="mx-auto h-6 w-6 text-neutral-400 dark:text-neutral-500"
+                          aria-hidden
+                        />
+                        <p className="mt-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                          No specific room rules have been posted yet.
+                        </p>
+                        <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                          Keep inquiries concise, legible, and relevant to {dept.name} services.
+                        </p>
+                      </div>
+                    ) : (
+                      <ol className="space-y-2.5">
+                        {deptRules.map((rule, idx) => (
+                          <li
+                            key={`${idx}-${rule.slice(0, 18)}`}
+                            className="flex items-start gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+                          >
+                            <span
+                              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-bold text-white tabular-nums"
+                              style={{backgroundColor: deptAccent}}
+                            >
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="min-w-0 flex-1 whitespace-pre-wrap">{rule}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* Other Service Desks */}
             {otherDepartments.length > 0 && (

@@ -66,6 +66,7 @@ export interface BootstrapStatus {
   departmentSignupRestricted: boolean;
   branding: AppBranding;
   departments: CachedChannel[];
+  publicChatrooms?: CachedChannel[];
   capabilities?: {
     emailSupported: boolean;
     webpushSupported: boolean;
@@ -77,6 +78,7 @@ export interface BootstrapStatus {
   };
   stats: {
     departmentCount: number;
+    publicChatroomCount?: number;
     citizenCount: number;
     messageCount: number;
   };
@@ -567,6 +569,7 @@ export const api = {
         servicesOffered: string;
         logoUrl: string | null;
         accentColor: string;
+        isPublic?: boolean;
         isBlocked?: boolean;
       };
       joinedCount: number;
