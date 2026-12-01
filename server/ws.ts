@@ -1,5 +1,6 @@
 import {eq} from 'drizzle-orm';
-import type {Server as HttpServer} from 'http';
+import type {IncomingMessage, Server as HttpServer} from 'http';
+import type {Duplex} from 'stream';
 import {WebSocket, WebSocketServer} from 'ws';
 import {db} from '../src/db/index.ts';
 import {departments, roomMembers, type RoomType} from '../src/db/schema.ts';
@@ -108,6 +109,10 @@ const pendingLeftUserIds = new Set<number>();
 const roomAccessCache = new Map<number, CachedRoomMeta>();
 const roomMembersCache = new Map<number, CachedRoomMembers>();
 let activeWss: WebSocketServer | null = null;
+let activeHttpServer: HttpServer | null = null;
+let activeUpgradeHandler:
+  | ((req: IncomingMessage, socket: Duplex, head: Buffer) => void)
+  | null = null;
 let heartbeatTimer: NodeJS.Timeout | null = null;
 let presenceTimer: NodeJS.Timeout | null = null;
 
@@ -512,13 +517,30 @@ export function disconnectDepartmentSockets(
 }
 
 export function attachWebSocketServer(httpServer: HttpServer) {
+  if (activeHttpServer && activeUpgradeHandler) {
+    activeHttpServer.off('upgrade', activeUpgradeHandler);
+  }
   const wss = new WebSocketServer({
-    server: httpServer,
-    path: '/ws',
+    noServer: true,
     maxPayload: 64 * 1024,
     perMessageDeflate: false,
   });
   activeWss = wss;
+  activeHttpServer = httpServer;
+
+  const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    try {
+      const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+      if (pathname !== '/ws') return;
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    } catch {
+      socket.destroy();
+    }
+  };
+  activeUpgradeHandler = onUpgrade;
+  httpServer.on('upgrade', onUpgrade);
 
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
@@ -715,6 +737,11 @@ export async function closeWebSocketServer(): Promise<void> {
   userSocketCounts.clear();
   pendingJoinedUserIds.clear();
   pendingLeftUserIds.clear();
+  if (activeHttpServer && activeUpgradeHandler) {
+    activeHttpServer.off('upgrade', activeUpgradeHandler);
+  }
+  activeHttpServer = null;
+  activeUpgradeHandler = null;
   if (activeWss) {
     const wss = activeWss;
     activeWss = null;
