@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Download,
   Eye,
+  EyeOff,
   MapPin,
   MessagesSquare,
   MoreHorizontal,
@@ -20,7 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   ADMIN_ACCENT_SWATCHES,
   ADMIN_EVENT_CATEGORIES,
@@ -29,9 +30,6 @@ import {
   ADMIN_ROW_BTN,
   ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
-  ADMIN_ROW_OK,
-  ADMIN_ROW_WARN,
-  AdminConfirmButton,
   AdminEmptyState,
   AdminField,
   AdminSection,
@@ -40,6 +38,13 @@ import {
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog.tsx';
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -57,6 +62,132 @@ import {
   todayIsoDate,
 } from '../lib/events.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+
+type EventMenuEntry =
+  | {
+      id: string;
+      label: string;
+      icon?: React.ReactNode;
+      danger?: boolean;
+      disabled?: boolean;
+      onSelect: () => void;
+    }
+  | {id: string; heading: string}
+  | {id: string; separator: true};
+
+const EventContextMenu: React.FC<{
+  x: number;
+  y: number;
+  ariaLabel: string;
+  items: EventMenuEntry[];
+  onClose: () => void;
+}> = ({x, y, ariaLabel, items, onClose}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [pos, setPos] = useState({left: x, top: y});
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const {width, height} = el.getBoundingClientRect();
+    const pad = 8;
+    setPos({
+      left: Math.max(pad, Math.min(x, window.innerWidth - width - pad)),
+      top: Math.max(pad, Math.min(y, window.innerHeight - height - pad)),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({
+      preventScroll: true,
+    });
+  }, []);
+
+  useEffect(() => {
+    const close = () => onCloseRef.current();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const els = Array.from(
+        ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+      );
+      if (els.length === 0) return;
+      const i = els.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
+      els[next].focus();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('[data-event-menu-trigger]')) return;
+      if (!ref.current?.contains(target)) close();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={ariaLabel}
+      style={{left: pos.left, top: pos.top}}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-[70] w-56 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl dark:border-neutral-700 dark:bg-neutral-900"
+    >
+      {items.map((item) =>
+        'separator' in item ? (
+          <div
+            key={item.id}
+            role="separator"
+            className="mx-2 my-1 h-px bg-neutral-200 dark:bg-neutral-800"
+          />
+        ) : 'heading' in item ? (
+          <div
+            key={item.id}
+            className="truncate px-3 py-1 text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500"
+          >
+            {item.heading}
+          </div>
+        ) : (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+            className={`mx-1.5 flex w-[calc(100%-12px)] items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-[13px] font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
+              item.danger
+                ? 'text-red-600 hover:bg-red-600 hover:text-white focus:bg-red-600 focus:text-white dark:text-red-400 dark:hover:bg-red-600 dark:hover:text-white'
+                : 'text-neutral-800 hover:bg-neutral-900 hover:text-white focus:bg-neutral-900 focus:text-white dark:text-neutral-200 dark:hover:bg-neutral-800 dark:focus:bg-neutral-800'
+            }`}
+          >
+            <span className="truncate">{item.label}</span>
+            {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+};
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -128,6 +259,13 @@ export const AdminEventsPage: React.FC = () => {
   const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
   const [eventRemoveCover, setEventRemoveCover] = useState(false);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
+  const [eventMenu, setEventMenu] = useState<{
+    event: CentreEvent;
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
+  const [deleteConfirmEvent, setDeleteConfirmEvent] = useState<CentreEvent | null>(null);
 
   useEffect(() => {
     if (!eventCoverFile) {
@@ -1051,10 +1189,24 @@ export const AdminEventsPage: React.FC = () => {
                 const cal = getEventCalendarParts(ev.eventDate);
                 const schedState = getEventScheduleState(ev);
                 const timeLabel = formatEventTimeWindow(ev);
+                const menuOpen = eventMenu?.event.id === ev.id;
                 return (
                   <li
                     key={ev.id}
-                    className="flex flex-wrap items-start justify-between gap-4 py-4"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setEventMenu({
+                        event: ev,
+                        x: e.clientX,
+                        y: e.clientY,
+                        viaButton: false,
+                      });
+                    }}
+                    className={`flex items-start justify-between gap-4 rounded-lg px-2 py-4 transition sm:px-3 ${
+                      menuOpen
+                        ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
+                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                    }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3.5">
                       <div className="flex h-12 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-center dark:border-neutral-800 dark:bg-neutral-900">
@@ -1132,61 +1284,39 @@ export const AdminEventsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => downloadEventIcs(ev, data?.branding?.centerName)}
-                        className={ADMIN_ROW_NEUTRAL}
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>.ics</span>
-                      </button>
-                      {isPrimaryAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEditEvent(ev)}
-                            className={ADMIN_ROW_NEUTRAL}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy(`event-${ev.id}`) || !isOnline}
-                            onClick={() => void handleToggleEventPublished(ev)}
-                            className={ADMIN_ROW_NEUTRAL}
-                          >
-                            {ev.isPublished ? 'Unpublish' : 'Publish'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy(`event-${ev.id}`) || !isOnline}
-                            onClick={() => void handleToggleEventCancelled(ev)}
-                            className={ev.isCancelled ? ADMIN_ROW_OK : ADMIN_ROW_WARN}
-                          >
-                            {ev.isCancelled ? (
-                              <>
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                <span>Restore</span>
-                              </>
-                            ) : (
-                              <>
-                                <Ban className="h-3.5 w-3.5" />
-                                <span>Cancel</span>
-                              </>
-                            )}
-                          </button>
-                          <AdminConfirmButton
-                            label="Delete"
-                            confirmLabel="Confirm delete"
-                            icon={<Trash2 className="h-3.5 w-3.5" />}
-                            disabled={isBusy(`event-${ev.id}`) || !isOnline}
-                            onConfirm={() => handleDeleteEvent(ev)}
-                          />
-                        </>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      data-event-menu-trigger={ev.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (menuOpen && eventMenu.viaButton) {
+                          setEventMenu(null);
+                          return;
+                        }
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setEventMenu({
+                          event: ev,
+                          x: rect.right - 224,
+                          y: rect.bottom + 6,
+                          viaButton: true,
+                        });
+                      }}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      aria-label={`Actions for ${ev.title}`}
+                      title="Actions (or right-click row)"
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${ADMIN_FOCUS_RING} ${
+                        menuOpen
+                          ? 'border-neutral-400 bg-neutral-200 text-black dark:border-neutral-600 dark:bg-neutral-800 dark:text-white'
+                          : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400 hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-neutral-500 dark:hover:text-white'
+                      }`}
+                    >
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-150 ${
+                          menuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
                   </li>
                 );
               })}
@@ -1194,6 +1324,110 @@ export const AdminEventsPage: React.FC = () => {
           )}
         </AdminSection>
       </main>
+
+      {/* Event row context menu (right-click or chevron-down) */}
+      {eventMenu && (() => {
+        const ev = eventMenu.event;
+        const busy = isBusy(`event-${ev.id}`);
+        const items: EventMenuEntry[] = [
+          {id: 'hdr-event', heading: ev.title},
+          {
+            id: 'download-ics',
+            label: 'Download .ics',
+            icon: <Download />,
+            onSelect: () => downloadEventIcs(ev, data?.branding?.centerName),
+          },
+        ];
+
+        if (isPrimaryAdmin) {
+          items.push(
+            {
+              id: 'edit-event',
+              label: 'Edit event',
+              icon: <Pencil />,
+              onSelect: () => openEditEvent(ev),
+            },
+            {
+              id: 'toggle-publish',
+              label: ev.isPublished ? 'Unpublish' : 'Publish',
+              icon: ev.isPublished ? <EyeOff /> : <Eye />,
+              disabled: busy || !isOnline,
+              onSelect: () => void handleToggleEventPublished(ev),
+            },
+            {
+              id: 'toggle-cancel',
+              label: ev.isCancelled ? 'Restore event' : 'Cancel event',
+              icon: ev.isCancelled ? <RotateCcw /> : <Ban />,
+              disabled: busy || !isOnline,
+              onSelect: () => void handleToggleEventCancelled(ev),
+            },
+            {id: 'sep-danger', separator: true},
+            {
+              id: 'delete-event',
+              label: 'Delete event',
+              icon: <Trash2 />,
+              danger: true,
+              disabled: busy || !isOnline,
+              onSelect: () => setDeleteConfirmEvent(ev),
+            },
+          );
+        }
+
+        return (
+          <EventContextMenu
+            x={eventMenu.x}
+            y={eventMenu.y}
+            ariaLabel={`Actions for ${ev.title}`}
+            items={items}
+            onClose={() => setEventMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Delete event confirmation */}
+      <Dialog
+        open={Boolean(deleteConfirmEvent)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteConfirmEvent(null);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {deleteConfirmEvent && (
+          <>
+            <DialogHeader onClose={() => setDeleteConfirmEvent(null)}>
+              <DialogTitle>Delete {deleteConfirmEvent.title}?</DialogTitle>
+              <DialogDescription>
+                This permanently removes the event and all citizen RSVPs for it. This cannot be
+                undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteConfirmEvent(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-red-600 text-white hover:bg-red-700"
+                disabled={isBusy(`event-${deleteConfirmEvent.id}`) || !isOnline}
+                onClick={() => {
+                  const target = deleteConfirmEvent;
+                  setDeleteConfirmEvent(null);
+                  void handleDeleteEvent(target);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete event</span>
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
     </div>
   );
 };
