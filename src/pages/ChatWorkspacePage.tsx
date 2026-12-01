@@ -2954,7 +2954,7 @@ export const ChatWorkspacePage: React.FC = () => {
       if (canEditActiveRoomRules) {
         items.push({
           id: 'ws-edit-rules',
-          label: 'Edit rules & description',
+          label: 'Edit chatroom',
           icon: <Pencil />,
           onSelect: () =>
             void navigate({
@@ -4908,7 +4908,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 hover:text-black dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
                           >
                             <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit rules &amp; description</span>
+                            <span>Edit chatroom</span>
                           </Link>
                         )}
                       </div>
@@ -6725,7 +6725,7 @@ export const ChatWorkspacePage: React.FC = () => {
         if (canEditThisRoom) {
           items.push({
             id: 'edit-rules',
-            label: 'Edit rules & description',
+            label: 'Edit chatroom',
             icon: <Pencil />,
             onSelect: () =>
               void navigate({

@@ -3,13 +3,16 @@ import {
   BookOpen,
   Clock,
   ExternalLink,
+  EyeOff,
   Globe,
   Hash,
   Lock,
   MapPin,
   Pencil,
   ScrollText,
+  ShieldAlert,
   ShieldCheck,
+  Users,
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
@@ -58,6 +61,8 @@ export const RoomRulesContent: React.FC<{
     | 'isGeneral'
     | 'roomType'
     | 'isPublic'
+    | 'isBlocked'
+    | 'memberCount'
     | 'counterNumber'
     | 'floorWing'
     | 'officeLocation'
@@ -186,6 +191,81 @@ export const RoomRulesContent: React.FC<{
         </div>
       </section>
 
+      <section aria-labelledby="room-access-heading">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+          <Users className="h-3.5 w-3.5" aria-hidden />
+          <h4 id="room-access-heading">Access &amp; Visibility</h4>
+        </div>
+        <div className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/70">
+          {isDept ? (
+            <>
+              <div className="flex items-start gap-2.5">
+                {channel.isPublic === false ? (
+                  <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-300" aria-hidden />
+                ) : (
+                  <Globe className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                )}
+                <div className="min-w-0">
+                  <div className="font-semibold text-black dark:text-white">
+                    {channel.isPublic === false
+                      ? 'Unlisted — Direct link & QR only'
+                      : 'Public directory — Open to all citizens'}
+                  </div>
+                  <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {channel.isPublic === false
+                      ? 'Hidden from public directory browsing. Citizens can reach this desk via direct link, QR poster, or existing chats.'
+                      : 'Listed in the centre directory and citizen onboarding so anyone can open an inquiry.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 border-t border-neutral-200/80 pt-2.5 dark:border-neutral-800">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" aria-hidden />
+                <div className="min-w-0">
+                  <div className="font-semibold text-black dark:text-white">
+                    Private 1-to-1 desk threads
+                  </div>
+                  <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Citizens only view their own conversation with assigned desk officers; centre administrators and managers have oversight access.
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-start gap-2.5">
+              {channel.isPublic === false ? (
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+              ) : (
+                <Globe className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold text-black dark:text-white">
+                  {channel.isPublic === false
+                    ? 'Private — Invited members only'
+                    : 'Public — Open to all centre users'}
+                </div>
+                <p className="mt-0.5 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {channel.isPublic === false
+                    ? `Only added members${typeof channel.memberCount === 'number' ? ` (${channel.memberCount} ${channel.memberCount === 1 ? 'member' : 'members'})` : ''} and the centre administrator can view and participate in this chatroom.`
+                    : 'Visible to all registered citizens, department officers, managers, and administrators.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {channel.isBlocked && (
+            <div className="flex items-start gap-2.5 border-t border-red-200/80 pt-2.5 text-red-700 dark:border-red-900/50 dark:text-red-300">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <div className="min-w-0">
+                <div className="font-semibold">Suspended by administration</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Messaging in this room is currently restricted by the centre administrator.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
       <section aria-labelledby="room-rules-heading">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
@@ -310,7 +390,7 @@ export const RoomRulesDrawer: React.FC<{
                     className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    <span>Edit rules &amp; description</span>
+                    <span>Edit chatroom</span>
                   </Link>
                   <a
                     href={`/channels/${encodeURIComponent(channel.slug)}/rules`}

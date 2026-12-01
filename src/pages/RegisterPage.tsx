@@ -179,6 +179,21 @@ type VerifiedDeptAccountState = {
   linkToken: string;
 };
 
+function isDeptLinkTokenUnexpired(token: string): boolean {
+  if (!token.startsWith('dlt_')) return false;
+  const raw = token.slice('dlt_'.length);
+  const dotIdx = raw.indexOf('.');
+  if (dotIdx <= 0) return false;
+  try {
+    const base64 = raw.slice(0, dotIdx).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const parsed = JSON.parse(window.atob(padded)) as {exp?: unknown};
+    return typeof parsed.exp === 'number' && parsed.exp > Math.floor(Date.now() / 1000) + 15;
+  } catch {
+    return false;
+  }
+}
+
 function readVerifiedDeptAccount(): VerifiedDeptAccountState | null {
   try {
     const raw = window.sessionStorage.getItem(VERIFIED_DEPT_ACCOUNT_STORAGE_KEY);
@@ -187,13 +202,14 @@ function readVerifiedDeptAccount(): VerifiedDeptAccountState | null {
     if (
       parsed &&
       typeof parsed.linkToken === 'string' &&
-      parsed.linkToken.startsWith('dlt_') &&
+      isDeptLinkTokenUnexpired(parsed.linkToken) &&
       parsed.user &&
       typeof parsed.user.id === 'number' &&
       typeof parsed.user.email === 'string'
     ) {
       return {user: parsed.user, linkToken: parsed.linkToken};
     }
+    window.sessionStorage.removeItem(VERIFIED_DEPT_ACCOUNT_STORAGE_KEY);
   } catch {
     // Ignore storage errors or malformed payloads
   }
@@ -215,7 +231,7 @@ function writeVerifiedDeptAccount(value: VerifiedDeptAccountState | null): void 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const searchParams = useSearch({strict: false}) as {mode?: string; join?: string};
-  const {user, isOnline, signInWithSession, logout} = useHuduma();
+  const {user, isAuthLoading, isOnline, signInWithSession, logout} = useHuduma();
   const toast = useToast();
 
   const {data: bootstrap} = useQuery({
@@ -268,6 +284,7 @@ export const RegisterPage: React.FC = () => {
     token?: string;
     pendingApproval?: boolean;
     pendingDepartmentName?: string;
+    staySignedInReturnTo?: string;
     openCitizenOnboarding?: boolean;
     user: UserProfile;
     targetChannel: string;
@@ -321,6 +338,7 @@ export const RegisterPage: React.FC = () => {
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const autoPulledUserIdRef = useRef<number | null>(null);
   const lastPulledContactRef = useRef<{email: string; phone: string}>({email: '', phone: ''});
+  const authSettledRef = useRef(!isAuthLoading);
   const prevSignedInUserIdRef = useRef<number | null>(user?.id ?? null);
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
@@ -430,9 +448,15 @@ export const RegisterPage: React.FC = () => {
     if (effectiveCenterLocation) setOfficeLocation(effectiveCenterLocation);
   }, [effectiveCenterLocation]);
 
-  // When a user signs in (including returning from /login), activate their signed-in account automatically
+  // When a user signs in or switches accounts after auth hydration settles, activate their signed-in account automatically
   useEffect(() => {
+    if (isAuthLoading) return;
     const nextUserId = user?.id ?? null;
+    if (!authSettledRef.current) {
+      authSettledRef.current = true;
+      prevSignedInUserIdRef.current = nextUserId;
+      return;
+    }
     if (nextUserId !== prevSignedInUserIdRef.current) {
       prevSignedInUserIdRef.current = nextUserId;
       if (nextUserId !== null) {
@@ -441,7 +465,7 @@ export const RegisterPage: React.FC = () => {
         autoPulledUserIdRef.current = null;
       }
     }
-  }, [user?.id]);
+  }, [isAuthLoading, user?.id]);
 
   // Pull fresh account details when an authenticated eligible user sets up a department desk
   useEffect(() => {
@@ -742,6 +766,22 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  const handleSwitchLinkedAccount = () => {
+    setVerifiedExistingAccount(null);
+    setUseDifferentAccount(true);
+    setDeptUserMode('existing');
+    autoPulledUserIdRef.current = null;
+    resetFeedback();
+  };
+
+  const handleUseSignedInAccount = () => {
+    setVerifiedExistingAccount(null);
+    setUseDifferentAccount(false);
+    setDeptUserMode('existing');
+    autoPulledUserIdRef.current = null;
+    resetFeedback();
+  };
+
   const handleVerifyExistingAccount = async () => {
     resetFeedback();
     const ident = existingIdentifier.trim();
@@ -764,12 +804,12 @@ export const RegisterPage: React.FC = () => {
       });
       autoPulledUserIdRef.current = res.user.id;
       setVerifiedExistingAccount({user: res.user, linkToken: res.linkToken});
-      setUseDifferentAccount(false);
+      setUseDifferentAccount(Boolean(user && res.user.id !== user.id));
       setDeptUserMode('existing');
       setExistingPassword('');
       setExistingPasscode('');
-      pullContactFromAccount(res.user, true);
-      const msg = `Authenticated ${res.user.name}. Officer profile and department contact details pulled automatically.`;
+      pullContactFromAccount(res.user, false);
+      const msg = `Authenticated ${res.user.name}. Officer profile details pulled for setup.`;
       setNotice(msg);
       toast.success(`Details pulled from ${res.user.name}`);
     } catch (err) {
@@ -900,12 +940,8 @@ export const RegisterPage: React.FC = () => {
         } else if (activeDeptAccount && currentUserEligibleForDept && !useDifferentAccount) {
           form.append('useCurrentSession', 'true');
         } else if (existingAuthMethod === 'passcode') {
-          const verifiedRes = await api.verifyDepartmentAccount({
-            identifier: existingIdentifier.trim(),
-            passcode: existingPasscode.trim(),
-          });
-          setVerifiedExistingAccount({user: verifiedRes.user, linkToken: verifiedRes.linkToken});
-          form.append('existingLinkToken', verifiedRes.linkToken);
+          form.append('existingIdentifier', existingIdentifier.trim());
+          form.append('existingPasscode', existingPasscode.trim());
         } else {
           form.append('existingIdentifier', existingIdentifier.trim());
           form.append('existingPassword', existingPassword);
@@ -939,18 +975,39 @@ export const RegisterPage: React.FC = () => {
       setSubmitting(false);
 
       if (res.pendingApproval || !res.token || !linkedOfficer) {
-        if (user && linkedOfficer && linkedOfficer.id === user.id) {
+        const linkedOwnSignedInAccount = Boolean(
+          user && linkedOfficer && linkedOfficer.id === user.id,
+        );
+        const staySignedInTarget =
+          user && !linkedOwnSignedInAccount
+            ? user.role === 'admin' || user.role === 'manager'
+              ? '/admin'
+              : '/channels/general'
+            : undefined;
+
+        if (linkedOwnSignedInAccount) {
           logout();
         }
+
         if (res.recoveryCodes && res.recoveryCodes.length > 0 && linkedOfficer) {
           setPendingRecoveryGate({
             pendingApproval: true,
             pendingDepartmentName: createdDeptName,
+            staySignedInReturnTo: staySignedInTarget,
             user: linkedOfficer,
             targetChannel: 'general',
             codes: res.recoveryCodes,
             title: `Save ${createdDeptCode} officer recovery codes`,
           });
+        } else if (staySignedInTarget) {
+          toast.success(
+            `${createdDeptName} registration submitted for approval by the centre Administrator or Manager.`,
+          );
+          if (staySignedInTarget === '/admin') {
+            void navigate({to: '/admin'});
+          } else {
+            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+          }
         } else {
           void navigate({to: '/login', search: {pendingDept: createdDeptName}});
         }
@@ -974,7 +1031,11 @@ export const RegisterPage: React.FC = () => {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Department registration failed';
-      if (/verification expired|re-verify/i.test(msg)) {
+      if (
+        /verification expired|re-verify|matches that verification|already manages an existing department|cannot be converted|account has been blocked/i.test(
+          msg,
+        )
+      ) {
         setVerifiedExistingAccount(null);
       } else if (/session expired/i.test(msg)) {
         setVerifiedExistingAccount(null);
@@ -1024,12 +1085,24 @@ export const RegisterPage: React.FC = () => {
       token,
       pendingApproval,
       pendingDepartmentName,
+      staySignedInReturnTo,
       openCitizenOnboarding,
       user: createdUser,
       targetChannel,
     } = pendingRecoveryGate;
     setPendingRecoveryGate(null);
     if (pendingApproval || !token) {
+      if (staySignedInReturnTo) {
+        toast.success(
+          `${pendingDepartmentName || 'Department desk'} registration submitted for approval.`,
+        );
+        if (staySignedInReturnTo === '/admin') {
+          void navigate({to: '/admin'});
+        } else {
+          void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+        }
+        return;
+      }
       void navigate({
         to: '/login',
         search: {pendingDept: pendingDepartmentName || 'Your department desk'},
@@ -1367,7 +1440,11 @@ export const RegisterPage: React.FC = () => {
                 <button type="button" onClick={handleConfirmRecoveryGate} className={`${primaryBtn} ml-auto`}>
                   <span>
                     {pendingRecoveryGate.pendingApproval
-                      ? 'I’ve saved my codes. Go to sign in'
+                      ? pendingRecoveryGate.staySignedInReturnTo === '/admin'
+                        ? 'I’ve saved the codes. Return to Admin Console'
+                        : pendingRecoveryGate.staySignedInReturnTo
+                          ? 'I’ve saved the codes. Return to workspace'
+                          : 'I’ve saved my codes. Go to sign in'
                       : pendingRecoveryGate.openCitizenOnboarding && liveDepts.length > 0
                         ? 'I’ve saved my codes. Choose departments'
                         : 'I’ve saved my codes. Enter workspace'}
@@ -1488,7 +1565,7 @@ export const RegisterPage: React.FC = () => {
                       total={3}
                     />
 
-                    {activeDeptAccount ? (
+                    {deptUserMode === 'existing' && activeDeptAccount ? (
                       <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5 text-neutral-700 dark:text-neutral-200">
@@ -1501,18 +1578,25 @@ export const RegisterPage: React.FC = () => {
                               — officer &amp; contact details pulled for setup.
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVerifiedExistingAccount(null);
-                              setUseDifferentAccount(true);
-                              setDeptUserMode('existing');
-                              resetFeedback();
-                            }}
-                            className="shrink-0 font-semibold text-red-600 hover:underline dark:text-red-400"
-                          >
-                            Switch account
-                          </button>
+                          <div className="flex shrink-0 items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={handleSwitchLinkedAccount}
+                              className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                            >
+                              Switch account
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeptUserMode('new');
+                                resetFeedback();
+                              }}
+                              className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                            >
+                              Create new officer
+                            </button>
+                          </div>
                         </div>
                         <dl className="grid gap-2 border-t border-neutral-200 pt-2.5 text-[11px] sm:grid-cols-3 dark:border-neutral-800">
                           <div>
@@ -1676,11 +1760,7 @@ export const RegisterPage: React.FC = () => {
                                 {currentUserEligibleForDept && useDifferentAccount && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setUseDifferentAccount(false);
-                                      autoPulledUserIdRef.current = null;
-                                      resetFeedback();
-                                    }}
+                                    onClick={handleUseSignedInAccount}
                                     className="font-semibold text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
                                   >
                                     Use signed-in account ({user?.name})
@@ -1950,11 +2030,7 @@ export const RegisterPage: React.FC = () => {
                             </div>
                             <button
                               type="button"
-                              onClick={() => {
-                                setVerifiedExistingAccount(null);
-                                setUseDifferentAccount(true);
-                                resetFeedback();
-                              }}
+                              onClick={handleSwitchLinkedAccount}
                               className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                             >
                               Use a different account
@@ -2072,20 +2148,29 @@ export const RegisterPage: React.FC = () => {
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            {currentUserEligibleForDept && useDifferentAccount ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUseDifferentAccount(false);
-                                  resetFeedback();
-                                }}
-                                className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
-                              >
-                                Use signed-in account ({user?.name})
-                              </button>
-                            ) : (
-                              <span />
-                            )}
+                            <div className="flex flex-wrap items-center gap-3">
+                              {currentUserEligibleForDept && useDifferentAccount && (
+                                <button
+                                  type="button"
+                                  onClick={handleUseSignedInAccount}
+                                  className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                                >
+                                  Use signed-in account ({user?.name})
+                                </button>
+                              )}
+                              {!user && (
+                                <Link
+                                  to="/login"
+                                  search={{
+                                    ...(loginSearch || {}),
+                                    returnTo: 'register-department',
+                                  }}
+                                  className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                                >
+                                  Open login page
+                                </Link>
+                              )}
+                            </div>
                             <button
                               type="button"
                               disabled={verifyingAccount || !isOnline}

@@ -636,7 +636,7 @@ export const api = {
 
   updateChannelRules: (
     slug: string,
-    body: {name?: string; description: string; rules: string},
+    body: {name?: string; description: string; rules: string; isPublic?: boolean},
   ) =>
     apiFetch<{channel: CachedChannel}>(`/api/channels/${slug}/rules`, {
       method: 'PATCH',

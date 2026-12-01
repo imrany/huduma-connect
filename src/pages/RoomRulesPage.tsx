@@ -4,13 +4,21 @@ import {
   ArrowLeft,
   Check,
   ExternalLink,
+  EyeOff,
+  Globe,
   Hash,
+  Lock,
   RotateCcw,
   Save,
   ScrollText,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {
+  ChatroomMembersDialog,
+  type ChatroomMembersTarget,
+} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
@@ -77,6 +85,8 @@ export const RoomRulesPage: React.FC = () => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [rules, setRules] = useState('');
+  const [isPublic, setIsPublic] = useState(true);
+  const [memberMgmtRoom, setMemberMgmtRoom] = useState<ChatroomMembersTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -94,8 +104,8 @@ export const RoomRulesPage: React.FC = () => {
     if (channel && !canEdit) {
       toast.warning(
         channel.isGeneral || isCustomRoom
-          ? 'Only the centre administrator can edit this chatroom’s rules and description.'
-          : 'Only assigned department desk managers or the centre administrator can edit this room.',
+          ? 'Only the centre administrator can edit this chatroom.'
+          : 'Only assigned department desk managers or the centre administrator can edit this chatroom.',
       );
       void navigate({to: '/channels/$channelId', params: {channelId: channel.slug}});
     }
@@ -106,6 +116,7 @@ export const RoomRulesPage: React.FC = () => {
     setName(channel.name || '');
     setDescription(channel.description || '');
     setRules(channel.rules || '');
+    setIsPublic(channel.isPublic !== false);
     setSavedBanner(false);
     setErrorMsg(null);
   }, [channel]);
@@ -119,14 +130,16 @@ export const RoomRulesPage: React.FC = () => {
       name: isAdmin && cleanEditedName ? cleanEditedName : channel.name,
       description,
       rules,
+      isPublic,
     };
-  }, [channel, isAdmin, cleanEditedName, description, rules]);
+  }, [channel, isAdmin, cleanEditedName, description, rules, isPublic]);
 
   const hasChanges = Boolean(
     channel &&
       ((isAdmin && cleanEditedName !== (channel.name || '')) ||
         description !== (channel.description || '') ||
-        rules !== (channel.rules || '')),
+        rules !== (channel.rules || '') ||
+        isPublic !== (channel.isPublic !== false)),
   );
 
   const handleSave = async (e: React.FormEvent) => {
@@ -144,6 +157,7 @@ export const RoomRulesPage: React.FC = () => {
         ...(isAdmin ? {name: cleanEditedName} : {}),
         description,
         rules,
+        isPublic,
       });
       await Promise.all([
         queryClient.invalidateQueries({queryKey: ['channel-rules', channel.slug]}),
@@ -151,11 +165,12 @@ export const RoomRulesPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['messages']}),
         queryClient.invalidateQueries({queryKey: ['department-settings', channel.slug]}),
         queryClient.invalidateQueries({queryKey: ['public-department', channel.slug]}),
+        queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
         queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       ]);
       setSavedBanner(true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to save room rules';
+      const msg = err instanceof Error ? err.message : 'Unable to save chatroom settings';
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -214,10 +229,10 @@ export const RoomRulesPage: React.FC = () => {
                 <div className="min-w-0">
                   <h1 className="truncate font-display text-base font-bold text-black dark:text-white">
                     {channel.isGeneral
-                      ? '#general Rules & Description'
+                      ? 'Edit #general chatroom'
                       : isCustomRoom
-                        ? `#${liveDisplayName} · Rules & Description`
-                        : `${liveDisplayName} · Rules & Description`}
+                        ? `Edit #${liveDisplayName}`
+                        : `Edit ${liveDisplayName}`}
                   </h1>
                 </div>
               </div>
@@ -272,7 +287,7 @@ export const RoomRulesPage: React.FC = () => {
                       ) : (
                         <ScrollText className="h-3.5 w-3.5" />
                       )}
-                      <span>Edit Room Guidelines</span>
+                      <span>Edit Chatroom</span>
                     </div>
                     <h2 className="mt-1 font-display text-xl font-bold text-black dark:text-white">
                       {channel.isGeneral
@@ -282,7 +297,7 @@ export const RoomRulesPage: React.FC = () => {
                           : liveDisplayName}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      Changes publish immediately to everyone who views this room’s Rules &amp; Description panel.
+                      Update chatroom details, access &amp; visibility, description, and rules. Changes publish immediately.
                     </p>
                   </div>
                 </div>
@@ -303,7 +318,7 @@ export const RoomRulesPage: React.FC = () => {
                   >
                     <span className="inline-flex items-center gap-2">
                       <Check className="h-4 w-4" />
-                      <span>Room rules &amp; description saved and synced live.</span>
+                      <span>Chatroom settings, access &amp; guidelines saved and synced live.</span>
                     </span>
                     <Link
                       to="/channels/$channelId"
@@ -365,6 +380,150 @@ export const RoomRulesPage: React.FC = () => {
                       </p>
                     </div>
                   )}
+
+                  <div>
+                    <div className="mb-1.5 text-sm font-semibold text-black dark:text-white">
+                      Access &amp; Visibility
+                    </div>
+                    {channel.isGeneral || isCustomRoom ? (
+                      <div className="space-y-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label
+                            className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-xs transition ${
+                              isPublic
+                                ? 'border-emerald-600 bg-emerald-50/50 dark:border-emerald-500 dark:bg-emerald-950/30'
+                                : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="room-access-visibility"
+                              checked={isPublic}
+                              onChange={() => setIsPublic(true)}
+                              className="mt-0.5 h-4 w-4 accent-emerald-600"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5 font-bold text-black dark:text-white">
+                                <Globe className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Public for all users</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Visible to every registered citizen, department officer, manager, and administrator.
+                              </p>
+                            </div>
+                          </label>
+                          <label
+                            className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-xs transition ${
+                              !isPublic
+                                ? 'border-red-600 bg-red-50/50 dark:border-red-500 dark:bg-red-950/30'
+                                : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="room-access-visibility"
+                              checked={!isPublic}
+                              onChange={() => setIsPublic(false)}
+                              className="mt-0.5 h-4 w-4 accent-red-600"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5 font-bold text-black dark:text-white">
+                                <Lock className="h-3.5 w-3.5 text-red-600" />
+                                <span>Private (selected users only)</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Only added members and the centre administrator can see and participate here.
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+
+                        {!isPublic && isAdmin && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                            <span className="text-neutral-700 dark:text-neutral-300">
+                              Invited members:{' '}
+                              <span className="font-semibold text-black dark:text-white">
+                                {channel.memberCount ?? 0}
+                              </span>
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={!isOnline}
+                              onClick={() =>
+                                setMemberMgmtRoom({
+                                  id: channel.id,
+                                  name: liveDisplayName || channel.name,
+                                  isGeneral: channel.isGeneral,
+                                  isPublic,
+                                })
+                              }
+                            >
+                              <Users className="h-3.5 w-3.5" />
+                              <span>Manage room members</span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label
+                            className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-xs transition ${
+                              isPublic
+                                ? 'border-emerald-600 bg-emerald-50/50 dark:border-emerald-500 dark:bg-emerald-950/30'
+                                : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="dept-directory-visibility"
+                              checked={isPublic}
+                              onChange={() => setIsPublic(true)}
+                              className="mt-0.5 h-4 w-4 accent-emerald-600"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5 font-bold text-black dark:text-white">
+                                <Globe className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Public directory</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Listed in the centre directory and citizen onboarding so anyone can join.
+                              </p>
+                            </div>
+                          </label>
+                          <label
+                            className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-xs transition ${
+                              !isPublic
+                                ? 'border-red-600 bg-red-50/50 dark:border-red-500 dark:bg-red-950/30'
+                                : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="dept-directory-visibility"
+                              checked={!isPublic}
+                              onChange={() => setIsPublic(false)}
+                              className="mt-0.5 h-4 w-4 accent-red-600"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5 font-bold text-black dark:text-white">
+                                <EyeOff className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-300" />
+                                <span>Unlisted (link &amp; QR only)</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Hidden from public directory browsing; reachable via direct link, QR poster, or existing threads.
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                          Citizen conversations inside a department desk always remain private 1-to-1 inquiry threads.
+                        </p>
+                      </div>
+                    )}
+                  </div>
 
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -451,6 +610,7 @@ export const RoomRulesPage: React.FC = () => {
                       setName(channel.name || '');
                       setDescription(channel.description || '');
                       setRules(channel.rules || '');
+                      setIsPublic(channel.isPublic !== false);
                       setSavedBanner(false);
                       setErrorMsg(null);
                     }}
@@ -473,7 +633,7 @@ export const RoomRulesPage: React.FC = () => {
                       style={isDeptRoom ? {backgroundColor: accent, borderColor: accent} : undefined}
                     >
                       <Save className="h-4 w-4" />
-                      <span>{saving ? 'Saving…' : 'Save rules & description'}</span>
+                      <span>{saving ? 'Saving…' : 'Save chatroom'}</span>
                     </Button>
                   </div>
                 </div>
@@ -502,6 +662,18 @@ export const RoomRulesPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      <ChatroomMembersDialog
+        room={memberMgmtRoom}
+        onClose={() => setMemberMgmtRoom(null)}
+        isOnline={isOnline}
+        currentUserId={user.id}
+        onMembersChanged={async () => {
+          if (channel) {
+            await queryClient.invalidateQueries({queryKey: ['channel-rules', channel.slug]});
+          }
+        }}
+      />
     </div>
   );
 };

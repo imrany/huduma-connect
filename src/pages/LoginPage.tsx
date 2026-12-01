@@ -636,7 +636,7 @@ export const LoginPage: React.FC = () => {
           : await api.login({email, password, acceptedTerms: true});
 
       let targetSlug = 'general';
-      if (searchParams?.join) {
+      if (searchParams?.join && searchParams?.returnTo !== 'register-department') {
         if (res.user.role === 'citizen') {
           try {
             setAuthToken(res.token);

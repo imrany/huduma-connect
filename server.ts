@@ -679,6 +679,7 @@ function findUserByIdentifier(identifier: string) {
           eq(users.phone, raw),
           ...(phoneLookup.valid ? [eq(users.phone, phoneLookup.normalized)] : []),
           eq(users.nationalId, raw),
+          sql`lower(trim(${users.nationalId})) = ${lower}`,
         ),
       )
       .get() ?? null
@@ -926,7 +927,7 @@ async function startServer() {
         if (d.isBlocked) return false;
         const rt = getDeptRoomType(d);
         if (rt === 'general') return Boolean(d.isPublic);
-        if (rt === 'department') return Boolean(d.isApproved);
+        if (rt === 'department') return Boolean(d.isApproved) && Boolean(d.isPublic);
         return false;
       });
     const citizenRow = db
@@ -1317,8 +1318,21 @@ async function startServer() {
         return;
       }
 
+      const throttleKey = `dept-verify:${req.ip || 'unknown'}:${ident.toLowerCase()}`;
+      if (rawPasscode) {
+        const waitMs = getPasscodeThrottleRemainingMs(throttleKey);
+        if (waitMs > 0) {
+          const waitMinutes = Math.max(1, Math.ceil(waitMs / 60000));
+          res.status(429).json({
+            error: `Too many failed passcode attempts. Try again in ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'} or verify with your account password.`,
+          });
+          return;
+        }
+      }
+
       const matched = findUserByIdentifier(ident);
       if (!matched) {
+        if (rawPasscode) recordPasscodeFailure(throttleKey);
         res.status(401).json({error: 'No account matches those credentials.'});
         return;
       }
@@ -1341,6 +1355,15 @@ async function startServer() {
         return;
       }
 
+      if (rawPasscode && !matched.passcodeHash) {
+        recordPasscodeFailure(throttleKey);
+        res.status(401).json({
+          error:
+            'This account does not have a quick-login passcode set. Verify with your account password instead.',
+        });
+        return;
+      }
+
       let verified = false;
       if (rawPasscode) {
         verified = Boolean(
@@ -1351,6 +1374,7 @@ async function startServer() {
       }
 
       if (!verified) {
+        if (rawPasscode) recordPasscodeFailure(throttleKey);
         res.status(401).json({
           error: rawPasscode
             ? 'Invalid quick-login passcode or account identifier.'
@@ -1358,6 +1382,8 @@ async function startServer() {
         });
         return;
       }
+
+      if (rawPasscode) clearPasscodeFailures(throttleKey);
 
       const linkToken = createDepartmentLinkToken(matched.id);
       res.json({
@@ -1609,8 +1635,21 @@ async function startServer() {
               });
               return;
             }
+            const throttleKey = `dept-verify:${req.ip || 'unknown'}:${ident.toLowerCase()}`;
+            if (rawPasscode) {
+              const waitMs = getPasscodeThrottleRemainingMs(throttleKey);
+              if (waitMs > 0) {
+                deleteOldLogoFile(uploadedLogoUrl);
+                const waitMinutes = Math.max(1, Math.ceil(waitMs / 60000));
+                res.status(429).json({
+                  error: `Too many failed passcode attempts. Try again in ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'} or verify with your account password.`,
+                });
+                return;
+              }
+            }
             const matched = findUserByIdentifier(ident);
             if (!matched || matched.isBlocked) {
+              if (rawPasscode) recordPasscodeFailure(throttleKey);
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({error: 'No active user account matches that identifier.'});
               return;
@@ -1629,10 +1668,20 @@ async function startServer() {
               });
               return;
             }
+            if (rawPasscode && !matched.passcodeHash) {
+              recordPasscodeFailure(throttleKey);
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(401).json({
+                error:
+                  'This account does not have a quick-login passcode set. Verify with your account password instead.',
+              });
+              return;
+            }
             const valid = rawPasscode
               ? Boolean(matched.passcodeHash && (await verifyPassword(rawPasscode, matched.passcodeHash)))
               : await verifyPassword(pass, matched.passwordHash);
             if (!valid) {
+              if (rawPasscode) recordPasscodeFailure(throttleKey);
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({
                 error: rawPasscode
@@ -1641,6 +1690,7 @@ async function startServer() {
               });
               return;
             }
+            if (rawPasscode) clearPasscodeFailures(throttleKey);
             existingUserRow = matched;
             if (currentSessionPayload && currentSessionPayload.uid === matched.id) {
               usedCurrentSession = true;
@@ -1826,6 +1876,9 @@ async function startServer() {
           ...(generatedRecoveryCodes ? {recoveryCodes: generatedRecoveryCodes} : {}),
         });
       } catch (err) {
+        if (req.file) {
+          deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
+        }
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Department registration failed',
         });
@@ -2269,7 +2322,7 @@ async function startServer() {
         if (dept && !dept.isBlocked) {
           const rt = getDeptRoomType(dept);
           const isPublicPreviewable =
-            (rt === 'department' && Boolean(dept.isApproved)) ||
+            (rt === 'department' && Boolean(dept.isApproved) && Boolean(dept.isPublic)) ||
             ((rt === 'general' || rt === 'custom') && Boolean(dept.isPublic));
           if (isPublicPreviewable) {
             return {
@@ -2820,6 +2873,7 @@ async function startServer() {
           getDeptRoomType(d) === 'department' &&
           !d.isBlocked &&
           Boolean(d.isApproved) &&
+          Boolean(d.isPublic) &&
           d.id !== dept.id,
       )
       .map((d) => ({
@@ -2984,10 +3038,17 @@ async function startServer() {
     const availableDepartments =
       user.role === 'citizen'
         ? allDepts
-            .filter((d) => !d.isGeneral && getDeptRoomType(d) === 'department' && !d.isBlocked)
+            .filter(
+              (d) =>
+                !d.isGeneral &&
+                getDeptRoomType(d) === 'department' &&
+                !d.isBlocked &&
+                Boolean(d.isPublic),
+            )
             .map((d) => ({
               ...d,
               roomType: 'department' as const,
+              isPublic: Boolean(d.isPublic),
               isBlocked: false,
               isJoined: joinedDeptIds.has(d.id),
             }))
@@ -3357,18 +3418,28 @@ async function startServer() {
         return;
       }
 
+      const memberCount =
+        roomType === 'general' || roomType === 'custom'
+          ? db
+              .select({count: sql<number>`count(*)`})
+              .from(roomMembers)
+              .where(eq(roomMembers.channelId, dept.id))
+              .get()?.count || 0
+          : 0;
+
       res.json({
         channel: {
           ...dept,
           roomType,
           isPublic: Boolean(dept.isPublic),
           isBlocked: Boolean(dept.isBlocked),
+          memberCount,
         },
       });
     },
   );
 
-  // Update room rules & description (admin for #general, custom rooms, or any department; assigned department manager for their department)
+  // Update room rules, description & access visibility (admin for #general, custom rooms, or any department; assigned department manager for their department)
   app.patch(
     '/api/channels/:slug/rules',
     requireAuth,
@@ -3383,7 +3454,7 @@ async function startServer() {
 
       if (user.role === 'citizen' || user.role === 'manager') {
         res.status(403).json({
-          error: 'Only centre administrators or assigned department desk managers can edit room rules and descriptions.',
+          error: 'Only centre administrators or assigned department desk managers can edit room settings, rules, and descriptions.',
         });
         return;
       }
@@ -3391,14 +3462,14 @@ async function startServer() {
       if (dept.isGeneral || roomType === 'custom') {
         if (user.role !== 'admin') {
           res.status(403).json({
-            error: 'Only the centre administrator can update this room’s rules and description.',
+            error: 'Only the centre administrator can update this chatroom.',
           });
           return;
         }
       } else {
         if (user.role === 'department' && user.departmentId !== dept.id) {
           res.status(403).json({
-            error: 'You can only edit rules and description for your own department room.',
+            error: 'You can only edit your own department chatroom.',
           });
           return;
         }
@@ -3416,13 +3487,18 @@ async function startServer() {
         }
       }
 
-      const body = req.body as {name?: unknown; description?: unknown; rules?: unknown};
+      const body = req.body as {
+        name?: unknown;
+        description?: unknown;
+        rules?: unknown;
+        isPublic?: unknown;
+      };
       if (typeof body.description !== 'string' || typeof body.rules !== 'string') {
         res.status(400).json({error: 'Both description and rules text fields are required.'});
         return;
       }
 
-      const updates: {name?: string; description: string; rules: string} = {
+      const updates: {name?: string; description: string; rules: string; isPublic?: boolean} = {
         description: body.description.trim().slice(0, 600),
         rules: body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000),
       };
@@ -3441,6 +3517,10 @@ async function startServer() {
         }
       }
 
+      if (typeof body.isPublic === 'boolean') {
+        updates.isPublic = body.isPublic;
+      }
+
       db.update(departments)
         .set(updates)
         .where(eq(departments.id, dept.id))
@@ -3449,12 +3529,22 @@ async function startServer() {
       broadcastDepartmentUpdated(dept.id);
 
       const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
+      const updatedRoomType = getDeptRoomType(updated);
+      const memberCount =
+        updatedRoomType === 'general' || updatedRoomType === 'custom'
+          ? db
+              .select({count: sql<number>`count(*)`})
+              .from(roomMembers)
+              .where(eq(roomMembers.channelId, updated.id))
+              .get()?.count || 0
+          : 0;
       res.json({
         channel: {
           ...updated,
-          roomType: getDeptRoomType(updated),
+          roomType: updatedRoomType,
           isPublic: Boolean(updated.isPublic),
           isBlocked: Boolean(updated.isBlocked),
+          memberCount,
         },
       });
     },
