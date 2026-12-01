@@ -1,26 +1,147 @@
 import 'dotenv/config';
 import Database from 'better-sqlite3';
-import {eq} from 'drizzle-orm';
-import {drizzle} from 'drizzle-orm/better-sqlite3';
+import {eq, lt, or} from 'drizzle-orm';
+import {drizzle as drizzleSqlite} from 'drizzle-orm/better-sqlite3';
+import {drizzle as drizzlePg, type NodePgDatabase} from 'drizzle-orm/node-postgres';
 import fs from 'fs';
 import path from 'path';
+import {Pool, type PoolConfig} from 'pg';
+import {resolveDbDriver, type DbDriver} from './driver.ts';
 import * as schema from './schema.ts';
+import * as pgSchema from './schema.pg.ts';
+import * as sqliteSchema from './schema.sqlite.ts';
 
-const rawDataDir = process.env.DATA_DIR?.trim();
-const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
-const rawDbPath = process.env.DB_PATH?.trim();
-const dbPath = rawDbPath
-  ? path.resolve(process.cwd(), rawDbPath)
-  : path.resolve(baseDataDir, 'huduma.db');
-fs.mkdirSync(path.dirname(dbPath), {recursive: true});
+export type AppDatabase = NodePgDatabase<typeof pgSchema>;
+export const activeDbDriver: DbDriver = resolveDbDriver();
 
-const sqlite = new Database(dbPath);
-sqlite.pragma('journal_mode = WAL');
-sqlite.pragma('foreign_keys = ON');
+let sqliteInstance: Database.Database | null = null;
+let pgPoolInstance: Pool | null = null;
 
-export const db = drizzle(sqlite, {schema});
+function createPostgresPool(): Pool {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const host = (process.env.PGHOST || process.env.SQL_HOST || '').trim();
+  const user = (process.env.PGUSER || process.env.SQL_USER || '').trim();
+  const password = process.env.PGPASSWORD ?? process.env.SQL_PASSWORD;
+  const database = (process.env.PGDATABASE || process.env.SQL_DB_NAME || '').trim();
+  const port = Number(process.env.PGPORT || 5432) || 5432;
 
-function ensureColumn(table: string, column: string, definition: string): boolean {
+  const max = Math.min(100, Math.max(2, Number(process.env.PG_POOL_MAX) || 20));
+  const idleTimeoutMillis = Math.max(1000, Number(process.env.PG_IDLE_TIMEOUT_MS) || 30000);
+  const connectionTimeoutMillis = Math.max(
+    1000,
+    Number(process.env.PG_CONNECTION_TIMEOUT_MS) || 10000,
+  );
+
+  const rawSsl = (process.env.PGSSL || '').trim().toLowerCase();
+  const ssl =
+    rawSsl === 'true' || rawSsl === 'require' || rawSsl === '1'
+      ? {rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== 'false'}
+      : rawSsl === 'no-verify'
+        ? {rejectUnauthorized: false}
+        : undefined;
+
+  let config: PoolConfig;
+  if (host && database && user) {
+    config = {
+      host,
+      port,
+      user,
+      password,
+      database,
+      max,
+      idleTimeoutMillis,
+      connectionTimeoutMillis,
+      ...(ssl ? {ssl} : {}),
+    };
+  } else if (databaseUrl && /^postgres(ql)?:\/\//i.test(databaseUrl)) {
+    config = {
+      connectionString: databaseUrl,
+      max,
+      idleTimeoutMillis,
+      connectionTimeoutMillis,
+      ...(ssl ? {ssl} : {}),
+    };
+  } else {
+    throw new Error(
+      'DB_DRIVER=postgres selected, but PostgreSQL connection settings are missing. Set DATABASE_URL or PGHOST, PGUSER, PGPASSWORD, and PGDATABASE (or SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME).',
+    );
+  }
+
+  const pool = new Pool(config);
+  pool.on('error', (err) => {
+    console.error('Unexpected PostgreSQL pool error:', err);
+  });
+  return pool;
+}
+
+function createDbInstance(): AppDatabase {
+  if (activeDbDriver === 'postgres') {
+    pgPoolInstance = createPostgresPool();
+    return drizzlePg(pgPoolInstance, {schema: pgSchema}) as unknown as AppDatabase;
+  }
+
+  const rawDataDir = process.env.DATA_DIR?.trim();
+  const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
+  const rawDbPath = process.env.DB_PATH?.trim();
+  const dbPath = rawDbPath
+    ? path.resolve(process.cwd(), rawDbPath)
+    : path.resolve(baseDataDir, 'huduma.db');
+  fs.mkdirSync(path.dirname(dbPath), {recursive: true});
+
+  const sqlite = new Database(dbPath);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.pragma('busy_timeout = 5000');
+  sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('temp_store = MEMORY');
+  sqlite.pragma('cache_size = -16000');
+  sqliteInstance = sqlite;
+
+  return drizzleSqlite(sqlite, {schema: sqliteSchema}) as unknown as AppDatabase;
+}
+
+export const db: AppDatabase = createDbInstance();
+
+let sqliteTxMutex: Promise<void> = Promise.resolve();
+
+export async function runTransaction<T>(fn: (tx: AppDatabase) => Promise<T>): Promise<T> {
+  if (activeDbDriver === 'postgres') {
+    return await db.transaction(async (tx) => fn(tx as unknown as AppDatabase));
+  }
+
+  const sqlite = sqliteInstance!;
+  let release!: () => void;
+  const previous = sqliteTxMutex;
+  sqliteTxMutex = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+
+  try {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await fn(db);
+      sqlite.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        sqlite.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure if already rolled back
+      }
+      throw err;
+    }
+  } finally {
+    release();
+  }
+}
+
+function ensureSqliteColumn(
+  sqlite: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): boolean {
   const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{name: string}>;
   if (!cols.some((c) => c.name === column)) {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -29,7 +150,7 @@ function ensureColumn(table: string, column: string, definition: string): boolea
   return false;
 }
 
-export function initDatabase() {
+function initSqliteSchema(sqlite: Database.Database): void {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS departments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,6 +170,8 @@ export function initDatabase() {
       logo_url TEXT,
       icon_name TEXT NOT NULL DEFAULT 'building',
       accent_color TEXT NOT NULL DEFAULT '#059669',
+      room_type TEXT NOT NULL DEFAULT 'department',
+      created_by_id INTEGER,
       is_general INTEGER NOT NULL DEFAULT 0,
       is_public INTEGER NOT NULL DEFAULT 1,
       is_approved INTEGER NOT NULL DEFAULT 1,
@@ -85,6 +208,7 @@ export function initDatabase() {
       recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
       reply_to_message_id INTEGER,
+      send_as_department INTEGER NOT NULL DEFAULT 0,
       content TEXT NOT NULL DEFAULT '',
       attachment_url TEXT,
       attachment_name TEXT,
@@ -92,7 +216,11 @@ export function initDatabase() {
       attachment_size INTEGER,
       client_temp_id TEXT,
       status TEXT NOT NULL DEFAULT 'open',
-      created_at TEXT NOT NULL
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      pinned_at TEXT,
+      pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      edited_at TEXT
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS messages_sender_temp_idx
@@ -242,25 +370,28 @@ export function initDatabase() {
       ON event_rsvps(event_id, user_id);
   `);
 
-  // Safe migrations for existing columns
-  ensureColumn('departments', 'description', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'rules', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'company_email', 'TEXT');
-  ensureColumn('departments', 'company_phone', 'TEXT');
-  ensureColumn('departments', 'registration_number', 'TEXT');
-  ensureColumn('departments', 'office_location', 'TEXT');
-  ensureColumn('departments', 'counter_number', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'floor_wing', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'service_hours', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'services_offered', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('departments', 'logo_url', 'TEXT');
-  ensureColumn('departments', 'room_type', "TEXT NOT NULL DEFAULT 'department'");
-  ensureColumn('departments', 'created_by_id', 'INTEGER');
-  const addedIsPublic = ensureColumn('departments', 'is_public', 'INTEGER NOT NULL DEFAULT 1');
-  ensureColumn('departments', 'is_approved', 'INTEGER NOT NULL DEFAULT 1');
-  ensureColumn('departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'rules', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'company_email', 'TEXT');
+  ensureSqliteColumn(sqlite, 'departments', 'company_phone', 'TEXT');
+  ensureSqliteColumn(sqlite, 'departments', 'registration_number', 'TEXT');
+  ensureSqliteColumn(sqlite, 'departments', 'office_location', 'TEXT');
+  ensureSqliteColumn(sqlite, 'departments', 'counter_number', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'floor_wing', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'service_hours', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'services_offered', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'departments', 'logo_url', 'TEXT');
+  ensureSqliteColumn(sqlite, 'departments', 'room_type', "TEXT NOT NULL DEFAULT 'department'");
+  ensureSqliteColumn(sqlite, 'departments', 'created_by_id', 'INTEGER');
+  const addedIsPublic = ensureSqliteColumn(
+    sqlite,
+    'departments',
+    'is_public',
+    'INTEGER NOT NULL DEFAULT 1',
+  );
+  ensureSqliteColumn(sqlite, 'departments', 'is_approved', 'INTEGER NOT NULL DEFAULT 1');
+  ensureSqliteColumn(sqlite, 'departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
 
-  // Ensure #general carries room_type = 'general' and migrate existing custom rooms to private
   sqlite.exec(`
     UPDATE departments SET room_type = 'general' WHERE is_general = 1 AND room_type != 'general';
   `);
@@ -270,25 +401,34 @@ export function initDatabase() {
     `);
   }
 
-  ensureColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('users', 'national_id', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('users', 'location', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('users', 'passcode_hash', 'TEXT');
-  ensureColumn('users', 'avatar_url', 'TEXT');
-  ensureColumn('users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn('users', 'pending_restore_role', 'TEXT');
-  ensureColumn('users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
+  ensureSqliteColumn(sqlite, 'users', 'phone', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'national_id', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'location', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'passcode_hash', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'avatar_url', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'users', 'pending_restore_role', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
 
-  ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
-  ensureColumn('messages', 'reply_to_message_id', 'INTEGER');
-  ensureColumn('messages', 'send_as_department', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn('messages', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn('messages', 'pinned_at', 'TEXT');
-  ensureColumn('messages', 'pinned_by_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
-  ensureColumn('messages', 'edited_at', 'TEXT');
+  ensureSqliteColumn(
+    sqlite,
+    'messages',
+    'recipient_id',
+    'INTEGER REFERENCES users(id) ON DELETE SET NULL',
+  );
+  ensureSqliteColumn(sqlite, 'messages', 'reply_to_message_id', 'INTEGER');
+  ensureSqliteColumn(sqlite, 'messages', 'send_as_department', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'messages', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'messages', 'pinned_at', 'TEXT');
+  ensureSqliteColumn(
+    sqlite,
+    'messages',
+    'pinned_by_id',
+    'INTEGER REFERENCES users(id) ON DELETE SET NULL',
+  );
+  ensureSqliteColumn(sqlite, 'messages', 'edited_at', 'TEXT');
 
-  // Unique indexes on phone and national_id (skip empty values)
   sqlite.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx
       ON users(phone) WHERE phone != '';
@@ -298,35 +438,358 @@ export function initDatabase() {
       ON phone_change_requests(user_id, status);
     CREATE INDEX IF NOT EXISTS centre_events_date_idx
       ON centre_events(event_date, is_published);
+    CREATE INDEX IF NOT EXISTS messages_channel_id_idx
+      ON messages(channel_id, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_citizen_id_idx
+      ON messages(channel_id, citizen_id, id);
+    CREATE INDEX IF NOT EXISTS media_assets_message_idx
+      ON media_assets(message_id);
+    CREATE INDEX IF NOT EXISTS reactions_message_idx
+      ON reactions(message_id);
+    CREATE INDEX IF NOT EXISTS user_sessions_user_idx
+      ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS user_sessions_expires_idx
+      ON user_sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS room_members_user_idx
+      ON room_members(user_id);
+    CREATE INDEX IF NOT EXISTS user_departments_dept_idx
+      ON user_departments(department_id);
   `);
 }
 
-export function getDepartmentBySlug(slug: string) {
-  return db
+async function initPostgresSchema(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id SERIAL PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      short_code TEXT NOT NULL,
+      description TEXT NOT NULL,
+      rules TEXT NOT NULL DEFAULT '',
+      company_email TEXT,
+      company_phone TEXT,
+      registration_number TEXT,
+      office_location TEXT,
+      counter_number TEXT NOT NULL DEFAULT '',
+      floor_wing TEXT NOT NULL DEFAULT '',
+      service_hours TEXT NOT NULL DEFAULT '',
+      services_offered TEXT NOT NULL DEFAULT '',
+      logo_url TEXT,
+      icon_name TEXT NOT NULL DEFAULT 'building',
+      accent_color TEXT NOT NULL DEFAULT '#059669',
+      room_type TEXT NOT NULL DEFAULT 'department',
+      created_by_id INTEGER,
+      is_general BOOLEAN NOT NULL DEFAULT FALSE,
+      is_public BOOLEAN NOT NULL DEFAULT TRUE,
+      is_approved BOOLEAN NOT NULL DEFAULT TRUE,
+      is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      phone TEXT NOT NULL DEFAULT '',
+      national_id TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      recovery_email TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      passcode_hash TEXT,
+      role TEXT NOT NULL DEFAULT 'citizen',
+      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      pending_restore_role TEXT,
+      permissions TEXT NOT NULL DEFAULT '{}',
+      avatar_color TEXT NOT NULL DEFAULT '#059669',
+      avatar_url TEXT,
+      email_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+      push_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+      is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id SERIAL PRIMARY KEY,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      reply_to_message_id INTEGER,
+      send_as_department BOOLEAN NOT NULL DEFAULT FALSE,
+      content TEXT NOT NULL DEFAULT '',
+      attachment_url TEXT,
+      attachment_name TEXT,
+      attachment_type TEXT,
+      attachment_size INTEGER,
+      client_temp_id TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+      pinned_at TEXT,
+      pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      edited_at TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS messages_sender_temp_idx
+      ON messages(sender_id, client_temp_id)
+      WHERE client_temp_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS media_assets (
+      id SERIAL PRIMARY KEY,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      media_kind TEXT NOT NULL,
+      storage_filename TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reactions (
+      id SERIAL PRIMARY KEY,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS reactions_unique_idx
+      ON reactions(message_id, user_id, emoji);
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_logs (
+      id SERIAL PRIMARY KEY,
+      recipient_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      body_preview TEXT NOT NULL,
+      status TEXT NOT NULL,
+      preview_url TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_departments (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS user_departments_unique_idx
+      ON user_departments(user_id, department_id);
+
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id SERIAL PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at BIGINT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS phone_change_requests (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      current_phone TEXT NOT NULL,
+      new_phone TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS room_members (
+      id SERIAL PRIMARY KEY,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      added_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS room_members_unique_idx
+      ON room_members(channel_id, user_id);
+
+    CREATE TABLE IF NOT EXISTS centre_events (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Service Clinic',
+      location TEXT NOT NULL DEFAULT '',
+      event_date TEXT NOT NULL,
+      start_time TEXT NOT NULL DEFAULT '',
+      end_time TEXT NOT NULL DEFAULT '',
+      is_all_day BOOLEAN NOT NULL DEFAULT FALSE,
+      requirements TEXT NOT NULL DEFAULT '',
+      cover_image_url TEXT,
+      accent_color TEXT NOT NULL DEFAULT '#DC2626',
+      capacity INTEGER,
+      linked_channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      is_cancelled BOOLEAN NOT NULL DEFAULT FALSE,
+      is_published BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_rsvps (
+      id SERIAL PRIMARY KEY,
+      event_id INTEGER NOT NULL REFERENCES centre_events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS event_rsvps_unique_idx
+      ON event_rsvps(event_id, user_id);
+
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS created_by_id INTEGER;
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_restore_role TEXT;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_as_department BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at TEXT;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TEXT;
+
+    UPDATE departments SET room_type = 'general' WHERE is_general = TRUE AND room_type != 'general';
+
+    CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx
+      ON users(phone) WHERE phone != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS users_national_id_unique_idx
+      ON users(national_id) WHERE national_id != '';
+    CREATE INDEX IF NOT EXISTS phone_change_requests_user_status_idx
+      ON phone_change_requests(user_id, status);
+    CREATE INDEX IF NOT EXISTS centre_events_date_idx
+      ON centre_events(event_date, is_published);
+    CREATE INDEX IF NOT EXISTS messages_channel_id_idx
+      ON messages(channel_id, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_citizen_id_idx
+      ON messages(channel_id, citizen_id, id);
+    CREATE INDEX IF NOT EXISTS media_assets_message_idx
+      ON media_assets(message_id);
+    CREATE INDEX IF NOT EXISTS reactions_message_idx
+      ON reactions(message_id);
+    CREATE INDEX IF NOT EXISTS user_sessions_user_idx
+      ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS user_sessions_expires_idx
+      ON user_sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS room_members_user_idx
+      ON room_members(user_id);
+    CREATE INDEX IF NOT EXISTS user_departments_dept_idx
+      ON user_departments(department_id);
+  `);
+}
+
+export async function initDatabase(): Promise<void> {
+  if (activeDbDriver === 'postgres') {
+    await initPostgresSchema(pgPoolInstance!);
+  } else {
+    initSqliteSchema(sqliteInstance!);
+  }
+}
+
+export async function pingDatabase(): Promise<void> {
+  if (activeDbDriver === 'postgres') {
+    await pgPoolInstance!.query('SELECT 1');
+  } else {
+    sqliteInstance!.prepare('SELECT 1').get();
+  }
+}
+
+export async function closeDatabase(): Promise<void> {
+  if (pgPoolInstance) {
+    await pgPoolInstance.end();
+    pgPoolInstance = null;
+  }
+  if (sqliteInstance) {
+    sqliteInstance.close();
+    sqliteInstance = null;
+  }
+}
+
+export async function getDepartmentBySlug(slug: string) {
+  const [row] = await db
     .select()
     .from(schema.departments)
     .where(eq(schema.departments.slug, slug))
-    .get();
+    .limit(1);
+  return row;
 }
 
-export function getAppConfigMap(): Record<string, string> {
-  const rows = db.select().from(schema.appConfig).all();
+let cachedConfigMap: Record<string, string> | null = null;
+
+export function invalidateAppConfigCache(): void {
+  cachedConfigMap = null;
+}
+
+export async function getAppConfigMap(): Promise<Record<string, string>> {
+  if (cachedConfigMap) return {...cachedConfigMap};
+  const rows = await db.select().from(schema.appConfig);
   const map: Record<string, string> = {};
   for (const r of rows) {
     map[r.key] = r.value;
   }
-  return map;
+  cachedConfigMap = map;
+  return {...map};
 }
 
-export function setAppConfigValue(key: string, value: string) {
-  const existing = db
-    .select()
-    .from(schema.appConfig)
-    .where(eq(schema.appConfig.key, key))
-    .get();
-  if (existing) {
-    db.update(schema.appConfig).set({value}).where(eq(schema.appConfig.key, key)).run();
-  } else {
-    db.insert(schema.appConfig).values({key, value}).run();
+export async function setAppConfigValue(key: string, value: string): Promise<void> {
+  await db
+    .insert(schema.appConfig)
+    .values({key, value})
+    .onConflictDoUpdate({
+      target: schema.appConfig.key,
+      set: {value},
+    });
+  if (cachedConfigMap) {
+    cachedConfigMap[key] = value;
   }
+}
+
+export async function cleanupExpiredAuthRecords(): Promise<void> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowIso = new Date().toISOString();
+  await db.delete(schema.userSessions).where(lt(schema.userSessions.expiresAt, nowSec));
+  await db
+    .delete(schema.passwordResetTokens)
+    .where(or(lt(schema.passwordResetTokens.expiresAt, nowIso)));
 }

@@ -111,7 +111,7 @@ fs.mkdirSync(logosDir, {recursive: true});
 fs.mkdirSync(avatarsDir, {recursive: true});
 
 initDatabase();
-initWebPush();
+await initWebPush();
 
 const AVATAR_COLORS = [
   '#059669',
@@ -346,8 +346,8 @@ function inferAttachmentKind(mimetype: string, originalname: string): Attachment
   return 'document';
 }
 
-function serializeUser(row: typeof users.$inferSelect) {
-  const primaryAdminId = getPrimaryAdminId();
+async function serializeUser(row: typeof users.$inferSelect) {
+  const primaryAdminId = await getPrimaryAdminId();
   return {
     id: row.id,
     name: row.name,
@@ -370,12 +370,11 @@ function serializeUser(row: typeof users.$inferSelect) {
   };
 }
 
-function unlinkMediaForMessage(messageId: number): number {
-  const assets = db
+async function unlinkMediaForMessage(messageId: number): number {
+  const assets = (await db
     .select()
     .from(mediaAssets)
-    .where(eq(mediaAssets.messageId, messageId))
-    .all();
+    .where(eq(mediaAssets.messageId, messageId)));
 
   let unlinked = 0;
   for (const asset of assets) {
@@ -392,11 +391,11 @@ function unlinkMediaForMessage(messageId: number): number {
       }
     }
   }
-  db.delete(mediaAssets).where(eq(mediaAssets.messageId, messageId)).run();
+  (await db.delete(mediaAssets).where(eq(mediaAssets.messageId, messageId)));
   return unlinked;
 }
 
-function hydrateMessages(
+async function hydrateMessages(
   rows: Array<typeof messages.$inferSelect>,
   channelSlug?: string,
 ): HydratedMessage[] {
@@ -417,18 +416,17 @@ function hydrateMessages(
 
   const parentRows =
     replyIds.size > 0
-      ? db
+      ? (await db
           .select()
           .from(messages)
-          .where(inArray(messages.id, Array.from(replyIds)))
-          .all()
+          .where(inArray(messages.id, Array.from(replyIds))))
       : [];
   for (const pr of parentRows) {
     userIds.add(pr.senderId);
   }
   const parentMap = new Map(parentRows.map((p) => [p.id, p]));
 
-  const userRows = db
+  const userRows = (await db
     .select({
       id: users.id,
       name: users.name,
@@ -438,11 +436,10 @@ function hydrateMessages(
       avatarUrl: users.avatarUrl,
     })
     .from(users)
-    .where(inArray(users.id, Array.from(userIds)))
-    .all();
+    .where(inArray(users.id, Array.from(userIds))));
   const userMap = new Map(userRows.map((u) => [u.id, u]));
 
-  const deptRows = db
+  const deptRows = (await db
     .select({
       id: departments.id,
       name: departments.name,
@@ -451,15 +448,13 @@ function hydrateMessages(
       accentColor: departments.accentColor,
     })
     .from(departments)
-    .where(eq(departments.isGeneral, false))
-    .all();
+    .where(eq(departments.isGeneral, false)));
   const deptMap = new Map(deptRows.map((d) => [d.id, d]));
 
-  const reactionRows = db
+  const reactionRows = (await db
     .select()
     .from(reactions)
-    .where(inArray(reactions.messageId, messageIds))
-    .all();
+    .where(inArray(reactions.messageId, messageIds)));
 
   const reactionMap = new Map<
     number,
@@ -484,11 +479,10 @@ function hydrateMessages(
   const allAssetMessageIds = Array.from(new Set([...messageIds, ...Array.from(replyIds)]));
   const assetRows =
     allAssetMessageIds.length > 0
-      ? db
+      ? (await db
           .select()
           .from(mediaAssets)
-          .where(inArray(mediaAssets.messageId, allAssetMessageIds))
-          .all()
+          .where(inArray(mediaAssets.messageId, allAssetMessageIds)))
           .sort((a, b) => a.id - b.id)
       : [];
 
@@ -599,8 +593,8 @@ function hydrateMessages(
   });
 }
 
-function getReactionsForMessage(messageId: number): HydratedMessage['reactions'] {
-  const rows = db.select().from(reactions).where(eq(reactions.messageId, messageId)).all();
+async function getReactionsForMessage(messageId: number): HydratedMessage['reactions'] {
+  const rows = (await db.select().from(reactions).where(eq(reactions.messageId, messageId)));
   const byEmoji = new Map<string, {emoji: string; count: number; userIds: number[]}>();
   for (const rx of rows) {
     let entry = byEmoji.get(rx.emoji);
@@ -621,22 +615,22 @@ function isAcceptedTerms(value: unknown): boolean {
 }
 
 /** Checks if email, phone, or national_id is already in use by another user. */
-function findDuplicateUser(
+async function findDuplicateUser(
   email: string,
   phone: string,
   nationalId: string,
   excludeUserId?: number,
 ): string | null {
   if (email) {
-    const byEmail = db.select({id: users.id}).from(users).where(eq(users.email, email)).get();
+    const byEmail = (await db.select({id: users.id}).from(users).where(eq(users.email, email)))[0];
     if (byEmail && byEmail.id !== excludeUserId) return 'email';
   }
   if (phone) {
-    const byPhone = db.select({id: users.id}).from(users).where(eq(users.phone, phone)).get();
+    const byPhone = (await db.select({id: users.id}).from(users).where(eq(users.phone, phone)))[0];
     if (byPhone && byPhone.id !== excludeUserId) return 'phone';
   }
   if (nationalId) {
-    const byId = db.select({id: users.id}).from(users).where(eq(users.nationalId, nationalId)).get();
+    const byId = (await db.select({id: users.id}).from(users).where(eq(users.nationalId, nationalId)))[0];
     if (byId && byId.id !== excludeUserId) return 'national ID';
   }
   return null;
@@ -676,13 +670,13 @@ function clearPasscodeFailures(key: string) {
   passcodeFailureBuckets.delete(key);
 }
 
-function findUserByIdentifier(identifier: string) {
+async function findUserByIdentifier(identifier: string) {
   const raw = identifier.trim();
   if (!raw) return null;
   const lower = raw.toLowerCase();
   const phoneLookup = validateKenyanPhone(raw);
   return (
-    db
+    (await db
       .select()
       .from(users)
       .where(
@@ -693,13 +687,12 @@ function findUserByIdentifier(identifier: string) {
           eq(users.nationalId, raw),
           sql`lower(trim(${users.nationalId})) = ${lower}`,
         ),
-      )
-      .get() ?? null
+      ))[0] ?? null
   );
 }
 
-function getThemePayload(): {mode: 'light' | 'dark' | 'system'; forced: boolean} {
-  const cfg = getAppConfigMap();
+async function getThemePayload(): {mode: 'light' | 'dark' | 'system'; forced: boolean} {
+  const cfg = await getAppConfigMap();
   const rawMode = (cfg.theme_mode || 'system').trim();
   const mode: 'light' | 'dark' | 'system' =
     rawMode === 'light' || rawMode === 'dark' ? rawMode : 'system';
@@ -709,8 +702,8 @@ function getThemePayload(): {mode: 'light' | 'dark' | 'system'; forced: boolean}
   };
 }
 
-function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string} {
-  const cfg = getAppConfigMap();
+async function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string} {
+  const cfg = await getAppConfigMap();
   const rawMode = (cfg.department_signup_mode || 'open').trim();
   const mode: DepartmentSignupMode =
     rawMode === 'restricted' || rawMode === 'disabled' ? rawMode : 'open';
@@ -720,8 +713,8 @@ function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string}
   };
 }
 
-function getMessageMediaLimitMb(): number {
-  const cfg = getAppConfigMap();
+async function getMessageMediaLimitMb(): number {
+  const cfg = await getAppConfigMap();
   const raw = Number(cfg.max_message_media_mb);
   if (
     Number.isInteger(raw) &&
@@ -733,12 +726,12 @@ function getMessageMediaLimitMb(): number {
   return DEFAULT_MAX_MESSAGE_MEDIA_MB;
 }
 
-function getMessageMediaLimitBytes(): number {
-  return getMessageMediaLimitMb() * 1024 * 1024;
+async function getMessageMediaLimitBytes(): number {
+  return await getMessageMediaLimitMb() * 1024 * 1024;
 }
 
-function getBrandingPayload() {
-  const cfg = getAppConfigMap();
+async function getBrandingPayload() {
+  const cfg = await getAppConfigMap();
   const configuredCenter =
     (cfg.center_name || '').trim() ||
     (cfg.app_name && cfg.app_name.trim() !== 'Huduma Hub' ? cfg.app_name.trim() : '');
@@ -761,7 +754,7 @@ function getDeptRoomType(dept: {isGeneral?: boolean | number | null; roomType?: 
   return 'department';
 }
 
-function canUserAccessCentreRoom(
+async function canUserAccessCentreRoom(
   room: {
     id: number;
     isGeneral?: boolean | number | null;
@@ -774,15 +767,15 @@ function canUserAccessCentreRoom(
   if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
   if (room.isBlocked) return false;
   if (Boolean(room.isPublic)) return true;
-  return isUserCustomRoomMember(room.id, user.id);
+  return await isUserCustomRoomMember(room.id, user.id);
 }
 
-function readOptionalAuthUser(req: Request) {
+async function readOptionalAuthUser(req: Request) {
   const {token} = extractRequestToken(req);
   if (!token) return null;
-  const payload = verifyAccessToken(token);
+  const payload = await verifyAccessToken(token);
   if (!payload) return null;
-  const user = loadUserById(payload.uid);
+  const user = await loadUserById(payload.uid);
   if (!user || user.isBlocked) return null;
   return user;
 }
@@ -805,17 +798,16 @@ function normalizeEventCategory(raw: unknown): EventCategory {
   return 'Service Clinic';
 }
 
-function serializeEventsList(
+async function serializeEventsList(
   rows: Array<typeof centreEvents.$inferSelect>,
-  viewer: ReturnType<typeof readOptionalAuthUser>,
+  viewer: Awaited<ReturnType<typeof readOptionalAuthUser>>,
 ) {
   if (rows.length === 0) return [];
   const eventIds = rows.map((r) => r.id);
-  const allRsvps = db
+  const allRsvps = (await db
     .select({eventId: eventRsvps.eventId, userId: eventRsvps.userId})
     .from(eventRsvps)
-    .where(inArray(eventRsvps.eventId, eventIds))
-    .all();
+    .where(inArray(eventRsvps.eventId, eventIds)));
 
   const rsvpCountMap = new Map<number, number>();
   const viewerRsvpSet = new Set<number>();
@@ -831,7 +823,7 @@ function serializeEventsList(
   );
   const linkedDepts =
     linkedIds.length > 0
-      ? db.select().from(departments).where(inArray(departments.id, linkedIds)).all()
+      ? (await db.select().from(departments).where(inArray(departments.id, linkedIds)))
       : [];
   const linkedDeptMap = new Map(linkedDepts.map((d) => [d.id, d]));
 
@@ -850,7 +842,7 @@ function serializeEventsList(
           (viewer &&
             (viewer.role === 'admin' ||
               hasAdminRight(viewer, 'canManageChatrooms') ||
-              isUserCustomRoomMember(linked.id, viewer.id))))
+              await isUserCustomRoomMember(linked.id, viewer.id))))
       ) {
         visibleLinkedSlug = linked.slug;
         visibleLinkedName = linked.name;
@@ -874,12 +866,12 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({limit: '2mb'}));
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     res.json({ok: true, service: 'huduma-hub'});
   });
 
   // Public strictly-confined logo serving
-  app.get('/api/logos/:filename', (req: Request, res: Response) => {
+  app.get('/api/logos/:filename', async (req: Request, res: Response) => {
     const filename = path.basename(String(req.params.filename || ''));
     if (!filename) {
       res.status(404).json({error: 'Logo not found'});
@@ -903,7 +895,7 @@ async function startServer() {
   });
 
   // Public strictly-confined user profile avatar serving
-  app.get('/api/avatars/:filename', (req: Request, res: Response) => {
+  app.get('/api/avatars/:filename', async (req: Request, res: Response) => {
     const filename = path.basename(String(req.params.filename || ''));
     if (!filename) {
       res.status(404).json({error: 'Avatar not found'});
@@ -927,14 +919,13 @@ async function startServer() {
   });
 
   // Bootstrap status & live centre branding from SQLite
-  app.get('/api/auth/bootstrap-status', (_req, res) => {
-    const adminRow = db
-      .select({count: sql<number>`count(*)`})
+  app.get('/api/auth/bootstrap-status', async (_req, res) => {
+    const adminRow = (await db
+      .select({count: sql<number>`cast(count(*) as integer)`})
       .from(users)
-      .where(eq(users.role, 'admin'))
-      .get();
+      .where(eq(users.role, 'admin')))[0];
 
-    const allActiveRows = db.select().from(departments).all();
+    const allActiveRows = (await db.select().from(departments));
 
     const deptRows = allActiveRows.filter((d) => {
       if (d.isBlocked) return false;
@@ -952,17 +943,15 @@ async function startServer() {
       })
       .map((room) => {
         const messageCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(messages)
-            .where(eq(messages.channelId, room.id))
-            .get()?.count || 0;
+            .where(eq(messages.channelId, room.id)))[0]?.count || 0;
         const memberCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(roomMembers)
-            .where(eq(roomMembers.channelId, room.id))
-            .get()?.count || 0;
+            .where(eq(roomMembers.channelId, room.id)))[0]?.count || 0;
         return {
           ...room,
           roomType: getDeptRoomType(room),
@@ -973,31 +962,29 @@ async function startServer() {
         };
       });
 
-    const citizenRow = db
-      .select({count: sql<number>`count(*)`})
+    const citizenRow = (await db
+      .select({count: sql<number>`cast(count(*) as integer)`})
       .from(users)
-      .where(and(eq(users.role, 'citizen'), eq(users.isBlocked, false)))
-      .get();
-    const messageRow = db
-      .select({count: sql<number>`count(*)`})
-      .from(messages)
-      .get();
-    const signupPolicy = getDepartmentSignupPolicy();
+      .where(and(eq(users.role, 'citizen'), eq(users.isBlocked, false))))[0];
+    const messageRow = (await db
+      .select({count: sql<number>`cast(count(*) as integer)`})
+      .from(messages))[0];
+    const signupPolicy = await getDepartmentSignupPolicy();
 
     res.json({
       hasAdmin: (adminRow?.count || 0) > 0,
       adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
       departmentSignupMode: signupPolicy.mode,
       departmentSignupRestricted: signupPolicy.mode === 'restricted',
-      branding: getBrandingPayload(),
+      branding: await getBrandingPayload(),
       departments: deptRows,
       publicChatrooms,
       capabilities: {
-        emailSupported: isEmailConfigured(),
-        webpushSupported: isWebPushConfigured(),
-        maxMessageMediaMb: getMessageMediaLimitMb(),
+        emailSupported: await isEmailConfigured(),
+        webpushSupported: await isWebPushConfigured(),
+        maxMessageMediaMb: await getMessageMediaLimitMb(),
       },
-      theme: getThemePayload(),
+      theme: await getThemePayload(),
       stats: {
         departmentCount: deptRows.filter((d) => !d.isGeneral).length,
         publicChatroomCount: publicChatrooms.length,
@@ -1038,11 +1025,10 @@ async function startServer() {
 
         const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
         const adminCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(users)
-            .where(eq(users.role, 'admin'))
-            .get()?.count || 0;
+            .where(eq(users.role, 'admin')))[0]?.count || 0;
 
         if (adminCount > 0) {
           cleanupUploadedLogo();
@@ -1144,7 +1130,7 @@ async function startServer() {
           return;
         }
 
-        const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+        const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
         if (duplicate) {
           cleanupUploadedLogo();
           res.status(409).json({error: `An account with this ${duplicate} already exists.`});
@@ -1152,27 +1138,26 @@ async function startServer() {
         }
 
         const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : '';
-        setAppConfigValue('app_name', 'Huduma Hub');
-        setAppConfigValue('center_name', cleanCenterName);
-        setAppConfigValue('center_location', cleanLocation);
-        setAppConfigValue('support_email', effectiveSupportEmail);
-        setAppConfigValue('support_phone', cleanSupportPhone);
+        await setAppConfigValue('app_name', 'Huduma Hub');
+        await setAppConfigValue('center_name', cleanCenterName);
+        await setAppConfigValue('center_location', cleanLocation);
+        await setAppConfigValue('support_email', effectiveSupportEmail);
+        await setAppConfigValue('support_phone', cleanSupportPhone);
         if (logoUrl) {
-          setAppConfigValue('app_logo_url', logoUrl);
+          await setAppConfigValue('app_logo_url', logoUrl);
         }
 
         // Do not create #general by default; only sync branding if a legacy #general row already exists.
-        const existingGeneral = getDepartmentBySlug('general');
+        const existingGeneral = await getDepartmentBySlug('general');
         if (existingGeneral) {
-          db.update(departments)
+          (await db.update(departments)
             .set({
               companyEmail: effectiveSupportEmail,
               companyPhone: cleanSupportPhone,
               officeLocation: cleanLocation,
               ...(logoUrl ? {logoUrl} : {}),
             })
-            .where(eq(departments.id, existingGeneral.id))
-            .run();
+            .where(eq(departments.id, existingGeneral.id)));
           broadcastDepartmentUpdated(existingGeneral.id);
         }
 
@@ -1180,7 +1165,7 @@ async function startServer() {
         const adminQuickPasscodeHash = cleanQuickPasscode
           ? await hashPassword(cleanQuickPasscode)
           : null;
-        const inserted = db
+        const inserted = (await db
           .insert(users)
           .values({
             name: cleanName,
@@ -1198,17 +1183,16 @@ async function startServer() {
             pushNotifications: true,
             createdAt: new Date().toISOString(),
           })
-          .returning()
-          .get();
+          .returning())[0];
 
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
-        const token = createAccessToken(inserted.id);
+        const token = await createAccessToken(inserted.id);
         setSessionCookie(res, token);
         broadcastConfigUpdated();
         res.status(201).json({
           token,
-          user: serializeUser(inserted),
-          branding: getBrandingPayload(),
+          user: await serializeUser(inserted),
+          branding: await getBrandingPayload(),
           recoveryCodes: generatedRecoveryCodes,
         });
       } catch (err) {
@@ -1282,7 +1266,7 @@ async function startServer() {
         return;
       }
 
-      const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+      const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
       if (duplicate) {
         res.status(409).json({error: `An account with this ${duplicate} already exists.`});
         return;
@@ -1291,7 +1275,7 @@ async function startServer() {
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
       const now = new Date().toISOString();
-      const inserted = db
+      const inserted = (await db
         .insert(users)
         .values({
           name: cleanName,
@@ -1308,12 +1292,11 @@ async function startServer() {
           pushNotifications: true,
           createdAt: now,
         })
-        .returning()
-        .get();
+        .returning())[0];
 
-      const token = createAccessToken(inserted.id);
+      const token = await createAccessToken(inserted.id);
       setSessionCookie(res, token);
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
 
       const citizenRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
 
@@ -1326,7 +1309,7 @@ async function startServer() {
 
       res.status(201).json({
         token,
-        user: serializeUser(inserted),
+        user: await serializeUser(inserted),
         recoveryCodes: citizenRecoveryCodes,
       });
     } catch (err) {
@@ -1339,7 +1322,7 @@ async function startServer() {
   // Verify an existing account (via password or quick passcode) for department desk setup and return its details
   app.post('/api/auth/verify-department-account', async (req: Request, res: Response) => {
     try {
-      const signupPolicy = getDepartmentSignupPolicy();
+      const signupPolicy = await getDepartmentSignupPolicy();
       if (signupPolicy.mode === 'disabled') {
         res.status(403).json({
           error: 'Department desk sign-up is currently disabled by the centre administrator.',
@@ -1375,7 +1358,7 @@ async function startServer() {
         }
       }
 
-      const matched = findUserByIdentifier(ident);
+      const matched = await findUserByIdentifier(ident);
       if (!matched) {
         if (rawPasscode) recordPasscodeFailure(throttleKey);
         res.status(401).json({error: 'No account matches those credentials.'});
@@ -1432,7 +1415,7 @@ async function startServer() {
 
       const linkToken = createDepartmentLinkToken(matched.id);
       res.json({
-        user: serializeUser(matched),
+        user: await serializeUser(matched),
         linkToken,
       });
     } catch (err) {
@@ -1477,7 +1460,7 @@ async function startServer() {
           acceptedTerms?: boolean | string;
         };
 
-        const signupPolicy = getDepartmentSignupPolicy();
+        const signupPolicy = await getDepartmentSignupPolicy();
         if (signupPolicy.mode === 'disabled') {
           if (req.file) deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
           res.status(403).json({
@@ -1503,7 +1486,7 @@ async function startServer() {
           return;
         }
 
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         const deptName = (body.departmentName || '').trim();
         const shortCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
         const description = (body.description || '').trim();
@@ -1570,7 +1553,7 @@ async function startServer() {
           res.status(400).json({error: 'Choose a valid, unique department name.'});
           return;
         }
-        const existingDept = getDepartmentBySlug(baseSlug);
+        const existingDept = await getDepartmentBySlug(baseSlug);
         if (existingDept) {
           deleteOldLogoFile(uploadedLogoUrl);
           res.status(409).json({
@@ -1591,7 +1574,7 @@ async function startServer() {
         } | null = null;
 
         const {token: currentReqToken} = extractRequestToken(req);
-        const currentSessionPayload = currentReqToken ? verifyAccessToken(currentReqToken) : null;
+        const currentSessionPayload = currentReqToken ? await verifyAccessToken(currentReqToken) : null;
         let usedCurrentSession = false;
 
         if (userMode === 'existing') {
@@ -1614,7 +1597,7 @@ async function startServer() {
               });
               return;
             }
-            const matched = db.select().from(users).where(eq(users.id, linkedUid)).get() ?? null;
+            const matched = (await db.select().from(users).where(eq(users.id, linkedUid)))[0] ?? null;
             if (!matched || matched.isBlocked) {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({error: 'No active user account matches that verification.'});
@@ -1646,7 +1629,7 @@ async function startServer() {
             return;
           } else if (wantsCurrentSession && currentSessionPayload) {
             const matched =
-              db.select().from(users).where(eq(users.id, currentSessionPayload.uid)).get() ?? null;
+              (await db.select().from(users).where(eq(users.id, currentSessionPayload.uid)))[0] ?? null;
             if (!matched || matched.isBlocked) {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({error: 'Your signed-in session is no longer active.'});
@@ -1692,7 +1675,7 @@ async function startServer() {
                 return;
               }
             }
-            const matched = findUserByIdentifier(ident);
+            const matched = await findUserByIdentifier(ident);
             if (!matched || matched.isBlocked) {
               if (rawPasscode) recordPasscodeFailure(throttleKey);
               deleteOldLogoFile(uploadedLogoUrl);
@@ -1791,7 +1774,7 @@ async function startServer() {
             return;
           }
 
-          const officerDuplicate = findDuplicateUser(
+          const officerDuplicate = await findDuplicateUser(
             officerEmail,
             officerPhoneCheck.normalized,
             officerNationalId,
@@ -1815,8 +1798,8 @@ async function startServer() {
 
         const now = new Date().toISOString();
 
-        const {createdDept, attachedOfficer} = db.transaction((tx) => {
-          const insertedDept = tx
+        const {createdDept, attachedOfficer} = await runTransaction(async (tx) => {
+          const insertedDept = (await tx
             .insert(departments)
             .values({
               slug: baseSlug,
@@ -1838,12 +1821,11 @@ async function startServer() {
               isApproved: false,
               createdAt: now,
             })
-            .returning()
-            .get();
+            .returning())[0];
 
           let officerRow: typeof users.$inferSelect;
           if (existingUserRow) {
-            officerRow = tx
+            officerRow = (await tx
               .update(users)
               .set({
                 role: 'department',
@@ -1852,10 +1834,9 @@ async function startServer() {
                 avatarColor: accentColor,
               })
               .where(eq(users.id, existingUserRow.id))
-              .returning()
-              .get();
+              .returning())[0];
           } else {
-            officerRow = tx
+            officerRow = (await tx
               .insert(users)
               .values({
                 name: newOfficerValues!.name,
@@ -1873,8 +1854,7 @@ async function startServer() {
                 pushNotifications: true,
                 createdAt: now,
               })
-              .returning()
-              .get();
+              .returning())[0];
           }
 
           return {createdDept: insertedDept, attachedOfficer: officerRow};
@@ -1892,11 +1872,10 @@ async function startServer() {
           html: `<p>Hello <strong>${attachedOfficer.name}</strong>,</p><p>Your registration for <strong>${createdDept.name} (${createdDept.shortCode})</strong> has been submitted at <strong>${officeLocation}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
         });
 
-        const reviewers = db
+        const reviewers = (await db
           .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
           .from(users)
-          .where(and(or(eq(users.role, 'admin'), eq(users.role, 'manager')), eq(users.isBlocked, false)))
-          .all();
+          .where(and(or(eq(users.role, 'admin'), eq(users.role, 'manager')), eq(users.isBlocked, false))));
         for (const rev of reviewers) {
           if (rev.emailNotifications) {
             void sendEmailNotification({
@@ -1909,14 +1888,14 @@ async function startServer() {
         }
 
         if (usedCurrentSession && currentReqToken) {
-          revokeAccessToken(currentReqToken);
+          await revokeAccessToken(currentReqToken);
           clearSessionCookie(res);
         }
 
         res.status(201).json({
           pendingApproval: true,
           message: `${createdDept.name} registration submitted. It will go live once approved by the centre Administrator or Manager.`,
-          user: serializeUser(attachedOfficer),
+          user: await serializeUser(attachedOfficer),
           department: createdDept,
           ...(generatedRecoveryCodes ? {recoveryCodes: generatedRecoveryCodes} : {}),
         });
@@ -1949,7 +1928,7 @@ async function startServer() {
         return;
       }
 
-      const userRow = db.select().from(users).where(eq(users.email, cleanEmail)).get();
+      const userRow = (await db.select().from(users).where(eq(users.email, cleanEmail)))[0];
       if (!userRow) {
         res.status(401).json({error: 'Invalid email or password.'});
         return;
@@ -1968,7 +1947,7 @@ async function startServer() {
         return;
       }
 
-      if (!isDepartmentApprovedForUser(userRow)) {
+      if (!await isDepartmentApprovedForUser(userRow)) {
         res.status(403).json({
           error:
             'Your department desk registration is pending approval by the centre administrator or manager.',
@@ -1976,11 +1955,11 @@ async function startServer() {
         return;
       }
 
-      const token = createAccessToken(userRow.id);
+      const token = await createAccessToken(userRow.id);
       setSessionCookie(res, token);
       res.json({
         token,
-        user: serializeUser(userRow),
+        user: await serializeUser(userRow),
       });
     } catch (err) {
       res.status(500).json({error: err instanceof Error ? err.message : 'Login failed'});
@@ -2019,7 +1998,7 @@ async function startServer() {
         return;
       }
 
-      const userRow = findUserByIdentifier(rawIdentifier);
+      const userRow = await findUserByIdentifier(rawIdentifier);
 
       if (!userRow || !userRow.passcodeHash) {
         recordPasscodeFailure(throttleKey);
@@ -2045,7 +2024,7 @@ async function startServer() {
         return;
       }
 
-      if (!isDepartmentApprovedForUser(userRow)) {
+      if (!await isDepartmentApprovedForUser(userRow)) {
         res.status(403).json({
           error:
             'Your department desk registration is pending approval by the centre administrator or manager.',
@@ -2053,11 +2032,11 @@ async function startServer() {
         return;
       }
 
-      const token = createAccessToken(userRow.id);
+      const token = await createAccessToken(userRow.id);
       setSessionCookie(res, token);
       res.json({
         token,
-        user: serializeUser(userRow),
+        user: await serializeUser(userRow),
       });
     } catch (err) {
       res.status(500).json({error: err instanceof Error ? err.message : 'Passcode login failed'});
@@ -2067,7 +2046,7 @@ async function startServer() {
   // Forgot Password Step 1: Request 6-digit recovery email code (all account types)
   app.post('/api/auth/forgot-password/email', async (req: Request, res: Response) => {
     try {
-      if (!isEmailConfigured()) {
+      if (!await isEmailConfigured()) {
         res.status(503).json({
           error: 'Email delivery is not configured on this server. Use a recovery code instead.',
         });
@@ -2080,36 +2059,33 @@ async function startServer() {
         return;
       }
 
-      const userRow = db
+      const userRow = (await db
         .select()
         .from(users)
         .where(
           or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-        )
-        .get();
+        ))[0];
 
       if (userRow && !userRow.isBlocked) {
         const now = new Date();
         const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
         const resetCode = String(crypto.randomInt(100000, 999999));
 
-        db.update(passwordResetTokens)
+        (await db.update(passwordResetTokens)
           .set({usedAt: now.toISOString()})
-          .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt)))
-          .run();
+          .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt))));
 
-        db.insert(passwordResetTokens)
+        (await db.insert(passwordResetTokens)
           .values({
             userId: userRow.id,
             tokenHash: hashResetToken(resetCode),
             expiresAt,
             usedAt: null,
             createdAt: now.toISOString(),
-          })
-          .run();
+          }));
 
         const targetEmail = userRow.recoveryEmail || userRow.email;
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         void sendEmailNotification({
           to: targetEmail,
           subject: `${branding.appName}: Password Reset Code`,
@@ -2133,7 +2109,7 @@ async function startServer() {
   // Forgot Password Step 2A: Reset Password using 6-digit Recovery Email code (all account types)
   app.post('/api/auth/reset-password/email', async (req: Request, res: Response) => {
     try {
-      if (!isEmailConfigured()) {
+      if (!await isEmailConfigured()) {
         res.status(503).json({
           error: 'Email delivery is not configured on this server. Use a recovery code instead.',
         });
@@ -2161,13 +2137,12 @@ async function startServer() {
         return;
       }
 
-      const userRow = db
+      const userRow = (await db
         .select()
         .from(users)
         .where(
           or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-        )
-        .get();
+        ))[0];
 
       if (!userRow || userRow.isBlocked) {
         res.status(400).json({error: 'Invalid or expired password reset code.'});
@@ -2175,7 +2150,7 @@ async function startServer() {
       }
 
       const digest = hashResetToken(cleanCode);
-      const tokenRow = db
+      const tokenRow = (await db
         .select()
         .from(passwordResetTokens)
         .where(
@@ -2184,8 +2159,7 @@ async function startServer() {
             eq(passwordResetTokens.tokenHash, digest),
             isNull(passwordResetTokens.usedAt),
           ),
-        )
-        .get();
+        ))[0];
 
       if (!tokenRow || new Date(tokenRow.expiresAt).getTime() < Date.now()) {
         res.status(400).json({error: 'Invalid or expired password reset code.'});
@@ -2194,13 +2168,12 @@ async function startServer() {
 
       const nextHash = await hashPassword(nextPassword);
       const nowIso = new Date().toISOString();
-      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)).run();
-      db.update(passwordResetTokens)
+      (await db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)));
+      (await db.update(passwordResetTokens)
         .set({usedAt: nowIso})
-        .where(eq(passwordResetTokens.id, tokenRow.id))
-        .run();
+        .where(eq(passwordResetTokens.id, tokenRow.id)));
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       void sendEmailNotification({
         to: userRow.recoveryEmail || userRow.email,
         subject: `${branding.appName}: Password Changed`,
@@ -2241,13 +2214,12 @@ async function startServer() {
         return;
       }
 
-      const userRow = db
+      const userRow = (await db
         .select()
         .from(users)
         .where(
           or(eq(users.email, cleanEmail), eq(users.recoveryEmail, cleanEmail)),
-        )
-        .get();
+        ))[0];
 
       if (!userRow || userRow.isBlocked) {
         res.status(401).json({error: 'Invalid email or recovery code.'});
@@ -2261,9 +2233,9 @@ async function startServer() {
       }
 
       const nextHash = await hashPassword(nextPassword);
-      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)).run();
+      (await db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)));
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       void sendEmailNotification({
         to: userRow.recoveryEmail || userRow.email,
         subject: `${branding.appName}: Security Alert — Recovery Code Used`,
@@ -2282,14 +2254,14 @@ async function startServer() {
     }
   });
 
-  app.get('/api/auth/session', (req: Request, res: Response) => {
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
     const {token, source} = extractRequestToken(req);
     if (!token) {
       res.json({authenticated: false, user: null});
       return;
     }
 
-    const payload = verifyAccessToken(token);
+    const payload = await verifyAccessToken(token);
     if (!payload) {
       if (source === 'cookie') {
         clearSessionCookie(res);
@@ -2298,9 +2270,9 @@ async function startServer() {
       return;
     }
 
-    const row = db.select().from(users).where(eq(users.id, payload.uid)).get();
-    if (!row || row.isBlocked || !isDepartmentApprovedForUser(row)) {
-      revokeAccessToken(token);
+    const row = (await db.select().from(users).where(eq(users.id, payload.uid)))[0];
+    if (!row || row.isBlocked || !await isDepartmentApprovedForUser(row)) {
+      await revokeAccessToken(token);
       if (source === 'cookie') {
         clearSessionCookie(res);
       }
@@ -2311,11 +2283,11 @@ async function startServer() {
     res.json({
       authenticated: true,
       token,
-      user: serializeUser(row),
+      user: await serializeUser(row),
     });
   });
 
-  app.post('/api/auth/logout', (req: Request, res: Response) => {
+  app.post('/api/auth/logout', async (req: Request, res: Response) => {
     const {token, source} = extractRequestToken(req);
     if (source === 'cookie' && !req.headers['x-requested-with']) {
       const originHeader = req.headers.origin;
@@ -2337,13 +2309,13 @@ async function startServer() {
     }
 
     if (token) {
-      revokeAccessToken(token);
+      await revokeAccessToken(token);
     }
     clearSessionCookie(res);
     res.json({ok: true});
   });
 
-  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     res.json({user: req.user});
   });
 
@@ -2359,11 +2331,11 @@ async function startServer() {
         return null;
       }
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       const deptMatch = targetUrl.pathname.match(/^\/(?:departments|channels)\/([^/?#]+)\/?$/i);
       if (deptMatch) {
         const slug = decodeURIComponent(deptMatch[1]);
-        const dept = getDepartmentBySlug(slug);
+        const dept = await getDepartmentBySlug(slug);
         if (dept && !dept.isBlocked) {
           const rt = getDeptRoomType(dept);
           const isPublicPreviewable =
@@ -2406,56 +2378,55 @@ async function startServer() {
     '/api/auth/avatar',
     requireAuth,
     avatarUpload.single('avatar'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (!req.file) {
         res.status(400).json({error: 'Please select an image file (PNG, JPG, WEBP, GIF, or ICO).'});
         return;
       }
 
-      const existing = db.select().from(users).where(eq(users.id, user.id)).get();
+      const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
       if (!existing) {
         res.status(404).json({error: 'Account not found'});
         return;
       }
 
       const nextAvatarUrl = `/api/avatars/${encodeURIComponent(req.file.filename)}`;
-      db.update(users).set({avatarUrl: nextAvatarUrl}).where(eq(users.id, user.id)).run();
+      (await db.update(users).set({avatarUrl: nextAvatarUrl}).where(eq(users.id, user.id)));
 
       deleteOldAvatarFile(existing.avatarUrl);
 
-      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       res.json({
-        user: serializeUser(updated),
+        user: await serializeUser(updated),
         avatarUrl: nextAvatarUrl,
       });
     },
   );
 
   // Remove profile photo (all authenticated users; deletes old avatar file from disk)
-  app.delete('/api/auth/avatar', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.delete('/api/auth/avatar', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const existing = db.select().from(users).where(eq(users.id, user.id)).get();
+    const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
     if (!existing) {
       res.status(404).json({error: 'Account not found'});
       return;
     }
 
     deleteOldAvatarFile(existing.avatarUrl);
-    db.update(users).set({avatarUrl: null}).where(eq(users.id, user.id)).run();
-    const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
-    res.json({user: serializeUser(updated)});
+    (await db.update(users).set({avatarUrl: null}).where(eq(users.id, user.id)));
+    const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
+    res.json({user: await serializeUser(updated)});
   });
 
   // Security & Account Recovery Status (authenticated)
-  app.get('/api/auth/security', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/auth/security', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const remainingRecoveryCodes =
-      db
-        .select({count: sql<number>`count(*)`})
+      (await db
+        .select({count: sql<number>`cast(count(*) as integer)`})
         .from(recoveryCodes)
-        .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt)))
-        .get()?.count || 0;
+        .where(and(eq(recoveryCodes.userId, user.id), isNull(recoveryCodes.usedAt))))[0]?.count || 0;
 
     res.json({
       recoveryEmail: user.recoveryEmail,
@@ -2488,16 +2459,16 @@ async function startServer() {
         return;
       }
 
-      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       const valid = await verifyPassword(currentPassword, row.passwordHash);
       if (!valid) {
         res.status(401).json({error: 'Current password is incorrect.'});
         return;
       }
 
-      db.update(users).set({recoveryEmail: cleanRecovery}).where(eq(users.id, user.id)).run();
-      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
-      res.json({user: serializeUser(updated), recoveryEmail: cleanRecovery});
+      (await db.update(users).set({recoveryEmail: cleanRecovery}).where(eq(users.id, user.id)));
+      const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
+      res.json({user: await serializeUser(updated), recoveryEmail: cleanRecovery});
     },
   );
 
@@ -2519,7 +2490,7 @@ async function startServer() {
         return;
       }
 
-      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       const valid = await verifyPassword(currentPassword, row.passwordHash);
       if (!valid) {
         res.status(401).json({error: 'Current password is incorrect.'});
@@ -2527,7 +2498,7 @@ async function startServer() {
       }
 
       const freshCodes = await generateRecoveryCodesForUser(user.id, 6);
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       void sendEmailNotification({
         to: row.recoveryEmail || row.email,
         subject: `${branding.appName}: Recovery Codes Rotated`,
@@ -2568,7 +2539,7 @@ async function startServer() {
         return;
       }
 
-      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       const valid = await verifyPassword(currentPassword, row.passwordHash);
       if (!valid) {
         res.status(401).json({error: 'Current password is incorrect.'});
@@ -2576,7 +2547,7 @@ async function startServer() {
       }
 
       const nextHash = await hashPassword(newPassword);
-      db.update(users).set({passwordHash: nextHash}).where(eq(users.id, user.id)).run();
+      (await db.update(users).set({passwordHash: nextHash}).where(eq(users.id, user.id)));
       res.json({ok: true, message: 'Password updated successfully.'});
     },
   );
@@ -2604,7 +2575,7 @@ async function startServer() {
         return;
       }
 
-      const row = db.select().from(users).where(eq(users.id, user.id)).get()!;
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       const valid = await verifyPassword(currentPassword, row.passwordHash);
       if (!valid) {
         res.status(401).json({error: 'Current password is incorrect.'});
@@ -2612,16 +2583,16 @@ async function startServer() {
       }
 
       const nextPasscodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
-      db.update(users).set({passcodeHash: nextPasscodeHash}).where(eq(users.id, user.id)).run();
-      const updated = db.select().from(users).where(eq(users.id, user.id)).get()!;
-      res.json({user: serializeUser(updated), hasPasscode: Boolean(updated.passcodeHash)});
+      (await db.update(users).set({passcodeHash: nextPasscodeHash}).where(eq(users.id, user.id)));
+      const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
+      res.json({user: await serializeUser(updated), hasPasscode: Boolean(updated.passcodeHash)});
     },
   );
 
   app.patch(
     '/api/auth/preferences',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
         res.status(403).json({
@@ -2706,18 +2677,18 @@ async function startServer() {
         updates.avatarColor = avatarColor;
       }
 
-      const dup = findDuplicateUser('', updates.phone || '', updates.nationalId || '', user.id);
+      const dup = await findDuplicateUser('', updates.phone || '', updates.nationalId || '', user.id);
       if (dup) {
         res.status(409).json({error: `An account with this ${dup} already exists.`});
         return;
       }
 
       if (Object.keys(updates).length > 0) {
-        db.update(users).set(updates).where(eq(users.id, user.id)).run();
+        (await db.update(users).set(updates).where(eq(users.id, user.id)));
       }
 
-      const refreshed = db.select().from(users).where(eq(users.id, user.id)).get()!;
-      res.json({user: serializeUser(refreshed)});
+      const refreshed = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
+      res.json({user: await serializeUser(refreshed)});
     },
   );
 
@@ -2725,14 +2696,13 @@ async function startServer() {
   app.get(
     '/api/auth/phone-change-requests',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
-      const rows = db
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rows = (await db
         .select()
         .from(phoneChangeRequests)
         .where(eq(phoneChangeRequests.userId, req.user!.id))
         .orderBy(desc(phoneChangeRequests.id))
-        .limit(10)
-        .all();
+        .limit(10));
       res.json({requests: rows});
     },
   );
@@ -2741,7 +2711,7 @@ async function startServer() {
   app.post(
     '/api/auth/phone-change-request',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role !== 'citizen') {
         res.status(403).json({
@@ -2762,7 +2732,7 @@ async function startServer() {
         return;
       }
 
-      const existingPendingSelf = db
+      const existingPendingSelf = (await db
         .select({id: phoneChangeRequests.id})
         .from(phoneChangeRequests)
         .where(
@@ -2770,8 +2740,7 @@ async function startServer() {
             eq(phoneChangeRequests.userId, user.id),
             eq(phoneChangeRequests.status, 'pending'),
           ),
-        )
-        .get();
+        ))[0];
       if (existingPendingSelf) {
         res.status(409).json({
           error: 'You already have a pending phone number change request awaiting admin review. Cancel it first to submit another.',
@@ -2779,13 +2748,13 @@ async function startServer() {
         return;
       }
 
-      const dup = findDuplicateUser('', phoneCheck.normalized, '', user.id);
+      const dup = await findDuplicateUser('', phoneCheck.normalized, '', user.id);
       if (dup) {
         res.status(409).json({error: `An account with this ${dup} already exists.`});
         return;
       }
 
-      const pendingOtherClaim = db
+      const pendingOtherClaim = (await db
         .select({id: phoneChangeRequests.id})
         .from(phoneChangeRequests)
         .where(
@@ -2793,8 +2762,7 @@ async function startServer() {
             eq(phoneChangeRequests.newPhone, phoneCheck.normalized),
             eq(phoneChangeRequests.status, 'pending'),
           ),
-        )
-        .get();
+        ))[0];
       if (pendingOtherClaim) {
         res.status(409).json({
           error: 'This phone number is already pending verification on another account.',
@@ -2804,7 +2772,7 @@ async function startServer() {
 
       const now = new Date().toISOString();
       const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
-      const created = db
+      const created = (await db
         .insert(phoneChangeRequests)
         .values({
           userId: user.id,
@@ -2814,17 +2782,15 @@ async function startServer() {
           status: 'pending',
           createdAt: now,
         })
-        .returning()
-        .get();
+        .returning())[0];
 
       broadcastPhoneChangeUpdated(user.id);
 
-      const branding = getBrandingPayload();
-      const admins = db
+      const branding = await getBrandingPayload();
+      const admins = (await db
         .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
         .from(users)
-        .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-        .all();
+        .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))));
       const escape = (s: string) =>
         s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       for (const adm of admins) {
@@ -2846,17 +2812,16 @@ async function startServer() {
   app.delete(
     '/api/auth/phone-change-requests/:id',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const requestId = Number(req.params.id);
       if (!Number.isFinite(requestId)) {
         res.status(400).json({error: 'Invalid request ID'});
         return;
       }
-      const existing = db
+      const existing = (await db
         .select()
         .from(phoneChangeRequests)
-        .where(eq(phoneChangeRequests.id, requestId))
-        .get();
+        .where(eq(phoneChangeRequests.id, requestId)))[0];
       if (!existing || existing.userId !== req.user!.id) {
         res.status(404).json({error: 'Phone change request not found.'});
         return;
@@ -2865,35 +2830,34 @@ async function startServer() {
         res.status(400).json({error: 'Only pending requests can be cancelled.'});
         return;
       }
-      db.delete(phoneChangeRequests).where(eq(phoneChangeRequests.id, requestId)).run();
+      (await db.delete(phoneChangeRequests).where(eq(phoneChangeRequests.id, requestId)));
       broadcastPhoneChangeUpdated(req.user!.id);
       res.json({ok: true});
     },
   );
 
   // Public Department Profile Page Data (no auth required; checks optional token for isJoined)
-  app.get('/api/public/departments/:slug', (req: Request, res: Response) => {
-    const dept = getDepartmentBySlug(String(req.params.slug));
+  app.get('/api/public/departments/:slug', async (req: Request, res: Response) => {
+    const dept = await getDepartmentBySlug(String(req.params.slug));
     if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
       res.status(404).json({error: 'Department not found'});
       return;
     }
 
     const joinedCount =
-      db
-        .select({count: sql<number>`count(*)`})
+      (await db
+        .select({count: sql<number>`cast(count(*) as integer)`})
         .from(userDepartments)
-        .where(eq(userDepartments.departmentId, dept.id))
-        .get()?.count || 0;
+        .where(eq(userDepartments.departmentId, dept.id)))[0]?.count || 0;
 
     let isJoined = false;
     const {token: viewerToken} = extractRequestToken(req);
     if (viewerToken) {
-      const payload = verifyAccessToken(viewerToken);
+      const payload = await verifyAccessToken(viewerToken);
       if (payload) {
-        const viewer = loadUserById(payload.uid);
+        const viewer = await loadUserById(payload.uid);
         if (viewer) {
-          const link = db
+          const link = (await db
             .select()
             .from(userDepartments)
             .where(
@@ -2901,17 +2865,15 @@ async function startServer() {
                 eq(userDepartments.userId, viewer.id),
                 eq(userDepartments.departmentId, dept.id),
               ),
-            )
-            .get();
+            ))[0];
           isJoined = Boolean(link);
         }
       }
     }
 
-    const otherDepartments = db
+    const otherDepartments = (await db
       .select()
-      .from(departments)
-      .all()
+      .from(departments))
       .filter(
         (d) =>
           !d.isGeneral &&
@@ -2955,41 +2917,37 @@ async function startServer() {
       joinedCount,
       isJoined,
       otherDepartments,
-      branding: getBrandingPayload(),
+      branding: await getBrandingPayload(),
     });
   });
 
   // Channels visible to current user (citizens see #general + joined departments + invited custom rooms)
-  app.get('/api/channels', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/channels', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const allDepts = db
+    const allDepts = (await db
       .select()
-      .from(departments)
-      .all()
+      .from(departments))
       .filter((d) => d.isGeneral || Boolean(d.isApproved));
 
-    const customMembershipRows = db
+    const customMembershipRows = (await db
       .select({channelId: roomMembers.channelId})
       .from(roomMembers)
-      .where(eq(roomMembers.userId, user.id))
-      .all();
+      .where(eq(roomMembers.userId, user.id)));
     const myCustomRoomIds = new Set(customMembershipRows.map((r) => r.channelId));
 
     let joinedDeptIds = new Set<number>();
     if (user.role === 'citizen') {
-      const subRows = db
+      const subRows = (await db
         .select({departmentId: userDepartments.departmentId})
         .from(userDepartments)
-        .where(eq(userDepartments.userId, user.id))
-        .all();
+        .where(eq(userDepartments.userId, user.id)));
       joinedDeptIds = new Set(subRows.map((r) => r.departmentId));
 
       // Also keep any department where the citizen already has conversation messages
-      const msgDepts = db
+      const msgDepts = (await db
         .select({channelId: messages.channelId})
         .from(messages)
-        .where(eq(messages.citizenId, user.id))
-        .all();
+        .where(eq(messages.citizenId, user.id)));
       for (const m of msgDepts) {
         joinedDeptIds.add(m.channelId);
       }
@@ -3019,42 +2977,36 @@ async function startServer() {
 
       if (roomType === 'general' || roomType === 'custom') {
         messageCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(messages)
-            .where(eq(messages.channelId, dept.id))
-            .get()?.count || 0;
+            .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
         memberCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(roomMembers)
-            .where(eq(roomMembers.channelId, dept.id))
-            .get()?.count || 0;
+            .where(eq(roomMembers.channelId, dept.id)))[0]?.count || 0;
         clientCount = memberCount;
       } else if (user.role === 'citizen') {
         messageCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(messages)
-            .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-            .get()?.count || 0;
+            .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))))[0]?.count || 0;
       } else {
         messageCount =
-          db
-            .select({count: sql<number>`count(*)`})
+          (await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
             .from(messages)
-            .where(eq(messages.channelId, dept.id))
-            .get()?.count || 0;
-        const deptMsgs = db
+            .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
+        const deptMsgs = (await db
           .select({citizenId: messages.citizenId, status: messages.status})
           .from(messages)
-          .where(eq(messages.channelId, dept.id))
-          .all();
-        const joinedClients = db
+          .where(eq(messages.channelId, dept.id)));
+        const joinedClients = (await db
           .select({userId: userDepartments.userId})
           .from(userDepartments)
-          .where(eq(userDepartments.departmentId, dept.id))
-          .all();
+          .where(eq(userDepartments.departmentId, dept.id)));
         const openThreads = new Set<number>();
         const allClientIds = new Set<number>(joinedClients.map((j) => j.userId));
         for (const m of deptMsgs) {
@@ -3103,7 +3055,7 @@ async function startServer() {
     res.json({
       channels: enriched,
       availableDepartments,
-      branding: getBrandingPayload(),
+      branding: await getBrandingPayload(),
       onlineUserIds: getOnlineUserIds(),
     });
   });
@@ -3112,7 +3064,7 @@ async function startServer() {
   app.post(
     '/api/channels/subscriptions',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role !== 'citizen') {
         res.status(403).json({
@@ -3130,7 +3082,7 @@ async function startServer() {
 
       const validDepts =
         requestedIds.length > 0
-          ? db
+          ? (await db
               .select({id: departments.id})
               .from(departments)
               .where(
@@ -3141,23 +3093,21 @@ async function startServer() {
                   eq(departments.isApproved, true),
                   eq(departments.isBlocked, false),
                 ),
-              )
-              .all()
+              ))
           : [];
 
       const now = new Date().toISOString();
       if (replace) {
-        db.delete(userDepartments).where(eq(userDepartments.userId, user.id)).run();
+        (await db.delete(userDepartments).where(eq(userDepartments.userId, user.id)));
       }
       for (const d of validDepts) {
-        db.insert(userDepartments)
+        (await db.insert(userDepartments)
           .values({
             userId: user.id,
             departmentId: d.id,
             createdAt: now,
           })
-          .onConflictDoNothing()
-          .run();
+          .onConflictDoNothing());
       }
 
       res.json({ok: true, subscribedDepartmentIds: validDepts.map((d) => d.id)});
@@ -3168,9 +3118,9 @@ async function startServer() {
   app.post(
     '/api/departments/:slug/join',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
         res.status(404).json({error: 'Department not found or pending approval.'});
         return;
@@ -3188,14 +3138,13 @@ async function startServer() {
         return;
       }
 
-      db.insert(userDepartments)
+      (await db.insert(userDepartments)
         .values({
           userId: user.id,
           departmentId: dept.id,
           createdAt: new Date().toISOString(),
         })
-        .onConflictDoNothing()
-        .run();
+        .onConflictDoNothing());
 
       res.json({ok: true, joined: true, department: dept});
     },
@@ -3205,41 +3154,38 @@ async function startServer() {
   app.delete(
     '/api/departments/:slug/join',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role !== 'citizen') {
         res.status(403).json({error: 'Only citizen accounts manage department memberships.'});
         return;
       }
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom') {
         res.status(404).json({error: 'Department not found'});
         return;
       }
 
-      const personalMsgs = db
+      const personalMsgs = (await db
         .select({id: messages.id})
         .from(messages)
-        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-        .all();
+        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))));
 
       for (const m of personalMsgs) {
-        unlinkMediaForMessage(m.id);
+        await unlinkMediaForMessage(m.id);
       }
 
-      db.transaction((tx) => {
-        tx.delete(messages)
-          .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-          .run();
-        tx.delete(userDepartments)
+      await runTransaction(async (tx) => {
+        (await tx.delete(messages)
+          .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))));
+        (await tx.delete(userDepartments)
           .where(
             and(eq(userDepartments.userId, user.id), eq(userDepartments.departmentId, dept.id)),
-          )
-          .run();
+          ));
       });
 
       for (const m of personalMsgs) {
-        broadcastMessageDeleted({
+        await broadcastMessageDeleted({
           messageId: m.id,
           channelId: dept.id,
           channelIsGeneral: false,
@@ -3256,34 +3202,32 @@ async function startServer() {
   app.delete(
     '/api/departments/:slug/my-chats',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role !== 'citizen') {
         res.status(403).json({error: 'Only citizen accounts can clear personal inquiry threads.'});
         return;
       }
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
       }
 
-      const personalMsgs = db
+      const personalMsgs = (await db
         .select({id: messages.id})
         .from(messages)
-        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-        .all();
+        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))));
 
       for (const m of personalMsgs) {
-        unlinkMediaForMessage(m.id);
+        await unlinkMediaForMessage(m.id);
       }
 
-      db.delete(messages)
-        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-        .run();
+      (await db.delete(messages)
+        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))));
 
       for (const m of personalMsgs) {
-        broadcastMessageDeleted({
+        await broadcastMessageDeleted({
           messageId: m.id,
           channelId: dept.id,
           channelIsGeneral: false,
@@ -3300,9 +3244,9 @@ async function startServer() {
   app.get(
     '/api/departments/:slug/settings',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -3328,9 +3272,9 @@ async function startServer() {
     '/api/departments/:slug/settings',
     requireAuth,
     logoUpload.single('logo'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -3431,11 +3375,11 @@ async function startServer() {
       }
 
       if (Object.keys(updates).length > 0) {
-        db.update(departments).set(updates).where(eq(departments.id, dept.id)).run();
+        (await db.update(departments).set(updates).where(eq(departments.id, dept.id)));
         broadcastDepartmentUpdated(dept.id);
       }
 
-      const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
+      const updated = (await db.select().from(departments).where(eq(departments.id, dept.id)))[0]!;
       res.json({department: updated});
     },
   );
@@ -3444,9 +3388,9 @@ async function startServer() {
   app.get(
     '/api/channels/:slug/rules',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       const roomType = dept ? getDeptRoomType(dept) : 'department';
       const canManageDepts = hasAdminRight(user, 'canManageDepartments');
       if (!dept || (!dept.isGeneral && !dept.isApproved && !canManageDepts)) {
@@ -3454,7 +3398,7 @@ async function startServer() {
         return;
       }
       if (roomType === 'general' || roomType === 'custom') {
-        if (!canUserAccessCentreRoom(dept, user)) {
+        if (!await canUserAccessCentreRoom(dept, user)) {
           res.status(403).json({error: 'You do not have access to this chatroom.'});
           return;
         }
@@ -3467,11 +3411,10 @@ async function startServer() {
 
       const memberCount =
         roomType === 'general' || roomType === 'custom'
-          ? db
-              .select({count: sql<number>`count(*)`})
+          ? (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
               .from(roomMembers)
-              .where(eq(roomMembers.channelId, dept.id))
-              .get()?.count || 0
+              .where(eq(roomMembers.channelId, dept.id)))[0]?.count || 0
           : 0;
 
       res.json({
@@ -3490,9 +3433,9 @@ async function startServer() {
   app.patch(
     '/api/channels/:slug/rules',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept) {
         res.status(404).json({error: 'Room not found'});
         return;
@@ -3566,22 +3509,20 @@ async function startServer() {
         updates.isPublic = body.isPublic;
       }
 
-      db.update(departments)
+      (await db.update(departments)
         .set(updates)
-        .where(eq(departments.id, dept.id))
-        .run();
+        .where(eq(departments.id, dept.id)));
 
       broadcastDepartmentUpdated(dept.id);
 
-      const updated = db.select().from(departments).where(eq(departments.id, dept.id)).get()!;
+      const updated = (await db.select().from(departments).where(eq(departments.id, dept.id)))[0]!;
       const updatedRoomType = getDeptRoomType(updated);
       const memberCount =
         updatedRoomType === 'general' || updatedRoomType === 'custom'
-          ? db
-              .select({count: sql<number>`count(*)`})
+          ? (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
               .from(roomMembers)
-              .where(eq(roomMembers.channelId, updated.id))
-              .get()?.count || 0
+              .where(eq(roomMembers.channelId, updated.id)))[0]?.count || 0
           : 0;
       res.json({
         channel: {
@@ -3599,9 +3540,9 @@ async function startServer() {
   app.get(
     '/api/channels/:slug/inquiries',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -3623,12 +3564,11 @@ async function startServer() {
         return;
       }
 
-      const channelMsgs = db
+      const channelMsgs = (await db
         .select()
         .from(messages)
         .where(eq(messages.channelId, dept.id))
-        .orderBy(desc(messages.id))
-        .all();
+        .orderBy(desc(messages.id)));
 
       const citizenMap = new Map<
         number,
@@ -3658,14 +3598,13 @@ async function startServer() {
       }
 
       // Also include joined clients who have not sent a message yet so Admin/Manager sees all clients
-      const joinedRows = db
+      const joinedRows = (await db
         .select({
           userId: userDepartments.userId,
           createdAt: userDepartments.createdAt,
         })
         .from(userDepartments)
-        .where(eq(userDepartments.departmentId, dept.id))
-        .all();
+        .where(eq(userDepartments.departmentId, dept.id)));
 
       for (const jr of joinedRows) {
         if (!citizenMap.has(jr.userId)) {
@@ -3685,7 +3624,7 @@ async function startServer() {
         return;
       }
 
-      const citizenUsers = db
+      const citizenUsers = (await db
         .select({
           id: users.id,
           name: users.name,
@@ -3698,8 +3637,7 @@ async function startServer() {
           isBlocked: users.isBlocked,
         })
         .from(users)
-        .where(inArray(users.id, citizenIds))
-        .all();
+        .where(inArray(users.id, citizenIds)));
       const profileMap = new Map(citizenUsers.map((u) => [u.id, u]));
 
       const inquiries = Array.from(citizenMap.values()).map((item) => {
@@ -3725,9 +3663,9 @@ async function startServer() {
   app.get(
     '/api/channels/:slug/participants',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || (!dept.isGeneral && !dept.isApproved)) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -3735,7 +3673,7 @@ async function startServer() {
       const roomType = getDeptRoomType(dept);
 
       if (roomType === 'general' || roomType === 'custom') {
-        if (!canUserAccessCentreRoom(dept, user)) {
+        if (!await canUserAccessCentreRoom(dept, user)) {
           res.status(403).json({error: 'You do not have access to this chatroom.'});
           return;
         }
@@ -3763,7 +3701,7 @@ async function startServer() {
 
       if (roomType === 'general' || roomType === 'custom') {
         if (Boolean(dept.isPublic)) {
-          participantRows = db
+          participantRows = (await db
             .select({
               id: users.id,
               name: users.name,
@@ -3773,16 +3711,14 @@ async function startServer() {
               departmentId: users.departmentId,
             })
             .from(users)
-            .where(eq(users.isBlocked, false))
-            .all();
+            .where(eq(users.isBlocked, false)));
         } else {
-          const memberUserIds = db
+          const memberUserIds = (await db
             .select({userId: roomMembers.userId})
             .from(roomMembers)
-            .where(eq(roomMembers.channelId, dept.id))
-            .all()
+            .where(eq(roomMembers.channelId, dept.id)))
             .map((m) => m.userId);
-          participantRows = db
+          participantRows = (await db
             .select({
               id: users.id,
               name: users.name,
@@ -3799,11 +3735,10 @@ async function startServer() {
                   ? or(eq(users.role, 'admin'), inArray(users.id, memberUserIds))
                   : eq(users.role, 'admin'),
               ),
-            )
-            .all();
+            ));
         }
       } else {
-        const staffAndAdmins = db
+        const staffAndAdmins = (await db
           .select({
             id: users.id,
             name: users.name,
@@ -3821,8 +3756,7 @@ async function startServer() {
                 and(eq(users.role, 'department'), eq(users.departmentId, dept.id)),
               ),
             ),
-          )
-          .all();
+          ));
 
         let citizenIdsToInclude: number[] = [];
         if (user.role === 'citizen') {
@@ -3830,17 +3764,15 @@ async function startServer() {
         } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
           citizenIdsToInclude = [requestedCitizenId];
         } else {
-          const joined = db
+          const joined = (await db
             .select({userId: userDepartments.userId})
             .from(userDepartments)
-            .where(eq(userDepartments.departmentId, dept.id))
-            .all()
+            .where(eq(userDepartments.departmentId, dept.id)))
             .map((r) => r.userId);
-          const messaged = db
+          const messaged = (await db
             .select({citizenId: messages.citizenId})
             .from(messages)
-            .where(eq(messages.channelId, dept.id))
-            .all()
+            .where(eq(messages.channelId, dept.id)))
             .map((r) => r.citizenId)
             .filter((id): id is number => typeof id === 'number');
           citizenIdsToInclude = Array.from(new Set([...joined, ...messaged]));
@@ -3848,7 +3780,7 @@ async function startServer() {
 
         const citizenRows =
           citizenIdsToInclude.length > 0
-            ? db
+            ? (await db
                 .select({
                   id: users.id,
                   name: users.name,
@@ -3860,8 +3792,7 @@ async function startServer() {
                 .from(users)
                 .where(
                   and(eq(users.isBlocked, false), inArray(users.id, citizenIdsToInclude)),
-                )
-                .all()
+                ))
             : [];
 
         const dedup = new Map<number, (typeof staffAndAdmins)[number]>();
@@ -3873,7 +3804,7 @@ async function startServer() {
 
       const allMentionDepts =
         dept.isGeneral || roomType === 'custom'
-          ? db
+          ? (await db
               .select({
                 id: departments.id,
                 slug: departments.slug,
@@ -3891,8 +3822,7 @@ async function startServer() {
                   eq(departments.isBlocked, false),
                 ),
               )
-              .orderBy(departments.name)
-              .all()
+              .orderBy(departments.name))
           : dept.isApproved && !dept.isBlocked
             ? [
                 {
@@ -3932,9 +3862,9 @@ async function startServer() {
   app.get(
     '/api/channels/:slug/messages',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || (!dept.isGeneral && !dept.isApproved)) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -3942,7 +3872,7 @@ async function startServer() {
       const roomType = getDeptRoomType(dept);
 
       if (roomType === 'general' || roomType === 'custom') {
-        if (!canUserAccessCentreRoom(dept, user)) {
+        if (!await canUserAccessCentreRoom(dept, user)) {
           res.status(403).json({
             error: 'You do not have access to this chatroom.',
           });
@@ -3964,21 +3894,19 @@ async function startServer() {
 
       let rows: Array<typeof messages.$inferSelect> = [];
       if (roomType === 'general' || roomType === 'custom') {
-        rows = db
+        rows = (await db
           .select()
           .from(messages)
           .where(eq(messages.channelId, dept.id))
-          .orderBy(messages.id)
-          .all();
+          .orderBy(messages.id));
       } else if (user.role === 'citizen') {
-        rows = db
+        rows = (await db
           .select()
           .from(messages)
           .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-          .orderBy(messages.id)
-          .all();
+          .orderBy(messages.id));
       } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
-        rows = db
+        rows = (await db
           .select()
           .from(messages)
           .where(
@@ -3987,20 +3915,18 @@ async function startServer() {
               eq(messages.citizenId, requestedCitizenId),
             ),
           )
-          .orderBy(messages.id)
-          .all();
+          .orderBy(messages.id));
       } else {
-        rows = db
+        rows = (await db
           .select()
           .from(messages)
           .where(eq(messages.channelId, dept.id))
-          .orderBy(messages.id)
-          .all();
+          .orderBy(messages.id));
       }
 
       res.json({
         channel: {...dept, roomType, isPublic: Boolean(dept.isPublic)},
-        messages: hydrateMessages(rows, dept.slug),
+        messages: await hydrateMessages(rows, dept.slug),
       });
     },
   );
@@ -4011,7 +3937,7 @@ async function startServer() {
     res: Response,
     next: NextFunction,
   ) => {
-    const limitMb = getMessageMediaLimitMb();
+    const limitMb = await getMessageMediaLimitMb();
     const limitBytes = limitMb * 1024 * 1024;
     const dynamicUpload = multer({
       storage: messageUploadStorage,
@@ -4081,7 +4007,7 @@ async function startServer() {
 
       try {
         const user = req.user!;
-        const dept = getDepartmentBySlug(String(req.params.slug));
+        const dept = await getDepartmentBySlug(String(req.params.slug));
         if (!dept) {
           cleanupUploadedFiles();
           res.status(404).json({error: 'Channel not found'});
@@ -4116,7 +4042,7 @@ async function startServer() {
         const roomType = getDeptRoomType(dept);
 
         if (roomType === 'general' || roomType === 'custom') {
-          if (!canUserAccessCentreRoom(dept, user)) {
+          if (!await canUserAccessCentreRoom(dept, user)) {
             cleanupUploadedFiles();
             res.status(403).json({
               error: 'You are not a member of this private centre chatroom.',
@@ -4134,8 +4060,8 @@ async function startServer() {
           return;
         }
 
-        const limitMb = getMessageMediaLimitMb();
-        const limitBytes = getMessageMediaLimitBytes();
+        const limitMb = await getMessageMediaLimitMb();
+        const limitBytes = await getMessageMediaLimitBytes();
         const totalUploadedBytes = uploadedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
         if (totalUploadedBytes >= limitBytes) {
           cleanupUploadedFiles();
@@ -4158,7 +4084,7 @@ async function startServer() {
         }
 
         if (clientTempId) {
-          const existing = db
+          const existing = (await db
             .select()
             .from(messages)
             .where(
@@ -4166,11 +4092,10 @@ async function startServer() {
                 eq(messages.senderId, user.id),
                 eq(messages.clientTempId, clientTempId),
               ),
-            )
-            .get();
+            ))[0];
           if (existing) {
             cleanupUploadedFiles();
-            const [hydrated] = hydrateMessages([existing], dept.slug);
+            const [hydrated] = await hydrateMessages([existing], dept.slug);
             res.status(200).json({message: hydrated, deduplicated: true});
             return;
           }
@@ -4189,11 +4114,10 @@ async function startServer() {
               });
               return;
             }
-            const targetCitizen = db
+            const targetCitizen = (await db
               .select()
               .from(users)
-              .where(eq(users.id, rawCitizenId))
-              .get();
+              .where(eq(users.id, rawCitizenId)))[0];
             if (!targetCitizen) {
               cleanupUploadedFiles();
               res.status(404).json({error: 'Selected citizen was not found.'});
@@ -4209,11 +4133,10 @@ async function startServer() {
         if (req.body.replyToMessageId !== undefined && req.body.replyToMessageId !== '') {
           const rawReplyId = Number(req.body.replyToMessageId);
           if (Number.isFinite(rawReplyId) && rawReplyId > 0) {
-            const parentMsg = db
+            const parentMsg = (await db
               .select()
               .from(messages)
-              .where(eq(messages.id, rawReplyId))
-              .get();
+              .where(eq(messages.id, rawReplyId)))[0];
             if (
               parentMsg &&
               parentMsg.channelId === dept.id &&
@@ -4230,11 +4153,10 @@ async function startServer() {
         if (req.body.recipientId !== undefined && req.body.recipientId !== '') {
           const rawRecipientId = Number(req.body.recipientId);
           if (Number.isFinite(rawRecipientId) && rawRecipientId > 0) {
-            const recUser = db
+            const recUser = (await db
               .select({id: users.id})
               .from(users)
-              .where(eq(users.id, rawRecipientId))
-              .get();
+              .where(eq(users.id, rawRecipientId)))[0];
             if (recUser) {
               resolvedRecipientId = recUser.id;
             }
@@ -4247,7 +4169,7 @@ async function startServer() {
 
         if (!resolvedRecipientId && !dept.isGeneral && roomType === 'department') {
           if (user.role === 'citizen') {
-            const primaryStaff = db
+            const primaryStaff = (await db
               .select({id: users.id})
               .from(users)
               .where(
@@ -4256,14 +4178,12 @@ async function startServer() {
                   eq(users.departmentId, dept.id),
                   eq(users.isBlocked, false),
                 ),
-              )
-              .get();
+              ))[0];
             const fallbackAdmin = !primaryStaff
-              ? db
+              ? (await db
                   .select({id: users.id})
                   .from(users)
-                  .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-                  .get()
+                  .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))))[0]
               : null;
             resolvedRecipientId = primaryStaff?.id ?? fallbackAdmin?.id ?? null;
           } else if (targetCitizenId) {
@@ -4277,11 +4197,10 @@ async function startServer() {
         let senderDeptRow: typeof departments.$inferSelect | null = null;
         if (user.role === 'department' && user.departmentId) {
           senderDeptRow =
-            db
+            (await db
               .select()
               .from(departments)
-              .where(eq(departments.id, user.departmentId))
-              .get() || null;
+              .where(eq(departments.id, user.departmentId)))[0] || null;
         }
         const hasActiveManagedDept = Boolean(
           senderDeptRow && senderDeptRow.isApproved && !senderDeptRow.isBlocked,
@@ -4305,7 +4224,7 @@ async function startServer() {
         const attachmentSize = primaryFile ? primaryFile.size : null;
 
         const now = new Date().toISOString();
-        const inserted = db
+        const inserted = (await db
           .insert(messages)
           .values({
             channelId: dept.id,
@@ -4323,12 +4242,11 @@ async function startServer() {
             status: 'open',
             createdAt: now,
           })
-          .returning()
-          .get();
+          .returning())[0];
 
         for (const uploaded of uploadedFiles) {
           const mediaKind = inferAttachmentKind(uploaded.mimetype, uploaded.originalname);
-          db.insert(mediaAssets)
+          (await db.insert(mediaAssets)
             .values({
               messageId: inserted.id,
               channelId: dept.id,
@@ -4341,33 +4259,30 @@ async function startServer() {
               mimeType: uploaded.mimetype || 'application/octet-stream',
               sizeBytes: uploaded.size,
               createdAt: now,
-            })
-            .run();
+            }));
         }
 
         if (!dept.isGeneral && roomType === 'department' && targetCitizenId && user.role === 'citizen') {
-          db.insert(userDepartments)
+          (await db.insert(userDepartments)
             .values({
               userId: user.id,
               departmentId: dept.id,
               createdAt: now,
             })
-            .onConflictDoNothing()
-            .run();
+            .onConflictDoNothing());
 
-          db.update(messages)
+          (await db.update(messages)
             .set({status: 'open'})
             .where(
               and(
                 eq(messages.channelId, dept.id),
                 eq(messages.citizenId, targetCitizenId),
               ),
-            )
-            .run();
+            ));
         }
 
-        const [hydrated] = hydrateMessages([inserted], dept.slug);
-        broadcastNewMessage(hydrated, dept.isGeneral);
+        const [hydrated] = await hydrateMessages([inserted], dept.slug);
+        await broadcastNewMessage(hydrated, dept.isGeneral);
 
         void (async () => {
           const previewText =
@@ -4385,17 +4300,15 @@ async function startServer() {
             const isPublicRoom = Boolean(dept.isPublic);
             let allowedNotifyIdSet: Set<number> | null = null;
             if (!isPublicRoom) {
-              const memberIds = db
+              const memberIds = (await db
                 .select({userId: roomMembers.userId})
                 .from(roomMembers)
-                .where(eq(roomMembers.channelId, dept.id))
-                .all()
+                .where(eq(roomMembers.channelId, dept.id)))
                 .map((m) => m.userId);
-              const adminIds = db
+              const adminIds = (await db
                 .select({id: users.id})
                 .from(users)
-                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-                .all()
+                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))))
                 .map((u) => u.id);
               allowedNotifyIdSet = new Set([...memberIds, ...adminIds]);
             }
@@ -4407,7 +4320,7 @@ async function startServer() {
               return new RegExp(`(?:^|\\s)@${esc}(?=$|\\s|[.,!?:;)])`, 'i').test(textBody);
             };
 
-            const approvedDepts = db
+            const approvedDepts = (await db
               .select()
               .from(departments)
               .where(
@@ -4417,8 +4330,7 @@ async function startServer() {
                   eq(departments.isApproved, true),
                   eq(departments.isBlocked, false),
                 ),
-              )
-              .all();
+              ));
 
             const mentionedDepts = content
               ? approvedDepts.filter(
@@ -4429,7 +4341,7 @@ async function startServer() {
             const mentionedDeptIds = new Set(mentionedDepts.map((d) => d.id));
             const mentionedDeptOfficers =
               mentionedDeptIds.size > 0
-                ? db
+                ? (await db
                     .select({
                       id: users.id,
                       email: users.email,
@@ -4444,8 +4356,7 @@ async function startServer() {
                         eq(users.isBlocked, false),
                         inArray(users.departmentId, Array.from(mentionedDeptIds)),
                       ),
-                    )
-                    .all()
+                    ))
                     .filter(
                       (u) =>
                         u.id !== user.id &&
@@ -4458,11 +4369,10 @@ async function startServer() {
 
             let personalRecipient: typeof users.$inferSelect | null = null;
             if (resolvedRecipientId && resolvedRecipientId !== user.id) {
-              const candidate = db
+              const candidate = (await db
                 .select()
                 .from(users)
-                .where(and(eq(users.id, resolvedRecipientId), eq(users.isBlocked, false)))
-                .get();
+                .where(and(eq(users.id, resolvedRecipientId), eq(users.isBlocked, false))))[0];
               if (
                 candidate &&
                 (!allowedNotifyIdSet || allowedNotifyIdSet.has(candidate.id)) &&
@@ -4472,11 +4382,10 @@ async function startServer() {
               }
             }
             if (!personalRecipient && content) {
-              const allActiveUsers = db
+              const allActiveUsers = (await db
                 .select()
                 .from(users)
-                .where(eq(users.isBlocked, false))
-                .all();
+                .where(eq(users.isBlocked, false)));
               personalRecipient =
                 allActiveUsers.find(
                   (u) =>
@@ -4534,11 +4443,10 @@ async function startServer() {
             const remainingUserIds = (
               allowedNotifyIdSet
                 ? Array.from(allowedNotifyIdSet)
-                : db
+                : (await db
                     .select({id: users.id})
                     .from(users)
-                    .where(eq(users.isBlocked, false))
-                    .all()
+                    .where(eq(users.isBlocked, false)))
                     .map((u) => u.id)
             ).filter((id) => !alreadyAlerted.has(id));
             if (remainingUserIds.length > 0) {
@@ -4551,7 +4459,7 @@ async function startServer() {
             }
           } else {
             if (user.role === 'citizen') {
-              const deptStaff = db
+              const deptStaff = (await db
                 .select({
                   id: users.id,
                   email: users.email,
@@ -4559,10 +4467,9 @@ async function startServer() {
                   emailNotifications: users.emailNotifications,
                 })
                 .from(users)
-                .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)))
-                .all();
+                .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false))));
 
-              const admins = db
+              const admins = (await db
                 .select({
                   id: users.id,
                   email: users.email,
@@ -4570,8 +4477,7 @@ async function startServer() {
                   emailNotifications: users.emailNotifications,
                 })
                 .from(users)
-                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-                .all();
+                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))));
 
               const recipients = deptStaff.length > 0 ? deptStaff : admins;
               const recipientIds = recipients.map((r) => r.id).filter((id) => id !== user.id);
@@ -4594,11 +4500,10 @@ async function startServer() {
                 }
               }
             } else if (targetCitizenId) {
-              const citizen = db
+              const citizen = (await db
                 .select()
                 .from(users)
-                .where(eq(users.id, targetCitizenId))
-                .get();
+                .where(eq(users.id, targetCitizenId)))[0];
               if (citizen && !citizen.isBlocked) {
                 await sendPushToUsers([citizen.id], {
                   title: sendAsDepartment
@@ -4634,7 +4539,7 @@ async function startServer() {
   );
 
   // Signed attachment download with strict confinement
-  app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+  app.get('/api/uploads/:filename', async (req: Request, res: Response) => {
     const filename = path.basename(String(req.params.filename || ''));
     const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
     const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
@@ -4655,11 +4560,10 @@ async function startServer() {
       return;
     }
 
-    const asset = db
+    const asset = (await db
       .select({mimeType: mediaAssets.mimeType, mediaKind: mediaAssets.mediaKind})
       .from(mediaAssets)
-      .where(eq(mediaAssets.storageFilename, filename))
-      .get();
+      .where(eq(mediaAssets.storageFilename, filename)))[0];
 
     if (asset?.mimeType && asset.mimeType !== 'application/octet-stream') {
       const baseMime = asset.mimeType.split(';')[0]?.trim();
@@ -4677,7 +4581,7 @@ async function startServer() {
   app.post(
     '/api/messages/:id/reactions',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
@@ -4693,13 +4597,13 @@ async function startServer() {
         return;
       }
 
-      const msg = db.select().from(messages).where(eq(messages.id, messageId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, messageId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
       }
 
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
       if (!dept) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -4709,12 +4613,12 @@ async function startServer() {
         return;
       }
 
-      if (!canUserReceiveChannelMessage(user, dept.isGeneral, dept.id, msg.citizenId, getDeptRoomType(dept))) {
+      if (!await canUserReceiveChannelMessage(user, dept.isGeneral, dept.id, msg.citizenId, getDeptRoomType(dept))) {
         res.status(403).json({error: 'You do not have access to this message'});
         return;
       }
 
-      const existing = db
+      const existing = (await db
         .select()
         .from(reactions)
         .where(
@@ -4723,24 +4627,22 @@ async function startServer() {
             eq(reactions.userId, user.id),
             eq(reactions.emoji, emoji),
           ),
-        )
-        .get();
+        ))[0];
 
       if (existing) {
-        db.delete(reactions).where(eq(reactions.id, existing.id)).run();
+        (await db.delete(reactions).where(eq(reactions.id, existing.id)));
       } else {
-        db.insert(reactions)
+        (await db.insert(reactions)
           .values({
             messageId,
             userId: user.id,
             emoji,
             createdAt: new Date().toISOString(),
-          })
-          .run();
+          }));
       }
 
-      const updatedReactions = getReactionsForMessage(messageId);
-      broadcastReactionUpdate({
+      const updatedReactions = await getReactionsForMessage(messageId);
+      await broadcastReactionUpdate({
         messageId,
         channelId: dept.id,
         channelIsGeneral: dept.isGeneral,
@@ -4756,7 +4658,7 @@ async function startServer() {
   app.delete(
     '/api/messages/:id/media',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
@@ -4771,7 +4673,7 @@ async function startServer() {
         return;
       }
 
-      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, msgId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
@@ -4784,15 +4686,14 @@ async function startServer() {
         return;
       }
 
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
       const rawAssetId = req.query.assetId ? Number(req.query.assetId) : null;
 
       if (rawAssetId && Number.isFinite(rawAssetId)) {
-        const targetAsset = db
+        const targetAsset = (await db
           .select()
           .from(mediaAssets)
-          .where(and(eq(mediaAssets.id, rawAssetId), eq(mediaAssets.messageId, msg.id)))
-          .get();
+          .where(and(eq(mediaAssets.id, rawAssetId), eq(mediaAssets.messageId, msg.id))))[0];
         if (!targetAsset) {
           res.status(404).json({error: 'Attachment not found on this message.'});
           return;
@@ -4808,18 +4709,17 @@ async function startServer() {
             }
           }
         }
-        db.delete(mediaAssets).where(eq(mediaAssets.id, targetAsset.id)).run();
+        (await db.delete(mediaAssets).where(eq(mediaAssets.id, targetAsset.id)));
 
-        const remaining = db
+        const remaining = (await db
           .select()
           .from(mediaAssets)
-          .where(eq(mediaAssets.messageId, msg.id))
-          .all()
+          .where(eq(mediaAssets.messageId, msg.id)))
           .sort((a, b) => a.id - b.id);
 
         if (remaining.length > 0) {
           const nextPrimary = remaining[0];
-          const updated = db
+          const updated = (await db
             .update(messages)
             .set({
               attachmentUrl: signUploadFilename(nextPrimary.storageFilename),
@@ -4828,21 +4728,20 @@ async function startServer() {
               attachmentSize: nextPrimary.sizeBytes,
             })
             .where(eq(messages.id, msg.id))
-            .returning()
-            .get();
-          const [hydrated] = hydrateMessages([updated], dept?.slug);
+            .returning())[0];
+          const [hydrated] = await hydrateMessages([updated], dept?.slug);
           if (dept && hydrated) {
-            broadcastMessageUpdated(hydrated, dept.isGeneral);
+            await broadcastMessageUpdated(hydrated, dept.isGeneral);
           }
           res.json({ok: true, deletedMessage: false, message: hydrated});
           return;
         }
       } else {
-        unlinkMediaForMessage(msg.id);
+        await unlinkMediaForMessage(msg.id);
       }
 
       if (msg.content.trim().length > 0) {
-        const updated = db
+        const updated = (await db
           .update(messages)
           .set({
             attachmentUrl: null,
@@ -4851,20 +4750,19 @@ async function startServer() {
             attachmentSize: null,
           })
           .where(eq(messages.id, msg.id))
-          .returning()
-          .get();
+          .returning())[0];
 
-        const [hydrated] = hydrateMessages([updated], dept?.slug);
+        const [hydrated] = await hydrateMessages([updated], dept?.slug);
         if (dept && hydrated) {
-          broadcastMessageUpdated(hydrated, dept.isGeneral);
+          await broadcastMessageUpdated(hydrated, dept.isGeneral);
         }
         res.json({ok: true, deletedMessage: false, message: hydrated});
         return;
       }
 
-      db.delete(messages).where(eq(messages.id, msg.id)).run();
+      (await db.delete(messages).where(eq(messages.id, msg.id)));
       if (dept) {
-        broadcastMessageDeleted({
+        await broadcastMessageDeleted({
           messageId: msg.id,
           channelId: dept.id,
           channelIsGeneral: dept.isGeneral,
@@ -4879,7 +4777,7 @@ async function startServer() {
   app.patch(
     '/api/messages/:id',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
@@ -4898,7 +4796,7 @@ async function startServer() {
         return;
       }
 
-      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, msgId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
@@ -4911,7 +4809,7 @@ async function startServer() {
         return;
       }
 
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
       if (!dept) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -4936,11 +4834,10 @@ async function startServer() {
       const hasLinkedMedia =
         Boolean(msg.attachmentUrl) ||
         Boolean(
-          db
+          (await db
             .select({id: mediaAssets.id})
             .from(mediaAssets)
-            .where(eq(mediaAssets.messageId, msg.id))
-            .get(),
+            .where(eq(mediaAssets.messageId, msg.id)))[0],
         );
       if (!nextContent && !hasLinkedMedia) {
         res.status(400).json({
@@ -4950,22 +4847,21 @@ async function startServer() {
       }
 
       if (nextContent === msg.content) {
-        const [hydrated] = hydrateMessages([msg], dept.slug);
+        const [hydrated] = await hydrateMessages([msg], dept.slug);
         res.json({message: hydrated});
         return;
       }
 
       const editedAt = new Date().toISOString();
-      const updated = db
+      const updated = (await db
         .update(messages)
         .set({content: nextContent, editedAt})
         .where(eq(messages.id, msg.id))
-        .returning()
-        .get();
+        .returning())[0];
 
-      const [hydrated] = hydrateMessages([updated], dept.slug);
+      const [hydrated] = await hydrateMessages([updated], dept.slug);
       if (hydrated) {
-        broadcastMessageUpdated(hydrated, dept.isGeneral);
+        await broadcastMessageUpdated(hydrated, dept.isGeneral);
       }
       res.json({message: hydrated});
     },
@@ -4975,7 +4871,7 @@ async function startServer() {
   app.delete(
     '/api/messages/:id',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
@@ -4990,7 +4886,7 @@ async function startServer() {
         return;
       }
 
-      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, msgId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
@@ -5003,11 +4899,11 @@ async function startServer() {
         return;
       }
 
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
-      unlinkMediaForMessage(msg.id);
-      db.delete(messages).where(eq(messages.id, msg.id)).run();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
+      await unlinkMediaForMessage(msg.id);
+      (await db.delete(messages).where(eq(messages.id, msg.id)));
       if (dept) {
-        broadcastMessageDeleted({
+        await broadcastMessageDeleted({
           messageId: msg.id,
           channelId: dept.id,
           channelIsGeneral: dept.isGeneral,
@@ -5023,7 +4919,7 @@ async function startServer() {
     '/api/messages/:id/pin',
     requireAuth,
     requireRight('canModerateMessages'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const msgId = Number(req.params.id);
       if (!Number.isFinite(msgId) || msgId <= 0) {
@@ -5031,13 +4927,13 @@ async function startServer() {
         return;
       }
 
-      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, msgId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
       }
 
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
       if (!dept) {
         res.status(404).json({error: 'Channel not found'});
         return;
@@ -5047,7 +4943,7 @@ async function startServer() {
       const nextPinned =
         typeof body.pinned === 'boolean' ? body.pinned : !Boolean(msg.isPinned);
 
-      const updated = db
+      const updated = (await db
         .update(messages)
         .set({
           isPinned: nextPinned,
@@ -5055,12 +4951,11 @@ async function startServer() {
           pinnedById: nextPinned ? user.id : null,
         })
         .where(eq(messages.id, msg.id))
-        .returning()
-        .get();
+        .returning())[0];
 
-      const [hydrated] = hydrateMessages([updated], dept.slug);
+      const [hydrated] = await hydrateMessages([updated], dept.slug);
       if (hydrated) {
-        broadcastMessageUpdated(hydrated, dept.isGeneral);
+        await broadcastMessageUpdated(hydrated, dept.isGeneral);
       }
       res.json({message: hydrated});
     },
@@ -5072,7 +4967,7 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       const citizenId = Number(req.params.citizenId);
       const status = req.body.status === 'resolved' ? 'resolved' : 'open';
 
@@ -5092,19 +4987,18 @@ async function startServer() {
         return;
       }
 
-      db.update(messages)
+      (await db.update(messages)
         .set({status})
-        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId)))
-        .run();
+        .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId))));
 
-      broadcastInquiryStatus({
+      await broadcastInquiryStatus({
         channelId: dept.id,
         citizenId,
         status,
       });
 
       if (status === 'resolved') {
-        const citizen = db.select().from(users).where(eq(users.id, citizenId)).get();
+        const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
         if (citizen && !citizen.isBlocked && citizen.emailNotifications) {
           void sendEmailNotification({
             to: citizen.email,
@@ -5120,12 +5014,12 @@ async function startServer() {
   );
 
   // Web Push endpoints (gated by isWebPushConfigured)
-  app.get('/api/push/vapid-public-key', (_req, res) => {
-    if (!isWebPushConfigured()) {
+  app.get('/api/push/vapid-public-key', async (_req, res) => {
+    if (!await isWebPushConfigured()) {
       res.status(503).json({error: 'Web Push notifications are not configured.'});
       return;
     }
-    const publicKey = initWebPush();
+    const publicKey = await initWebPush();
     if (!publicKey) {
       res.status(503).json({error: 'Web Push notifications are not configured.'});
       return;
@@ -5136,8 +5030,8 @@ async function startServer() {
   app.post(
     '/api/push/subscribe',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
-      if (!isWebPushConfigured()) {
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (!await isWebPushConfigured()) {
         res.status(503).json({error: 'Web Push notifications are not configured by the administrator.'});
         return;
       }
@@ -5151,37 +5045,33 @@ async function startServer() {
         return;
       }
 
-      const existing = db
+      const existing = (await db
         .select()
         .from(pushSubscriptions)
-        .where(eq(pushSubscriptions.endpoint, sub.endpoint))
-        .get();
+        .where(eq(pushSubscriptions.endpoint, sub.endpoint)))[0];
 
       if (existing) {
-        db.update(pushSubscriptions)
+        (await db.update(pushSubscriptions)
           .set({
             userId: user.id,
             p256dh: sub.keys.p256dh,
             auth: sub.keys.auth,
           })
-          .where(eq(pushSubscriptions.id, existing.id))
-          .run();
+          .where(eq(pushSubscriptions.id, existing.id)));
       } else {
-        db.insert(pushSubscriptions)
+        (await db.insert(pushSubscriptions)
           .values({
             userId: user.id,
             endpoint: sub.endpoint,
             p256dh: sub.keys.p256dh,
             auth: sub.keys.auth,
             createdAt: new Date().toISOString(),
-          })
-          .run();
+          }));
       }
 
-      db.update(users)
+      (await db.update(users)
         .set({pushNotifications: true})
-        .where(eq(users.id, user.id))
-        .run();
+        .where(eq(users.id, user.id)));
 
       res.json({ok: true});
     },
@@ -5190,29 +5080,28 @@ async function startServer() {
   app.post(
     '/api/push/unsubscribe',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const endpoint = typeof req.body.endpoint === 'string' ? req.body.endpoint : '';
       if (endpoint) {
-        db.delete(pushSubscriptions)
+        (await db.delete(pushSubscriptions)
           .where(
             and(
               eq(pushSubscriptions.endpoint, endpoint),
               eq(pushSubscriptions.userId, user.id),
             ),
-          )
-          .run();
+          ));
       }
       res.json({ok: true});
     },
   );
 
   app.post('/api/push/test', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    if (!isWebPushConfigured()) {
+    if (!await isWebPushConfigured()) {
       res.status(503).json({error: 'Web Push notifications are not configured by the administrator.'});
       return;
     }
-    const branding = getBrandingPayload();
+    const branding = await getBrandingPayload();
     const sent = await sendPushToUsers([req.user!.id], {
       title: `${branding.appName} Alerts Active`,
       body: 'Real-time service desk notifications are active for your account.',
@@ -5227,13 +5116,13 @@ async function startServer() {
     '/api/admin/overview',
     requireAuth,
     requireMonitorAccess,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const caller = req.user!;
-      const allDepts = db.select().from(departments).all();
+      const allDepts = (await db.select().from(departments));
       const deptMap = new Map(allDepts.map((d) => [d.id, d]));
 
-      const primaryAdminId = getPrimaryAdminId();
-      const allUsers = db
+      const primaryAdminId = await getPrimaryAdminId();
+      const allUsers = (await db
         .select({
           id: users.id,
           name: users.name,
@@ -5252,11 +5141,10 @@ async function startServer() {
           createdAt: users.createdAt,
         })
         .from(users)
-        .orderBy(desc(users.id))
-        .all();
+        .orderBy(desc(users.id)));
       const userMap = new Map(allUsers.map((u) => [u.id, u]));
 
-      const allRoomMembers = db.select().from(roomMembers).all();
+      const allRoomMembers = (await db.select().from(roomMembers));
       const membersByChannel = new Map<
         number,
         Array<{
@@ -5292,29 +5180,26 @@ async function startServer() {
         });
       }
 
-      const allMessages = db
+      const allMessages = (await db
         .select()
         .from(messages)
         .orderBy(desc(messages.id))
-        .limit(250)
-        .all();
+        .limit(250));
 
-      const allMessageCounts = db
+      const allMessageCounts = (await db
         .select({
           channelId: messages.channelId,
           citizenId: messages.citizenId,
           status: messages.status,
         })
-        .from(messages)
-        .all();
+        .from(messages));
 
-      const allJoins = db
+      const allJoins = (await db
         .select({
           departmentId: userDepartments.departmentId,
           userId: userDepartments.userId,
         })
-        .from(userDepartments)
-        .all();
+        .from(userDepartments));
 
       const deptStatsMap = new Map<
         number,
@@ -5403,17 +5288,16 @@ async function startServer() {
         });
 
       const pushSubsCount =
-        db.select({count: sql<number>`count(*)`}).from(pushSubscriptions).get()?.count || 0;
+        (await db.select({count: sql<number>`cast(count(*) as integer)`}).from(pushSubscriptions))[0]?.count || 0;
 
-      const recentEmails = db
+      const recentEmails = (await db
         .select()
         .from(emailLogs)
         .orderBy(desc(emailLogs.id))
-        .limit(50)
-        .all();
+        .limit(50));
 
       const emailsSentCount =
-        db.select({count: sql<number>`count(*)`}).from(emailLogs).get()?.count || 0;
+        (await db.select({count: sql<number>`cast(count(*) as integer)`}).from(emailLogs))[0]?.count || 0;
 
       const communications = allMessages
         .filter((m) => {
@@ -5460,12 +5344,11 @@ async function startServer() {
           };
         });
 
-      const rawPhoneRequests = db
+      const rawPhoneRequests = (await db
         .select()
         .from(phoneChangeRequests)
         .orderBy(desc(phoneChangeRequests.id))
-        .limit(100)
-        .all();
+        .limit(100));
 
       const enrichedPhoneRequests = rawPhoneRequests.map((r) => {
         const requester = userMap.get(r.userId);
@@ -5481,15 +5364,15 @@ async function startServer() {
         };
       });
 
-      const signupPolicy = getDepartmentSignupPolicy();
+      const signupPolicy = await getDepartmentSignupPolicy();
       const totalEvents =
-        db.select({count: sql<number>`count(*)`}).from(centreEvents).get()?.count || 0;
+        (await db.select({count: sql<number>`cast(count(*) as integer)`}).from(centreEvents))[0]?.count || 0;
 
       res.json({
-        branding: getBrandingPayload(),
+        branding: await getBrandingPayload(),
         departmentSignupMode: signupPolicy.mode,
         departmentSignupCode: signupPolicy.code,
-        maxMessageMediaMb: getMessageMediaLimitMb(),
+        maxMessageMediaMb: await getMessageMediaLimitMb(),
         kpis: {
           totalMessages: totalMessagesCount,
           openInquiries: openInquiriesSet.size,
@@ -5528,7 +5411,7 @@ async function startServer() {
     '/api/admin/department-signup',
     requireAuth,
     requireRight('canManageSettings'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {mode?: string; signupCode?: string};
       const rawMode = (body.mode || '').trim();
       if (rawMode !== 'open' && rawMode !== 'restricted' && rawMode !== 'disabled') {
@@ -5542,7 +5425,7 @@ async function startServer() {
       let nextCode = (body.signupCode || '').trim();
       if (mode === 'restricted') {
         if (!nextCode) {
-          const existingPolicy = getDepartmentSignupPolicy();
+          const existingPolicy = await getDepartmentSignupPolicy();
           nextCode =
             existingPolicy.code ||
             `HUDUMA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -5553,13 +5436,13 @@ async function startServer() {
           });
           return;
         }
-        setAppConfigValue('department_signup_code', nextCode);
+        await setAppConfigValue('department_signup_code', nextCode);
       } else if (typeof body.signupCode === 'string') {
-        setAppConfigValue('department_signup_code', nextCode);
+        await setAppConfigValue('department_signup_code', nextCode);
       }
 
-      setAppConfigValue('department_signup_mode', mode);
-      const updated = getDepartmentSignupPolicy();
+      await setAppConfigValue('department_signup_mode', mode);
+      const updated = await getDepartmentSignupPolicy();
       res.json({
         departmentSignupMode: updated.mode,
         departmentSignupCode: updated.code,
@@ -5572,7 +5455,7 @@ async function startServer() {
     '/api/admin/media-limit',
     requireAuth,
     requireRight('canManageSettings'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const raw = (req.body as {maxMessageMediaMb?: unknown})?.maxMessageMediaMb;
       const parsed = Number(raw);
       if (
@@ -5585,7 +5468,7 @@ async function startServer() {
         });
         return;
       }
-      setAppConfigValue('max_message_media_mb', String(parsed));
+      await setAppConfigValue('max_message_media_mb', String(parsed));
       broadcastConfigUpdated();
       res.json({maxMessageMediaMb: parsed});
     },
@@ -5596,8 +5479,8 @@ async function startServer() {
     '/api/admin/centre',
     requireAuth,
     requireRight('canManageSettings'),
-    (req: AuthenticatedRequest, res: Response) => {
-      const cfg = getAppConfigMap();
+    async (req: AuthenticatedRequest, res: Response) => {
+      const cfg = await getAppConfigMap();
       const existingLocation = (cfg.center_location || '').trim();
       const body = req.body as {
         centerName?: string;
@@ -5616,11 +5499,11 @@ async function startServer() {
           return;
         }
         if (!existingLocation && nextLocation) {
-          setAppConfigValue('center_location', nextLocation);
+          await setAppConfigValue('center_location', nextLocation);
         }
       }
       if (typeof body.centerName === 'string' && body.centerName.trim()) {
-        setAppConfigValue('center_name', body.centerName.trim().slice(0, 120));
+        await setAppConfigValue('center_name', body.centerName.trim().slice(0, 120));
       }
       if (typeof body.supportEmail === 'string') {
         const clean = body.supportEmail.trim().toLowerCase();
@@ -5628,7 +5511,7 @@ async function startServer() {
           res.status(400).json({error: 'Enter a valid official support email.'});
           return;
         }
-        setAppConfigValue('support_email', clean);
+        await setAppConfigValue('support_email', clean);
       }
       if (typeof body.supportPhone === 'string') {
         const rawPhone = body.supportPhone.trim();
@@ -5638,19 +5521,19 @@ async function startServer() {
             res.status(400).json({error: phoneCheck.error});
             return;
           }
-          setAppConfigValue('support_phone', phoneCheck.normalized);
+          await setAppConfigValue('support_phone', phoneCheck.normalized);
         } else {
-          setAppConfigValue('support_phone', '');
+          await setAppConfigValue('support_phone', '');
         }
       }
       if (typeof body.centerDescription === 'string') {
-        setAppConfigValue('center_description', body.centerDescription.trim().slice(0, 400));
+        await setAppConfigValue('center_description', body.centerDescription.trim().slice(0, 400));
       }
       if (typeof body.serviceHours === 'string') {
-        setAppConfigValue('center_service_hours', body.serviceHours.trim().slice(0, 120));
+        await setAppConfigValue('center_service_hours', body.serviceHours.trim().slice(0, 120));
       }
       broadcastConfigUpdated();
-      res.json({branding: getBrandingPayload()});
+      res.json({branding: await getBrandingPayload()});
     },
   );
 
@@ -5660,29 +5543,28 @@ async function startServer() {
     requireAuth,
     requireRight('canManageSettings'),
     logoUpload.single('logo'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       try {
         if (!req.file) {
           res.status(400).json({error: 'Please provide a logo image file to upload.'});
           return;
         }
-        const cfg = getAppConfigMap();
+        const cfg = await getAppConfigMap();
         const previousLogoUrl = cfg.app_logo_url || null;
         const newLogoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
         if (previousLogoUrl && previousLogoUrl !== newLogoUrl) {
           deleteOldLogoFile(previousLogoUrl);
         }
-        setAppConfigValue('app_logo_url', newLogoUrl);
-        const generalDept = getDepartmentBySlug('general');
+        await setAppConfigValue('app_logo_url', newLogoUrl);
+        const generalDept = await getDepartmentBySlug('general');
         if (generalDept) {
-          db.update(departments)
+          (await db.update(departments)
             .set({logoUrl: newLogoUrl})
-            .where(eq(departments.id, generalDept.id))
-            .run();
+            .where(eq(departments.id, generalDept.id)));
           broadcastDepartmentUpdated(generalDept.id);
         }
         broadcastConfigUpdated();
-        res.json({branding: getBrandingPayload(), logoUrl: newLogoUrl});
+        res.json({branding: await getBrandingPayload(), logoUrl: newLogoUrl});
       } catch (err) {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
@@ -5699,23 +5581,22 @@ async function startServer() {
     '/api/admin/centre/logo',
     requireAuth,
     requireRight('canManageSettings'),
-    (_req: AuthenticatedRequest, res: Response) => {
-      const cfg = getAppConfigMap();
+    async (_req: AuthenticatedRequest, res: Response) => {
+      const cfg = await getAppConfigMap();
       const previousLogoUrl = cfg.app_logo_url || null;
       if (previousLogoUrl) {
         deleteOldLogoFile(previousLogoUrl);
-        setAppConfigValue('app_logo_url', '');
+        await setAppConfigValue('app_logo_url', '');
       }
-      const generalDept = getDepartmentBySlug('general');
+      const generalDept = await getDepartmentBySlug('general');
       if (generalDept) {
-        db.update(departments)
+        (await db.update(departments)
           .set({logoUrl: null})
-          .where(eq(departments.id, generalDept.id))
-          .run();
+          .where(eq(departments.id, generalDept.id)));
         broadcastDepartmentUpdated(generalDept.id);
       }
       broadcastConfigUpdated();
-      res.json({branding: getBrandingPayload(), logoUrl: null});
+      res.json({branding: await getBrandingPayload(), logoUrl: null});
     },
   );
 
@@ -5724,17 +5605,16 @@ async function startServer() {
     '/api/admin/phone-change-requests/:id/approve',
     requireAuth,
     requireRight('canManageUsers'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const requestId = Number(req.params.id);
       if (!Number.isFinite(requestId)) {
         res.status(400).json({error: 'Invalid request ID'});
         return;
       }
-      const existing = db
+      const existing = (await db
         .select()
         .from(phoneChangeRequests)
-        .where(eq(phoneChangeRequests.id, requestId))
-        .get();
+        .where(eq(phoneChangeRequests.id, requestId)))[0];
       if (!existing) {
         res.status(404).json({error: 'Phone change request not found.'});
         return;
@@ -5744,13 +5624,13 @@ async function startServer() {
         return;
       }
 
-      const targetUser = db.select().from(users).where(eq(users.id, existing.userId)).get();
+      const targetUser = (await db.select().from(users).where(eq(users.id, existing.userId)))[0];
       if (!targetUser) {
         res.status(404).json({error: 'Citizen account no longer exists.'});
         return;
       }
 
-      const dup = findDuplicateUser('', existing.newPhone, '', existing.userId);
+      const dup = await findDuplicateUser('', existing.newPhone, '', existing.userId);
       if (dup) {
         res.status(409).json({
           error: `Cannot approve: an account with this ${dup} already exists.`,
@@ -5762,12 +5642,11 @@ async function startServer() {
       const {reviewNote} = (req.body || {}) as {reviewNote?: string};
       const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
 
-      const updatedRequest = db.transaction((tx) => {
-        tx.update(users)
+      const updatedRequest = await runTransaction(async (tx) => {
+        (await tx.update(users)
           .set({phone: existing.newPhone})
-          .where(eq(users.id, existing.userId))
-          .run();
-        return tx
+          .where(eq(users.id, existing.userId)));
+        return (await tx
           .update(phoneChangeRequests)
           .set({
             status: 'approved',
@@ -5776,13 +5655,12 @@ async function startServer() {
             reviewedAt: now,
           })
           .where(eq(phoneChangeRequests.id, requestId))
-          .returning()
-          .get();
+          .returning())[0];
       });
 
       broadcastPhoneChangeUpdated(existing.userId);
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       if (targetUser.emailNotifications) {
         const escape = (s: string) =>
           s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -5803,17 +5681,16 @@ async function startServer() {
     '/api/admin/phone-change-requests/:id/deny',
     requireAuth,
     requireRight('canManageUsers'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const requestId = Number(req.params.id);
       if (!Number.isFinite(requestId)) {
         res.status(400).json({error: 'Invalid request ID'});
         return;
       }
-      const existing = db
+      const existing = (await db
         .select()
         .from(phoneChangeRequests)
-        .where(eq(phoneChangeRequests.id, requestId))
-        .get();
+        .where(eq(phoneChangeRequests.id, requestId)))[0];
       if (!existing) {
         res.status(404).json({error: 'Phone change request not found.'});
         return;
@@ -5827,7 +5704,7 @@ async function startServer() {
       const {reviewNote} = (req.body || {}) as {reviewNote?: string};
       const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
 
-      const updatedRequest = db
+      const updatedRequest = (await db
         .update(phoneChangeRequests)
         .set({
           status: 'rejected',
@@ -5836,8 +5713,7 @@ async function startServer() {
           reviewedAt: now,
         })
         .where(eq(phoneChangeRequests.id, requestId))
-        .returning()
-        .get();
+        .returning())[0];
 
       broadcastPhoneChangeUpdated(existing.userId);
       res.json({ok: true, request: updatedRequest});
@@ -5850,20 +5726,20 @@ async function startServer() {
     requireAuth,
     requireRight('canManageSettings'),
     logoUpload.single('hero'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       try {
         if (!req.file) {
           res.status(400).json({error: 'Please provide an image file to upload.'});
           return;
         }
-        const cfg = getAppConfigMap();
+        const cfg = await getAppConfigMap();
         const previousHeroUrl = cfg.center_hero_image_url || null;
         const newHeroUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
         if (previousHeroUrl && previousHeroUrl !== newHeroUrl) {
           deleteOldLogoFile(previousHeroUrl);
         }
-        setAppConfigValue('center_hero_image_url', newHeroUrl);
-        res.json({branding: getBrandingPayload(), heroImageUrl: newHeroUrl});
+        await setAppConfigValue('center_hero_image_url', newHeroUrl);
+        res.json({branding: await getBrandingPayload(), heroImageUrl: newHeroUrl});
       } catch (err) {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
@@ -5880,19 +5756,19 @@ async function startServer() {
     '/api/admin/centre/hero-image',
     requireAuth,
     requireRight('canManageSettings'),
-    (_req: AuthenticatedRequest, res: Response) => {
-      const cfg = getAppConfigMap();
+    async (_req: AuthenticatedRequest, res: Response) => {
+      const cfg = await getAppConfigMap();
       const previousHeroUrl = cfg.center_hero_image_url || null;
       if (previousHeroUrl) {
         deleteOldLogoFile(previousHeroUrl);
-        setAppConfigValue('center_hero_image_url', '');
+        await setAppConfigValue('center_hero_image_url', '');
       }
-      res.json({branding: getBrandingPayload(), heroImageUrl: null});
+      res.json({branding: await getBrandingPayload(), heroImageUrl: null});
     },
   );
 
   // Admin, Authorized Managers & Department Officers: Lookup an existing user by email, phone, or national ID
-  app.get('/api/users/lookup', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/users/lookup', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     if (
       user.role !== 'admin' &&
@@ -5908,7 +5784,7 @@ async function startServer() {
       res.status(400).json({error: 'Enter an email, phone number, or National ID.'});
       return;
     }
-    const target = findUserByIdentifier(identifier);
+    const target = await findUserByIdentifier(identifier);
     if (!target || target.isBlocked) {
       res.status(404).json({error: 'No active account found with that email, phone, or ID.'});
       return;
@@ -5918,11 +5794,10 @@ async function startServer() {
       return;
     }
     const assignedDept = target.departmentId
-      ? db
+      ? (await db
           .select({name: departments.name})
           .from(departments)
-          .where(eq(departments.id, target.departmentId))
-          .get()
+          .where(eq(departments.id, target.departmentId)))[0]
       : null;
     res.json({
       user: {
@@ -6004,7 +5879,7 @@ async function startServer() {
           return;
         }
 
-        const existing = getDepartmentBySlug(slug);
+        const existing = await getDepartmentBySlug(slug);
         if (existing) {
           cleanupLogo();
           res.status(409).json({
@@ -6062,10 +5937,10 @@ async function startServer() {
           const ident = (body.managerIdentifier || '').trim();
           let matched: typeof users.$inferSelect | null = null;
           if (Number.isInteger(rawUserId) && rawUserId > 0) {
-            matched = db.select().from(users).where(eq(users.id, rawUserId)).get() ?? null;
+            matched = (await db.select().from(users).where(eq(users.id, rawUserId)))[0] ?? null;
           }
           if (!matched && ident) {
-            matched = findUserByIdentifier(ident);
+            matched = await findUserByIdentifier(ident);
           }
           if (!matched && !ident && !(Number.isInteger(rawUserId) && rawUserId > 0)) {
             cleanupLogo();
@@ -6109,7 +5984,7 @@ async function startServer() {
             res.status(400).json({error: strength.error});
             return;
           }
-          const dup = findDuplicateUser(mEmail, mPhoneCheck.normalized, mId);
+          const dup = await findDuplicateUser(mEmail, mPhoneCheck.normalized, mId);
           if (dup) {
             cleanupLogo();
             res.status(409).json({error: `An account with this ${dup} already exists.`});
@@ -6124,7 +5999,7 @@ async function startServer() {
           };
         }
 
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         const resolvedOfficeLocation =
           (body.officeLocation || '').trim().slice(0, 160) || branding.centerLocation || null;
         const resolvedServiceHours =
@@ -6132,8 +6007,8 @@ async function startServer() {
         const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
         const now = new Date().toISOString();
 
-        const {createdDept, createdUser} = db.transaction((tx) => {
-          const deptRow = tx
+        const {createdDept, createdUser} = await runTransaction(async (tx) => {
+          const deptRow = (await tx
             .insert(departments)
             .values({
               slug,
@@ -6157,21 +6032,19 @@ async function startServer() {
               isBlocked: false,
               createdAt: now,
             })
-            .returning()
-            .get();
+            .returning())[0];
 
           let insertedOfficer: typeof users.$inferSelect | null = null;
           if (existingManagerRow) {
-            tx.update(users)
+            (await tx.update(users)
               .set({
                 role: 'department',
                 departmentId: deptRow.id,
                 avatarColor: accentColor,
               })
-              .where(eq(users.id, existingManagerRow.id))
-              .run();
+              .where(eq(users.id, existingManagerRow.id)));
           } else if (newManagerValues) {
-            insertedOfficer = tx
+            insertedOfficer = (await tx
               .insert(users)
               .values({
                 name: newManagerValues.name,
@@ -6188,8 +6061,7 @@ async function startServer() {
                 pushNotifications: true,
                 createdAt: now,
               })
-              .returning()
-              .get();
+              .returning())[0];
           }
 
           return {createdDept: deptRow, createdUser: insertedOfficer};
@@ -6237,37 +6109,34 @@ async function startServer() {
     '/api/admin/departments/:id/approve',
     requireAuth,
     requireRight('canManageDepartments'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
         res.status(400).json({error: 'Invalid department ID'});
         return;
       }
-      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, deptId)))[0];
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
       }
 
-      const updated = db
+      const updated = (await db
         .update(departments)
         .set({isApproved: true})
         .where(eq(departments.id, deptId))
-        .returning()
-        .get();
+        .returning())[0];
 
-      db.update(users)
+      (await db.update(users)
         .set({pendingRestoreRole: null})
-        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
-        .run();
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department'))));
 
-      const assignedOfficers = db
+      const assignedOfficers = (await db
         .select()
         .from(users)
-        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
-        .all();
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department'))));
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       const notifiedEmails = new Set<string>();
       for (const officer of assignedOfficers) {
         notifiedEmails.add(officer.email);
@@ -6297,13 +6166,13 @@ async function startServer() {
     '/api/admin/departments/:id/deny',
     requireAuth,
     requireRight('canManageDepartments'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
         res.status(400).json({error: 'Invalid department ID'});
         return;
       }
-      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, deptId)))[0];
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -6318,23 +6187,21 @@ async function startServer() {
 
       disconnectDepartmentSockets(deptId, 'Department registration denied');
 
-      const pendingOfficers = db
+      const pendingOfficers = (await db
         .select()
         .from(users)
-        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
-        .all();
+        .where(and(eq(users.departmentId, deptId), eq(users.role, 'department'))));
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       for (const officer of pendingOfficers) {
         if (officer.pendingRestoreRole === 'citizen' || officer.pendingRestoreRole === 'manager') {
-          db.update(users)
+          (await db.update(users)
             .set({
               role: officer.pendingRestoreRole,
               departmentId: null,
               pendingRestoreRole: null,
             })
-            .where(eq(users.id, officer.id))
-            .run();
+            .where(eq(users.id, officer.id)));
           void sendEmailNotification({
             to: officer.email,
             subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
@@ -6349,12 +6216,12 @@ async function startServer() {
             html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
           });
           deleteOldAvatarFile(officer.avatarUrl);
-          db.delete(users).where(eq(users.id, officer.id)).run();
+          (await db.delete(users).where(eq(users.id, officer.id)));
         }
       }
 
       deleteOldLogoFile(dept.logoUrl);
-      db.delete(departments).where(eq(departments.id, deptId)).run();
+      (await db.delete(departments).where(eq(departments.id, deptId)));
       broadcastDepartmentUpdated(deptId);
       res.json({ok: true});
     },
@@ -6365,13 +6232,13 @@ async function startServer() {
     '/api/admin/departments/:id',
     requireAuth,
     requireRight('canManageDepartments'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
         res.status(400).json({error: 'Invalid department ID'});
         return;
       }
-      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, deptId)))[0];
       if (!dept) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -6382,12 +6249,11 @@ async function startServer() {
       }
 
       const nextBlocked = Boolean(req.body?.isBlocked);
-      const updated = db
+      const updated = (await db
         .update(departments)
         .set({isBlocked: nextBlocked})
         .where(eq(departments.id, deptId))
-        .returning()
-        .get();
+        .returning())[0];
 
       broadcastDepartmentUpdated(deptId);
       res.json({department: updated});
@@ -6399,13 +6265,13 @@ async function startServer() {
     '/api/admin/departments/:id',
     requireAuth,
     requireRight('canManageDepartments'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
         res.status(400).json({error: 'Invalid department ID'});
         return;
       }
-      const dept = db.select().from(departments).where(eq(departments.id, deptId)).get();
+      const dept = (await db.select().from(departments).where(eq(departments.id, deptId)))[0];
       if (!dept) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -6417,7 +6283,7 @@ async function startServer() {
 
       disconnectDepartmentSockets(deptId, 'Department removed by administrator');
       deleteOldLogoFile(dept.logoUrl);
-      db.delete(departments).where(eq(departments.id, deptId)).run();
+      (await db.delete(departments).where(eq(departments.id, deptId)));
       broadcastDepartmentUpdated(deptId);
       res.json({ok: true});
     },
@@ -6509,11 +6375,10 @@ async function startServer() {
             res.status(400).json({error: 'Department officers must be assigned to a department.'});
             return;
           }
-          const deptRow = db
+          const deptRow = (await db
             .select({id: departments.id, isGeneral: departments.isGeneral, roomType: departments.roomType})
             .from(departments)
-            .where(eq(departments.id, parsedDeptId))
-            .get();
+            .where(eq(departments.id, parsedDeptId)))[0];
           if (!deptRow || deptRow.isGeneral || getDeptRoomType(deptRow) !== 'department') {
             res.status(400).json({error: 'Select a valid service department for this officer.'});
             return;
@@ -6521,7 +6386,7 @@ async function startServer() {
           resolvedDeptId = deptRow.id;
         }
 
-        const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
+        const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
         if (duplicate) {
           res.status(409).json({error: `An account with this ${duplicate} already exists.`});
           return;
@@ -6531,7 +6396,7 @@ async function startServer() {
           validRole === 'manager' ? serializePermissions(permissions) : '{}';
         const passwordHash = await hashPassword(password);
         const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
-        const created = db
+        const created = (await db
           .insert(users)
           .values({
             name: cleanName,
@@ -6551,10 +6416,9 @@ async function startServer() {
             isBlocked: false,
             createdAt: new Date().toISOString(),
           })
-          .returning()
-          .get();
+          .returning())[0];
 
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         const roleDescription =
           validRole === 'admin'
             ? 'administrator'
@@ -6570,7 +6434,7 @@ async function startServer() {
           html: `<p>Hello <strong>${escapeHtml(created.name)}</strong>,</p><p>An administrator created your <strong>${escapeHtml(roleDescription)}</strong> account on ${escapeHtml(branding.appName)}.</p>`,
         });
 
-        res.status(201).json({user: serializeUser(created)});
+        res.status(201).json({user: await serializeUser(created)});
       } catch (err) {
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Failed to create user',
@@ -6593,13 +6457,13 @@ async function startServer() {
           return;
         }
 
-        const target = db.select().from(users).where(eq(users.id, targetId)).get();
+        const target = (await db.select().from(users).where(eq(users.id, targetId)))[0];
         if (!target) {
           res.status(404).json({error: 'User not found'});
           return;
         }
 
-        const primaryAdminId = getPrimaryAdminId();
+        const primaryAdminId = await getPrimaryAdminId();
         if (primaryAdminId !== null && target.id === primaryAdminId) {
           res.status(403).json({
             error: 'The primary centre administrator account cannot be modified or blocked.',
@@ -6716,7 +6580,7 @@ async function startServer() {
         }
 
         if (checkEmail || checkPhone || checkNationalId) {
-          const dup = findDuplicateUser(checkEmail, checkPhone, checkNationalId, targetId);
+          const dup = await findDuplicateUser(checkEmail, checkPhone, checkNationalId, targetId);
           if (dup) {
             res.status(409).json({error: `An account with this ${dup} already exists.`});
             return;
@@ -6735,11 +6599,10 @@ async function startServer() {
             res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
             return;
           }
-          const deptRow = db
+          const deptRow = (await db
             .select({id: departments.id, isGeneral: departments.isGeneral, roomType: departments.roomType})
             .from(departments)
-            .where(eq(departments.id, rawDeptId))
-            .get();
+            .where(eq(departments.id, rawDeptId)))[0];
           if (!deptRow || deptRow.isGeneral || getDeptRoomType(deptRow) !== 'department') {
             res.status(400).json({error: 'Select a valid service department for this officer.'});
             return;
@@ -6784,15 +6647,14 @@ async function startServer() {
           updates.passcodeHash = await hashPassword(cleanPasscode);
         }
 
-        const updated = db
+        const updated = (await db
           .update(users)
           .set(updates)
           .where(eq(users.id, targetId))
-          .returning()
-          .get();
+          .returning())[0];
 
         if (shouldForceSessionReset && targetId !== actor.id) {
-          revokeAllUserSessions(targetId);
+          await revokeAllUserSessions(targetId);
           disconnectUserSockets(
             targetId,
             nextBlocked
@@ -6808,7 +6670,7 @@ async function startServer() {
           if (resolvedDeptId) broadcastDepartmentUpdated(resolvedDeptId);
         }
 
-        res.json({ok: true, user: serializeUser(updated)});
+        res.json({ok: true, user: await serializeUser(updated)});
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to update user account';
         if (/UNIQUE constraint failed/i.test(msg)) {
@@ -6825,7 +6687,7 @@ async function startServer() {
     '/api/admin/users/:id',
     requireAuth,
     requireRight('canManageUsers'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const actor = req.user!;
       const targetId = Number(req.params.id);
       if (!Number.isFinite(targetId)) {
@@ -6833,12 +6695,12 @@ async function startServer() {
         return;
       }
 
-      const target = db.select().from(users).where(eq(users.id, targetId)).get();
+      const target = (await db.select().from(users).where(eq(users.id, targetId)))[0];
       if (!target) {
         res.status(404).json({error: 'User not found'});
         return;
       }
-      const primaryAdminId = getPrimaryAdminId();
+      const primaryAdminId = await getPrimaryAdminId();
       if (targetId === actor.id || (primaryAdminId !== null && target.id === primaryAdminId)) {
         res.status(403).json({
           error: 'The primary centre administrator or your currently signed-in account cannot be deleted here.',
@@ -6852,10 +6714,10 @@ async function startServer() {
         return;
       }
 
-      revokeAllUserSessions(targetId);
+      await revokeAllUserSessions(targetId);
       disconnectUserSockets(targetId, 'Account removed by administrator');
       deleteOldAvatarFile(target.avatarUrl);
-      db.delete(users).where(eq(users.id, targetId)).run();
+      (await db.delete(users).where(eq(users.id, targetId)));
       res.json({ok: true});
     },
   );
@@ -6865,29 +6727,28 @@ async function startServer() {
     '/api/admin/messages/:id',
     requireAuth,
     requireRight('canModerateMessages'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const msgId = Number(req.params.id);
-      const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
+      const msg = (await db.select().from(messages).where(eq(messages.id, msgId)))[0];
       if (!msg) {
         res.status(404).json({error: 'Message not found'});
         return;
       }
-      const linkedMedia = db
+      const linkedMedia = (await db
         .select({id: mediaAssets.id})
         .from(mediaAssets)
-        .where(eq(mediaAssets.messageId, msg.id))
-        .get();
+        .where(eq(mediaAssets.messageId, msg.id)))[0];
       if ((linkedMedia || msg.attachmentUrl) && msg.senderId !== req.user!.id) {
         res.status(403).json({
           error: 'Uploaded multimedia can only be deleted by the original sender.',
         });
         return;
       }
-      const dept = db.select().from(departments).where(eq(departments.id, msg.channelId)).get();
-      unlinkMediaForMessage(msg.id);
-      db.delete(messages).where(eq(messages.id, msgId)).run();
+      const dept = (await db.select().from(departments).where(eq(departments.id, msg.channelId)))[0];
+      await unlinkMediaForMessage(msg.id);
+      (await db.delete(messages).where(eq(messages.id, msgId)));
       if (dept) {
-        broadcastMessageDeleted({
+        await broadcastMessageDeleted({
           messageId: msg.id,
           channelId: dept.id,
           channelIsGeneral: dept.isGeneral,
@@ -6911,7 +6772,7 @@ async function startServer() {
         sendEmail?: boolean;
       };
 
-      const branding = getBrandingPayload();
+      const branding = await getBrandingPayload();
       const cleanTitle = (title || '').trim() || `${branding.appName} Announcement`;
       const cleanContent = (content || '').trim();
       if (!cleanContent) {
@@ -6919,8 +6780,8 @@ async function startServer() {
         return;
       }
 
-      const general = getDepartmentBySlug('general');
-      if (!general && !isWebPushConfigured() && !(sendEmail && isEmailConfigured())) {
+      const general = await getDepartmentBySlug('general');
+      if (!general && !await isWebPushConfigured() && !(sendEmail && await isEmailConfigured())) {
         res.status(400).json({
           error:
             'No #general chatroom exists yet. Create #general under Centre Chatrooms first, or enable Web Push / SMTP.',
@@ -6930,7 +6791,7 @@ async function startServer() {
 
       let hydrated: ReturnType<typeof hydrateMessages>[number] | null = null;
       if (general) {
-        const inserted = db
+        const inserted = (await db
           .insert(messages)
           .values({
             channelId: general.id,
@@ -6940,23 +6801,21 @@ async function startServer() {
             status: 'open',
             createdAt: new Date().toISOString(),
           })
-          .returning()
-          .get();
+          .returning())[0];
 
-        [hydrated] = hydrateMessages([inserted], general.slug);
+        [hydrated] = await hydrateMessages([inserted], general.slug);
         if (hydrated) {
-          broadcastNewMessage(hydrated, true);
+          await broadcastNewMessage(hydrated, true);
         }
       }
 
-      const allUsers = db.select().from(users).where(eq(users.isBlocked, false)).all();
+      const allUsers = (await db.select().from(users).where(eq(users.isBlocked, false)));
       let pushTargetIds = allUsers.map((u) => u.id);
       if (general && !general.isPublic) {
-        const memberIds = db
+        const memberIds = (await db
           .select({userId: roomMembers.userId})
           .from(roomMembers)
-          .where(eq(roomMembers.channelId, general.id))
-          .all()
+          .where(eq(roomMembers.channelId, general.id)))
           .map((m) => m.userId);
         const adminIds = allUsers.filter((u) => u.role === 'admin').map((u) => u.id);
         pushTargetIds = Array.from(new Set([...memberIds, ...adminIds]));
@@ -6995,12 +6854,12 @@ async function startServer() {
   app.get(
     '/api/auth/transfer-candidates',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const identifier = String(req.query.identifier || '').trim();
 
       if (identifier) {
-        const target = findUserByIdentifier(identifier);
+        const target = await findUserByIdentifier(identifier);
         if (!target || target.isBlocked || target.id === user.id) {
           res.status(404).json({error: 'No active other user account matches that identifier.'});
           return;
@@ -7024,7 +6883,7 @@ async function startServer() {
       }
 
       if (user.role === 'admin') {
-        const rows = db
+        const rows = (await db
           .select({
             id: users.id,
             name: users.name,
@@ -7035,15 +6894,14 @@ async function startServer() {
             departmentId: users.departmentId,
           })
           .from(users)
-          .where(and(sql`${users.id} != ${user.id}`, eq(users.isBlocked, false)))
-          .all();
+          .where(and(sql`${users.id} != ${user.id}`, eq(users.isBlocked, false))));
         const otherAdmins = rows.filter((r) => r.role === 'admin').length;
         res.json({candidates: rows, otherManagersCount: otherAdmins});
         return;
       }
 
       if (user.role === 'department' && user.departmentId) {
-        const rows = db
+        const rows = (await db
           .select({
             id: users.id,
             name: users.name,
@@ -7060,8 +6918,7 @@ async function startServer() {
               eq(users.isBlocked, false),
               sql`${users.role} != 'admin'`,
             ),
-          )
-          .all();
+          ));
         const otherOfficers = rows.filter(
           (r) => r.role === 'department' && r.departmentId === user.departmentId,
         ).length;
@@ -7090,7 +6947,7 @@ async function startServer() {
         return;
       }
 
-      const row = db.select().from(users).where(eq(users.id, user.id)).get();
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
       if (!row) {
         res.status(404).json({error: 'Account not found.'});
         return;
@@ -7104,9 +6961,9 @@ async function startServer() {
 
       let resolvedTarget: typeof users.$inferSelect | null = null;
       if (transferToUserId) {
-        resolvedTarget = db.select().from(users).where(eq(users.id, Number(transferToUserId))).get() ?? null;
+        resolvedTarget = (await db.select().from(users).where(eq(users.id, Number(transferToUserId))))[0] ?? null;
       } else if (transferToIdentifier && transferToIdentifier.trim()) {
-        resolvedTarget = findUserByIdentifier(transferToIdentifier.trim());
+        resolvedTarget = await findUserByIdentifier(transferToIdentifier.trim());
       }
 
       if ((transferToUserId || transferToIdentifier?.trim()) && (!resolvedTarget || resolvedTarget.isBlocked || resolvedTarget.id === user.id)) {
@@ -7115,11 +6972,10 @@ async function startServer() {
       }
 
       if (user.role === 'admin') {
-        const otherAdmins = db
+        const otherAdmins = (await db
           .select({id: users.id})
           .from(users)
-          .where(and(eq(users.role, 'admin'), sql`${users.id} != ${user.id}`, eq(users.isBlocked, false)))
-          .all();
+          .where(and(eq(users.role, 'admin'), sql`${users.id} != ${user.id}`, eq(users.isBlocked, false))));
         if (otherAdmins.length === 0 && !resolvedTarget) {
           res.status(400).json({
             error: 'No other administrator exists. Transfer the administrator role to another active user before deleting this account.',
@@ -7133,7 +6989,7 @@ async function startServer() {
           res.status(400).json({error: 'No assigned department found on this account.'});
           return;
         }
-        const otherOfficers = db
+        const otherOfficers = (await db
           .select({id: users.id})
           .from(users)
           .where(
@@ -7143,8 +6999,7 @@ async function startServer() {
               sql`${users.id} != ${user.id}`,
               eq(users.isBlocked, false),
             ),
-          )
-          .all();
+          ));
         if (resolvedTarget && resolvedTarget.role === 'admin') {
           res.status(400).json({error: 'Cannot transfer department role to the primary administrator.'});
           return;
@@ -7158,32 +7013,29 @@ async function startServer() {
       }
 
       // Clean up uploaded media files attached to messages that will cascade-delete
-      const userMsgs = db
+      const userMsgs = (await db
         .select({id: messages.id})
         .from(messages)
-        .where(or(eq(messages.senderId, user.id), eq(messages.citizenId, user.id)))
-        .all();
+        .where(or(eq(messages.senderId, user.id), eq(messages.citizenId, user.id))));
       for (const m of userMsgs) {
-        unlinkMediaForMessage(m.id);
+        await unlinkMediaForMessage(m.id);
       }
 
-      db.transaction((tx) => {
+      await runTransaction(async (tx) => {
         if (user.role === 'admin' && resolvedTarget) {
-          tx.update(users)
+          (await tx.update(users)
             .set({role: 'admin', departmentId: null})
-            .where(eq(users.id, resolvedTarget.id))
-            .run();
+            .where(eq(users.id, resolvedTarget.id)));
         } else if (user.role === 'department' && user.departmentId && resolvedTarget) {
-          tx.update(users)
+          (await tx.update(users)
             .set({role: 'department', departmentId: user.departmentId})
-            .where(eq(users.id, resolvedTarget.id))
-            .run();
+            .where(eq(users.id, resolvedTarget.id)));
         }
-        tx.delete(users).where(eq(users.id, user.id)).run();
+        (await tx.delete(users).where(eq(users.id, user.id)));
       });
 
       if (req.authToken) {
-        revokeAccessToken(req.authToken);
+        await revokeAccessToken(req.authToken);
       }
       clearSessionCookie(res);
       disconnectUserSockets(user.id, 'Account deleted');
@@ -7196,9 +7048,9 @@ async function startServer() {
   );
 
   // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme)
-  app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), (_req: AuthenticatedRequest, res: Response) => {
-    const cfg = getAppConfigMap();
-    const theme = getThemePayload();
+  app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), async (_req: AuthenticatedRequest, res: Response) => {
+    const cfg = await getAppConfigMap();
+    const theme = await getThemePayload();
     res.json({
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
@@ -7211,8 +7063,8 @@ async function startServer() {
       vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
       themeMode: theme.mode,
       themeForced: theme.forced,
-      emailSupported: isEmailConfigured(),
-      webpushSupported: isWebPushConfigured(),
+      emailSupported: await isEmailConfigured(),
+      webpushSupported: await isWebPushConfigured(),
     });
   });
 
@@ -7220,7 +7072,7 @@ async function startServer() {
     '/api/admin/config',
     requireAuth,
     requireRight('canManageSettings'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {
         smtpHost?: string;
         smtpPort?: string;
@@ -7242,40 +7094,40 @@ async function startServer() {
           res.status(400).json({error: 'SMTP port must be a number between 1 and 65535.'});
           return;
         }
-        setAppConfigValue('smtp_port', String(portNum));
+        await setAppConfigValue('smtp_port', String(portNum));
       }
-      if (typeof body.smtpHost === 'string') setAppConfigValue('smtp_host', body.smtpHost.trim());
-      if (typeof body.smtpUser === 'string') setAppConfigValue('smtp_user', body.smtpUser.trim());
+      if (typeof body.smtpHost === 'string') await setAppConfigValue('smtp_host', body.smtpHost.trim());
+      if (typeof body.smtpUser === 'string') await setAppConfigValue('smtp_user', body.smtpUser.trim());
       if (body.clearSmtpPass) {
-        setAppConfigValue('smtp_pass', '');
+        await setAppConfigValue('smtp_pass', '');
       } else if (typeof body.smtpPass === 'string' && body.smtpPass.length > 0) {
-        setAppConfigValue('smtp_pass', body.smtpPass);
+        await setAppConfigValue('smtp_pass', body.smtpPass);
       }
-      if (typeof body.smtpFrom === 'string') setAppConfigValue('smtp_from', body.smtpFrom.trim());
-      if (typeof body.smtpSecure === 'boolean') setAppConfigValue('smtp_secure', body.smtpSecure ? 'true' : 'false');
-      if (typeof body.emailEnabled === 'boolean') setAppConfigValue('email_enabled', body.emailEnabled ? 'true' : 'false');
+      if (typeof body.smtpFrom === 'string') await setAppConfigValue('smtp_from', body.smtpFrom.trim());
+      if (typeof body.smtpSecure === 'boolean') await setAppConfigValue('smtp_secure', body.smtpSecure ? 'true' : 'false');
+      if (typeof body.emailEnabled === 'boolean') await setAppConfigValue('email_enabled', body.emailEnabled ? 'true' : 'false');
       if (typeof body.vapidSubject === 'string') {
         const cleanSub = body.vapidSubject.trim();
         if (cleanSub && !cleanSub.startsWith('mailto:') && !cleanSub.startsWith('https://')) {
           res.status(400).json({error: 'VAPID contact must begin with mailto: or https://'});
           return;
         }
-        setAppConfigValue('vapid_subject', cleanSub);
+        await setAppConfigValue('vapid_subject', cleanSub);
       }
-      if (typeof body.webpushEnabled === 'boolean') setAppConfigValue('webpush_enabled', body.webpushEnabled ? 'true' : 'false');
+      if (typeof body.webpushEnabled === 'boolean') await setAppConfigValue('webpush_enabled', body.webpushEnabled ? 'true' : 'false');
       if (typeof body.themeMode === 'string' && ['light', 'dark', 'system'].includes(body.themeMode)) {
-        setAppConfigValue('theme_mode', body.themeMode);
+        await setAppConfigValue('theme_mode', body.themeMode);
       }
-      if (typeof body.themeForced === 'boolean') setAppConfigValue('theme_forced', body.themeForced ? 'true' : 'false');
+      if (typeof body.themeForced === 'boolean') await setAppConfigValue('theme_forced', body.themeForced ? 'true' : 'false');
 
       resetNotificationTransporter();
-      if (isWebPushConfigured()) {
-        initWebPush();
+      if (await isWebPushConfigured()) {
+        await initWebPush();
       }
       broadcastConfigUpdated();
 
-      const cfg = getAppConfigMap();
-      const theme = getThemePayload();
+      const cfg = await getAppConfigMap();
+      const theme = await getThemePayload();
       res.json({
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
@@ -7288,8 +7140,8 @@ async function startServer() {
         vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
         themeMode: theme.mode,
         themeForced: theme.forced,
-        emailSupported: isEmailConfigured(),
-        webpushSupported: isWebPushConfigured(),
+        emailSupported: await isEmailConfigured(),
+        webpushSupported: await isWebPushConfigured(),
       });
     },
   );
@@ -7300,7 +7152,7 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -7328,7 +7180,7 @@ async function startServer() {
           res.status(400).json({error: 'Enter the user email, phone number, or National ID.'});
           return;
         }
-        const target = findUserByIdentifier(ident);
+        const target = await findUserByIdentifier(ident);
         if (!target || target.isBlocked) {
           res.status(404).json({error: 'No active user account matches that identifier.'});
           return;
@@ -7346,7 +7198,7 @@ async function startServer() {
           return;
         }
 
-        const updated = db
+        const updated = (await db
           .update(users)
           .set({
             role: 'department',
@@ -7354,11 +7206,10 @@ async function startServer() {
             avatarColor: dept.accentColor,
           })
           .where(eq(users.id, target.id))
-          .returning()
-          .get();
+          .returning())[0];
 
         broadcastDepartmentUpdated(dept.id);
-        res.status(200).json({user: serializeUser(updated)});
+        res.status(200).json({user: await serializeUser(updated)});
         return;
       }
 
@@ -7376,7 +7227,7 @@ async function startServer() {
         res.status(400).json({error: phoneCheck.error});
         return;
       }
-      const dup = findDuplicateUser(cleanEmail, phoneCheck.normalized, cleanNationalId);
+      const dup = await findDuplicateUser(cleanEmail, phoneCheck.normalized, cleanNationalId);
       if (dup) {
         res.status(409).json({error: `An account with this ${dup} already exists.`});
         return;
@@ -7388,7 +7239,7 @@ async function startServer() {
       }
 
       const passwordHash = await hashPassword(password);
-      const created = db
+      const created = (await db
         .insert(users)
         .values({
           name: cleanName,
@@ -7405,20 +7256,19 @@ async function startServer() {
           pushNotifications: true,
           createdAt: new Date().toISOString(),
         })
-        .returning()
-        .get();
+        .returning())[0];
 
       broadcastDepartmentUpdated(dept.id);
-      res.status(201).json({user: serializeUser(created)});
+      res.status(201).json({user: await serializeUser(created)});
     },
   );
 
   app.get(
     '/api/departments/:slug/managers',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -7431,7 +7281,7 @@ async function startServer() {
         res.status(403).json({error: 'Access denied'});
         return;
       }
-      const officers = db
+      const officers = (await db
         .select({
           id: users.id,
           name: users.name,
@@ -7445,8 +7295,7 @@ async function startServer() {
           createdAt: users.createdAt,
         })
         .from(users)
-        .where(and(eq(users.role, 'department'), eq(users.departmentId, dept.id)))
-        .all();
+        .where(and(eq(users.role, 'department'), eq(users.departmentId, dept.id))));
       res.json({managers: officers});
     },
   );
@@ -7454,9 +7303,9 @@ async function startServer() {
   app.delete(
     '/api/departments/:slug/managers/:userId',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      const dept = getDepartmentBySlug(String(req.params.slug));
+      const dept = await getDepartmentBySlug(String(req.params.slug));
       if (!dept || dept.isGeneral) {
         res.status(404).json({error: 'Department not found'});
         return;
@@ -7475,17 +7324,16 @@ async function startServer() {
         return;
       }
 
-      const target = db.select().from(users).where(eq(users.id, targetId)).get();
+      const target = (await db.select().from(users).where(eq(users.id, targetId)))[0];
       if (!target || target.role !== 'department' || target.departmentId !== dept.id) {
         res.status(404).json({error: 'Manager not found in this department.'});
         return;
       }
 
-      const activeOfficers = db
+      const activeOfficers = (await db
         .select({id: users.id})
         .from(users)
-        .where(and(eq(users.role, 'department'), eq(users.departmentId, dept.id), eq(users.isBlocked, false)))
-        .all();
+        .where(and(eq(users.role, 'department'), eq(users.departmentId, dept.id), eq(users.isBlocked, false))));
 
       if (activeOfficers.length <= 1) {
         res.status(400).json({
@@ -7494,10 +7342,9 @@ async function startServer() {
         return;
       }
 
-      db.update(users)
+      (await db.update(users)
         .set({role: 'citizen', departmentId: null})
-        .where(eq(users.id, targetId))
-        .run();
+        .where(eq(users.id, targetId)));
 
       disconnectUserSockets(targetId, 'Department manager role removed');
       broadcastDepartmentUpdated(dept.id);
@@ -7506,7 +7353,7 @@ async function startServer() {
   );
 
   // Poster Studio saved configurations (centre or department)
-  app.get('/api/posters/config', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/posters/config', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const rawTarget = String(req.query.target || 'centre').trim();
     const matchDept = /^dept:(\d+)$/.exec(rawTarget);
     if (rawTarget !== 'centre' && !matchDept) {
@@ -7514,7 +7361,7 @@ async function startServer() {
       return;
     }
     const key = rawTarget === 'centre' ? 'poster_centre' : `poster_dept_${matchDept![1]}`;
-    const cfg = getAppConfigMap();
+    const cfg = await getAppConfigMap();
     const raw = cfg[key];
     if (!raw) {
       res.json({config: null});
@@ -7527,7 +7374,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/posters/config', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.patch('/api/posters/config', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const body = req.body as {
       target?: string;
@@ -7569,11 +7416,11 @@ async function startServer() {
     };
 
     const key = rawTarget === 'centre' ? 'poster_centre' : `poster_dept_${matchDept![1]}`;
-    setAppConfigValue(key, JSON.stringify(sanitized));
+    await setAppConfigValue(key, JSON.stringify(sanitized));
     res.json({config: sanitized});
   });
 
-  app.delete('/api/posters/config', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.delete('/api/posters/config', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const rawTarget = String(req.query.target || 'centre').trim();
     const matchDept = /^dept:(\d+)$/.exec(rawTarget);
@@ -7599,7 +7446,7 @@ async function startServer() {
     }
 
     const key = rawTarget === 'centre' ? 'poster_centre' : `poster_dept_${matchDept![1]}`;
-    setAppConfigValue(key, '');
+    await setAppConfigValue(key, '');
     res.json({ok: true});
   });
 
@@ -7612,7 +7459,7 @@ async function startServer() {
     requireAuth,
     requireRight('canManageChatrooms'),
     logoUpload.single('logo'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const cleanupLogo = () => {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
@@ -7688,7 +7535,7 @@ async function startServer() {
           return;
         }
 
-        const existing = getDepartmentBySlug(baseSlug);
+        const existing = await getDepartmentBySlug(baseSlug);
         if (existing) {
           cleanupLogo();
           res.status(409).json({
@@ -7729,7 +7576,7 @@ async function startServer() {
 
         const validMemberUsers =
           !isPublic && parsedMemberIds.length > 0
-            ? db
+            ? (await db
                 .select({
                   id: users.id,
                   name: users.name,
@@ -7740,11 +7587,10 @@ async function startServer() {
                   avatarUrl: users.avatarUrl,
                 })
                 .from(users)
-                .where(and(inArray(users.id, parsedMemberIds), eq(users.isBlocked, false)))
-                .all()
+                .where(and(inArray(users.id, parsedMemberIds), eq(users.isBlocked, false))))
             : [];
 
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         const logoUrl = req.file
           ? `/api/logos/${encodeURIComponent(req.file.filename)}`
           : createAsGeneral
@@ -7752,8 +7598,8 @@ async function startServer() {
             : null;
         const now = new Date().toISOString();
 
-        const createdRoom = db.transaction((tx) => {
-          const roomRow = tx
+        const createdRoom = await runTransaction(async (tx) => {
+          const roomRow = (await tx
             .insert(departments)
             .values({
               slug: baseSlug,
@@ -7775,19 +7621,17 @@ async function startServer() {
               isBlocked: false,
               createdAt: now,
             })
-            .returning()
-            .get();
+            .returning())[0];
 
           for (const member of validMemberUsers) {
-            tx.insert(roomMembers)
+            (await tx.insert(roomMembers)
               .values({
                 channelId: roomRow.id,
                 userId: member.id,
                 addedById: req.user!.id,
                 createdAt: now,
               })
-              .onConflictDoNothing()
-              .run();
+              .onConflictDoNothing());
           }
 
           return roomRow;
@@ -7823,7 +7667,7 @@ async function startServer() {
     requireAuth,
     requireRight('canManageChatrooms'),
     logoUpload.single('logo'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const cleanupLogo = () => {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
@@ -7837,7 +7681,7 @@ async function startServer() {
         return;
       }
 
-      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      const room = (await db.select().from(departments).where(eq(departments.id, roomId)))[0];
       const rt = room ? getDeptRoomType(room) : null;
       if (!room || (rt !== 'custom' && rt !== 'general')) {
         cleanupLogo();
@@ -7891,12 +7735,12 @@ async function startServer() {
       }
 
       if (req.file) {
-        if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+        if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
           deleteOldLogoFile(room.logoUrl);
         }
         updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
       } else if (body.removeLogo === true || body.removeLogo === 'true') {
-        if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+        if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
           deleteOldLogoFile(room.logoUrl);
         }
         updates.logoUrl = null;
@@ -7904,7 +7748,7 @@ async function startServer() {
 
       const updated =
         Object.keys(updates).length > 0
-          ? db.update(departments).set(updates).where(eq(departments.id, room.id)).returning().get()
+          ? (await db.update(departments).set(updates).where(eq(departments.id, room.id)).returning())[0]
           : room;
 
       broadcastDepartmentUpdated(room.id);
@@ -7924,33 +7768,32 @@ async function startServer() {
     '/api/admin/chatrooms/:id',
     requireAuth,
     requireRight('canManageChatrooms'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
         res.status(400).json({error: 'Invalid chatroom ID'});
         return;
       }
 
-      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      const room = (await db.select().from(departments).where(eq(departments.id, roomId)))[0];
       const rt = room ? getDeptRoomType(room) : null;
       if (!room || (rt !== 'custom' && rt !== 'general')) {
         res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
-      const roomMsgs = db
+      const roomMsgs = (await db
         .select({id: messages.id})
         .from(messages)
-        .where(eq(messages.channelId, room.id))
-        .all();
+        .where(eq(messages.channelId, room.id)));
       for (const m of roomMsgs) {
-        unlinkMediaForMessage(m.id);
+        await unlinkMediaForMessage(m.id);
       }
 
-      if (room.logoUrl && room.logoUrl !== getBrandingPayload().logoUrl) {
+      if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
         deleteOldLogoFile(room.logoUrl);
       }
-      db.delete(departments).where(eq(departments.id, room.id)).run();
+      (await db.delete(departments).where(eq(departments.id, room.id)));
       broadcastDepartmentUpdated(room.id);
       res.json({ok: true});
     },
@@ -7960,21 +7803,21 @@ async function startServer() {
     '/api/admin/chatrooms/:id/members',
     requireAuth,
     requireRight('canManageChatrooms'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
         res.status(400).json({error: 'Invalid chatroom ID'});
         return;
       }
 
-      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      const room = (await db.select().from(departments).where(eq(departments.id, roomId)))[0];
       const rt = room ? getDeptRoomType(room) : null;
       if (!room || (rt !== 'custom' && rt !== 'general')) {
         res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
-      const rows = db
+      const rows = (await db
         .select({
           userId: roomMembers.userId,
           addedAt: roomMembers.createdAt,
@@ -7987,8 +7830,7 @@ async function startServer() {
         })
         .from(roomMembers)
         .innerJoin(users, eq(roomMembers.userId, users.id))
-        .where(eq(roomMembers.channelId, roomId))
-        .all();
+        .where(eq(roomMembers.channelId, roomId)));
 
       res.json({
         members: rows.map((r) => ({
@@ -8009,14 +7851,14 @@ async function startServer() {
     '/api/admin/chatrooms/:id/members',
     requireAuth,
     requireRight('canManageChatrooms'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
         res.status(400).json({error: 'Invalid chatroom ID'});
         return;
       }
 
-      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      const room = (await db.select().from(departments).where(eq(departments.id, roomId)))[0];
       const rt = room ? getDeptRoomType(room) : null;
       if (!room || (rt !== 'custom' && rt !== 'general')) {
         res.status(404).json({error: 'Centre chatroom not found'});
@@ -8040,11 +7882,10 @@ async function startServer() {
         return;
       }
 
-      const validUsers = db
+      const validUsers = (await db
         .select({id: users.id})
         .from(users)
-        .where(and(inArray(users.id, targetIds), eq(users.isBlocked, false)))
-        .all();
+        .where(and(inArray(users.id, targetIds), eq(users.isBlocked, false))));
 
       if (validUsers.length === 0) {
         res.status(404).json({error: 'No eligible active users found.'});
@@ -8053,20 +7894,19 @@ async function startServer() {
 
       const now = new Date().toISOString();
       for (const u of validUsers) {
-        db.insert(roomMembers)
+        (await db.insert(roomMembers)
           .values({
             channelId: room.id,
             userId: u.id,
             addedById: req.user!.id,
             createdAt: now,
           })
-          .onConflictDoNothing()
-          .run();
+          .onConflictDoNothing());
       }
 
       broadcastDepartmentUpdated(room.id);
 
-      const updatedMembers = db
+      const updatedMembers = (await db
         .select({
           userId: roomMembers.userId,
           addedAt: roomMembers.createdAt,
@@ -8079,8 +7919,7 @@ async function startServer() {
         })
         .from(roomMembers)
         .innerJoin(users, eq(roomMembers.userId, users.id))
-        .where(eq(roomMembers.channelId, room.id))
-        .all()
+        .where(eq(roomMembers.channelId, room.id)))
         .map((r) => ({
           id: r.userId,
           name: r.name,
@@ -8100,7 +7939,7 @@ async function startServer() {
     '/api/admin/chatrooms/:id/members/:userId',
     requireAuth,
     requireRight('canManageChatrooms'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       const targetUserId = Number(req.params.userId);
       if (!Number.isFinite(roomId) || !Number.isFinite(targetUserId)) {
@@ -8108,20 +7947,19 @@ async function startServer() {
         return;
       }
 
-      const room = db.select().from(departments).where(eq(departments.id, roomId)).get();
+      const room = (await db.select().from(departments).where(eq(departments.id, roomId)))[0];
       const rt = room ? getDeptRoomType(room) : null;
       if (!room || (rt !== 'custom' && rt !== 'general')) {
         res.status(404).json({error: 'Centre chatroom not found'});
         return;
       }
 
-      db.delete(roomMembers)
-        .where(and(eq(roomMembers.channelId, room.id), eq(roomMembers.userId, targetUserId)))
-        .run();
+      (await db.delete(roomMembers)
+        .where(and(eq(roomMembers.channelId, room.id), eq(roomMembers.userId, targetUserId))));
 
       broadcastDepartmentUpdated(room.id);
 
-      const updatedMembers = db
+      const updatedMembers = (await db
         .select({
           userId: roomMembers.userId,
           addedAt: roomMembers.createdAt,
@@ -8134,8 +7972,7 @@ async function startServer() {
         })
         .from(roomMembers)
         .innerJoin(users, eq(roomMembers.userId, users.id))
-        .where(eq(roomMembers.channelId, room.id))
-        .all()
+        .where(eq(roomMembers.channelId, room.id)))
         .map((r) => ({
           id: r.userId,
           name: r.name,
@@ -8155,32 +7992,31 @@ async function startServer() {
   // Huduma Centre Events (Public Feed, Citizen RSVP, Admin CRUD)
   // =========================================================================
 
-  app.get('/api/events', (req: Request, res: Response) => {
-    const viewer = readOptionalAuthUser(req);
-    const rows = db
+  app.get('/api/events', async (req: Request, res: Response) => {
+    const viewer = await readOptionalAuthUser(req);
+    const rows = (await db
       .select()
       .from(centreEvents)
-      .where(eq(centreEvents.isPublished, true))
-      .all()
+      .where(eq(centreEvents.isPublished, true)))
       .sort((a, b) => {
         const cmp = a.eventDate.localeCompare(b.eventDate);
         if (cmp !== 0) return cmp;
         return (a.startTime || '').localeCompare(b.startTime || '');
       });
-    res.json({events: serializeEventsList(rows, viewer)});
+    res.json({events: await serializeEventsList(rows, viewer)});
   });
 
   app.post(
     '/api/events/:id/rsvp',
     requireAuth,
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const eventId = Number(req.params.id);
       if (!Number.isFinite(eventId)) {
         res.status(400).json({error: 'Invalid event ID'});
         return;
       }
 
-      const ev = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
       if (!ev || !ev.isPublished) {
         res.status(404).json({error: 'Event not found'});
         return;
@@ -8190,46 +8026,42 @@ async function startServer() {
         return;
       }
 
-      const existing = db
+      const existing = (await db
         .select()
         .from(eventRsvps)
-        .where(and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.userId, req.user!.id)))
-        .get();
+        .where(and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.userId, req.user!.id))))[0];
 
       let isRsvped = false;
       if (existing) {
-        db.delete(eventRsvps).where(eq(eventRsvps.id, existing.id)).run();
+        (await db.delete(eventRsvps).where(eq(eventRsvps.id, existing.id)));
         isRsvped = false;
       } else {
         if (typeof ev.capacity === 'number' && ev.capacity > 0) {
           const currentCount =
-            db
-              .select({count: sql<number>`count(*)`})
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
               .from(eventRsvps)
-              .where(eq(eventRsvps.eventId, ev.id))
-              .get()?.count || 0;
+              .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
           if (currentCount >= ev.capacity) {
             res.status(409).json({error: 'This event has reached full capacity.'});
             return;
           }
         }
-        db.insert(eventRsvps)
+        (await db.insert(eventRsvps)
           .values({
             eventId: ev.id,
             userId: req.user!.id,
             createdAt: new Date().toISOString(),
           })
-          .onConflictDoNothing()
-          .run();
+          .onConflictDoNothing());
         isRsvped = true;
       }
 
       const rsvpCount =
-        db
-          .select({count: sql<number>`count(*)`})
+        (await db
+          .select({count: sql<number>`cast(count(*) as integer)`})
           .from(eventRsvps)
-          .where(eq(eventRsvps.eventId, ev.id))
-          .get()?.count || 0;
+          .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
 
       broadcastEventUpdated(ev.id);
       res.json({ok: true, isRsvped, rsvpCount});
@@ -8240,17 +8072,16 @@ async function startServer() {
     '/api/admin/events',
     requireAuth,
     requireMonitorAccess,
-    (req: AuthenticatedRequest, res: Response) => {
-      const rows = db
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rows = (await db
         .select()
-        .from(centreEvents)
-        .all()
+        .from(centreEvents))
         .sort((a, b) => {
           const cmp = b.eventDate.localeCompare(a.eventDate);
           if (cmp !== 0) return cmp;
           return (a.startTime || '').localeCompare(b.startTime || '');
         });
-      res.json({events: serializeEventsList(rows, req.user!)});
+      res.json({events: await serializeEventsList(rows, req.user!)});
     },
   );
 
@@ -8287,7 +8118,7 @@ async function startServer() {
         const title = (body.title || '').trim().slice(0, 140);
         const summary = (body.summary || '').trim().slice(0, 2000);
         const eventDate = (body.eventDate || '').trim();
-        const branding = getBrandingPayload();
+        const branding = await getBrandingPayload();
         const location = (body.location || '').trim().slice(0, 180) || branding.centerLocation || branding.centerName;
 
         if (!title) {
@@ -8326,7 +8157,7 @@ async function startServer() {
         if (body.linkedChannelId !== undefined && body.linkedChannelId !== '' && body.linkedChannelId !== null) {
           const rawCid = Number(body.linkedChannelId);
           if (Number.isInteger(rawCid) && rawCid > 0) {
-            const exists = db.select({id: departments.id}).from(departments).where(eq(departments.id, rawCid)).get();
+            const exists = (await db.select({id: departments.id}).from(departments).where(eq(departments.id, rawCid)))[0];
             if (exists) linkedChannelId = exists.id;
           }
         }
@@ -8336,7 +8167,7 @@ async function startServer() {
         const coverImageUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
         const now = new Date().toISOString();
 
-        const created = db
+        const created = (await db
           .insert(centreEvents)
           .values({
             title,
@@ -8358,11 +8189,10 @@ async function startServer() {
             createdAt: now,
             updatedAt: now,
           })
-          .returning()
-          .get();
+          .returning())[0];
 
         if (isPublished && (body.announceInGeneral === true || body.announceInGeneral === 'true')) {
-          const general = getDepartmentBySlug('general');
+          const general = await getDepartmentBySlug('general');
           if (general) {
             const timePart = isAllDay
               ? 'All day'
@@ -8374,7 +8204,7 @@ async function startServer() {
               summary || '',
               requirements ? `What to bring: ${requirements}` : '',
             ].filter(Boolean);
-            const msg = db
+            const msg = (await db
               .insert(messages)
               .values({
                 channelId: general.id,
@@ -8384,17 +8214,16 @@ async function startServer() {
                 status: 'open',
                 createdAt: now,
               })
-              .returning()
-              .get();
-            const [hydrated] = hydrateMessages([msg], general.slug);
+              .returning())[0];
+            const [hydrated] = await hydrateMessages([msg], general.slug);
             if (hydrated) {
-              broadcastNewMessage(hydrated, true);
+              await broadcastNewMessage(hydrated, true);
             }
           }
         }
 
         broadcastEventUpdated(created.id);
-        const [serialized] = serializeEventsList([created], req.user!);
+        const [serialized] = await serializeEventsList([created], req.user!);
         res.status(201).json({event: serialized});
       } catch (err) {
         cleanupCover();
@@ -8410,7 +8239,7 @@ async function startServer() {
     requireAuth,
     requireRight('canManageEvents'),
     logoUpload.single('coverImage'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const cleanupCover = () => {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
@@ -8424,7 +8253,7 @@ async function startServer() {
         return;
       }
 
-      const existing = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      const existing = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
       if (!existing) {
         cleanupCover();
         res.status(404).json({error: 'Event not found'});
@@ -8513,7 +8342,7 @@ async function startServer() {
         } else {
           const cid = Number(body.linkedChannelId);
           if (Number.isInteger(cid) && cid > 0) {
-            const existsDept = db.select({id: departments.id}).from(departments).where(eq(departments.id, cid)).get();
+            const existsDept = (await db.select({id: departments.id}).from(departments).where(eq(departments.id, cid)))[0];
             updates.linkedChannelId = existsDept ? existsDept.id : null;
           }
         }
@@ -8533,15 +8362,14 @@ async function startServer() {
         updates.coverImageUrl = null;
       }
 
-      const updated = db
+      const updated = (await db
         .update(centreEvents)
         .set(updates)
         .where(eq(centreEvents.id, existing.id))
-        .returning()
-        .get();
+        .returning())[0];
 
       broadcastEventUpdated(updated.id);
-      const [serialized] = serializeEventsList([updated], req.user!);
+      const [serialized] = await serializeEventsList([updated], req.user!);
       res.json({event: serialized});
     },
   );
@@ -8550,21 +8378,21 @@ async function startServer() {
     '/api/admin/events/:id',
     requireAuth,
     requireRight('canManageEvents'),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const eventId = Number(req.params.id);
       if (!Number.isFinite(eventId)) {
         res.status(400).json({error: 'Invalid event ID'});
         return;
       }
 
-      const existing = db.select().from(centreEvents).where(eq(centreEvents.id, eventId)).get();
+      const existing = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
       if (!existing) {
         res.status(404).json({error: 'Event not found'});
         return;
       }
 
       deleteOldLogoFile(existing.coverImageUrl);
-      db.delete(centreEvents).where(eq(centreEvents.id, existing.id)).run();
+      (await db.delete(centreEvents).where(eq(centreEvents.id, existing.id)));
       broadcastEventUpdated(existing.id);
       res.json({ok: true});
     },
@@ -8605,10 +8433,10 @@ async function startServer() {
         },
       }),
     );
-    app.use('/api', (_req, res) => {
+    app.use('/api', async (_req, res) => {
       res.status(404).json({error: 'API route not found'});
     });
-    app.get('*', (_req, res) => {
+    app.get('*', async (_req, res) => {
       if (!fs.existsSync(indexPath)) {
         res
           .status(503)

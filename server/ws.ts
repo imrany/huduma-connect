@@ -1,8 +1,9 @@
-import {and, eq} from 'drizzle-orm';
+import {eq} from 'drizzle-orm';
 import type {Server as HttpServer} from 'http';
 import {WebSocket, WebSocketServer} from 'ws';
 import {db} from '../src/db/index.ts';
 import {departments, roomMembers, type RoomType} from '../src/db/schema.ts';
+import {hasAdminRight} from '../src/lib/permissions.ts';
 import {
   isDepartmentApprovedForUser,
   loadUserById,
@@ -11,7 +12,6 @@ import {
   verifyAccessToken,
   type AuthUser,
 } from './auth.ts';
-import {hasAdminRight} from '../src/lib/permissions.ts';
 
 export interface MessageAttachment {
   id?: number;
@@ -80,9 +80,55 @@ export interface HydratedMessage {
 interface ClientConnection {
   ws: WebSocket;
   user: AuthUser;
+  isAlive: boolean;
 }
 
+interface CachedRoomMeta {
+  roomType: RoomType;
+  isPublic: boolean;
+  isBlocked: boolean;
+  expiresAt: number;
+}
+
+interface CachedRoomMembers {
+  memberIds: Set<number>;
+  expiresAt: number;
+}
+
+const ROOM_CACHE_TTL_MS = 60_000;
+const WS_HEARTBEAT_INTERVAL_MS = 30_000;
+const WS_MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB backpressure limit per socket
+const PRESENCE_DEBOUNCE_MS = 150;
+const MAX_WS_CONNECTIONS = Math.max(100, Number(process.env.MAX_WS_CONNECTIONS) || 5000);
+
 const clients = new Set<ClientConnection>();
+const roomAccessCache = new Map<number, CachedRoomMeta>();
+const roomMembersCache = new Map<number, CachedRoomMembers>();
+let activeWss: WebSocketServer | null = null;
+let heartbeatTimer: NodeJS.Timeout | null = null;
+let presenceTimer: NodeJS.Timeout | null = null;
+
+export function invalidateWsRoomCache(channelId?: number): void {
+  if (typeof channelId === 'number') {
+    roomAccessCache.delete(channelId);
+    roomMembersCache.delete(channelId);
+    return;
+  }
+  roomAccessCache.clear();
+  roomMembersCache.clear();
+}
+
+function safeWsSend(ws: WebSocket, payload: string): void {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (ws.bufferedAmount > WS_MAX_BUFFERED_BYTES) {
+    return;
+  }
+  try {
+    ws.send(payload);
+  } catch {
+    // ignore send error on closing socket
+  }
+}
 
 export function getOnlineUserIds(): number[] {
   const ids = new Set<number>();
@@ -94,76 +140,105 @@ export function getOnlineUserIds(): number[] {
   return Array.from(ids);
 }
 
-function broadcastPresence() {
+function broadcastPresenceNow() {
   const onlineIds = getOnlineUserIds();
   const payload = JSON.stringify({type: 'presence:update', onlineUserIds: onlineIds});
   for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }
 
-function getChannelAccessMeta(
+function schedulePresenceBroadcast() {
+  if (presenceTimer) return;
+  presenceTimer = setTimeout(() => {
+    presenceTimer = null;
+    broadcastPresenceNow();
+  }, PRESENCE_DEBOUNCE_MS);
+  presenceTimer.unref();
+}
+
+async function ensureRoomCache(
   channelId: number,
   channelIsGeneral: boolean,
   roomTypeHint?: RoomType,
-): {roomType: RoomType; isPublic: boolean; isBlocked: boolean} {
-  const row = db
-    .select({
-      isGeneral: departments.isGeneral,
-      roomType: departments.roomType,
-      isPublic: departments.isPublic,
-      isBlocked: departments.isBlocked,
-    })
-    .from(departments)
-    .where(eq(departments.id, channelId))
-    .get();
-  if (!row) {
-    return {
-      roomType: roomTypeHint ?? (channelIsGeneral ? 'general' : 'department'),
-      isPublic: Boolean(channelIsGeneral),
-      isBlocked: false,
-    };
+): Promise<{meta: CachedRoomMeta; members: Set<number>}> {
+  const now = Date.now();
+  let meta = roomAccessCache.get(channelId);
+
+  if (!meta || meta.expiresAt <= now) {
+    const [row] = await db
+      .select({
+        isGeneral: departments.isGeneral,
+        roomType: departments.roomType,
+        isPublic: departments.isPublic,
+        isBlocked: departments.isBlocked,
+      })
+      .from(departments)
+      .where(eq(departments.id, channelId))
+      .limit(1);
+
+    if (!row) {
+      meta = {
+        roomType: roomTypeHint ?? (channelIsGeneral ? 'general' : 'department'),
+        isPublic: Boolean(channelIsGeneral),
+        isBlocked: false,
+        expiresAt: now + ROOM_CACHE_TTL_MS,
+      };
+    } else {
+      const roomType: RoomType =
+        row.isGeneral || row.roomType === 'general'
+          ? 'general'
+          : row.roomType === 'custom'
+            ? 'custom'
+            : 'department';
+      meta = {
+        roomType,
+        isPublic: Boolean(row.isPublic),
+        isBlocked: Boolean(row.isBlocked),
+        expiresAt: now + ROOM_CACHE_TTL_MS,
+      };
+    }
+    roomAccessCache.set(channelId, meta);
   }
-  const roomType: RoomType =
-    row.isGeneral || row.roomType === 'general'
-      ? 'general'
-      : row.roomType === 'custom'
-        ? 'custom'
-        : 'department';
+
+  let membersEntry = roomMembersCache.get(channelId);
+  if (
+    (meta.roomType === 'general' || meta.roomType === 'custom') &&
+    !meta.isPublic &&
+    (!membersEntry || membersEntry.expiresAt <= now)
+  ) {
+    const rows = await db
+      .select({userId: roomMembers.userId})
+      .from(roomMembers)
+      .where(eq(roomMembers.channelId, channelId));
+    membersEntry = {
+      memberIds: new Set(rows.map((r) => r.userId)),
+      expiresAt: now + ROOM_CACHE_TTL_MS,
+    };
+    roomMembersCache.set(channelId, membersEntry);
+  }
+
   return {
-    roomType,
-    isPublic: Boolean(row.isPublic),
-    isBlocked: Boolean(row.isBlocked),
+    meta,
+    members: membersEntry ? membersEntry.memberIds : new Set<number>(),
   };
 }
 
-export function isUserCustomRoomMember(channelId: number, userId: number): boolean {
-  const row = db
-    .select({id: roomMembers.id})
-    .from(roomMembers)
-    .where(and(eq(roomMembers.channelId, channelId), eq(roomMembers.userId, userId)))
-    .get();
-  return Boolean(row);
-}
-
-export function canUserReceiveChannelMessage(
+function canUserReceiveFromCachedRoom(
   user: AuthUser,
-  channelIsGeneral: boolean,
+  meta: CachedRoomMeta,
+  members: Set<number>,
   channelId: number,
   citizenId: number | null,
-  roomTypeHint?: RoomType,
 ): boolean {
   if (user.isBlocked) {
     return false;
   }
-  const meta = getChannelAccessMeta(channelId, channelIsGeneral, roomTypeHint);
   if (meta.roomType === 'general' || meta.roomType === 'custom') {
     if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
     if (meta.isBlocked) return false;
     if (meta.isPublic) return true;
-    return isUserCustomRoomMember(channelId, user.id);
+    return members.has(user.id);
   }
   if (user.role === 'admin' || user.role === 'manager') {
     return true;
@@ -177,33 +252,85 @@ export function canUserReceiveChannelMessage(
   return false;
 }
 
-export function broadcastNewMessage(
+export async function isUserCustomRoomMember(
+  channelId: number,
+  userId: number,
+): Promise<boolean> {
+  const {members} = await ensureRoomCache(channelId, false, 'custom');
+  return members.has(userId);
+}
+
+export async function canUserReceiveChannelMessage(
+  user: AuthUser,
+  channelIsGeneral: boolean,
+  channelId: number,
+  citizenId: number | null,
+  roomTypeHint?: RoomType,
+): Promise<boolean> {
+  if (user.isBlocked) {
+    return false;
+  }
+  const {meta, members} = await ensureRoomCache(channelId, channelIsGeneral, roomTypeHint);
+  return canUserReceiveFromCachedRoom(user, meta, members, channelId, citizenId);
+}
+
+function canUserEmitTypingFromCachedRoom(
+  user: AuthUser,
+  meta: CachedRoomMeta,
+  members: Set<number>,
+  channelId: number,
+): boolean {
+  if (user.isBlocked || (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat'))) {
+    return false;
+  }
+  if (meta.isBlocked) {
+    return false;
+  }
+  if (meta.roomType === 'general' || meta.roomType === 'custom') {
+    return (
+      user.role === 'admin' ||
+      hasAdminRight(user, 'canManageChatrooms') ||
+      meta.isPublic ||
+      members.has(user.id)
+    );
+  }
+  if (
+    user.role === 'admin' ||
+    user.role === 'citizen' ||
+    (user.role === 'manager' && hasAdminRight(user, 'canParticipateInChat'))
+  ) {
+    return true;
+  }
+  if (user.role === 'department') {
+    return user.departmentId === channelId;
+  }
+  return false;
+}
+
+export async function broadcastNewMessage(
   message: HydratedMessage,
   channelIsGeneral: boolean,
 ) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(message.channelId, channelIsGeneral);
   const payload = JSON.stringify({type: 'message:created', message});
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      canUserReceiveChannelMessage(
-        c.user,
-        channelIsGeneral,
-        message.channelId,
-        message.citizenId,
-      )
-    ) {
-      c.ws.send(payload);
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
-export function broadcastReactionUpdate(params: {
+export async function broadcastReactionUpdate(params: {
   messageId: number;
   channelId: number;
   channelIsGeneral: boolean;
   citizenId: number | null;
   reactions: HydratedMessage['reactions'];
 }) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
   const payload = JSON.stringify({
     type: 'reaction:updated',
     messageId: params.messageId,
@@ -213,24 +340,19 @@ export function broadcastReactionUpdate(params: {
 
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      canUserReceiveChannelMessage(
-        c.user,
-        params.channelIsGeneral,
-        params.channelId,
-        params.citizenId,
-      )
-    ) {
-      c.ws.send(payload);
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
-export function broadcastInquiryStatus(params: {
+export async function broadcastInquiryStatus(params: {
   channelId: number;
   citizenId: number;
   status: 'open' | 'resolved';
 }) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(params.channelId, false);
   const payload = JSON.stringify({
     type: 'inquiry:status',
     channelId: params.channelId,
@@ -240,40 +362,35 @@ export function broadcastInquiryStatus(params: {
 
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      canUserReceiveChannelMessage(c.user, false, params.channelId, params.citizenId)
-    ) {
-      c.ws.send(payload);
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
-export function broadcastMessageUpdated(
+export async function broadcastMessageUpdated(
   message: HydratedMessage,
   channelIsGeneral: boolean,
 ) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(message.channelId, channelIsGeneral);
   const payload = JSON.stringify({type: 'message:updated', message});
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      canUserReceiveChannelMessage(
-        c.user,
-        channelIsGeneral,
-        message.channelId,
-        message.citizenId,
-      )
-    ) {
-      c.ws.send(payload);
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
-export function broadcastMessageDeleted(params: {
+export async function broadcastMessageDeleted(params: {
   messageId: number;
   channelId: number;
   channelIsGeneral: boolean;
   citizenId: number | null;
 }) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
   const payload = JSON.stringify({
     type: 'message:deleted',
     messageId: params.messageId,
@@ -281,55 +398,47 @@ export function broadcastMessageDeleted(params: {
   });
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      canUserReceiveChannelMessage(
-        c.user,
-        params.channelIsGeneral,
-        params.channelId,
-        params.citizenId,
-      )
-    ) {
-      c.ws.send(payload);
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
 export function broadcastDepartmentUpdated(departmentId: number) {
+  invalidateWsRoomCache(departmentId);
+  if (clients.size === 0) return;
   const payload = JSON.stringify({
     type: 'department:updated',
     departmentId,
   });
   for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }
 
 export function broadcastConfigUpdated() {
+  if (clients.size === 0) return;
   const payload = JSON.stringify({
     type: 'config:updated',
   });
   for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }
 
 export function broadcastEventUpdated(eventId?: number) {
+  if (clients.size === 0) return;
   const payload = JSON.stringify({
     type: 'event:updated',
     ...(typeof eventId === 'number' ? {eventId} : {}),
   });
   for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }
 
 export function broadcastPhoneChangeUpdated(userId: number) {
+  if (clients.size === 0) return;
   const payload = JSON.stringify({
     type: 'phone-change:updated',
     userId,
@@ -337,7 +446,7 @@ export function broadcastPhoneChangeUpdated(userId: number) {
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
     if (c.user.id === userId || c.user.role === 'admin' || c.user.role === 'manager') {
-      c.ws.send(payload);
+      safeWsSend(c.ws, payload);
     }
   }
 }
@@ -356,7 +465,7 @@ export function disconnectUserSockets(userId: number, reason = 'Account blocked'
     }
   }
   if (removed) {
-    broadcastPresence();
+    schedulePresenceBroadcast();
   }
 }
 
@@ -364,6 +473,7 @@ export function disconnectDepartmentSockets(
   departmentId: number,
   reason = 'Department desk unavailable',
 ) {
+  invalidateWsRoomCache(departmentId);
   let removed = false;
   for (const c of Array.from(clients)) {
     if (c.user.role === 'department' && c.user.departmentId === departmentId) {
@@ -377,142 +487,216 @@ export function disconnectDepartmentSockets(
     }
   }
   if (removed) {
-    broadcastPresence();
+    schedulePresenceBroadcast();
   }
-}
-
-function canUserEmitTyping(
-  user: AuthUser,
-  channelIsGeneral: boolean,
-  channelId: number,
-): {allowed: boolean; roomType: RoomType} {
-  const meta = getChannelAccessMeta(channelId, channelIsGeneral);
-  if (user.isBlocked || (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat'))) {
-    return {allowed: false, roomType: meta.roomType};
-  }
-  if (meta.isBlocked) {
-    return {allowed: false, roomType: meta.roomType};
-  }
-  if (meta.roomType === 'general' || meta.roomType === 'custom') {
-    const allowed =
-      user.role === 'admin' ||
-      hasAdminRight(user, 'canManageChatrooms') ||
-      meta.isPublic ||
-      isUserCustomRoomMember(channelId, user.id);
-    return {allowed, roomType: meta.roomType};
-  }
-  if (
-    user.role === 'admin' ||
-    user.role === 'citizen' ||
-    (user.role === 'manager' && hasAdminRight(user, 'canParticipateInChat'))
-  ) {
-    return {allowed: true, roomType: meta.roomType};
-  }
-  if (user.role === 'department') {
-    return {allowed: user.departmentId === channelId, roomType: meta.roomType};
-  }
-  return {allowed: false, roomType: meta.roomType};
 }
 
 export function attachWebSocketServer(httpServer: HttpServer) {
-  const wss = new WebSocketServer({server: httpServer, path: '/ws'});
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: '/ws',
+    maxPayload: 64 * 1024,
+    perMessageDeflate: false,
+  });
+  activeWss = wss;
 
-  wss.on('connection', (ws, req) => {
-    const reqUrl = new URL(req.url || '/ws', 'http://localhost');
-    const queryToken = reqUrl.searchParams.get('token') || '';
-    const cookies = parseCookies(req.headers.cookie);
-    const token = queryToken || cookies[SESSION_COOKIE_NAME] || '';
-    const payload = verifyAccessToken(token);
-
-    if (!payload) {
-      ws.close(4001, 'Unauthorized');
-      return;
-    }
-
-    const user = loadUserById(payload.uid);
-    if (!user) {
-      ws.close(4001, 'Account not found');
-      return;
-    }
-    if (user.isBlocked) {
-      ws.close(4003, 'Account blocked');
-      return;
-    }
-    if (!isDepartmentApprovedForUser(user)) {
-      ws.close(4003, 'Department pending approval');
-      return;
-    }
-
-    const clientConn: ClientConnection = {ws, user};
-    clients.add(clientConn);
-    broadcastPresence();
-
-    ws.on('message', (raw) => {
-      try {
-        const data = JSON.parse(raw.toString()) as {
-          type?: string;
-          channelId?: number;
-          channelIsGeneral?: boolean;
-          citizenId?: number | null;
-        };
-
-        if (
-          (data.type === 'typing:start' || data.type === 'typing:stop') &&
-          typeof data.channelId === 'number'
-        ) {
-          const isGeneral = Boolean(data.channelIsGeneral);
-          const {allowed, roomType} = canUserEmitTyping(user, isGeneral, data.channelId);
-          if (!allowed) {
-            return;
-          }
-          const targetCitizenId =
-            roomType === 'general' || roomType === 'custom'
-              ? null
-              : user.role === 'citizen'
-                ? user.id
-                : data.citizenId ?? null;
-
-          const typingPayload = JSON.stringify({
-            type: data.type,
-            channelId: data.channelId,
-            userId: user.id,
-            userName: user.name,
-            userRole: user.role,
-            citizenId: targetCitizenId,
-          });
-          for (const c of clients) {
-            if (c.ws.readyState !== WebSocket.OPEN || c.user.id === user.id) continue;
-            if (
-              canUserReceiveChannelMessage(
-                c.user,
-                isGeneral,
-                data.channelId,
-                targetCitizenId,
-              )
-            ) {
-              c.ws.send(typingPayload);
-            }
-          }
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+  }
+  heartbeatTimer = setInterval(() => {
+    let removedAny = false;
+    for (const c of Array.from(clients)) {
+      if (c.ws.readyState !== WebSocket.OPEN) {
+        clients.delete(c);
+        removedAny = true;
+        continue;
+      }
+      if (!c.isAlive) {
+        clients.delete(c);
+        try {
+          c.ws.terminate();
+        } catch {
+          // ignore
         }
+        removedAny = true;
+        continue;
+      }
+      c.isAlive = false;
+      try {
+        c.ws.ping();
       } catch {
-        // Ignore malformed client frames
+        // ignore ping failure
+      }
+    }
+    if (removedAny) {
+      schedulePresenceBroadcast();
+    }
+  }, WS_HEARTBEAT_INTERVAL_MS);
+  heartbeatTimer.unref();
+
+  wss.on('connection', async (ws, req) => {
+    let socketClosed = false;
+    let registeredClient: ClientConnection | null = null;
+
+    ws.on('error', () => {
+      socketClosed = true;
+      if (registeredClient) {
+        clients.delete(registeredClient);
+        registeredClient = null;
+        schedulePresenceBroadcast();
       }
     });
 
     ws.on('close', () => {
-      clients.delete(clientConn);
-      const stopPayload = JSON.stringify({
-        type: 'typing:stop',
-        userId: user.id,
-      });
-      for (const c of clients) {
-        if (c.ws.readyState === WebSocket.OPEN) {
-          c.ws.send(stopPayload);
+      socketClosed = true;
+      if (registeredClient) {
+        const userId = registeredClient.user.id;
+        clients.delete(registeredClient);
+        registeredClient = null;
+        const stopPayload = JSON.stringify({
+          type: 'typing:stop',
+          userId,
+        });
+        for (const c of clients) {
+          safeWsSend(c.ws, stopPayload);
         }
+        schedulePresenceBroadcast();
       }
-      broadcastPresence();
     });
+
+    if (clients.size >= MAX_WS_CONNECTIONS) {
+      ws.close(1013, 'Server busy');
+      return;
+    }
+
+    try {
+      const reqUrl = new URL(req.url || '/ws', 'http://localhost');
+      const queryToken = reqUrl.searchParams.get('token') || '';
+      const cookies = parseCookies(req.headers.cookie);
+      const token = queryToken || cookies[SESSION_COOKIE_NAME] || '';
+      const payload = await verifyAccessToken(token);
+
+      if (socketClosed) return;
+      if (!payload) {
+        ws.close(4001, 'Unauthorized');
+        return;
+      }
+
+      const user = await loadUserById(payload.uid);
+      if (socketClosed) return;
+      if (!user) {
+        ws.close(4001, 'Account not found');
+        return;
+      }
+      if (user.isBlocked) {
+        ws.close(4003, 'Account blocked');
+        return;
+      }
+      if (!(await isDepartmentApprovedForUser(user))) {
+        if (!socketClosed) {
+          ws.close(4003, 'Department pending approval');
+        }
+        return;
+      }
+      if (socketClosed || ws.readyState !== WebSocket.OPEN) {
+        return;
+      }
+
+      const clientConn: ClientConnection = {ws, user, isAlive: true};
+      registeredClient = clientConn;
+      clients.add(clientConn);
+      schedulePresenceBroadcast();
+
+      ws.on('pong', () => {
+        clientConn.isAlive = true;
+      });
+
+      ws.on('message', async (raw) => {
+        try {
+          const data = JSON.parse(raw.toString()) as {
+            type?: string;
+            channelId?: number;
+            channelIsGeneral?: boolean;
+            citizenId?: number | null;
+          };
+
+          if (
+            (data.type === 'typing:start' || data.type === 'typing:stop') &&
+            typeof data.channelId === 'number'
+          ) {
+            const isGeneral = Boolean(data.channelIsGeneral);
+            const {meta, members} = await ensureRoomCache(data.channelId, isGeneral);
+            if (!canUserEmitTypingFromCachedRoom(user, meta, members, data.channelId)) {
+              return;
+            }
+            const targetCitizenId =
+              meta.roomType === 'general' || meta.roomType === 'custom'
+                ? null
+                : user.role === 'citizen'
+                  ? user.id
+                  : data.citizenId ?? null;
+
+            const typingPayload = JSON.stringify({
+              type: data.type,
+              channelId: data.channelId,
+              userId: user.id,
+              userName: user.name,
+              userRole: user.role,
+              citizenId: targetCitizenId,
+            });
+            for (const c of clients) {
+              if (c.ws.readyState !== WebSocket.OPEN || c.user.id === user.id) continue;
+              if (
+                canUserReceiveFromCachedRoom(
+                  c.user,
+                  meta,
+                  members,
+                  data.channelId,
+                  targetCitizenId,
+                )
+              ) {
+                safeWsSend(c.ws, typingPayload);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed client frames
+        }
+      });
+    } catch {
+      try {
+        ws.close(1011, 'Authentication error');
+      } catch {
+        // ignore close failure
+      }
+    }
   });
 
   return wss;
+}
+
+export async function closeWebSocketServer(): Promise<void> {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+  if (presenceTimer) {
+    clearTimeout(presenceTimer);
+    presenceTimer = null;
+  }
+  for (const c of Array.from(clients)) {
+    clients.delete(c);
+    try {
+      c.ws.close(1001, 'Server shutting down');
+    } catch {
+      // ignore
+    }
+  }
+  if (activeWss) {
+    const wss = activeWss;
+    activeWss = null;
+    await new Promise<void>((resolve) => {
+      wss.close(() => resolve());
+    });
+  }
 }

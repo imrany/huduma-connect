@@ -10,8 +10,8 @@ let cachedVapidSignature = '';
 let cachedTransporter: Transporter | null = null;
 let cachedSmtpSignature = '';
 
-function getEmailSettings() {
-  const cfg = getAppConfigMap();
+async function getEmailSettings() {
+  const cfg = await getAppConfigMap();
   const host = (cfg.smtp_host || process.env.SMTP_HOST || '').trim();
   const portRaw = (cfg.smtp_port || process.env.SMTP_PORT || '587').trim();
   const port = Number(portRaw) || 587;
@@ -30,13 +30,13 @@ function getEmailSettings() {
   return {host, port, user, pass, from, secure, enabled};
 }
 
-export function isEmailConfigured(): boolean {
-  const s = getEmailSettings();
+export async function isEmailConfigured(): Promise<boolean> {
+  const s = await getEmailSettings();
   return Boolean(s.enabled && s.host && s.user && s.pass);
 }
 
-function getWebPushSettings() {
-  const cfg = getAppConfigMap();
+async function getWebPushSettings() {
+  const cfg = await getAppConfigMap();
   const envPublic = process.env.VAPID_PUBLIC_KEY?.trim() || '';
   const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim() || '';
   const hasEnvPush = Boolean(envPublic && envPrivate);
@@ -48,8 +48,8 @@ function getWebPushSettings() {
   return {enabled, subject, publicKey, privateKey, hasEnvPush};
 }
 
-export function isWebPushConfigured(): boolean {
-  const wp = getWebPushSettings();
+export async function isWebPushConfigured(): Promise<boolean> {
+  const wp = await getWebPushSettings();
   if (!wp.enabled) return false;
   return Boolean(wp.subject || wp.hasEnvPush);
 }
@@ -62,15 +62,15 @@ export function resetNotificationTransporter(): void {
   cachedVapidSignature = '';
 }
 
-export function initWebPush(): string | null {
-  if (!isWebPushConfigured()) {
+export async function initWebPush(): Promise<string | null> {
+  if (!(await isWebPushConfigured())) {
     vapidInitialized = false;
     cachedPublicKey = '';
     cachedVapidSignature = '';
     return null;
   }
 
-  const wp = getWebPushSettings();
+  const wp = await getWebPushSettings();
   let publicKey = wp.publicKey;
   let privateKey = wp.privateKey;
   const subject = wp.subject || 'mailto:support@hudumacentre.go.ke';
@@ -79,8 +79,8 @@ export function initWebPush(): string | null {
     const generated = webpush.generateVAPIDKeys();
     publicKey = generated.publicKey;
     privateKey = generated.privateKey;
-    setAppConfigValue('vapid_public_key', publicKey);
-    setAppConfigValue('vapid_private_key', privateKey);
+    await setAppConfigValue('vapid_public_key', publicKey);
+    await setAppConfigValue('vapid_private_key', privateKey);
   }
 
   const sig = `${subject}|${publicKey}`;
@@ -95,8 +95,8 @@ export function initWebPush(): string | null {
   return cachedPublicKey;
 }
 
-function getMailTransporter(): {transporter: Transporter; from: string} | null {
-  const s = getEmailSettings();
+async function getMailTransporter(): Promise<{transporter: Transporter; from: string} | null> {
+  const s = await getEmailSettings();
   if (!s.enabled || !s.host || !s.user || !s.pass) {
     return null;
   }
@@ -124,7 +124,7 @@ export async function sendEmailNotification(params: {
   text: string;
   html: string;
 }) {
-  const resolved = getMailTransporter();
+  const resolved = await getMailTransporter();
   if (!resolved) {
     return {ok: false, previewUrl: null, skipped: true};
   }
@@ -139,30 +139,26 @@ export async function sendEmailNotification(params: {
       html: params.html,
     });
 
-    db.insert(emailLogs)
-      .values({
-        recipientEmail: params.to,
-        subject: params.subject,
-        bodyPreview: params.text.slice(0, 220),
-        status: 'delivered',
-        previewUrl: null,
-        createdAt: now,
-      })
-      .run();
+    await db.insert(emailLogs).values({
+      recipientEmail: params.to,
+      subject: params.subject,
+      bodyPreview: params.text.slice(0, 220),
+      status: 'delivered',
+      previewUrl: null,
+      createdAt: now,
+    });
 
     return {ok: true, previewUrl: null, skipped: false};
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Mail dispatch failed';
-    db.insert(emailLogs)
-      .values({
-        recipientEmail: params.to,
-        subject: params.subject,
-        bodyPreview: `${params.text.slice(0, 160)} (${message})`,
-        status: 'failed',
-        previewUrl: null,
-        createdAt: now,
-      })
-      .run();
+    await db.insert(emailLogs).values({
+      recipientEmail: params.to,
+      subject: params.subject,
+      bodyPreview: `${params.text.slice(0, 160)} (${message})`,
+      status: 'failed',
+      previewUrl: null,
+      createdAt: now,
+    });
     return {ok: false, previewUrl: null, skipped: false};
   }
 }
@@ -176,19 +172,20 @@ export async function sendPushToUsers(
     channelSlug?: string;
   },
 ) {
-  if (userIds.length === 0 || !isWebPushConfigured()) {
+  if (userIds.length === 0 || !(await isWebPushConfigured())) {
     return 0;
   }
-  const publicKey = initWebPush();
+  const publicKey = await initWebPush();
   if (!publicKey) {
     return 0;
   }
 
-  const eligibleUsers = db
+  const eligibleRows = await db
     .select({id: users.id, pushNotifications: users.pushNotifications})
     .from(users)
-    .where(inArray(users.id, userIds))
-    .all()
+    .where(inArray(users.id, userIds));
+
+  const eligibleUsers = eligibleRows
     .filter((u) => u.pushNotifications)
     .map((u) => u.id);
 
@@ -196,11 +193,10 @@ export async function sendPushToUsers(
     return 0;
   }
 
-  const subs = db
+  const subs = await db
     .select()
     .from(pushSubscriptions)
-    .where(inArray(pushSubscriptions.userId, eligibleUsers))
-    .all();
+    .where(inArray(pushSubscriptions.userId, eligibleUsers));
 
   let sentCount = 0;
   const serialized = JSON.stringify(payload);
@@ -225,9 +221,7 @@ export async function sendPushToUsers(
             ? (err as {statusCode?: number}).statusCode
             : undefined;
         if (statusCode === 404 || statusCode === 410) {
-          db.delete(pushSubscriptions)
-            .where(eq(pushSubscriptions.id, sub.id))
-            .run();
+          await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
         }
       }
     }),

@@ -20,38 +20,58 @@ import {
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 let cachedDbSecret: string | null = null;
+let cachedPrimaryAdminId: number | null | undefined = undefined;
 export const SESSION_COOKIE_NAME = 'huduma_session';
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
-function getSigningSecret(): string {
+export async function initAuthSecret(): Promise<void> {
   const configured = process.env.SESSION_SECRET?.trim();
-  if (configured && configured.length > 0) return configured;
-  if (cachedDbSecret) return cachedDbSecret;
+  if (configured && configured.length > 0) {
+    cachedDbSecret = configured;
+    return;
+  }
+  if (cachedDbSecret) return;
   try {
-    const existing = db
+    const [existing] = await db
       .select({value: appConfig.value})
       .from(appConfig)
       .where(eq(appConfig.key, 'system_signing_secret'))
-      .get();
+      .limit(1);
     if (existing?.value) {
       cachedDbSecret = existing.value;
-      return cachedDbSecret;
+      return;
     }
     const generated = crypto.randomBytes(32).toString('hex');
-    db.insert(appConfig)
+    await db
+      .insert(appConfig)
       .values({key: 'system_signing_secret', value: generated})
-      .onConflictDoNothing()
-      .run();
-    const stored = db
+      .onConflictDoNothing();
+    const [stored] = await db
       .select({value: appConfig.value})
       .from(appConfig)
       .where(eq(appConfig.key, 'system_signing_secret'))
-      .get();
+      .limit(1);
     cachedDbSecret = stored?.value || generated;
-    return cachedDbSecret;
   } catch {
-    return EPHEMERAL_SECRET;
+    cachedDbSecret = EPHEMERAL_SECRET;
   }
+}
+
+function getSigningSecretSync(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length > 0) return configured;
+  return cachedDbSecret || EPHEMERAL_SECRET;
+}
+
+async function getSigningSecret(): Promise<string> {
+  if (!cachedDbSecret && !process.env.SESSION_SECRET?.trim()) {
+    await initAuthSecret();
+  }
+  return getSigningSecretSync();
+}
+
+export function invalidatePrimaryAdminCache(): void {
+  cachedPrimaryAdminId = undefined;
 }
 
 export interface AuthUser {
@@ -124,56 +144,54 @@ function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function createAccessToken(
+export async function createAccessToken(
   userId: number,
   ttlSeconds = SESSION_TTL_SECONDS,
-): string {
+): Promise<string> {
   const rawToken = `hs_${crypto.randomBytes(32).toString('base64url')}`;
   const nowSec = Math.floor(Date.now() / 1000);
   const expiresAt = nowSec + ttlSeconds;
-  db.insert(userSessions)
-    .values({
-      tokenHash: hashSessionToken(rawToken),
-      userId,
-      expiresAt,
-      revokedAt: null,
-      createdAt: new Date().toISOString(),
-    })
-    .run();
+  await db.insert(userSessions).values({
+    tokenHash: hashSessionToken(rawToken),
+    userId,
+    expiresAt,
+    revokedAt: null,
+    createdAt: new Date().toISOString(),
+  });
   return rawToken;
 }
 
-export function revokeAccessToken(token: string): void {
+export async function revokeAccessToken(token: string): Promise<void> {
   if (!token || !token.startsWith('hs_')) return;
-  db.update(userSessions)
+  await db
+    .update(userSessions)
     .set({revokedAt: new Date().toISOString()})
-    .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
-    .run();
+    .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)));
 }
 
-export function revokeAllUserSessions(userId: number): void {
-  db.update(userSessions)
+export async function revokeAllUserSessions(userId: number): Promise<void> {
+  await db
+    .update(userSessions)
     .set({revokedAt: new Date().toISOString()})
-    .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)))
-    .run();
+    .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
 }
 
-export function verifyAccessToken(token: string): TokenPayload | null {
+export async function verifyAccessToken(token: string): Promise<TokenPayload | null> {
   if (!token) return null;
 
   if (token.startsWith('hs_')) {
-    const row = db
+    const [row] = await db
       .select()
       .from(userSessions)
       .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
-      .get();
+      .limit(1);
     if (!row) return null;
     const nowSec = Math.floor(Date.now() / 1000);
-    if (row.expiresAt <= nowSec) {
-      db.delete(userSessions).where(eq(userSessions.id, row.id)).run();
+    if (Number(row.expiresAt) <= nowSec) {
+      await db.delete(userSessions).where(eq(userSessions.id, row.id));
       return null;
     }
-    return {uid: row.userId, exp: row.expiresAt};
+    return {uid: row.userId, exp: Number(row.expiresAt)};
   }
 
   const parts = token.split('.');
@@ -181,8 +199,9 @@ export function verifyAccessToken(token: string): TokenPayload | null {
     return null;
   }
   const [encoded, providedSig] = parts;
+  const secret = await getSigningSecret();
   const expectedSig = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
 
@@ -214,7 +233,7 @@ export function createDepartmentLinkToken(userId: number, ttlSeconds = 1800): st
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', getSigningSecretSync())
     .update(`dept_link:${encoded}`)
     .digest('base64url');
   return `dlt_${encoded}.${sig}`;
@@ -227,7 +246,7 @@ export function verifyDepartmentLinkToken(token: string): number | null {
   if (parts.length !== 2) return null;
   const [encoded, providedSig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', getSigningSecretSync())
     .update(`dept_link:${encoded}`)
     .digest('base64url');
   const bufA = Buffer.from(providedSig, 'utf8');
@@ -355,7 +374,7 @@ export function signUploadFilename(filename: string): string {
   const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30; // 30 days
   const data = `${filename}:${exp}`;
   const sig = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', getSigningSecretSync())
     .update(data)
     .digest('base64url');
   return `/api/uploads/${encodeURIComponent(filename)}?exp=${exp}&sig=${sig}`;
@@ -367,7 +386,7 @@ export function verifyUploadSignature(filename: string, expStr: string, sig: str
     return false;
   }
   const expected = crypto
-    .createHmac('sha256', getSigningSecret())
+    .createHmac('sha256', getSigningSecretSync())
     .update(`${filename}:${exp}`)
     .digest('base64url');
   const bufA = Buffer.from(sig, 'utf8');
@@ -392,7 +411,7 @@ export async function generateRecoveryCodesForUser(
   userId: number,
   count = 6,
 ): Promise<string[]> {
-  db.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId)).run();
+  await db.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId));
   const plainCodes: string[] = [];
   const now = new Date().toISOString();
 
@@ -401,14 +420,12 @@ export async function generateRecoveryCodesForUser(
     const partB = formatRecoveryChunk(crypto.randomBytes(4));
     const code = `HC-${partA}-${partB}`;
     const codeHash = await hashPassword(code);
-    db.insert(recoveryCodes)
-      .values({
-        userId,
-        codeHash,
-        usedAt: null,
-        createdAt: now,
-      })
-      .run();
+    await db.insert(recoveryCodes).values({
+      userId,
+      codeHash,
+      usedAt: null,
+      createdAt: now,
+    });
     plainCodes.push(code);
   }
 
@@ -422,70 +439,76 @@ export async function verifyAndConsumeRecoveryCode(
   const normalized = rawCode.trim().toUpperCase();
   if (!normalized) return false;
 
-  const unusedRows = db
+  const unusedRows = await db
     .select()
     .from(recoveryCodes)
-    .where(and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt)))
-    .all();
+    .where(and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt)));
 
   for (const row of unusedRows) {
     const matches = await verifyPassword(normalized, row.codeHash);
     if (matches) {
-      db.update(recoveryCodes)
+      await db
+        .update(recoveryCodes)
         .set({usedAt: new Date().toISOString()})
-        .where(eq(recoveryCodes.id, row.id))
-        .run();
+        .where(eq(recoveryCodes.id, row.id));
       return true;
     }
   }
   return false;
 }
 
-export function getPrimaryAdminId(): number | null {
-  const configured = db
+export async function getPrimaryAdminId(): Promise<number | null> {
+  if (cachedPrimaryAdminId !== undefined) {
+    return cachedPrimaryAdminId;
+  }
+
+  const [configured] = await db
     .select({value: appConfig.value})
     .from(appConfig)
     .where(eq(appConfig.key, 'primary_admin_id'))
-    .get();
+    .limit(1);
   if (configured?.value) {
     const parsedId = Number(configured.value);
     if (Number.isInteger(parsedId) && parsedId > 0) {
-      const existingAdmin = db
+      const [existingAdmin] = await db
         .select({id: users.id, role: users.role})
         .from(users)
         .where(eq(users.id, parsedId))
-        .get();
+        .limit(1);
       if (existingAdmin && existingAdmin.role === 'admin') {
+        cachedPrimaryAdminId = existingAdmin.id;
         return existingAdmin.id;
       }
     }
   }
 
-  const firstAdmin = db
+  const [firstAdmin] = await db
     .select({id: users.id})
     .from(users)
     .where(eq(users.role, 'admin'))
     .orderBy(asc(users.id))
-    .get();
+    .limit(1);
   if (!firstAdmin) {
+    cachedPrimaryAdminId = null;
     return null;
   }
-  db.insert(appConfig)
+  await db
+    .insert(appConfig)
     .values({key: 'primary_admin_id', value: String(firstAdmin.id)})
     .onConflictDoUpdate({
       target: appConfig.key,
       set: {value: String(firstAdmin.id)},
-    })
-    .run();
+    });
+  cachedPrimaryAdminId = firstAdmin.id;
   return firstAdmin.id;
 }
 
-export function loadUserById(userId: number): AuthUser | null {
-  const row = db.select().from(users).where(eq(users.id, userId)).get();
+export async function loadUserById(userId: number): Promise<AuthUser | null> {
+  const [row] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!row) {
     return null;
   }
-  const primaryAdminId = getPrimaryAdminId();
+  const primaryAdminId = await getPrimaryAdminId();
   return {
     id: row.id,
     name: row.name,
@@ -501,68 +524,78 @@ export function loadUserById(userId: number): AuthUser | null {
     isPrimaryAdmin: primaryAdminId !== null && row.id === primaryAdminId,
     avatarColor: row.avatarColor,
     avatarUrl: row.avatarUrl || null,
-    emailNotifications: row.emailNotifications,
-    pushNotifications: row.pushNotifications,
+    emailNotifications: Boolean(row.emailNotifications),
+    pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),
   };
 }
 
-export function isDepartmentApprovedForUser(user: Pick<AuthUser, 'role' | 'departmentId'>): boolean {
+export async function isDepartmentApprovedForUser(
+  user: Pick<AuthUser, 'role' | 'departmentId'>,
+): Promise<boolean> {
   if (user.role !== 'department') return true;
   if (!user.departmentId) return false;
-  const dept = db
+  const [dept] = await db
     .select({
       isApproved: departments.isApproved,
       isGeneral: departments.isGeneral,
     })
     .from(departments)
     .where(eq(departments.id, user.departmentId))
-    .get();
+    .limit(1);
   return Boolean(dept && (dept.isGeneral || dept.isApproved));
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const {token, source} = extractRequestToken(req);
-  if (!token || !source) {
-    res.status(401).json({error: 'Authentication required'});
-    return;
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const {token, source} = extractRequestToken(req);
+    if (!token || !source) {
+      res.status(401).json({error: 'Authentication required'});
+      return;
+    }
+    if (
+      source === 'cookie' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+      !isSameOriginSafeForCookieMutation(req)
+    ) {
+      res.status(403).json({error: 'Cross-site request validation failed'});
+      return;
+    }
+    const payload = await verifyAccessToken(token);
+    if (!payload) {
+      if (source === 'cookie') clearSessionCookie(res);
+      res.status(401).json({error: 'Invalid or expired session token'});
+      return;
+    }
+    const user = await loadUserById(payload.uid);
+    if (!user) {
+      if (source === 'cookie') clearSessionCookie(res);
+      res.status(401).json({error: 'Account not found'});
+      return;
+    }
+    if (user.isBlocked) {
+      if (source === 'cookie') clearSessionCookie(res);
+      res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
+      return;
+    }
+    if (!(await isDepartmentApprovedForUser(user))) {
+      if (source === 'cookie') clearSessionCookie(res);
+      res.status(403).json({
+        error:
+          'Your department desk registration is pending approval by the centre administrator or manager.',
+      });
+      return;
+    }
+    req.user = user;
+    req.authToken = token;
+    next();
+  } catch (err) {
+    next(err);
   }
-  if (
-    source === 'cookie' &&
-    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
-    !isSameOriginSafeForCookieMutation(req)
-  ) {
-    res.status(403).json({error: 'Cross-site request validation failed'});
-    return;
-  }
-  const payload = verifyAccessToken(token);
-  if (!payload) {
-    if (source === 'cookie') clearSessionCookie(res);
-    res.status(401).json({error: 'Invalid or expired session token'});
-    return;
-  }
-  const user = loadUserById(payload.uid);
-  if (!user) {
-    if (source === 'cookie') clearSessionCookie(res);
-    res.status(401).json({error: 'Account not found'});
-    return;
-  }
-  if (user.isBlocked) {
-    if (source === 'cookie') clearSessionCookie(res);
-    res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
-    return;
-  }
-  if (!isDepartmentApprovedForUser(user)) {
-    if (source === 'cookie') clearSessionCookie(res);
-    res.status(403).json({
-      error:
-        'Your department desk registration is pending approval by the centre administrator or manager.',
-    });
-    return;
-  }
-  req.user = user;
-  req.authToken = token;
-  next();
 }
 
 export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
