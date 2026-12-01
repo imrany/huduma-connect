@@ -3488,9 +3488,14 @@ export const ChatWorkspacePage: React.FC = () => {
                       user.role === 'admin' ? (
                         <button
                           type="button"
-                          onClick={() => void navigate({to: '/admin/chatrooms'})}
+                          onClick={() =>
+                            void navigate({
+                              to: '/admin/chatrooms',
+                              search: {create: 'room'},
+                            })
+                          }
                           aria-label="Create or manage chatrooms"
-                          title="Create or manage chatrooms"
+                          title="Create chatroom"
                           className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                         >
                           <Plus className="h-4 w-4" />
@@ -3562,7 +3567,12 @@ export const ChatWorkspacePage: React.FC = () => {
                         size="sm"
                         variant="outline"
                         className="mt-2 w-full"
-                        onClick={() => void navigate({to: '/admin/chatrooms'})}
+                        onClick={() =>
+                          void navigate({
+                            to: '/admin/chatrooms',
+                            search: {create: !generalChannel ? 'general' : 'room'},
+                          })
+                        }
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>Create chatroom</span>
@@ -3617,6 +3627,21 @@ export const ChatWorkspacePage: React.FC = () => {
                       onClick={openDiscover}
                       aria-label="Add departments"
                       title="Add departments"
+                      className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  ) : user.role === 'admin' ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigate({
+                          to: '/admin',
+                          search: {create: 'department'},
+                        })
+                      }
+                      aria-label="Add a department room"
+                      title="Add a department room"
                       className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                     >
                       <Plus className="h-4 w-4" />
@@ -4826,7 +4851,12 @@ export const ChatWorkspacePage: React.FC = () => {
                         <Button
                           type="button"
                           size="sm"
-                          onClick={() => void navigate({to: '/admin/chatrooms'})}
+                          onClick={() =>
+                            void navigate({
+                              to: '/admin/chatrooms',
+                              search: {create: !generalChannel ? 'general' : 'room'},
+                            })
+                          }
                         >
                           <Plus className="h-3.5 w-3.5" />
                           <span>Create #general or chatroom</span>
@@ -6676,7 +6706,12 @@ export const ChatWorkspacePage: React.FC = () => {
         onToggleRsvp={(ev) => void handleToggleEventRsvp(ev)}
         onOpenChannel={(slug) => openChannel(slug)}
         onShareToChat={handleShareEventToChat}
-        onOpenAdminEvents={() => void navigate({to: '/admin/events'})}
+        onOpenAdminEvents={(create) =>
+          void navigate({
+            to: '/admin/events',
+            search: create ? {create: '1'} : {},
+          })
+        }
       />
 
       {contextMenu && (() => {

@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useSearch} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Ban,
@@ -20,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ADMIN_ACCENT_SWATCHES,
   ADMIN_EVENT_CATEGORIES,
@@ -60,6 +60,7 @@ import {useGoBack} from '../lib/navigationHistory.ts';
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
+  const search = useSearch({from: '/admin/events'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
@@ -100,6 +101,9 @@ export const AdminEventsPage: React.FC = () => {
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
 
+  const eventFormRef = useRef<HTMLFormElement | null>(null);
+  const eventTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const handledCreateSearchRef = useRef(false);
   const [showEventForm, setShowEventForm] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CentreEvent | null>(null);
   const [eventFilter, setEventFilter] = useState<'all' | 'upcoming' | 'past' | 'cancelled'>('all');
@@ -233,9 +237,17 @@ export const AdminEventsPage: React.FC = () => {
     setEventFormError(null);
   };
 
+  const focusEventForm = () => {
+    window.setTimeout(() => {
+      eventFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      eventTitleInputRef.current?.focus({preventScroll: true});
+    }, 60);
+  };
+
   const openCreateEvent = () => {
     resetEventForm();
     setShowEventForm(true);
+    focusEventForm();
   };
 
   const openEditEvent = (ev: CentreEvent) => {
@@ -260,7 +272,16 @@ export const AdminEventsPage: React.FC = () => {
     setEventRemoveCover(false);
     setEventFormError(null);
     setShowEventForm(true);
+    focusEventForm();
   };
+
+  useEffect(() => {
+    if (isAuthLoading || !isPrimaryAdmin || search.create !== '1') return;
+    if (handledCreateSearchRef.current) return;
+    handledCreateSearchRef.current = true;
+    openCreateEvent();
+    void navigate({to: '/admin/events', search: {}, replace: true});
+  }, [isAuthLoading, isPrimaryAdmin, search.create, navigate]);
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -569,6 +590,7 @@ export const AdminEventsPage: React.FC = () => {
         >
           {isPrimaryAdmin && showEventForm && (
             <form
+              ref={eventFormRef}
               onSubmit={(e) => void handleSaveEvent(e)}
               className="border-b border-neutral-200 py-6 dark:border-neutral-800"
             >
@@ -588,6 +610,7 @@ export const AdminEventsPage: React.FC = () => {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <AdminField label="Event title *" className="sm:col-span-2">
                       <Input
+                        ref={eventTitleInputRef}
                         required
                         placeholder="e.g. Saturday Huduma Mashinani Passport & ID Clinic"
                         value={eventForm.title}
@@ -1004,9 +1027,23 @@ export const AdminEventsPage: React.FC = () => {
             <AdminEmptyState>Loading events…</AdminEmptyState>
           ) : filteredAdminEvents.length === 0 ? (
             <AdminEmptyState>
-              {allAdminEvents.length === 0
-                ? 'No centre events scheduled yet.'
-                : 'No events match your current filter.'}
+              {allAdminEvents.length === 0 ? (
+                <div className="space-y-3">
+                  <p>No centre events scheduled yet.</p>
+                  {isPrimaryAdmin && !showEventForm && (
+                    <button
+                      type="button"
+                      onClick={openCreateEvent}
+                      className={ADMIN_ROW_NEUTRAL}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Create event</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                'No events match your current filter.'
+              )}
             </AdminEmptyState>
           ) : (
             <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">

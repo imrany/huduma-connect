@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate} from '@tanstack/react-router';
+import {useNavigate, useSearch} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Ban,
@@ -186,6 +186,7 @@ const RoomContextMenu: React.FC<{
 
 export const AdminChatroomsPage: React.FC = () => {
   const navigate = useNavigate();
+  const search = useSearch({from: '/admin/chatrooms'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
@@ -219,6 +220,8 @@ export const AdminChatroomsPage: React.FC = () => {
   const isBusy = (key: string) => busyKeys.has(key);
 
   const formRef = useRef<HTMLFormElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const handledCreateSearchRef = useRef<string | null>(null);
   const [showChatroomForm, setShowChatroomForm] = useState(false);
   const [editingChatroom, setEditingChatroom] = useState<CustomChatroom | null>(null);
   const [roomSearch, setRoomSearch] = useState('');
@@ -332,9 +335,17 @@ export const AdminChatroomsPage: React.FC = () => {
     setChatroomFormError(null);
   };
 
+  const focusChatroomForm = () => {
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      nameInputRef.current?.focus({preventScroll: true});
+    }, 60);
+  };
+
   const openCreateChatroom = () => {
     resetChatroomForm();
     setShowChatroomForm(true);
+    focusChatroomForm();
   };
 
   const openCreateGeneralChatroom = () => {
@@ -350,6 +361,7 @@ export const AdminChatroomsPage: React.FC = () => {
     setChatroomInitialSearch('');
     setChatroomFormError(null);
     setShowChatroomForm(true);
+    focusChatroomForm();
   };
 
   const openEditChatroom = (room: CustomChatroom) => {
@@ -364,10 +376,20 @@ export const AdminChatroomsPage: React.FC = () => {
     setChatroomInitialMemberIds([]);
     setChatroomFormError(null);
     setShowChatroomForm(true);
-    requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-    });
+    focusChatroomForm();
   };
+
+  useEffect(() => {
+    if (isAuthLoading || !isPrimaryAdmin || !search.create) return;
+    if (handledCreateSearchRef.current === search.create) return;
+    handledCreateSearchRef.current = search.create;
+    if (search.create === 'general') {
+      openCreateGeneralChatroom();
+    } else {
+      openCreateChatroom();
+    }
+    void navigate({to: '/admin/chatrooms', search: {}, replace: true});
+  }, [isAuthLoading, isPrimaryAdmin, search.create, navigate]);
 
   const handleSaveChatroom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -799,6 +821,7 @@ export const AdminChatroomsPage: React.FC = () => {
                     <div className="relative">
                       <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
                       <Input
+                        ref={nameInputRef}
                         required
                         placeholder={
                           chatroomForm.isGeneral
@@ -989,11 +1012,27 @@ export const AdminChatroomsPage: React.FC = () => {
             </AdminEmptyState>
           ) : filteredChatrooms.length === 0 ? (
             <AdminEmptyState>
-              {customChatrooms.length === 0
-                ? isPrimaryAdmin
-                  ? 'No chatrooms created yet. Create #general or a centre chatroom above.'
-                  : 'No public chatrooms exist yet and you have not been added to any private chatrooms.'
-                : 'No chatrooms match your search.'}
+              {customChatrooms.length === 0 ? (
+                isPrimaryAdmin ? (
+                  <div className="space-y-3">
+                    <p>No chatrooms created yet.</p>
+                    {!showChatroomForm && (
+                      <button
+                        type="button"
+                        onClick={openCreateChatroom}
+                        className={ADMIN_ROW_NEUTRAL}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create chatroom</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  'No public chatrooms exist yet and you have not been added to any private chatrooms.'
+                )
+              ) : (
+                'No chatrooms match your search.'
+              )}
             </AdminEmptyState>
           ) : (
             <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">

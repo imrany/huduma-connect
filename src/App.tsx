@@ -208,18 +208,58 @@ const channelRulesRoute = createRoute({
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'settings';
+    create?: 'department' | 'user';
+  } => {
+    const out: {
+      tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'settings';
+      create?: 'department' | 'user';
+    } = {};
+    if (
+      search.tab === 'communications' ||
+      search.tab === 'departments' ||
+      search.tab === 'users' ||
+      search.tab === 'broadcasts' ||
+      search.tab === 'settings'
+    ) {
+      out.tab = search.tab;
+    }
+    if (search.create === 'department' || search.create === 'user') {
+      out.create = search.create;
+    }
+    return out;
+  },
   component: AdminDashboardPage,
 });
 
 const adminChatroomsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/chatrooms',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {create?: 'room' | 'general'} => {
+    const out: {create?: 'room' | 'general'} = {};
+    if (search.create === 'room' || search.create === 'general') {
+      out.create = search.create;
+    }
+    return out;
+  },
   component: AdminChatroomsPage,
 });
 
 const adminEventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/events',
+  validateSearch: (search: Record<string, unknown>): {create?: '1'} => {
+    const out: {create?: '1'} = {};
+    if (search.create === '1' || search.create === 'true' || search.create === true) {
+      out.create = '1';
+    }
+    return out;
+  },
   component: AdminEventsPage,
 });
 

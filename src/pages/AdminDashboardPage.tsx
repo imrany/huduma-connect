@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useNavigate} from '@tanstack/react-router';
+import {Link, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   columnFilteringFeature,
   createColumnHelper,
@@ -446,6 +446,7 @@ const AdminTabs: React.FC<{
 
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const search = useSearch({from: '/admin'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline, emailSupported} = useHuduma();
   const toast = useToast();
@@ -577,6 +578,9 @@ export const AdminDashboardPage: React.FC = () => {
   }, [deptLogo]);
 
   // Users
+  const staffFormRef = useRef<HTMLFormElement | null>(null);
+  const staffNameInputRef = useRef<HTMLInputElement | null>(null);
+  const handledSearchParamRef = useRef<string | null>(null);
   const [showStaffForm, setShowStaffForm] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF);
   const [userSearch, setUserSearch] = useState('');
@@ -987,6 +991,32 @@ export const AdminDashboardPage: React.FC = () => {
       deptNameInputRef.current?.focus({preventScroll: true});
     }, 60);
   };
+
+  const openStaffFormPanel = () => {
+    setShowStaffForm(true);
+    window.setTimeout(() => {
+      staffFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      staffNameInputRef.current?.focus({preventScroll: true});
+    }, 60);
+  };
+
+  useEffect(() => {
+    if (isAuthLoading || !user || !hasMonitorAccess) return;
+    const key = `${search.tab || ''}:${search.create || ''}`;
+    if (key === ':' || handledSearchParamRef.current === key) return;
+    handledSearchParamRef.current = key;
+
+    if (search.create === 'department' && isPrimaryAdmin) {
+      setTab('departments');
+      openDeptFormPanel();
+    } else if (search.create === 'user' && isPrimaryAdmin) {
+      setTab('users');
+      openStaffFormPanel();
+    } else if (search.tab) {
+      setTab(search.tab);
+    }
+    void navigate({to: '/admin', search: {}, replace: true});
+  }, [isAuthLoading, user, hasMonitorAccess, isPrimaryAdmin, search.tab, search.create, navigate]);
 
   const openRoom = (slug: string) =>
     void navigate({to: '/channels/$channelId', params: {channelId: slug}});
@@ -2895,7 +2925,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                 {isPrimaryAdmin && showStaffForm && (
                   <Section title="Create an account">
-                    <form onSubmit={(e) => void handleCreateStaff(e)} className="pt-5">
+                    <form ref={staffFormRef} onSubmit={(e) => void handleCreateStaff(e)} className="pt-5">
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Role">
                           <Select value={staffForm.role} onChange={(e) => editStaff({role: e.target.value as UserRole})} className={FIELD}>
@@ -2923,7 +2953,7 @@ export const AdminDashboardPage: React.FC = () => {
                           </p>
                         )}
                         <Field label="Full name">
-                          <Input required autoComplete="off" value={staffForm.name} onChange={(e) => editStaff({name: e.target.value})} className={FIELD} />
+                          <Input ref={staffNameInputRef} required autoComplete="off" value={staffForm.name} onChange={(e) => editStaff({name: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Email address">
                           <Input type="email" required autoComplete="off" value={staffForm.email} onChange={(e) => editStaff({email: e.target.value})} className={FIELD} />
@@ -2966,7 +2996,13 @@ export const AdminDashboardPage: React.FC = () => {
                       <button
                         type="button"
                         aria-expanded={showStaffForm}
-                        onClick={() => setShowStaffForm((v) => !v)}
+                        onClick={() => {
+                          if (showStaffForm) {
+                            setShowStaffForm(false);
+                          } else {
+                            openStaffFormPanel();
+                          }
+                        }}
                         className={ROW_NEUTRAL}
                       >
                         {showStaffForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -3271,7 +3307,12 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => void navigate({to: '/admin/chatrooms'})}
+                            onClick={() =>
+                              void navigate({
+                                to: '/admin/chatrooms',
+                                search: {create: 'general'},
+                              })
+                            }
                             className="font-semibold text-red-600 hover:underline dark:text-red-400"
                           >
                             Create #general &rarr;

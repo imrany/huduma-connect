@@ -42,7 +42,7 @@ interface CentreEventsModalProps {
   onToggleRsvp: (event: CentreEvent) => void;
   onOpenChannel: (slug: string) => void;
   onShareToChat?: (event: CentreEvent) => void;
-  onOpenAdminEvents?: () => void;
+  onOpenAdminEvents?: (create?: boolean) => void;
 }
 
 const FOCUS_RING =
@@ -227,7 +227,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
                 variant="outline"
                 onClick={() => {
                   onOpenChange(false);
-                  onOpenAdminEvents();
+                  onOpenAdminEvents(true);
                 }}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -392,7 +392,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
                 size="sm"
                 onClick={() => {
                   onOpenChange(false);
-                  onOpenAdminEvents();
+                  onOpenAdminEvents(true);
                 }}
               >
                 <Plus className="h-3.5 w-3.5" />
