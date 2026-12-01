@@ -72,6 +72,7 @@ import {
   getAppConfigMap,
   getDepartmentBySlug,
   initDatabase,
+  runTransaction,
   setAppConfigValue,
 } from './src/db/index.ts';
 import {evaluatePasswordStrength} from './src/lib/password.ts';
@@ -110,7 +111,7 @@ fs.mkdirSync(uploadsDir, {recursive: true});
 fs.mkdirSync(logosDir, {recursive: true});
 fs.mkdirSync(avatarsDir, {recursive: true});
 
-initDatabase();
+await initDatabase();
 await initWebPush();
 
 const AVATAR_COLORS = [
@@ -370,7 +371,7 @@ async function serializeUser(row: typeof users.$inferSelect) {
   };
 }
 
-async function unlinkMediaForMessage(messageId: number): number {
+async function unlinkMediaForMessage(messageId: number): Promise<number> {
   const assets = (await db
     .select()
     .from(mediaAssets)
@@ -398,7 +399,7 @@ async function unlinkMediaForMessage(messageId: number): number {
 async function hydrateMessages(
   rows: Array<typeof messages.$inferSelect>,
   channelSlug?: string,
-): HydratedMessage[] {
+): Promise<HydratedMessage[]> {
   if (rows.length === 0) return [];
 
   const userIds = new Set<number>();
@@ -593,7 +594,7 @@ async function hydrateMessages(
   });
 }
 
-async function getReactionsForMessage(messageId: number): HydratedMessage['reactions'] {
+async function getReactionsForMessage(messageId: number): Promise<HydratedMessage['reactions']> {
   const rows = (await db.select().from(reactions).where(eq(reactions.messageId, messageId)));
   const byEmoji = new Map<string, {emoji: string; count: number; userIds: number[]}>();
   for (const rx of rows) {
@@ -620,7 +621,7 @@ async function findDuplicateUser(
   phone: string,
   nationalId: string,
   excludeUserId?: number,
-): string | null {
+): Promise<string | null> {
   if (email) {
     const byEmail = (await db.select({id: users.id}).from(users).where(eq(users.email, email)))[0];
     if (byEmail && byEmail.id !== excludeUserId) return 'email';
@@ -691,7 +692,7 @@ async function findUserByIdentifier(identifier: string) {
   );
 }
 
-async function getThemePayload(): {mode: 'light' | 'dark' | 'system'; forced: boolean} {
+async function getThemePayload(): Promise<{mode: 'light' | 'dark' | 'system'; forced: boolean}> {
   const cfg = await getAppConfigMap();
   const rawMode = (cfg.theme_mode || 'system').trim();
   const mode: 'light' | 'dark' | 'system' =
@@ -702,7 +703,7 @@ async function getThemePayload(): {mode: 'light' | 'dark' | 'system'; forced: bo
   };
 }
 
-async function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: string} {
+async function getDepartmentSignupPolicy(): Promise<{mode: DepartmentSignupMode; code: string}> {
   const cfg = await getAppConfigMap();
   const rawMode = (cfg.department_signup_mode || 'open').trim();
   const mode: DepartmentSignupMode =
@@ -713,7 +714,7 @@ async function getDepartmentSignupPolicy(): {mode: DepartmentSignupMode; code: s
   };
 }
 
-async function getMessageMediaLimitMb(): number {
+async function getMessageMediaLimitMb(): Promise<number> {
   const cfg = await getAppConfigMap();
   const raw = Number(cfg.max_message_media_mb);
   if (
@@ -726,7 +727,7 @@ async function getMessageMediaLimitMb(): number {
   return DEFAULT_MAX_MESSAGE_MEDIA_MB;
 }
 
-async function getMessageMediaLimitBytes(): number {
+async function getMessageMediaLimitBytes(): Promise<number> {
   return await getMessageMediaLimitMb() * 1024 * 1024;
 }
 
@@ -763,7 +764,7 @@ async function canUserAccessCentreRoom(
     isBlocked?: boolean | number | null;
   },
   user: {id: number; role: UserRole; permissions?: ManagerPermissions},
-): boolean {
+): Promise<boolean> {
   if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
   if (room.isBlocked) return false;
   if (Boolean(room.isPublic)) return true;
@@ -827,38 +828,40 @@ async function serializeEventsList(
       : [];
   const linkedDeptMap = new Map(linkedDepts.map((d) => [d.id, d]));
 
-  return rows.map((ev) => {
-    const linked = ev.linkedChannelId ? linkedDeptMap.get(ev.linkedChannelId) : undefined;
-    let visibleLinkedSlug: string | null = null;
-    let visibleLinkedName: string | null = null;
-    if (linked && !linked.isBlocked) {
-      const rt = getDeptRoomType(linked);
-      if (rt === 'department' && Boolean(linked.isApproved)) {
-        visibleLinkedSlug = linked.slug;
-        visibleLinkedName = linked.name;
-      } else if (
-        (rt === 'general' || rt === 'custom') &&
-        (Boolean(linked.isPublic) ||
-          (viewer &&
-            (viewer.role === 'admin' ||
-              hasAdminRight(viewer, 'canManageChatrooms') ||
-              await isUserCustomRoomMember(linked.id, viewer.id))))
-      ) {
-        visibleLinkedSlug = linked.slug;
-        visibleLinkedName = linked.name;
+  return await Promise.all(
+    rows.map(async (ev) => {
+      const linked = ev.linkedChannelId ? linkedDeptMap.get(ev.linkedChannelId) : undefined;
+      let visibleLinkedSlug: string | null = null;
+      let visibleLinkedName: string | null = null;
+      if (linked && !linked.isBlocked) {
+        const rt = getDeptRoomType(linked);
+        if (rt === 'department' && Boolean(linked.isApproved)) {
+          visibleLinkedSlug = linked.slug;
+          visibleLinkedName = linked.name;
+        } else if (
+          (rt === 'general' || rt === 'custom') &&
+          (Boolean(linked.isPublic) ||
+            (viewer &&
+              (viewer.role === 'admin' ||
+                hasAdminRight(viewer, 'canManageChatrooms') ||
+                (await isUserCustomRoomMember(linked.id, viewer.id)))))
+        ) {
+          visibleLinkedSlug = linked.slug;
+          visibleLinkedName = linked.name;
+        }
       }
-    }
-    return {
-      ...ev,
-      isAllDay: Boolean(ev.isAllDay),
-      isCancelled: Boolean(ev.isCancelled),
-      isPublished: Boolean(ev.isPublished),
-      rsvpCount: rsvpCountMap.get(ev.id) || 0,
-      isRsvped: viewerRsvpSet.has(ev.id),
-      linkedChannelSlug: visibleLinkedSlug,
-      linkedChannelName: visibleLinkedName,
-    };
-  });
+      return {
+        ...ev,
+        isAllDay: Boolean(ev.isAllDay),
+        isCancelled: Boolean(ev.isCancelled),
+        isPublished: Boolean(ev.isPublished),
+        rsvpCount: rsvpCountMap.get(ev.id) || 0,
+        isRsvped: viewerRsvpSet.has(ev.id),
+        linkedChannelSlug: visibleLinkedSlug,
+        linkedChannelName: visibleLinkedName,
+      };
+    }),
+  );
 }
 
 async function startServer() {
@@ -935,32 +938,34 @@ async function startServer() {
       return false;
     });
 
-    const publicChatrooms = allActiveRows
-      .filter((d) => {
-        if (d.isBlocked) return false;
-        const rt = getDeptRoomType(d);
-        return (rt === 'general' || rt === 'custom') && Boolean(d.isPublic);
-      })
-      .map((room) => {
-        const messageCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
-            .from(messages)
-            .where(eq(messages.channelId, room.id)))[0]?.count || 0;
-        const memberCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
-            .from(roomMembers)
-            .where(eq(roomMembers.channelId, room.id)))[0]?.count || 0;
-        return {
-          ...room,
-          roomType: getDeptRoomType(room),
-          isPublic: true,
-          messageCount,
-          openInquiries: 0,
-          memberCount,
-        };
-      });
+    const publicChatrooms = await Promise.all(
+      allActiveRows
+        .filter((d) => {
+          if (d.isBlocked) return false;
+          const rt = getDeptRoomType(d);
+          return (rt === 'general' || rt === 'custom') && Boolean(d.isPublic);
+        })
+        .map(async (room) => {
+          const messageCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(messages)
+              .where(eq(messages.channelId, room.id)))[0]?.count || 0;
+          const memberCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(roomMembers)
+              .where(eq(roomMembers.channelId, room.id)))[0]?.count || 0;
+          return {
+            ...room,
+            roomType: getDeptRoomType(room),
+            isPublic: true,
+            messageCount,
+            openInquiries: 0,
+            memberCount,
+          };
+        }),
+    );
 
     const citizenRow = (await db
       .select({count: sql<number>`cast(count(*) as integer)`})
@@ -2323,7 +2328,7 @@ async function startServer() {
   app.get(
     '/api/link-preview',
     requireAuth,
-    createLinkPreviewHandler((targetUrl, req) => {
+    createLinkPreviewHandler(async (targetUrl, req) => {
       const forwardedHost = (req.get('x-forwarded-host') || '').split(',')[0]?.trim().toLowerCase();
       const requestHost = (req.get('host') || '').trim().toLowerCase();
       const targetHost = targetUrl.host.toLowerCase();
@@ -2967,71 +2972,73 @@ async function startServer() {
       return true;
     });
 
-    const enriched = visibleDepts.map((dept) => {
-      const roomType = getDeptRoomType(dept);
-      const isPublic = Boolean(dept.isPublic);
-      let messageCount = 0;
-      let openInquiries = 0;
-      let clientCount = 0;
-      let memberCount = 0;
+    const enriched = await Promise.all(
+      visibleDepts.map(async (dept) => {
+        const roomType = getDeptRoomType(dept);
+        const isPublic = Boolean(dept.isPublic);
+        let messageCount = 0;
+        let openInquiries = 0;
+        let clientCount = 0;
+        let memberCount = 0;
 
-      if (roomType === 'general' || roomType === 'custom') {
-        messageCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
+        if (roomType === 'general' || roomType === 'custom') {
+          messageCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(messages)
+              .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
+          memberCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(roomMembers)
+              .where(eq(roomMembers.channelId, dept.id)))[0]?.count || 0;
+          clientCount = memberCount;
+        } else if (user.role === 'citizen') {
+          messageCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(messages)
+              .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))))[0]?.count || 0;
+        } else {
+          messageCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(messages)
+              .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
+          const deptMsgs = (await db
+            .select({citizenId: messages.citizenId, status: messages.status})
             .from(messages)
-            .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
-        memberCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
-            .from(roomMembers)
-            .where(eq(roomMembers.channelId, dept.id)))[0]?.count || 0;
-        clientCount = memberCount;
-      } else if (user.role === 'citizen') {
-        messageCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
-            .from(messages)
-            .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))))[0]?.count || 0;
-      } else {
-        messageCount =
-          (await db
-            .select({count: sql<number>`cast(count(*) as integer)`})
-            .from(messages)
-            .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
-        const deptMsgs = (await db
-          .select({citizenId: messages.citizenId, status: messages.status})
-          .from(messages)
-          .where(eq(messages.channelId, dept.id)));
-        const joinedClients = (await db
-          .select({userId: userDepartments.userId})
-          .from(userDepartments)
-          .where(eq(userDepartments.departmentId, dept.id)));
-        const openThreads = new Set<number>();
-        const allClientIds = new Set<number>(joinedClients.map((j) => j.userId));
-        for (const m of deptMsgs) {
-          if (m.citizenId) {
-            allClientIds.add(m.citizenId);
-            if (m.status === 'open') {
-              openThreads.add(m.citizenId);
+            .where(eq(messages.channelId, dept.id)));
+          const joinedClients = (await db
+            .select({userId: userDepartments.userId})
+            .from(userDepartments)
+            .where(eq(userDepartments.departmentId, dept.id)));
+          const openThreads = new Set<number>();
+          const allClientIds = new Set<number>(joinedClients.map((j) => j.userId));
+          for (const m of deptMsgs) {
+            if (m.citizenId) {
+              allClientIds.add(m.citizenId);
+              if (m.status === 'open') {
+                openThreads.add(m.citizenId);
+              }
             }
           }
+          openInquiries = openThreads.size;
+          clientCount = allClientIds.size;
         }
-        openInquiries = openThreads.size;
-        clientCount = allClientIds.size;
-      }
 
-      return {
-        ...dept,
-        roomType,
-        isPublic,
-        isBlocked: Boolean(dept.isBlocked),
-        messageCount,
-        openInquiries,
-        clientCount,
-        memberCount,
-      };
-    });
+        return {
+          ...dept,
+          roomType,
+          isPublic,
+          isBlocked: Boolean(dept.isBlocked),
+          messageCount,
+          openInquiries,
+          clientCount,
+          memberCount,
+        };
+      }),
+    );
 
     const availableDepartments =
       user.role === 'citizen'
@@ -3932,12 +3939,18 @@ async function startServer() {
   );
 
   // Post a message (supports text, replyToMessageId, recipientId, and multiple attachments under configurable MB limit)
-  const uploadChannelAttachments = (
+  const uploadChannelAttachments = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction,
   ) => {
-    const limitMb = await getMessageMediaLimitMb();
+    let limitMb: number;
+    try {
+      limitMb = await getMessageMediaLimitMb();
+    } catch (err) {
+      next(err);
+      return;
+    }
     const limitBytes = limitMb * 1024 * 1024;
     const dynamicUpload = multer({
       storage: messageUploadStorage,
@@ -7735,12 +7748,12 @@ async function startServer() {
       }
 
       if (req.file) {
-        if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
+        if (room.logoUrl && room.logoUrl !== (await getBrandingPayload()).logoUrl) {
           deleteOldLogoFile(room.logoUrl);
         }
         updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
       } else if (body.removeLogo === true || body.removeLogo === 'true') {
-        if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
+        if (room.logoUrl && room.logoUrl !== (await getBrandingPayload()).logoUrl) {
           deleteOldLogoFile(room.logoUrl);
         }
         updates.logoUrl = null;
@@ -7790,7 +7803,7 @@ async function startServer() {
         await unlinkMediaForMessage(m.id);
       }
 
-      if (room.logoUrl && room.logoUrl !== await getBrandingPayload().logoUrl) {
+      if (room.logoUrl && room.logoUrl !== (await getBrandingPayload()).logoUrl) {
         deleteOldLogoFile(room.logoUrl);
       }
       (await db.delete(departments).where(eq(departments.id, room.id)));
