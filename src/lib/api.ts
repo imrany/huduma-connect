@@ -661,11 +661,26 @@ export const api = {
     }>(`/api/channels/${slug}/participants${q}`);
   },
 
-  getMessages: (slug: string, citizenId?: number | null) => {
-    const q = citizenId ? `?citizenId=${citizenId}` : '';
-    return apiFetch<{channel: CachedChannel; messages: ChatMessage[]}>(
-      `/api/channels/${slug}/messages${q}`,
-    );
+  getMessages: (
+    slug: string,
+    citizenId?: number | null,
+    options?: {before?: number | null; limit?: number},
+  ) => {
+    const params = new URLSearchParams();
+    if (citizenId) params.set('citizenId', String(citizenId));
+    if (options?.before && options.before > 0) params.set('before', String(options.before));
+    if (options?.limit && options.limit > 0) params.set('limit', String(options.limit));
+    const qs = params.toString();
+    return apiFetch<{
+      channel: CachedChannel;
+      messages: ChatMessage[];
+      pinnedMessages?: ChatMessage[];
+      pagination?: {
+        hasMore: boolean;
+        nextBeforeId: number | null;
+        limit: number;
+      };
+    }>(`/api/channels/${slug}/messages${qs ? `?${qs}` : ''}`);
   },
 
   sendMessage: (params: {

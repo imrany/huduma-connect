@@ -74,6 +74,38 @@ export function invalidatePrimaryAdminCache(): void {
   cachedPrimaryAdminId = undefined;
 }
 
+const AUTH_CACHE_TTL_MS = 10_000;
+const AUTH_CACHE_MAX_ENTRIES = 5000;
+const sessionCache = new Map<string, {uid: number; exp: number; cachedUntil: number}>();
+const userCache = new Map<number, {user: AuthUser; cachedUntil: number}>();
+const deptApprovalCache = new Map<number, {approved: boolean; cachedUntil: number}>();
+
+function trimCacheIfFull<K, V>(cache: Map<K, V>) {
+  if (cache.size < AUTH_CACHE_MAX_ENTRIES) return;
+  const oldestKey = cache.keys().next().value;
+  if (oldestKey !== undefined) cache.delete(oldestKey);
+}
+
+export function invalidateAuthUserCache(userId?: number): void {
+  if (typeof userId === 'number') {
+    userCache.delete(userId);
+    for (const [tokenHash, entry] of sessionCache.entries()) {
+      if (entry.uid === userId) sessionCache.delete(tokenHash);
+    }
+    return;
+  }
+  userCache.clear();
+  sessionCache.clear();
+}
+
+export function invalidateDeptApprovalCache(deptId?: number): void {
+  if (typeof deptId === 'number') {
+    deptApprovalCache.delete(deptId);
+    return;
+  }
+  deptApprovalCache.clear();
+}
+
 export interface AuthUser {
   id: number;
   name: string;
@@ -163,13 +195,16 @@ export async function createAccessToken(
 
 export async function revokeAccessToken(token: string): Promise<void> {
   if (!token || !token.startsWith('hs_')) return;
+  const tokenHash = hashSessionToken(token);
+  sessionCache.delete(tokenHash);
   await db
     .update(userSessions)
     .set({revokedAt: new Date().toISOString()})
-    .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)));
+    .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)));
 }
 
 export async function revokeAllUserSessions(userId: number): Promise<void> {
+  invalidateAuthUserCache(userId);
   await db
     .update(userSessions)
     .set({revokedAt: new Date().toISOString()})
@@ -180,18 +215,34 @@ export async function verifyAccessToken(token: string): Promise<TokenPayload | n
   if (!token) return null;
 
   if (token.startsWith('hs_')) {
+    const tokenHash = hashSessionToken(token);
+    const nowMs = Date.now();
+    const nowSec = Math.floor(nowMs / 1000);
+    const cached = sessionCache.get(tokenHash);
+    if (cached) {
+      if (cached.exp <= nowSec) {
+        sessionCache.delete(tokenHash);
+      } else if (cached.cachedUntil > nowMs) {
+        return {uid: cached.uid, exp: cached.exp};
+      } else {
+        sessionCache.delete(tokenHash);
+      }
+    }
+
     const [row] = await db
       .select()
       .from(userSessions)
-      .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
+      .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)))
       .limit(1);
     if (!row) return null;
-    const nowSec = Math.floor(Date.now() / 1000);
     if (Number(row.expiresAt) <= nowSec) {
       await db.delete(userSessions).where(eq(userSessions.id, row.id));
       return null;
     }
-    return {uid: row.userId, exp: Number(row.expiresAt)};
+    const payload = {uid: row.userId, exp: Number(row.expiresAt)};
+    trimCacheIfFull(sessionCache);
+    sessionCache.set(tokenHash, {...payload, cachedUntil: nowMs + AUTH_CACHE_TTL_MS});
+    return payload;
   }
 
   const parts = token.split('.');
@@ -504,12 +555,19 @@ export async function getPrimaryAdminId(): Promise<number | null> {
 }
 
 export async function loadUserById(userId: number): Promise<AuthUser | null> {
+  const nowMs = Date.now();
+  const cached = userCache.get(userId);
+  if (cached && cached.cachedUntil > nowMs) {
+    return cached.user;
+  }
+
   const [row] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!row) {
+    userCache.delete(userId);
     return null;
   }
   const primaryAdminId = await getPrimaryAdminId();
-  return {
+  const authUser: AuthUser = {
     id: row.id,
     name: row.name,
     email: row.email,
@@ -528,6 +586,9 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),
   };
+  trimCacheIfFull(userCache);
+  userCache.set(userId, {user: authUser, cachedUntil: nowMs + AUTH_CACHE_TTL_MS});
+  return authUser;
 }
 
 export async function isDepartmentApprovedForUser(
@@ -535,6 +596,11 @@ export async function isDepartmentApprovedForUser(
 ): Promise<boolean> {
   if (user.role !== 'department') return true;
   if (!user.departmentId) return false;
+  const nowMs = Date.now();
+  const cached = deptApprovalCache.get(user.departmentId);
+  if (cached && cached.cachedUntil > nowMs) {
+    return cached.approved;
+  }
   const [dept] = await db
     .select({
       isApproved: departments.isApproved,
@@ -543,7 +609,10 @@ export async function isDepartmentApprovedForUser(
     .from(departments)
     .where(eq(departments.id, user.departmentId))
     .limit(1);
-  return Boolean(dept && (dept.isGeneral || dept.isApproved));
+  const approved = Boolean(dept && (dept.isGeneral || dept.isApproved));
+  trimCacheIfFull(deptApprovalCache);
+  deptApprovalCache.set(user.departmentId, {approved, cachedUntil: nowMs + 15_000});
+  return approved;
 }
 
 export async function requireAuth(

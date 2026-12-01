@@ -1,8 +1,8 @@
 import 'dotenv/config';
 import crypto from 'crypto';
-import {and, desc, eq, inArray, isNull, or, sql} from 'drizzle-orm';
-import express, {type NextFunction, type Request, type Response} from 'express';
-import fs from 'fs';
+import {and, desc, eq, inArray, isNotNull, isNull, lt, or, sql} from 'drizzle-orm';
+import express, {type NextFunction, type Request, type RequestHandler, type Response} from 'express';
+import fsPromises from 'fs/promises';
 import http from 'http';
 import multer from 'multer';
 import path from 'path';
@@ -15,6 +15,8 @@ import {
   getPrimaryAdminId,
   hashPassword,
   hashResetToken,
+  invalidateAuthUserCache,
+  invalidateDeptApprovalCache,
   isDepartmentApprovedForUser,
   loadUserById,
   requireAdmin,
@@ -47,6 +49,14 @@ import {
   sendPushToUsers,
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
+import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
+import {
+  activeStorageDriver,
+  deleteStoredFile,
+  initStorage,
+  putStoredFile,
+  sendStoredFile,
+} from './server/storage.ts';
 import {
   attachWebSocketServer,
   broadcastConfigUpdated,
@@ -59,6 +69,7 @@ import {
   broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
   canUserReceiveChannelMessage,
+  closeWebSocketServer,
   disconnectDepartmentSockets,
   disconnectUserSockets,
   getOnlineUserIds,
@@ -68,10 +79,12 @@ import {
   type ReplyPreview,
 } from './server/ws.ts';
 import {
+  closeDatabase,
   db,
   getAppConfigMap,
   getDepartmentBySlug,
   initDatabase,
+  pingDatabase,
   runTransaction,
   setAppConfigValue,
 } from './src/db/index.ts';
@@ -100,17 +113,8 @@ import {
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST?.trim() || '0.0.0.0';
-const rawDataDir = process.env.DATA_DIR?.trim();
-const dataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
-const uploadsDir = process.env.UPLOADS_DIR?.trim()
-  ? path.resolve(process.cwd(), process.env.UPLOADS_DIR.trim())
-  : path.resolve(dataDir, 'uploads');
-const logosDir = path.resolve(uploadsDir, 'logos');
-const avatarsDir = path.resolve(uploadsDir, 'avatars');
-fs.mkdirSync(uploadsDir, {recursive: true});
-fs.mkdirSync(logosDir, {recursive: true});
-fs.mkdirSync(avatarsDir, {recursive: true});
 
+await initStorage();
 await initDatabase();
 await initWebPush();
 
@@ -191,15 +195,6 @@ function isAllowedImageOrIco(ext: string, mime: string, allowed: Set<string>): b
   return false;
 }
 
-const messageUploadStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadsDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
-    cb(null, `${crypto.randomUUID()}${safeExt}`);
-  },
-});
-
 const messageUploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   const ext = path.extname(file.originalname || '').toLowerCase();
   const mime = file.mimetype.toLowerCase();
@@ -224,53 +219,77 @@ const messageUploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) =
   }
 };
 
-const logoUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, logosDir),
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase();
-      const safeExt = ALLOWED_LOGO_EXTENSIONS.has(ext) ? ext : '.png';
-      cb(null, `${crypto.randomUUID()}${safeExt}`);
+function createSingleStoredUpload(
+  category: 'logos' | 'avatars',
+  allowedExtensions: Set<string>,
+  fallbackExt: string,
+  errorMessage: string,
+) {
+  const parser = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: 5 * 1024 * 1024,
     },
-  }),
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-  },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const mime = (file.mimetype || '').toLowerCase();
-    if (isAllowedImageOrIco(ext, mime, ALLOWED_LOGO_EXTENSIONS)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Logo must be a PNG, JPG, WEBP, SVG, or ICO image under 5MB.'));
-    }
-  },
-});
-
-const avatarUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, avatarsDir),
-    filename: (_req, file, cb) => {
+    fileFilter: (_req, file, cb) => {
       const ext = path.extname(file.originalname || '').toLowerCase();
-      const safeExt = ALLOWED_AVATAR_EXTENSIONS.has(ext) ? ext : '.png';
-      cb(null, `${crypto.randomUUID()}${safeExt}`);
+      const mime = (file.mimetype || '').toLowerCase();
+      if (isAllowedImageOrIco(ext, mime, allowedExtensions)) {
+        cb(null, true);
+      } else {
+        cb(new Error(errorMessage));
+      }
     },
-  }),
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-  },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const mime = (file.mimetype || '').toLowerCase();
-    if (isAllowedImageOrIco(ext, mime, ALLOWED_AVATAR_EXTENSIONS)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Profile photo must be a PNG, JPG, WEBP, GIF, or ICO image under 5MB.'));
-    }
-  },
-});
+  });
 
-function deleteOldAvatarFile(avatarUrl?: string | null): boolean {
+  return {
+    single(fieldName: string): RequestHandler {
+      const runMulter = parser.single(fieldName);
+      return (req: Request, res: Response, next: NextFunction) => {
+        runMulter(req, res, async (err: unknown) => {
+          if (err) {
+            next(err);
+            return;
+          }
+          if (!req.file) {
+            next();
+            return;
+          }
+          try {
+            const ext = path.extname(req.file.originalname || '').toLowerCase();
+            const safeExt = allowedExtensions.has(ext) ? ext : fallbackExt;
+            const generatedName = `${crypto.randomUUID()}${safeExt}`;
+            const contentType =
+              safeExt === '.ico'
+                ? 'image/x-icon'
+                : req.file.mimetype || 'application/octet-stream';
+            await putStoredFile(category, generatedName, req.file.buffer, contentType);
+            req.file.filename = generatedName;
+            req.file.buffer = Buffer.alloc(0);
+            next();
+          } catch (storageErr) {
+            next(storageErr);
+          }
+        });
+      };
+    },
+  };
+}
+
+const logoUpload = createSingleStoredUpload(
+  'logos',
+  ALLOWED_LOGO_EXTENSIONS,
+  '.png',
+  'Logo must be a PNG, JPG, WEBP, SVG, or ICO image under 5MB.',
+);
+
+const avatarUpload = createSingleStoredUpload(
+  'avatars',
+  ALLOWED_AVATAR_EXTENSIONS,
+  '.png',
+  'Profile photo must be a PNG, JPG, WEBP, GIF, or ICO image under 5MB.',
+);
+
+async function deleteOldAvatarFile(avatarUrl?: string | null): Promise<boolean> {
   if (!avatarUrl || !avatarUrl.startsWith('/api/avatars/')) {
     return false;
   }
@@ -283,22 +302,10 @@ function deleteOldAvatarFile(avatarUrl?: string | null): boolean {
   }
   const safeName = path.basename(decoded);
   if (!safeName) return false;
-  const resolvedPath = path.resolve(avatarsDir, safeName);
-  if (!resolvedPath.startsWith(avatarsDir + path.sep)) {
-    return false;
-  }
-  if (fs.existsSync(resolvedPath)) {
-    try {
-      fs.unlinkSync(resolvedPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+  return await deleteStoredFile('avatars', safeName);
 }
 
-function deleteOldLogoFile(logoUrl?: string | null): boolean {
+async function deleteOldLogoFile(logoUrl?: string | null): Promise<boolean> {
   if (!logoUrl || !logoUrl.startsWith('/api/logos/')) {
     return false;
   }
@@ -311,19 +318,7 @@ function deleteOldLogoFile(logoUrl?: string | null): boolean {
   }
   const safeName = path.basename(decoded);
   if (!safeName) return false;
-  const resolvedPath = path.resolve(logosDir, safeName);
-  if (!resolvedPath.startsWith(logosDir + path.sep)) {
-    return false;
-  }
-  if (fs.existsSync(resolvedPath)) {
-    try {
-      fs.unlinkSync(resolvedPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+  return await deleteStoredFile('logos', safeName);
 }
 
 function inferAttachmentKind(mimetype: string, originalname: string): AttachmentKind {
@@ -377,21 +372,14 @@ async function unlinkMediaForMessage(messageId: number): Promise<number> {
     .from(mediaAssets)
     .where(eq(mediaAssets.messageId, messageId)));
 
-  let unlinked = 0;
-  for (const asset of assets) {
-    const safeName = path.basename(asset.storageFilename || '');
-    if (safeName) {
-      const resolvedPath = path.resolve(uploadsDir, safeName);
-      if (resolvedPath.startsWith(uploadsDir + path.sep) && fs.existsSync(resolvedPath)) {
-        try {
-          fs.unlinkSync(resolvedPath);
-          unlinked += 1;
-        } catch {
-          // ignore filesystem error
-        }
-      }
-    }
-  }
+  const results = await Promise.all(
+    assets.map(async (asset) => {
+      const safeName = path.basename(asset.storageFilename || '');
+      if (!safeName) return false;
+      return await deleteStoredFile('uploads', safeName);
+    }),
+  );
+  const unlinked = results.filter(Boolean).length;
   (await db.delete(mediaAssets).where(eq(mediaAssets.messageId, messageId)));
   return unlinked;
 }
@@ -867,10 +855,73 @@ async function serializeEventsList(
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(express.json({limit: '2mb'}));
 
+  const getRateLimitKey = (req: Request): string => {
+    const authReq = req as AuthenticatedRequest;
+    if (authReq.user) return `u:${authReq.user.id}`;
+    const {token} = extractRequestToken(req);
+    if (token) {
+      const digest = crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
+      return `t:${digest}`;
+    }
+    return `ip:${getClientIp(req)}`;
+  };
+
+  const globalApiLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 300,
+    keyPrefix: 'api',
+    keyGenerator: getRateLimitKey,
+    skip: (req) => {
+      const p = req.path;
+      return (
+        p === '/health' ||
+        p.startsWith('/uploads/') ||
+        p.startsWith('/logos/') ||
+        p.startsWith('/avatars/')
+      );
+    },
+  });
+
+  const authMutationLimiter = createRateLimiter({
+    windowMs: 10 * 60_000,
+    max: 40,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please wait a few minutes and try again.',
+  });
+
+  const heavyActionLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 60,
+    keyPrefix: 'heavy',
+    keyGenerator: getRateLimitKey,
+    skip: (req) => req.method === 'GET' && req.originalUrl.includes('/messages'),
+  });
+
+  app.use('/api', globalApiLimiter);
+  app.use(
+    [
+      '/api/auth/login',
+      '/api/auth/register',
+      '/api/auth/register-department',
+      '/api/auth/forgot-password',
+      '/api/auth/reset-password',
+      '/api/auth/recover-passcode',
+      '/api/auth/claim-admin',
+    ],
+    authMutationLimiter,
+  );
+  app.use(['/api/link-preview', '/api/channels/:slug/messages'], heavyActionLimiter);
+
   app.get('/api/health', async (_req, res) => {
-    res.json({ok: true, service: 'huduma-hub'});
+    try {
+      await pingDatabase();
+      res.json({ok: true, service: 'huduma-hub', storage: activeStorageDriver});
+    } catch {
+      res.status(503).json({ok: false, service: 'huduma-hub'});
+    }
   });
 
   // Public strictly-confined logo serving
@@ -880,21 +931,17 @@ async function startServer() {
       res.status(404).json({error: 'Logo not found'});
       return;
     }
-    const resolvedPath = path.resolve(logosDir, filename);
-    if (!resolvedPath.startsWith(logosDir + path.sep)) {
-      res.status(403).json({error: 'Access denied'});
-      return;
-    }
-    if (!fs.existsSync(resolvedPath)) {
+    const served = await sendStoredFile(res, 'logos', filename, {
+      cacheControl: 'public, max-age=31536000, immutable',
+      contentType: filename.toLowerCase().endsWith('.ico') ? 'image/x-icon' : undefined,
+      securityHeaders: {
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      },
+    });
+    if (!served) {
       res.status(404).json({error: 'Logo not found'});
-      return;
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-    if (resolvedPath.toLowerCase().endsWith('.ico')) {
-      res.type('image/x-icon');
-    }
-    res.sendFile(resolvedPath);
   });
 
   // Public strictly-confined user profile avatar serving
@@ -904,24 +951,19 @@ async function startServer() {
       res.status(404).json({error: 'Avatar not found'});
       return;
     }
-    const resolvedPath = path.resolve(avatarsDir, filename);
-    if (!resolvedPath.startsWith(avatarsDir + path.sep)) {
-      res.status(403).json({error: 'Access denied'});
-      return;
-    }
-    if (!fs.existsSync(resolvedPath)) {
+    const served = await sendStoredFile(res, 'avatars', filename, {
+      cacheControl: 'public, max-age=31536000, immutable',
+      contentType: filename.toLowerCase().endsWith('.ico') ? 'image/x-icon' : undefined,
+      securityHeaders: {
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+    if (!served) {
       res.status(404).json({error: 'Avatar not found'});
-      return;
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    if (resolvedPath.toLowerCase().endsWith('.ico')) {
-      res.type('image/x-icon');
-    }
-    res.sendFile(resolvedPath);
   });
 
-  // Bootstrap status & live centre branding from SQLite
+  // Bootstrap status & live centre branding
   app.get('/api/auth/bootstrap-status', async (_req, res) => {
     const adminRow = (await db
       .select({count: sql<number>`cast(count(*) as integer)`})
@@ -938,34 +980,46 @@ async function startServer() {
       return false;
     });
 
-    const publicChatrooms = await Promise.all(
-      allActiveRows
-        .filter((d) => {
-          if (d.isBlocked) return false;
-          const rt = getDeptRoomType(d);
-          return (rt === 'general' || rt === 'custom') && Boolean(d.isPublic);
-        })
-        .map(async (room) => {
-          const messageCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
+    const publicRooms = allActiveRows.filter((d) => {
+      if (d.isBlocked) return false;
+      const rt = getDeptRoomType(d);
+      return (rt === 'general' || rt === 'custom') && Boolean(d.isPublic);
+    });
+    const publicRoomIds = publicRooms.map((r) => r.id);
+
+    const [publicMsgCounts, publicMemberCounts] =
+      publicRoomIds.length > 0
+        ? await Promise.all([
+            db
+              .select({
+                channelId: messages.channelId,
+                count: sql<number>`cast(count(*) as integer)`,
+              })
               .from(messages)
-              .where(eq(messages.channelId, room.id)))[0]?.count || 0;
-          const memberCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
+              .where(inArray(messages.channelId, publicRoomIds))
+              .groupBy(messages.channelId),
+            db
+              .select({
+                channelId: roomMembers.channelId,
+                count: sql<number>`cast(count(*) as integer)`,
+              })
               .from(roomMembers)
-              .where(eq(roomMembers.channelId, room.id)))[0]?.count || 0;
-          return {
-            ...room,
-            roomType: getDeptRoomType(room),
-            isPublic: true,
-            messageCount,
-            openInquiries: 0,
-            memberCount,
-          };
-        }),
-    );
+              .where(inArray(roomMembers.channelId, publicRoomIds))
+              .groupBy(roomMembers.channelId),
+          ])
+        : [[], []];
+
+    const publicMsgCountMap = new Map(publicMsgCounts.map((r) => [r.channelId, r.count]));
+    const publicMemberCountMap = new Map(publicMemberCounts.map((r) => [r.channelId, r.count]));
+
+    const publicChatrooms = publicRooms.map((room) => ({
+      ...room,
+      roomType: getDeptRoomType(room),
+      isPublic: true,
+      messageCount: publicMsgCountMap.get(room.id) || 0,
+      openInquiries: 0,
+      memberCount: publicMemberCountMap.get(room.id) || 0,
+    }));
 
     const citizenRow = (await db
       .select({count: sql<number>`cast(count(*) as integer)`})
@@ -2398,6 +2452,7 @@ async function startServer() {
 
       const nextAvatarUrl = `/api/avatars/${encodeURIComponent(req.file.filename)}`;
       (await db.update(users).set({avatarUrl: nextAvatarUrl}).where(eq(users.id, user.id)));
+      invalidateAuthUserCache(user.id);
 
       deleteOldAvatarFile(existing.avatarUrl);
 
@@ -2420,6 +2475,7 @@ async function startServer() {
 
     deleteOldAvatarFile(existing.avatarUrl);
     (await db.update(users).set({avatarUrl: null}).where(eq(users.id, user.id)));
+    invalidateAuthUserCache(user.id);
     const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
     res.json({user: await serializeUser(updated)});
   });
@@ -2472,6 +2528,7 @@ async function startServer() {
       }
 
       (await db.update(users).set({recoveryEmail: cleanRecovery}).where(eq(users.id, user.id)));
+      invalidateAuthUserCache(user.id);
       const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       res.json({user: await serializeUser(updated), recoveryEmail: cleanRecovery});
     },
@@ -2589,6 +2646,7 @@ async function startServer() {
 
       const nextPasscodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
       (await db.update(users).set({passcodeHash: nextPasscodeHash}).where(eq(users.id, user.id)));
+      invalidateAuthUserCache(user.id);
       const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       res.json({user: await serializeUser(updated), hasPasscode: Boolean(updated.passcodeHash)});
     },
@@ -2690,6 +2748,7 @@ async function startServer() {
 
       if (Object.keys(updates).length > 0) {
         (await db.update(users).set(updates).where(eq(users.id, user.id)));
+        invalidateAuthUserCache(user.id);
       }
 
       const refreshed = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
@@ -2972,73 +3031,139 @@ async function startServer() {
       return true;
     });
 
-    const enriched = await Promise.all(
-      visibleDepts.map(async (dept) => {
-        const roomType = getDeptRoomType(dept);
-        const isPublic = Boolean(dept.isPublic);
-        let messageCount = 0;
-        let openInquiries = 0;
-        let clientCount = 0;
-        let memberCount = 0;
+    const visibleRoomIds = visibleDepts.map((d) => d.id);
+    const roomChannelIds = visibleDepts
+      .filter((d) => {
+        const rt = getDeptRoomType(d);
+        return rt === 'general' || rt === 'custom';
+      })
+      .map((d) => d.id);
+    const deptChannelIds = visibleDepts
+      .filter((d) => getDeptRoomType(d) === 'department')
+      .map((d) => d.id);
 
-        if (roomType === 'general' || roomType === 'custom') {
-          messageCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
-              .from(messages)
-              .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
-          memberCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
-              .from(roomMembers)
-              .where(eq(roomMembers.channelId, dept.id)))[0]?.count || 0;
-          clientCount = memberCount;
-        } else if (user.role === 'citizen') {
-          messageCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
-              .from(messages)
-              .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id))))[0]?.count || 0;
-        } else {
-          messageCount =
-            (await db
-              .select({count: sql<number>`cast(count(*) as integer)`})
-              .from(messages)
-              .where(eq(messages.channelId, dept.id)))[0]?.count || 0;
-          const deptMsgs = (await db
-            .select({citizenId: messages.citizenId, status: messages.status})
+    const [
+      channelMsgCountRows,
+      roomMemberCountRows,
+      citizenMsgCountRows,
+      staffThreadRows,
+      joinedClientRows,
+    ] = await Promise.all([
+      visibleRoomIds.length > 0
+        ? db
+            .select({
+              channelId: messages.channelId,
+              count: sql<number>`cast(count(*) as integer)`,
+            })
             .from(messages)
-            .where(eq(messages.channelId, dept.id)));
-          const joinedClients = (await db
-            .select({userId: userDepartments.userId})
+            .where(inArray(messages.channelId, visibleRoomIds))
+            .groupBy(messages.channelId)
+        : Promise.resolve([]),
+      roomChannelIds.length > 0
+        ? db
+            .select({
+              channelId: roomMembers.channelId,
+              count: sql<number>`cast(count(*) as integer)`,
+            })
+            .from(roomMembers)
+            .where(inArray(roomMembers.channelId, roomChannelIds))
+            .groupBy(roomMembers.channelId)
+        : Promise.resolve([]),
+      user.role === 'citizen' && deptChannelIds.length > 0
+        ? db
+            .select({
+              channelId: messages.channelId,
+              count: sql<number>`cast(count(*) as integer)`,
+            })
+            .from(messages)
+            .where(and(inArray(messages.channelId, deptChannelIds), eq(messages.citizenId, user.id)))
+            .groupBy(messages.channelId)
+        : Promise.resolve([]),
+      user.role !== 'citizen' && deptChannelIds.length > 0
+        ? db
+            .select({
+              channelId: messages.channelId,
+              citizenId: messages.citizenId,
+              hasOpen: sql<number>`max(case when ${messages.status} = 'open' then 1 else 0 end)`,
+            })
+            .from(messages)
+            .where(and(inArray(messages.channelId, deptChannelIds), isNotNull(messages.citizenId)))
+            .groupBy(messages.channelId, messages.citizenId)
+        : Promise.resolve([]),
+      user.role !== 'citizen' && deptChannelIds.length > 0
+        ? db
+            .select({
+              departmentId: userDepartments.departmentId,
+              userId: userDepartments.userId,
+            })
             .from(userDepartments)
-            .where(eq(userDepartments.departmentId, dept.id)));
-          const openThreads = new Set<number>();
-          const allClientIds = new Set<number>(joinedClients.map((j) => j.userId));
-          for (const m of deptMsgs) {
-            if (m.citizenId) {
-              allClientIds.add(m.citizenId);
-              if (m.status === 'open') {
-                openThreads.add(m.citizenId);
-              }
-            }
-          }
-          openInquiries = openThreads.size;
-          clientCount = allClientIds.size;
-        }
+            .where(inArray(userDepartments.departmentId, deptChannelIds))
+        : Promise.resolve([]),
+    ]);
 
-        return {
-          ...dept,
-          roomType,
-          isPublic,
-          isBlocked: Boolean(dept.isBlocked),
-          messageCount,
-          openInquiries,
-          clientCount,
-          memberCount,
-        };
-      }),
-    );
+    const channelMsgCountMap = new Map(channelMsgCountRows.map((r) => [r.channelId, r.count]));
+    const roomMemberCountMap = new Map(roomMemberCountRows.map((r) => [r.channelId, r.count]));
+    const citizenMsgCountMap = new Map(citizenMsgCountRows.map((r) => [r.channelId, r.count]));
+
+    const openThreadsByDept = new Map<number, Set<number>>();
+    const clientsByDept = new Map<number, Set<number>>();
+    for (const j of joinedClientRows) {
+      let set = clientsByDept.get(j.departmentId);
+      if (!set) {
+        set = new Set();
+        clientsByDept.set(j.departmentId, set);
+      }
+      set.add(j.userId);
+    }
+    for (const row of staffThreadRows) {
+      if (!row.citizenId) continue;
+      let clientSet = clientsByDept.get(row.channelId);
+      if (!clientSet) {
+        clientSet = new Set();
+        clientsByDept.set(row.channelId, clientSet);
+      }
+      clientSet.add(row.citizenId);
+      if (Number(row.hasOpen) === 1) {
+        let openSet = openThreadsByDept.get(row.channelId);
+        if (!openSet) {
+          openSet = new Set();
+          openThreadsByDept.set(row.channelId, openSet);
+        }
+        openSet.add(row.citizenId);
+      }
+    }
+
+    const enriched = visibleDepts.map((dept) => {
+      const roomType = getDeptRoomType(dept);
+      const isPublic = Boolean(dept.isPublic);
+      let messageCount = 0;
+      let openInquiries = 0;
+      let clientCount = 0;
+      let memberCount = 0;
+
+      if (roomType === 'general' || roomType === 'custom') {
+        messageCount = channelMsgCountMap.get(dept.id) || 0;
+        memberCount = roomMemberCountMap.get(dept.id) || 0;
+        clientCount = memberCount;
+      } else if (user.role === 'citizen') {
+        messageCount = citizenMsgCountMap.get(dept.id) || 0;
+      } else {
+        messageCount = channelMsgCountMap.get(dept.id) || 0;
+        openInquiries = openThreadsByDept.get(dept.id)?.size || 0;
+        clientCount = clientsByDept.get(dept.id)?.size || 0;
+      }
+
+      return {
+        ...dept,
+        roomType,
+        isPublic,
+        isBlocked: Boolean(dept.isBlocked),
+        messageCount,
+        openInquiries,
+        clientCount,
+        memberCount,
+      };
+    });
 
     const availableDepartments =
       user.role === 'citizen'
@@ -3571,11 +3696,34 @@ async function startServer() {
         return;
       }
 
-      const channelMsgs = (await db
-        .select()
+      const threadAggregates = (await db
+        .select({
+          citizenId: messages.citizenId,
+          messageCount: sql<number>`cast(count(*) as integer)`,
+          latestId: sql<number>`cast(max(${messages.id}) as integer)`,
+        })
         .from(messages)
-        .where(eq(messages.channelId, dept.id))
-        .orderBy(desc(messages.id)));
+        .where(and(eq(messages.channelId, dept.id), isNotNull(messages.citizenId)))
+        .groupBy(messages.citizenId));
+
+      const latestIds = threadAggregates
+        .map((r) => r.latestId)
+        .filter((id): id is number => typeof id === 'number' && id > 0);
+      const latestMsgRows =
+        latestIds.length > 0
+          ? await db
+              .select({
+                id: messages.id,
+                citizenId: messages.citizenId,
+                content: messages.content,
+                attachmentName: messages.attachmentName,
+                createdAt: messages.createdAt,
+                status: messages.status,
+              })
+              .from(messages)
+              .where(inArray(messages.id, latestIds))
+          : [];
+      const latestMsgMap = new Map(latestMsgRows.map((m) => [m.id, m]));
 
       const citizenMap = new Map<
         number,
@@ -3588,20 +3736,18 @@ async function startServer() {
         }
       >();
 
-      for (const m of channelMsgs) {
-        if (!m.citizenId) continue;
-        const existing = citizenMap.get(m.citizenId);
-        if (!existing) {
-          citizenMap.set(m.citizenId, {
-            citizenId: m.citizenId,
-            lastMessage: m.content || m.attachmentName || 'Attachment',
-            lastMessageAt: m.createdAt,
-            messageCount: 1,
-            status: m.status,
-          });
-        } else {
-          existing.messageCount += 1;
-        }
+      threadAggregates.sort((a, b) => (b.latestId || 0) - (a.latestId || 0));
+      for (const agg of threadAggregates) {
+        if (!agg.citizenId) continue;
+        const latest = latestMsgMap.get(agg.latestId);
+        if (!latest) continue;
+        citizenMap.set(agg.citizenId, {
+          citizenId: agg.citizenId,
+          lastMessage: latest.content || latest.attachmentName || 'Attachment',
+          lastMessageAt: latest.createdAt,
+          messageCount: agg.messageCount,
+          status: latest.status,
+        });
       }
 
       // Also include joined clients who have not sent a message yet so Admin/Manager sees all clients
@@ -3898,42 +4044,71 @@ async function startServer() {
       const requestedCitizenId = req.query.citizenId
         ? Number(req.query.citizenId)
         : null;
+      const rawLimit = Number(req.query.limit);
+      const pageLimit =
+        Number.isFinite(rawLimit) && rawLimit > 0
+          ? Math.min(150, Math.max(1, Math.floor(rawLimit)))
+          : 60;
+      const rawBefore = req.query.before ? Number(req.query.before) : null;
+      const beforeId =
+        rawBefore !== null && Number.isFinite(rawBefore) && rawBefore > 0
+          ? Math.floor(rawBefore)
+          : null;
 
-      let rows: Array<typeof messages.$inferSelect> = [];
+      let scopeFilter;
       if (roomType === 'general' || roomType === 'custom') {
-        rows = (await db
-          .select()
-          .from(messages)
-          .where(eq(messages.channelId, dept.id))
-          .orderBy(messages.id));
+        scopeFilter = eq(messages.channelId, dept.id);
       } else if (user.role === 'citizen') {
-        rows = (await db
-          .select()
-          .from(messages)
-          .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id)))
-          .orderBy(messages.id));
+        scopeFilter = and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id));
       } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
-        rows = (await db
-          .select()
-          .from(messages)
-          .where(
-            and(
-              eq(messages.channelId, dept.id),
-              eq(messages.citizenId, requestedCitizenId),
-            ),
-          )
-          .orderBy(messages.id));
+        scopeFilter = and(
+          eq(messages.channelId, dept.id),
+          eq(messages.citizenId, requestedCitizenId),
+        );
       } else {
-        rows = (await db
+        scopeFilter = eq(messages.channelId, dept.id);
+      }
+
+      const pagedFilter = beforeId
+        ? and(scopeFilter, lt(messages.id, beforeId))
+        : scopeFilter;
+
+      const [descRows, pinnedRows] = await Promise.all([
+        db
           .select()
           .from(messages)
-          .where(eq(messages.channelId, dept.id))
-          .orderBy(messages.id));
-      }
+          .where(pagedFilter)
+          .orderBy(desc(messages.id))
+          .limit(pageLimit + 1),
+        beforeId === null
+          ? db
+              .select()
+              .from(messages)
+              .where(and(scopeFilter, eq(messages.isPinned, true)))
+              .orderBy(desc(messages.pinnedAt), desc(messages.id))
+              .limit(20)
+          : Promise.resolve([] as Array<typeof messages.$inferSelect>),
+      ]);
+
+      const hasMore = descRows.length > pageLimit;
+      const pageRows = (hasMore ? descRows.slice(0, pageLimit) : descRows).reverse();
+
+      const [hydratedMessages, hydratedPinned] = await Promise.all([
+        hydrateMessages(pageRows, dept.slug),
+        beforeId === null && pinnedRows.length > 0
+          ? hydrateMessages(pinnedRows, dept.slug)
+          : Promise.resolve([] as HydratedMessage[]),
+      ]);
 
       res.json({
         channel: {...dept, roomType, isPublic: Boolean(dept.isPublic)},
-        messages: await hydrateMessages(rows, dept.slug),
+        messages: hydratedMessages,
+        pinnedMessages: beforeId === null ? hydratedPinned : undefined,
+        pagination: {
+          hasMore,
+          nextBeforeId: hydratedMessages[0]?.id ?? null,
+          limit: pageLimit,
+        },
       });
     },
   );
@@ -3953,7 +4128,7 @@ async function startServer() {
     }
     const limitBytes = limitMb * 1024 * 1024;
     const dynamicUpload = multer({
-      storage: messageUploadStorage,
+      storage: multer.memoryStorage(),
       limits: {
         fileSize: limitBytes - 1,
         files: 10,
@@ -3963,36 +4138,64 @@ async function startServer() {
     dynamicUpload.fields([
       {name: 'attachments', maxCount: 10},
       {name: 'attachment', maxCount: 1},
-    ])(req, res, (err: unknown) => {
-      if (!err) {
-        next();
+    ])(req, res, async (err: unknown) => {
+      if (err) {
+        if (err instanceof multer.MulterError) {
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            res.status(400).json({error: `Total media upload size must be less than ${limitMb} MB.`});
+            return;
+          }
+          if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+            res.status(400).json({
+              error: `You can upload up to 10 files per message (under ${limitMb} MB total).`,
+            });
+            return;
+          }
+        }
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to process uploaded files.',
+        });
         return;
       }
-      const partialFiles = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
-      for (const f of [...(partialFiles.attachments || []), ...(partialFiles.attachment || [])]) {
-        try {
-          if (f.path && fs.existsSync(f.path)) {
-            fs.unlinkSync(f.path);
-          }
-        } catch {
-          // ignore partial cleanup error
-        }
+
+      const fileMap = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
+      const incomingFiles = [
+        ...(fileMap.attachments || []),
+        ...(fileMap.attachment || []),
+      ];
+      const totalBytes = incomingFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+      if (totalBytes >= limitBytes) {
+        res.status(400).json({error: `Total media upload size must be less than ${limitMb} MB.`});
+        return;
       }
-      if (err instanceof multer.MulterError) {
-        if (err.code === 'LIMIT_FILE_SIZE') {
-          res.status(400).json({error: `Total media upload size must be less than ${limitMb} MB.`});
-          return;
-        }
-        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
-          res.status(400).json({
-            error: `You can upload up to 10 files per message (under ${limitMb} MB total).`,
-          });
-          return;
-        }
+
+      const persistedNames: string[] = [];
+      try {
+        await Promise.all(
+          incomingFiles.map(async (f) => {
+            const ext = path.extname(f.originalname || '').toLowerCase();
+            const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.bin';
+            const filename = `${crypto.randomUUID()}${safeExt}`;
+            await putStoredFile(
+              'uploads',
+              filename,
+              f.buffer,
+              f.mimetype || 'application/octet-stream',
+            );
+            f.filename = filename;
+            f.buffer = Buffer.alloc(0);
+            persistedNames.push(filename);
+          }),
+        );
+        next();
+      } catch (storageErr) {
+        await Promise.allSettled(
+          persistedNames.map((name) => deleteStoredFile('uploads', name)),
+        );
+        res.status(500).json({
+          error: storageErr instanceof Error ? storageErr.message : 'Unable to store uploaded files.',
+        });
       }
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Unable to process uploaded files.',
-      });
     });
   };
 
@@ -4007,14 +4210,11 @@ async function startServer() {
         ...(fileMap.attachment || []),
       ];
       const cleanupUploadedFiles = () => {
-        for (const f of uploadedFiles) {
-          try {
-            if (f.path && fs.existsSync(f.path)) {
-              fs.unlinkSync(f.path);
-            }
-          } catch {
-            // ignore cleanup error
-          }
+        const names = uploadedFiles
+          .map((f) => path.basename(f.filename || ''))
+          .filter(Boolean);
+        if (names.length > 0) {
+          void Promise.allSettled(names.map((name) => deleteStoredFile('uploads', name)));
         }
       };
 
@@ -4562,32 +4762,28 @@ async function startServer() {
       return;
     }
 
-    const resolvedPath = path.resolve(uploadsDir, filename);
-    if (!resolvedPath.startsWith(uploadsDir + path.sep)) {
-      res.status(403).json({error: 'Access denied'});
-      return;
-    }
-
-    if (!fs.existsSync(resolvedPath)) {
-      res.status(404).json({error: 'Attachment not found'});
-      return;
-    }
-
     const asset = (await db
       .select({mimeType: mediaAssets.mimeType, mediaKind: mediaAssets.mediaKind})
       .from(mediaAssets)
       .where(eq(mediaAssets.storageFilename, filename)))[0];
 
+    let contentType: string | undefined;
     if (asset?.mimeType && asset.mimeType !== 'application/octet-stream') {
-      const baseMime = asset.mimeType.split(';')[0]?.trim();
-      if (baseMime) {
-        res.type(baseMime);
-      }
+      contentType = asset.mimeType.split(';')[0]?.trim() || undefined;
     } else if (asset?.mediaKind === 'audio' && filename.toLowerCase().endsWith('.webm')) {
-      res.type('audio/webm');
+      contentType = 'audio/webm';
     }
 
-    res.sendFile(resolvedPath);
+    const served = await sendStoredFile(res, 'uploads', filename, {
+      contentType,
+      cacheControl: 'private, max-age=86400',
+      securityHeaders: {
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+    if (!served) {
+      res.status(404).json({error: 'Attachment not found'});
+    }
   });
 
   // Reactions
@@ -4713,14 +4909,7 @@ async function startServer() {
         }
         const safeName = path.basename(targetAsset.storageFilename || '');
         if (safeName) {
-          const resolvedPath = path.resolve(uploadsDir, safeName);
-          if (resolvedPath.startsWith(uploadsDir + path.sep) && fs.existsSync(resolvedPath)) {
-            try {
-              fs.unlinkSync(resolvedPath);
-            } catch {
-              // ignore filesystem error
-            }
-          }
+          await deleteStoredFile('uploads', safeName);
         }
         (await db.delete(mediaAssets).where(eq(mediaAssets.id, targetAsset.id)));
 
@@ -5671,6 +5860,7 @@ async function startServer() {
           .returning())[0];
       });
 
+      invalidateAuthUserCache(existing.userId);
       broadcastPhoneChangeUpdated(existing.userId);
 
       const branding = await getBrandingPayload();
@@ -6169,6 +6359,10 @@ async function startServer() {
         });
       }
 
+      invalidateDeptApprovalCache(deptId);
+      for (const officer of assignedOfficers) {
+        invalidateAuthUserCache(officer.id);
+      }
       broadcastDepartmentUpdated(deptId);
       res.json({ok: true, department: updated});
     },
@@ -6295,6 +6489,7 @@ async function startServer() {
       }
 
       disconnectDepartmentSockets(deptId, 'Department removed by administrator');
+      invalidateDeptApprovalCache(deptId);
       deleteOldLogoFile(dept.logoUrl);
       (await db.delete(departments).where(eq(departments.id, deptId)));
       broadcastDepartmentUpdated(deptId);
@@ -6666,6 +6861,8 @@ async function startServer() {
           .where(eq(users.id, targetId))
           .returning())[0];
 
+        invalidateAuthUserCache(targetId);
+
         if (shouldForceSessionReset && targetId !== actor.id) {
           await revokeAllUserSessions(targetId);
           disconnectUserSockets(
@@ -6802,7 +6999,7 @@ async function startServer() {
         return;
       }
 
-      let hydrated: ReturnType<typeof hydrateMessages>[number] | null = null;
+      let hydrated: HydratedMessage | null = null;
       if (general) {
         const inserted = (await db
           .insert(messages)
@@ -7221,6 +7418,7 @@ async function startServer() {
           .where(eq(users.id, target.id))
           .returning())[0];
 
+        invalidateAuthUserCache(target.id);
         broadcastDepartmentUpdated(dept.id);
         res.status(200).json({user: await serializeUser(updated)});
         return;
@@ -7359,6 +7557,7 @@ async function startServer() {
         .set({role: 'citizen', departmentId: null})
         .where(eq(users.id, targetId)));
 
+      invalidateAuthUserCache(targetId);
       disconnectUserSockets(targetId, 'Department manager role removed');
       broadcastDepartmentUpdated(dept.id);
       res.json({ok: true});
@@ -8429,7 +8628,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     const indexPath = path.join(distDir, 'index.html');
-    if (!fs.existsSync(indexPath)) {
+    let hasDistIndex = false;
+    try {
+      await fsPromises.access(indexPath);
+      hasDistIndex = true;
+    } catch {
       console.warn(
         'Warning: dist/index.html not found. Run "npm run build" (or "npm run start:prod") before serving in production.',
       );
@@ -8450,19 +8653,50 @@ async function startServer() {
       res.status(404).json({error: 'API route not found'});
     });
     app.get('*', async (_req, res) => {
-      if (!fs.existsSync(indexPath)) {
-        res
-          .status(503)
-          .send('Frontend build missing. Run "npm run build" and restart the server.');
-        return;
+      if (!hasDistIndex) {
+        try {
+          await fsPromises.access(indexPath);
+          hasDistIndex = true;
+        } catch {
+          res
+            .status(503)
+            .send('Frontend build missing. Run "npm run build" and restart the server.');
+          return;
+        }
       }
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(indexPath);
     });
   }
 
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, closing Huduma Hub server gracefully...`);
+    try {
+      await closeWebSocketServer();
+    } catch {
+      // ignore WS close error
+    }
+    await new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
+      setTimeout(resolve, 4000).unref();
+    });
+    try {
+      await closeDatabase();
+    } catch {
+      // ignore DB close error
+    }
+    process.exit(0);
+  };
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+
   httpServer.listen(PORT, HOST, () => {
-    console.log(`Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'})`);
+    console.log(
+      `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
+    );
   });
 }
 

@@ -1587,21 +1587,38 @@ export const ChatWorkspacePage: React.FC = () => {
     setMentionHighlightIdx(0);
   }, [mentionTrigger?.query]);
 
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+
   const {data: messagesData, isLoading: loadingMessages} = useQuery({
     queryKey: ['messages', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel),
     networkMode: 'always', // shows cached and queued messages when offline
     queryFn: async () => {
       if (!user || !activeChannel) {
-        return {channel: activeChannel, messages: [] as ChatMessage[]};
+        return {
+          channel: activeChannel,
+          messages: [] as ChatMessage[],
+          pinnedMessages: [] as ChatMessage[],
+          pagination: {hasMore: false, nextBeforeId: null as number | null, limit: 60},
+        };
       }
       const targetCitizenFilter =
         user.role === 'citizen' ? user.id : selectedCitizenId;
 
       let fetched: ChatMessage[] = [];
+      let pinnedMessagesFromServer: ChatMessage[] = [];
+      let paginationMeta: {hasMore: boolean; nextBeforeId: number | null; limit: number} = {
+        hasMore: false,
+        nextBeforeId: null,
+        limit: 60,
+      };
       try {
-        const res = await api.getMessages(activeChannel.slug, selectedCitizenId);
+        const res = await api.getMessages(activeChannel.slug, selectedCitizenId, {limit: 60});
         fetched = res.messages;
+        pinnedMessagesFromServer = res.pinnedMessages || [];
+        if (res.pagination) {
+          paginationMeta = res.pagination;
+        }
         await cacheChannelMessages(
           user.id,
           activeChannel.slug,
@@ -1687,19 +1704,86 @@ export const ChatWorkspacePage: React.FC = () => {
       return {
         channel: activeChannel,
         messages: [...fetched, ...pendingForChannel],
+        pinnedMessages: pinnedMessagesFromServer,
+        pagination: paginationMeta,
       };
     },
   });
 
   const allMessages = messagesData?.messages || [];
+  const hasMoreMessages = Boolean(messagesData?.pagination?.hasMore);
+  const nextBeforeId = messagesData?.pagination?.nextBeforeId ?? null;
 
-  const pinnedMessages = useMemo(
-    () =>
-      allMessages
-        .filter((m) => Boolean(m.isPinned))
-        .sort((a, b) => (b.pinnedAt || b.createdAt).localeCompare(a.pinnedAt || a.createdAt)),
-    [allMessages],
-  );
+  const loadOlderMessages = async () => {
+    if (!user || !activeChannel || !hasMoreMessages || !nextBeforeId || loadingOlderMessages) {
+      return;
+    }
+    const targetSlug = activeChannel.slug;
+    const targetCitizen = selectedCitizenId;
+    const keySnapshot = conversationKeyRef.current;
+    const feed = feedRef.current;
+    const prevScrollHeight = feed?.scrollHeight || 0;
+    const prevScrollTop = feed?.scrollTop || 0;
+
+    setLoadingOlderMessages(true);
+    try {
+      const res = await api.getMessages(targetSlug, targetCitizen, {
+        before: nextBeforeId,
+        limit: 60,
+      });
+      if (conversationKeyRef.current !== keySnapshot) return;
+
+      queryClient.setQueryData<{
+        channel: unknown;
+        messages: ChatMessage[];
+        pinnedMessages?: ChatMessage[];
+        pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+      }>(['messages', targetSlug, targetCitizen, user.id], (old) => {
+        if (!old) return old;
+        const existingIds = new Set(old.messages.map((m) => m.id));
+        const olderUnique = res.messages.filter((m) => !existingIds.has(m.id));
+        return {
+          ...old,
+          messages: [...olderUnique, ...old.messages],
+          pagination: res.pagination || {
+            hasMore: false,
+            nextBeforeId: null,
+            limit: 60,
+          },
+        };
+      });
+
+      window.requestAnimationFrame(() => {
+        const el = feedRef.current;
+        if (!el) return;
+        const delta = el.scrollHeight - prevScrollHeight;
+        if (delta > 0) {
+          el.scrollTop = prevScrollTop + delta;
+        }
+      });
+    } catch {
+      toast.error('Unable to load earlier messages right now.');
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
+
+  const pinnedMessages = useMemo(() => {
+    const byId = new Map<number, ChatMessage>();
+    for (const pm of messagesData?.pinnedMessages || []) {
+      byId.set(pm.id, pm);
+    }
+    for (const m of allMessages) {
+      if (m.isPinned) {
+        byId.set(m.id, m);
+      } else {
+        byId.delete(m.id);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      (b.pinnedAt || b.createdAt).localeCompare(a.pinnedAt || a.createdAt),
+    );
+  }, [allMessages, messagesData?.pinnedMessages]);
 
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -4957,7 +5041,27 @@ export const ChatWorkspacePage: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  messageRows.map(({msg, newDay, grouped}) => {
+                  <>
+                    {hasMoreMessages && !searchQuery.trim() && (
+                      <div className="flex justify-center px-4 pb-2 pt-3">
+                        <button
+                          type="button"
+                          disabled={loadingOlderMessages}
+                          onClick={() => void loadOlderMessages()}
+                          className={`inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 hover:text-black disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                        >
+                          {loadingOlderMessages ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Loading earlier messages...</span>
+                            </>
+                          ) : (
+                            <span>Load earlier messages</span>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    {messageRows.map(({msg, newDay, grouped}) => {
                     const isOwn = msg.senderId === user.id;
                     const isHighlighted = highlightedMsgId === msg.id;
                     const badge = roleBadge(msg.senderRole);
@@ -5586,7 +5690,8 @@ export const ChatWorkspacePage: React.FC = () => {
                         </div>
                       </React.Fragment>
                     );
-                  })
+                  })}
+                  </>
                 )}
 
                 {uploadingMessage &&

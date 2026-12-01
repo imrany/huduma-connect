@@ -318,6 +318,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             channelId?: number;
             reactions?: ChatReaction[];
             onlineUserIds?: number[];
+            joined?: number[];
+            left?: number[];
             userId?: number;
             userName?: string;
             userRole?: UserRole;
@@ -325,11 +327,28 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             status?: 'open' | 'resolved';
           };
 
+          type CachedMessagesPayload = {
+            channel: unknown;
+            messages: ChatMessage[];
+            pinnedMessages?: ChatMessage[];
+            pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+          };
+
           if (payload.type === 'presence:update' && payload.onlineUserIds) {
             setOnlineUserIds(payload.onlineUserIds);
+          } else if (payload.type === 'presence:delta') {
+            const joined = payload.joined || [];
+            const leftSet = new Set(payload.left || []);
+            if (joined.length > 0 || leftSet.size > 0) {
+              setOnlineUserIds((prev) => {
+                const next = new Set(prev.filter((id) => !leftSet.has(id)));
+                for (const id of joined) next.add(id);
+                return Array.from(next);
+              });
+            }
           } else if (payload.type === 'message:created' && payload.message) {
             const incoming = payload.message;
-            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+            queryClient.setQueriesData<CachedMessagesPayload>(
               {queryKey: ['messages']},
               (old) => {
                 if (!old) return old;
@@ -381,7 +400,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             typeof payload.messageId === 'number' &&
             payload.reactions
           ) {
-            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+            queryClient.setQueriesData<CachedMessagesPayload>(
               {queryKey: ['messages']},
               (old) => {
                 if (!old) return old;
@@ -397,12 +416,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             );
           } else if (payload.type === 'message:updated' && payload.message) {
             const updated = payload.message;
-            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+            queryClient.setQueriesData<CachedMessagesPayload>(
               {queryKey: ['messages']},
               (old) => {
                 if (!old) return old;
+                const prevPinned = old.pinnedMessages || [];
+                const nextPinned = updated.isPinned
+                  ? [updated, ...prevPinned.filter((p) => p.id !== updated.id)]
+                  : prevPinned.filter((p) => p.id !== updated.id);
                 return {
                   ...old,
+                  pinnedMessages: nextPinned,
                   messages: old.messages.map((m) => {
                     if (m.id === updated.id) return updated;
                     if (m.replyTo?.id === updated.id) {
@@ -420,12 +444,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             payload.type === 'message:deleted' &&
             typeof payload.messageId === 'number'
           ) {
-            queryClient.setQueriesData<{channel: unknown; messages: ChatMessage[]}>(
+            queryClient.setQueriesData<CachedMessagesPayload>(
               {queryKey: ['messages']},
               (old) => {
                 if (!old) return old;
                 return {
                   ...old,
+                  pinnedMessages: (old.pinnedMessages || []).filter(
+                    (p) => p.id !== payload.messageId,
+                  ),
                   messages: old.messages.filter((m) => m.id !== payload.messageId),
                 };
               },

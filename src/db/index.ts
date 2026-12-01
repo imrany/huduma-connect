@@ -25,12 +25,14 @@ function createPostgresPool(): Pool {
   const database = (process.env.PGDATABASE || process.env.SQL_DB_NAME || '').trim();
   const port = Number(process.env.PGPORT || 5432) || 5432;
 
-  const max = Math.min(100, Math.max(2, Number(process.env.PG_POOL_MAX) || 20));
+  const max = Math.min(100, Math.max(2, Number(process.env.PG_POOL_MAX) || 25));
+  const min = Math.max(0, Math.min(max, Number(process.env.PG_POOL_MIN) || 2));
   const idleTimeoutMillis = Math.max(1000, Number(process.env.PG_IDLE_TIMEOUT_MS) || 30000);
   const connectionTimeoutMillis = Math.max(
     1000,
     Number(process.env.PG_CONNECTION_TIMEOUT_MS) || 10000,
   );
+  const statementTimeout = Math.max(1000, Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 15000);
 
   const rawSsl = (process.env.PGSSL || '').trim().toLowerCase();
   const ssl =
@@ -49,16 +51,24 @@ function createPostgresPool(): Pool {
       password,
       database,
       max,
+      min,
       idleTimeoutMillis,
       connectionTimeoutMillis,
+      statement_timeout: statementTimeout,
+      keepAlive: true,
+      allowExitOnIdle: false,
       ...(ssl ? {ssl} : {}),
     };
   } else if (databaseUrl && /^postgres(ql)?:\/\//i.test(databaseUrl)) {
     config = {
       connectionString: databaseUrl,
       max,
+      min,
       idleTimeoutMillis,
       connectionTimeoutMillis,
+      statement_timeout: statementTimeout,
+      keepAlive: true,
+      allowExitOnIdle: false,
       ...(ssl ? {ssl} : {}),
     };
   } else {
@@ -94,7 +104,10 @@ function createDbInstance(): AppDatabase {
   sqlite.pragma('busy_timeout = 5000');
   sqlite.pragma('synchronous = NORMAL');
   sqlite.pragma('temp_store = MEMORY');
-  sqlite.pragma('cache_size = -16000');
+  sqlite.pragma('cache_size = -64000');
+  sqlite.pragma('mmap_size = 268435456');
+  sqlite.pragma('wal_autocheckpoint = 1000');
+  sqlite.pragma('journal_size_limit = 67108864');
   sqliteInstance = sqlite;
 
   return drizzleSqlite(sqlite, {schema: sqliteSchema}) as unknown as AppDatabase;
@@ -442,8 +455,16 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON messages(channel_id, id);
     CREATE INDEX IF NOT EXISTS messages_channel_citizen_id_idx
       ON messages(channel_id, citizen_id, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_pinned_idx
+      ON messages(channel_id, is_pinned, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_status_citizen_idx
+      ON messages(channel_id, status, citizen_id);
+    CREATE INDEX IF NOT EXISTS users_role_blocked_idx
+      ON users(role, is_blocked);
     CREATE INDEX IF NOT EXISTS media_assets_message_idx
       ON media_assets(message_id);
+    CREATE INDEX IF NOT EXISTS media_assets_filename_idx
+      ON media_assets(storage_filename);
     CREATE INDEX IF NOT EXISTS reactions_message_idx
       ON reactions(message_id);
     CREATE INDEX IF NOT EXISTS user_sessions_user_idx
@@ -454,7 +475,14 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON room_members(user_id);
     CREATE INDEX IF NOT EXISTS user_departments_dept_idx
       ON user_departments(department_id);
+    CREATE INDEX IF NOT EXISTS user_departments_dept_user_idx
+      ON user_departments(department_id, user_id);
+    CREATE INDEX IF NOT EXISTS event_rsvps_user_idx
+      ON event_rsvps(user_id);
+    CREATE INDEX IF NOT EXISTS departments_room_flags_idx
+      ON departments(room_type, is_blocked, is_public);
   `);
+  sqlite.pragma('optimize');
 }
 
 async function initPostgresSchema(pool: Pool): Promise<void> {
@@ -704,8 +732,16 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON messages(channel_id, id);
     CREATE INDEX IF NOT EXISTS messages_channel_citizen_id_idx
       ON messages(channel_id, citizen_id, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_pinned_idx
+      ON messages(channel_id, is_pinned, id);
+    CREATE INDEX IF NOT EXISTS messages_channel_status_citizen_idx
+      ON messages(channel_id, status, citizen_id);
+    CREATE INDEX IF NOT EXISTS users_role_blocked_idx
+      ON users(role, is_blocked);
     CREATE INDEX IF NOT EXISTS media_assets_message_idx
       ON media_assets(message_id);
+    CREATE INDEX IF NOT EXISTS media_assets_filename_idx
+      ON media_assets(storage_filename);
     CREATE INDEX IF NOT EXISTS reactions_message_idx
       ON reactions(message_id);
     CREATE INDEX IF NOT EXISTS user_sessions_user_idx
@@ -716,6 +752,12 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON room_members(user_id);
     CREATE INDEX IF NOT EXISTS user_departments_dept_idx
       ON user_departments(department_id);
+    CREATE INDEX IF NOT EXISTS user_departments_dept_user_idx
+      ON user_departments(department_id, user_id);
+    CREATE INDEX IF NOT EXISTS event_rsvps_user_idx
+      ON event_rsvps(user_id);
+    CREATE INDEX IF NOT EXISTS departments_room_flags_idx
+      ON departments(room_type, is_blocked, is_public);
   `);
 }
 
@@ -741,6 +783,12 @@ export async function closeDatabase(): Promise<void> {
     pgPoolInstance = null;
   }
   if (sqliteInstance) {
+    try {
+      sqliteInstance.pragma('optimize');
+      sqliteInstance.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {
+      // ignore optimization errors on close
+    }
     sqliteInstance.close();
     sqliteInstance = null;
   }

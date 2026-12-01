@@ -11,7 +11,32 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOST: 0.0.0.0
+      DB_DRIVER: ${DB_DRIVER:-auto}
       DATA_DIR: /app/data
+      DB_PATH: ${DB_PATH:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      PGHOST: ${PGHOST:-}
+      PGPORT: ${PGPORT:-5432}
+      PGUSER: ${PGUSER:-}
+      PGPASSWORD: ${PGPASSWORD:-}
+      PGDATABASE: ${PGDATABASE:-}
+      PGSSL: ${PGSSL:-}
+      PGSSL_REJECT_UNAUTHORIZED: ${PGSSL_REJECT_UNAUTHORIZED:-true}
+      PG_POOL_MAX: ${PG_POOL_MAX:-25}
+      PG_POOL_MIN: ${PG_POOL_MIN:-2}
+      PG_IDLE_TIMEOUT_MS: ${PG_IDLE_TIMEOUT_MS:-30000}
+      PG_CONNECTION_TIMEOUT_MS: ${PG_CONNECTION_TIMEOUT_MS:-10000}
+      PG_STATEMENT_TIMEOUT_MS: ${PG_STATEMENT_TIMEOUT_MS:-15000}
+      MAX_WS_CONNECTIONS: ${MAX_WS_CONNECTIONS:-5000}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-auto}
+      UPLOADS_DIR: ${UPLOADS_DIR:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
+      S3_KEY_PREFIX: ${S3_KEY_PREFIX:-huduma}
       SESSION_SECRET: ${SESSION_SECRET:-}
       ADMIN_PASSCODE: ${ADMIN_PASSCODE:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -23,5 +48,29 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     volumes:
-      # Stores huduma.db and all uploaded media, logos, and avatars
+      # Stores SQLite huduma.db (when using SQLite) and local uploads (when STORAGE_DRIVER=local)
       - ./data:/app/data
+
+  # Optional PostgreSQL service for larger centres or multi-instance deployments:
+  # Run with: DATABASE_URL=postgres://huduma:huduma_secret@postgres:5432/huduma_hub docker compose --profile postgres up -d --build
+  postgres:
+    image: postgres:16-alpine
+    container_name: huduma-postgres
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-huduma}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-huduma_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-huduma_hub}
+    ports:
+      - "${POSTGRES_PUBLISH_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-huduma} -d $${POSTGRES_DB:-huduma_hub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

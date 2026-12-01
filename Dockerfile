@@ -11,16 +11,18 @@ RUN npm install
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
-# Stage 2: Lean production runtime
+# Stage 2: Lean production runtime (Node 22.18+ runs server.ts natively)
 FROM node:22-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
+    DB_DRIVER=auto \
+    STORAGE_DRIVER=auto \
     DATA_DIR=/app/data
 
-# Copy production dependencies, built SPA, and server sources
+# Copy production dependencies, built SPA, and server runtime sources
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/package.json ./package.json

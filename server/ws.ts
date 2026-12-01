@@ -102,6 +102,9 @@ const PRESENCE_DEBOUNCE_MS = 150;
 const MAX_WS_CONNECTIONS = Math.max(100, Number(process.env.MAX_WS_CONNECTIONS) || 5000);
 
 const clients = new Set<ClientConnection>();
+const userSocketCounts = new Map<number, number>();
+const pendingJoinedUserIds = new Set<number>();
+const pendingLeftUserIds = new Set<number>();
 const roomAccessCache = new Map<number, CachedRoomMeta>();
 const roomMembersCache = new Map<number, CachedRoomMembers>();
 let activeWss: WebSocketServer | null = null;
@@ -131,30 +134,57 @@ function safeWsSend(ws: WebSocket, payload: string): void {
 }
 
 export function getOnlineUserIds(): number[] {
-  const ids = new Set<number>();
-  for (const c of clients) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      ids.add(c.user.id);
-    }
-  }
-  return Array.from(ids);
+  return Array.from(userSocketCounts.keys());
 }
 
-function broadcastPresenceNow() {
-  const onlineIds = getOnlineUserIds();
-  const payload = JSON.stringify({type: 'presence:update', onlineUserIds: onlineIds});
+function flushPresenceDeltasNow() {
+  if (pendingJoinedUserIds.size === 0 && pendingLeftUserIds.size === 0) return;
+  const joined = Array.from(pendingJoinedUserIds);
+  const left = Array.from(pendingLeftUserIds);
+  pendingJoinedUserIds.clear();
+  pendingLeftUserIds.clear();
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({type: 'presence:delta', joined, left});
   for (const c of clients) {
     safeWsSend(c.ws, payload);
   }
 }
 
-function schedulePresenceBroadcast() {
+function schedulePresenceDeltaBroadcast() {
   if (presenceTimer) return;
   presenceTimer = setTimeout(() => {
     presenceTimer = null;
-    broadcastPresenceNow();
+    flushPresenceDeltasNow();
   }, PRESENCE_DEBOUNCE_MS);
   presenceTimer.unref();
+}
+
+function registerClientSocket(clientConn: ClientConnection) {
+  clients.add(clientConn);
+  const prevCount = userSocketCounts.get(clientConn.user.id) || 0;
+  userSocketCounts.set(clientConn.user.id, prevCount + 1);
+  if (prevCount === 0) {
+    pendingLeftUserIds.delete(clientConn.user.id);
+    pendingJoinedUserIds.add(clientConn.user.id);
+    schedulePresenceDeltaBroadcast();
+  }
+}
+
+function unregisterClientSocket(clientConn: ClientConnection): number {
+  if (!clients.delete(clientConn)) {
+    return userSocketCounts.get(clientConn.user.id) || 0;
+  }
+  const prevCount = userSocketCounts.get(clientConn.user.id) || 0;
+  const nextCount = Math.max(0, prevCount - 1);
+  if (nextCount === 0) {
+    userSocketCounts.delete(clientConn.user.id);
+    pendingJoinedUserIds.delete(clientConn.user.id);
+    pendingLeftUserIds.add(clientConn.user.id);
+    schedulePresenceDeltaBroadcast();
+  } else {
+    userSocketCounts.set(clientConn.user.id, nextCount);
+  }
+  return nextCount;
 }
 
 async function ensureRoomCache(
@@ -452,20 +482,15 @@ export function broadcastPhoneChangeUpdated(userId: number) {
 }
 
 export function disconnectUserSockets(userId: number, reason = 'Account blocked') {
-  let removed = false;
   for (const c of Array.from(clients)) {
     if (c.user.id === userId) {
-      clients.delete(c);
+      unregisterClientSocket(c);
       try {
         c.ws.close(4003, reason);
       } catch {
         // ignore close error
       }
-      removed = true;
     }
-  }
-  if (removed) {
-    schedulePresenceBroadcast();
   }
 }
 
@@ -474,20 +499,15 @@ export function disconnectDepartmentSockets(
   reason = 'Department desk unavailable',
 ) {
   invalidateWsRoomCache(departmentId);
-  let removed = false;
   for (const c of Array.from(clients)) {
     if (c.user.role === 'department' && c.user.departmentId === departmentId) {
-      clients.delete(c);
+      unregisterClientSocket(c);
       try {
         c.ws.close(4003, reason);
       } catch {
         // ignore close error
       }
-      removed = true;
     }
-  }
-  if (removed) {
-    schedulePresenceBroadcast();
   }
 }
 
@@ -504,21 +524,18 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     clearInterval(heartbeatTimer);
   }
   heartbeatTimer = setInterval(() => {
-    let removedAny = false;
     for (const c of Array.from(clients)) {
       if (c.ws.readyState !== WebSocket.OPEN) {
-        clients.delete(c);
-        removedAny = true;
+        unregisterClientSocket(c);
         continue;
       }
       if (!c.isAlive) {
-        clients.delete(c);
+        unregisterClientSocket(c);
         try {
           c.ws.terminate();
         } catch {
           // ignore
         }
-        removedAny = true;
         continue;
       }
       c.isAlive = false;
@@ -527,9 +544,6 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       } catch {
         // ignore ping failure
       }
-    }
-    if (removedAny) {
-      schedulePresenceBroadcast();
     }
   }, WS_HEARTBEAT_INTERVAL_MS);
   heartbeatTimer.unref();
@@ -541,9 +555,8 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     ws.on('error', () => {
       socketClosed = true;
       if (registeredClient) {
-        clients.delete(registeredClient);
+        unregisterClientSocket(registeredClient);
         registeredClient = null;
-        schedulePresenceBroadcast();
       }
     });
 
@@ -551,16 +564,17 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       socketClosed = true;
       if (registeredClient) {
         const userId = registeredClient.user.id;
-        clients.delete(registeredClient);
+        const remainingSockets = unregisterClientSocket(registeredClient);
         registeredClient = null;
-        const stopPayload = JSON.stringify({
-          type: 'typing:stop',
-          userId,
-        });
-        for (const c of clients) {
-          safeWsSend(c.ws, stopPayload);
+        if (remainingSockets === 0 && clients.size > 0) {
+          const stopPayload = JSON.stringify({
+            type: 'typing:stop',
+            userId,
+          });
+          for (const c of clients) {
+            safeWsSend(c.ws, stopPayload);
+          }
         }
-        schedulePresenceBroadcast();
       }
     });
 
@@ -604,8 +618,14 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 
       const clientConn: ClientConnection = {ws, user, isAlive: true};
       registeredClient = clientConn;
-      clients.add(clientConn);
-      schedulePresenceBroadcast();
+      registerClientSocket(clientConn);
+      safeWsSend(
+        ws,
+        JSON.stringify({
+          type: 'presence:update',
+          onlineUserIds: getOnlineUserIds(),
+        }),
+      );
 
       ws.on('pong', () => {
         clientConn.isAlive = true;
@@ -692,6 +712,9 @@ export async function closeWebSocketServer(): Promise<void> {
       // ignore
     }
   }
+  userSocketCounts.clear();
+  pendingJoinedUserIds.clear();
+  pendingLeftUserIds.clear();
   if (activeWss) {
     const wss = activeWss;
     activeWss = null;
