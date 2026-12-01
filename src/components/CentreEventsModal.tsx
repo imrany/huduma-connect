@@ -36,6 +36,7 @@ interface CentreEventsModalProps {
   initialEventId?: number | null;
   centreName: string;
   userRole: UserRole;
+  canManageEvents?: boolean;
   isOnline: boolean;
   rsvpBusyId: number | null;
   canShareToChat: boolean;
@@ -56,6 +57,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
   initialEventId = null,
   centreName,
   userRole,
+  canManageEvents = userRole === 'admin',
   isOnline,
   rsvpBusyId,
   canShareToChat,
@@ -221,7 +223,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {userRole === 'admin' && onOpenAdminEvents && (
+            {canManageEvents && onOpenAdminEvents && (
               <Button
                 size="sm"
                 variant="outline"
@@ -362,7 +364,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
           </h3>
           <p className="mt-1 max-w-sm text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             {events.length === 0
-              ? userRole === 'admin'
+              ? canManageEvents
                 ? 'Create outreach drives, town halls, or Huduma clinics from the Admin console.'
                 : 'When the centre announces mobile clinics or public briefings, they will appear here.'
               : searchQuery || selectedCategory !== 'all'
@@ -387,7 +389,7 @@ export const CentreEventsModal: React.FC<CentreEventsModalProps> = ({
                 View upcoming ({upcomingEvents.length})
               </Button>
             )}
-            {userRole === 'admin' && onOpenAdminEvents && (
+            {canManageEvents && onOpenAdminEvents && (
               <Button
                 size="sm"
                 onClick={() => {

@@ -53,6 +53,7 @@ export const users = sqliteTable('users', {
     onDelete: 'set null',
   }),
   pendingRestoreRole: text('pending_restore_role').$type<UserRole>(),
+  permissions: text('permissions').notNull().default('{}'),
   avatarColor: text('avatar_color').notNull().default('#059669'),
   avatarUrl: text('avatar_url'),
   emailNotifications: integer('email_notifications', {mode: 'boolean'})

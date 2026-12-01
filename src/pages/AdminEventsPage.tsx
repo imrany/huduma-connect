@@ -62,6 +62,7 @@ import {
   todayIsoDate,
 } from '../lib/events.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 
 type EventMenuEntry =
   | {
@@ -199,9 +200,9 @@ export const AdminEventsPage: React.FC = () => {
     isAuthenticated: Boolean(user),
   });
 
-  const isPrimaryAdmin = user?.role === 'admin';
-  const isReadOnlyManager = user?.role === 'manager';
-  const hasMonitorAccess = isPrimaryAdmin || isReadOnlyManager;
+  const canManageEvents = hasAdminRight(user, 'canManageEvents');
+  const isReadOnlyManager = user?.role === 'manager' && !canManageEvents;
+  const hasMonitorAccess = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -414,16 +415,16 @@ export const AdminEventsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isAuthLoading || !isPrimaryAdmin || search.create !== '1') return;
+    if (isAuthLoading || !canManageEvents || search.create !== '1') return;
     if (handledCreateSearchRef.current) return;
     handledCreateSearchRef.current = true;
     openCreateEvent();
     void navigate({to: '/admin/events', search: {}, replace: true});
-  }, [isAuthLoading, isPrimaryAdmin, search.create, navigate]);
+  }, [isAuthLoading, canManageEvents, search.create, navigate]);
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPrimaryAdmin) return;
+    if (!canManageEvents) return;
     setEventFormError(null);
 
     if (!eventForm.title.trim()) {
@@ -698,7 +699,7 @@ export const AdminEventsPage: React.FC = () => {
           title="Scheduled events"
           description="Create outreach clinics, town halls, mobile desks, and service notices displayed on the centre page and workspace."
           actions={
-            isPrimaryAdmin && (
+            canManageEvents && (
               <button
                 type="button"
                 aria-expanded={showEventForm}
@@ -726,7 +727,7 @@ export const AdminEventsPage: React.FC = () => {
             )
           }
         >
-          {isPrimaryAdmin && showEventForm && (
+          {canManageEvents && showEventForm && (
             <form
               ref={eventFormRef}
               onSubmit={(e) => void handleSaveEvent(e)}
@@ -1168,7 +1169,7 @@ export const AdminEventsPage: React.FC = () => {
               {allAdminEvents.length === 0 ? (
                 <div className="space-y-3">
                   <p>No centre events scheduled yet.</p>
-                  {isPrimaryAdmin && !showEventForm && (
+                  {canManageEvents && !showEventForm && (
                     <button
                       type="button"
                       onClick={openCreateEvent}
@@ -1339,7 +1340,7 @@ export const AdminEventsPage: React.FC = () => {
           },
         ];
 
-        if (isPrimaryAdmin) {
+        if (canManageEvents) {
           items.push(
             {
               id: 'edit-event',

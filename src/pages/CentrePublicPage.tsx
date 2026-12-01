@@ -41,6 +41,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CentreEvent} from '../lib/api.ts';
 import type {CachedChannel} from '../lib/offlineDb.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {
   downloadEventIcs,
   formatEventTimeWindow,
@@ -238,7 +239,7 @@ export const CentrePublicPage: React.FC = () => {
     }
   };
 
-  const canEditHero = user?.role === 'admin' || user?.role === 'manager';
+  const canEditHero = hasAdminRight(user, 'canManageSettings');
 
   const handleHeroFile = useCallback(
     async (file: File | undefined) => {
@@ -827,7 +828,7 @@ export const CentrePublicPage: React.FC = () => {
                   Open topic rooms for all registered visitors and officers. Private rooms are only visible to invited members.
                 </p>
               </div>
-              {user?.role === 'admin' && (
+              {hasAdminRight(user, 'canManageChatrooms') && (
                 <Link
                   to="/admin/chatrooms"
                   className="shrink-0 whitespace-nowrap text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
@@ -1435,7 +1436,15 @@ export const CentrePublicPage: React.FC = () => {
       <RoomRulesDrawer
         channel={inspectingRoom}
         branding={branding}
-        canEdit={Boolean(inspectingRoom && user?.role === 'admin')}
+        canEdit={Boolean(
+          inspectingRoom &&
+            hasAdminRight(
+              user,
+              inspectingRoom.isGeneral || inspectingRoom.roomType === 'custom'
+                ? 'canManageChatrooms'
+                : 'canManageDepartments',
+            ),
+        )}
         onClose={() => setInspectingRoom(null)}
       />
 

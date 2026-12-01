@@ -12,6 +12,7 @@ import {
   createDepartmentLinkToken,
   extractRequestToken,
   generateRecoveryCodesForUser,
+  getPrimaryAdminId,
   hashPassword,
   hashResetToken,
   isDepartmentApprovedForUser,
@@ -19,7 +20,9 @@ import {
   requireAdmin,
   requireAuth,
   requireMonitorAccess,
+  requireRight,
   revokeAccessToken,
+  revokeAllUserSessions,
   setSessionCookie,
   signUploadFilename,
   verifyAccessToken,
@@ -29,6 +32,12 @@ import {
   verifyUploadSignature,
   type AuthenticatedRequest,
 } from './server/auth.ts';
+import {
+  hasAdminRight,
+  parsePermissions,
+  serializePermissions,
+  type ManagerPermissions,
+} from './src/lib/permissions.ts';
 import {
   initWebPush,
   isEmailConfigured,
@@ -338,6 +347,7 @@ function inferAttachmentKind(mimetype: string, originalname: string): Attachment
 }
 
 function serializeUser(row: typeof users.$inferSelect) {
+  const primaryAdminId = getPrimaryAdminId();
   return {
     id: row.id,
     name: row.name,
@@ -349,6 +359,8 @@ function serializeUser(row: typeof users.$inferSelect) {
     location: row.location,
     role: row.role,
     departmentId: row.departmentId,
+    permissions: parsePermissions(row.permissions),
+    isPrimaryAdmin: primaryAdminId !== null && row.id === primaryAdminId,
     avatarColor: row.avatarColor,
     avatarUrl: row.avatarUrl || null,
     emailNotifications: row.emailNotifications,
@@ -757,9 +769,9 @@ function canUserAccessCentreRoom(
     isPublic?: boolean | number | null;
     isBlocked?: boolean | number | null;
   },
-  user: {id: number; role: UserRole},
+  user: {id: number; role: UserRole; permissions?: ManagerPermissions},
 ): boolean {
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
   if (room.isBlocked) return false;
   if (Boolean(room.isPublic)) return true;
   return isUserCustomRoomMember(room.id, user.id);
@@ -835,7 +847,10 @@ function serializeEventsList(
       } else if (
         (rt === 'general' || rt === 'custom') &&
         (Boolean(linked.isPublic) ||
-          (viewer && (viewer.role === 'admin' || isUserCustomRoomMember(linked.id, viewer.id))))
+          (viewer &&
+            (viewer.role === 'admin' ||
+              hasAdminRight(viewer, 'canManageChatrooms') ||
+              isUserCustomRoomMember(linked.id, viewer.id))))
       ) {
         visibleLinkedSlug = linked.slug;
         visibleLinkedName = linked.name;
@@ -2455,9 +2470,9 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot modify security settings.',
+          error: 'Read-only monitor accounts cannot modify security settings.',
         });
         return;
       }
@@ -2492,9 +2507,9 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot modify security settings.',
+          error: 'Read-only monitor accounts cannot modify security settings.',
         });
         return;
       }
@@ -2530,9 +2545,9 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot modify security settings.',
+          error: 'Read-only monitor accounts cannot modify security settings.',
         });
         return;
       }
@@ -2608,9 +2623,9 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot modify profile or preference settings.',
+          error: 'Read-only monitor accounts cannot modify profile or preference settings.',
         });
         return;
       }
@@ -2985,7 +3000,7 @@ async function startServer() {
     const visibleDepts = allDepts.filter((d) => {
       const rt = getDeptRoomType(d);
       if (rt === 'general' || rt === 'custom') {
-        if (user.role === 'admin') return true;
+        if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
         if (d.isBlocked) return false;
         return Boolean(d.isPublic) || myCustomRoomIds.has(d.id);
       }
@@ -3293,13 +3308,13 @@ async function startServer() {
         return;
       }
 
+      const canManageDepts = hasAdminRight(user, 'canManageDepartments');
       if (
-        user.role === 'citizen' ||
-        user.role === 'manager' ||
-        (user.role === 'department' && user.departmentId !== dept.id)
+        !canManageDepts &&
+        (user.role !== 'department' || user.departmentId !== dept.id)
       ) {
         res.status(403).json({
-          error: 'Only assigned department officers or primary administrators can view desk settings.',
+          error: 'Only assigned department officers or authorized centre managers can view desk settings.',
         });
         return;
       }
@@ -3320,7 +3335,8 @@ async function startServer() {
         res.status(404).json({error: 'Department not found'});
         return;
       }
-      if (!dept.isApproved && user.role !== 'admin') {
+      const canManageDepts = hasAdminRight(user, 'canManageDepartments');
+      if (!dept.isApproved && !canManageDepts) {
         res.status(403).json({
           error: 'This department desk is pending approval by the centre administrator or manager.',
         });
@@ -3328,16 +3344,15 @@ async function startServer() {
       }
 
       if (
-        user.role === 'citizen' ||
-        user.role === 'manager' ||
-        (user.role === 'department' && user.departmentId !== dept.id)
+        !canManageDepts &&
+        (user.role !== 'department' || user.departmentId !== dept.id)
       ) {
         res.status(403).json({
-          error: 'Only assigned department officers or primary administrators can update this department.',
+          error: 'Only assigned department officers or authorized centre managers can update this department.',
         });
         return;
       }
-      if (dept.isBlocked && user.role !== 'admin') {
+      if (dept.isBlocked && !canManageDepts) {
         res.status(403).json({
           error: 'This department desk is currently blocked by the centre administrator.',
         });
@@ -3433,7 +3448,8 @@ async function startServer() {
       const user = req.user!;
       const dept = getDepartmentBySlug(String(req.params.slug));
       const roomType = dept ? getDeptRoomType(dept) : 'department';
-      if (!dept || (!dept.isGeneral && !dept.isApproved && user.role !== 'admin')) {
+      const canManageDepts = hasAdminRight(user, 'canManageDepartments');
+      if (!dept || (!dept.isGeneral && !dept.isApproved && !canManageDepts)) {
         res.status(404).json({error: 'Room not found'});
         return;
       }
@@ -3470,7 +3486,7 @@ async function startServer() {
     },
   );
 
-  // Update room rules, description & access visibility (admin for #general, custom rooms, or any department; assigned department manager for their department)
+  // Update room rules, description & access visibility
   app.patch(
     '/api/channels/:slug/rules',
     requireAuth,
@@ -3482,37 +3498,33 @@ async function startServer() {
         return;
       }
       const roomType = getDeptRoomType(dept);
-
-      if (user.role === 'citizen' || user.role === 'manager') {
-        res.status(403).json({
-          error: 'Only centre administrators or assigned department desk managers can edit room settings, rules, and descriptions.',
-        });
-        return;
-      }
+      const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
+      const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
 
       if (dept.isGeneral || roomType === 'custom') {
-        if (user.role !== 'admin') {
+        if (!canManageChatrooms) {
           res.status(403).json({
-            error: 'Only the centre administrator can update this chatroom.',
+            error: 'Only administrators or managers with Centre chatrooms rights can update this chatroom.',
           });
           return;
         }
       } else {
-        if (user.role === 'department' && user.departmentId !== dept.id) {
+        const isAssignedOfficer = user.role === 'department' && user.departmentId === dept.id;
+        if (!canManageDepartments && !isAssignedOfficer) {
           res.status(403).json({
-            error: 'You can only edit your own department chatroom.',
+            error: 'Only authorized managers or assigned department desk officers can edit this department room.',
           });
           return;
         }
-        if (!dept.isApproved && user.role !== 'admin') {
+        if (!dept.isApproved && !canManageDepartments) {
           res.status(403).json({
-            error: 'This department desk is awaiting approval by the centre administrator.',
+            error: 'This department desk is awaiting approval by centre management.',
           });
           return;
         }
-        if (dept.isBlocked && user.role !== 'admin') {
+        if (dept.isBlocked && !canManageDepartments) {
           res.status(403).json({
-            error: 'This department room is currently blocked by the centre administrator.',
+            error: 'This department room is currently blocked by centre management.',
           });
           return;
         }
@@ -3534,16 +3546,18 @@ async function startServer() {
         rules: body.rules.replace(/\r\n/g, '\n').trim().slice(0, 6000),
       };
 
+      const canRenameRoom =
+        dept.isGeneral || roomType === 'custom' ? canManageChatrooms : canManageDepartments;
       if (typeof body.name === 'string') {
         const cleanName = body.name.trim().replace(/^#+/, '').trim().slice(0, 120);
-        if (user.role === 'admin') {
+        if (canRenameRoom) {
           if (!cleanName) {
             res.status(400).json({error: 'Chatroom name cannot be empty.'});
             return;
           }
           updates.name = cleanName;
         } else if (cleanName && cleanName !== dept.name) {
-          res.status(403).json({error: 'Only the centre administrator can rename a room.'});
+          res.status(403).json({error: 'Only centre administrators or authorized managers can rename a room.'});
           return;
         }
       }
@@ -4083,10 +4097,10 @@ async function startServer() {
           return;
         }
 
-        if (user.role === 'manager') {
+        if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
           cleanupUploadedFiles();
           res.status(403).json({
-            error: 'Read-only manager accounts are strictly for monitoring and cannot send messages.',
+            error: 'Read-only manager accounts do not have permission to send messages.',
           });
           return;
         }
@@ -4665,9 +4679,9 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot react to messages.',
+          error: 'Read-only manager accounts do not have permission to react to messages.',
         });
         return;
       }
@@ -4744,9 +4758,9 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot delete messages or media.',
+          error: 'Read-only manager accounts do not have permission to delete messages or media.',
         });
         return;
       }
@@ -4867,9 +4881,9 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot edit messages.',
+          error: 'Read-only manager accounts do not have permission to edit messages.',
         });
         return;
       }
@@ -4963,9 +4977,9 @@ async function startServer() {
     requireAuth,
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
-      if (user.role === 'manager') {
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
         res.status(403).json({
-          error: 'Read-only manager accounts cannot delete messages.',
+          error: 'Read-only manager accounts do not have permission to delete messages.',
         });
         return;
       }
@@ -5004,11 +5018,11 @@ async function startServer() {
     },
   );
 
-  // Admin-only: Pin or unpin a message in #general, custom chatrooms, or inquiry rooms
+  // Pin or unpin a message (administrators or managers with moderation rights)
   app.patch(
     '/api/messages/:id/pin',
     requireAuth,
-    requireAdmin,
+    requireRight('canModerateMessages'),
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const msgId = Number(req.params.id);
@@ -5067,13 +5081,13 @@ async function startServer() {
         return;
       }
 
-      if (
-        user.role === 'citizen' ||
-        user.role === 'manager' ||
-        (user.role === 'department' && user.departmentId !== dept.id)
-      ) {
+      const canReplyInquiry =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canReplyInquiry) {
         res.status(403).json({
-          error: 'Only assigned department officers or the primary administrator can update inquiry status.',
+          error: 'Only assigned department officers or authorized centre managers can update inquiry status.',
         });
         return;
       }
@@ -5218,6 +5232,7 @@ async function startServer() {
       const allDepts = db.select().from(departments).all();
       const deptMap = new Map(allDepts.map((d) => [d.id, d]));
 
+      const primaryAdminId = getPrimaryAdminId();
       const allUsers = db
         .select({
           id: users.id,
@@ -5228,6 +5243,7 @@ async function startServer() {
           location: users.location,
           role: users.role,
           departmentId: users.departmentId,
+          permissions: users.permissions,
           avatarColor: users.avatarColor,
           avatarUrl: users.avatarUrl,
           emailNotifications: users.emailNotifications,
@@ -5356,7 +5372,13 @@ async function startServer() {
           const rt = getDeptRoomType(d);
           return rt === 'general' || rt === 'custom';
         })
-        .filter((d) => caller.role === 'admin' || Boolean(d.isPublic) || callerCustomIds.has(d.id))
+        .filter(
+          (d) =>
+            caller.role === 'admin' ||
+            hasAdminRight(caller, 'canManageChatrooms') ||
+            Boolean(d.isPublic) ||
+            callerCustomIds.has(d.id),
+        )
         .sort((a, b) => {
           if (Boolean(a.isGeneral) !== Boolean(b.isGeneral)) return a.isGeneral ? -1 : 1;
           return b.id - a.id;
@@ -5399,7 +5421,11 @@ async function startServer() {
           if (!dept) return false;
           const rt = getDeptRoomType(dept);
           if (rt === 'custom' || (rt === 'general' && !dept.isPublic)) {
-            return caller.role === 'admin' || callerCustomIds.has(dept.id);
+            return (
+              caller.role === 'admin' ||
+              hasAdminRight(caller, 'canManageChatrooms') ||
+              callerCustomIds.has(dept.id)
+            );
           }
           return true;
         })
@@ -5483,7 +5509,12 @@ async function startServer() {
           onlineNow: getOnlineUserIds().length,
         },
         communications,
-        users: allUsers.map((u) => ({...u, isBlocked: Boolean(u.isBlocked)})),
+        users: allUsers.map((u) => ({
+          ...u,
+          permissions: parsePermissions(u.permissions),
+          isPrimaryAdmin: primaryAdminId !== null && u.id === primaryAdminId,
+          isBlocked: Boolean(u.isBlocked),
+        })),
         departments: enrichedDepartments,
         customChatrooms,
         phoneChangeRequests: enrichedPhoneRequests,
@@ -5492,11 +5523,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Restrict, disable, or enable Department desk self-sign-up
+  // Admin & authorized Manager: Restrict, disable, or enable Department desk self-sign-up
   app.patch(
     '/api/admin/department-signup',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageSettings'),
     (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {mode?: string; signupCode?: string};
       const rawMode = (body.mode || '').trim();
@@ -5536,11 +5567,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Configure multi-media chat upload size limit (MB, default 5 MB)
+  // Admin & authorized Manager: Configure multi-media chat upload size limit (MB, default 5 MB)
   app.patch(
     '/api/admin/media-limit',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageSettings'),
     (req: AuthenticatedRequest, res: Response) => {
       const raw = (req.body as {maxMessageMediaMb?: unknown})?.maxMessageMediaMb;
       const parsed = Number(raw);
@@ -5560,11 +5591,11 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Update dedicated Huduma Centre profile (centerLocation is locked once set)
+  // Admin & authorized Manager: Update dedicated Huduma Centre profile (centerLocation is locked once set)
   app.patch(
     '/api/admin/centre',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageSettings'),
     (req: AuthenticatedRequest, res: Response) => {
       const cfg = getAppConfigMap();
       const existingLocation = (cfg.center_location || '').trim();
@@ -5623,11 +5654,11 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Upload or replace the Huduma Centre logo (also powers #general chatroom logo)
+  // Admin & authorized Manager: Upload or replace the Huduma Centre logo (also powers #general chatroom logo)
   app.post(
     '/api/admin/centre/logo',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageSettings'),
     logoUpload.single('logo'),
     (req: AuthenticatedRequest, res: Response) => {
       try {
@@ -5663,11 +5694,11 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Remove the custom Huduma Centre logo
+  // Admin & authorized Manager: Remove the custom Huduma Centre logo
   app.delete(
     '/api/admin/centre/logo',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageSettings'),
     (_req: AuthenticatedRequest, res: Response) => {
       const cfg = getAppConfigMap();
       const previousLogoUrl = cfg.app_logo_url || null;
@@ -5688,11 +5719,11 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Approve citizen phone number change request
+  // Admin & authorized Manager: Approve citizen phone number change request
   app.post(
     '/api/admin/phone-change-requests/:id/approve',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageUsers'),
     (req: AuthenticatedRequest, res: Response) => {
       const requestId = Number(req.params.id);
       if (!Number.isFinite(requestId)) {
@@ -5767,11 +5798,11 @@ async function startServer() {
     },
   );
 
-  // Primary Admin: Deny citizen phone number change request
+  // Admin & authorized Manager: Deny citizen phone number change request
   app.post(
     '/api/admin/phone-change-requests/:id/deny',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageUsers'),
     (req: AuthenticatedRequest, res: Response) => {
       const requestId = Number(req.params.id);
       if (!Number.isFinite(requestId)) {
@@ -5813,11 +5844,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Upload a centre landing hero image (drag-and-drop on the public page)
+  // Admin & authorized Manager: Upload a centre landing hero image (drag-and-drop on the public page)
   app.post(
     '/api/admin/centre/hero-image',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageSettings'),
     logoUpload.single('hero'),
     (req: AuthenticatedRequest, res: Response) => {
       try {
@@ -5844,11 +5875,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Remove the centre landing hero image
+  // Admin & authorized Manager: Remove the centre landing hero image
   app.delete(
     '/api/admin/centre/hero-image',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageSettings'),
     (_req: AuthenticatedRequest, res: Response) => {
       const cfg = getAppConfigMap();
       const previousHeroUrl = cfg.center_hero_image_url || null;
@@ -5860,11 +5891,16 @@ async function startServer() {
     },
   );
 
-  // Admin & Department Officers: Lookup an existing user by email, phone, or national ID
+  // Admin, Authorized Managers & Department Officers: Lookup an existing user by email, phone, or national ID
   app.get('/api/users/lookup', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    if (user.role !== 'admin' && user.role !== 'department') {
-      res.status(403).json({error: 'Only administrators or department officers can look up accounts.'});
+    if (
+      user.role !== 'admin' &&
+      user.role !== 'department' &&
+      !hasAdminRight(user, 'canManageDepartments') &&
+      !hasAdminRight(user, 'canManageUsers')
+    ) {
+      res.status(403).json({error: 'Only administrators, authorized managers, or department officers can look up accounts.'});
       return;
     }
     const identifier = String(req.query.identifier || '').trim();
@@ -5902,11 +5938,11 @@ async function startServer() {
     });
   });
 
-  // Admin: Create department channel (with optional logo upload & attached officer)
+  // Admin & authorized Manager: Create department channel (with optional logo upload & attached officer)
   app.post(
     '/api/admin/departments',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageDepartments'),
     logoUpload.single('logo'),
     async (req: AuthenticatedRequest, res: Response) => {
       const cleanupLogo = () => {
@@ -6196,11 +6232,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Approve a pending self-registered department desk
+  // Admin & authorized Manager: Approve a pending self-registered department desk
   app.post(
     '/api/admin/departments/:id/approve',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageDepartments'),
     (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
@@ -6256,11 +6292,11 @@ async function startServer() {
     },
   );
 
-  // Admin & Manager: Deny and remove a pending self-registered department desk
+  // Admin & authorized Manager: Deny and remove a pending self-registered department desk
   app.post(
     '/api/admin/departments/:id/deny',
     requireAuth,
-    requireMonitorAccess,
+    requireRight('canManageDepartments'),
     (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
@@ -6324,11 +6360,11 @@ async function startServer() {
     },
   );
 
-  // Admin: Block or unblock a department room
+  // Admin & authorized Manager: Block or unblock a department room
   app.patch(
     '/api/admin/departments/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageDepartments'),
     (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
@@ -6358,11 +6394,11 @@ async function startServer() {
     },
   );
 
-  // Admin: Remove (delete) a department room
+  // Admin & authorized Manager: Remove (delete) a department room
   app.delete(
     '/api/admin/departments/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageDepartments'),
     (req: AuthenticatedRequest, res: Response) => {
       const deptId = Number(req.params.id);
       if (!Number.isFinite(deptId)) {
@@ -6387,31 +6423,43 @@ async function startServer() {
     },
   );
 
-  // Admin: Create user / department officer / read-only manager
+  // Admin & authorized Manager: Create user / department officer / centre manager / admin
   app.post(
     '/api/admin/users',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageUsers'),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
-        const {name, email, phone, nationalId, location, password, passcode, role, departmentId} =
-          req.body as {
-            name?: string;
-            email?: string;
-            phone?: string;
-            nationalId?: string;
-            location?: string;
-            password?: string;
-            passcode?: string;
-            role?: UserRole;
-            departmentId?: number | null;
-          };
+        const actor = req.user!;
+        const {
+          name,
+          email,
+          phone,
+          nationalId,
+          location,
+          password,
+          passcode,
+          role,
+          departmentId,
+          permissions,
+        } = req.body as {
+          name?: string;
+          email?: string;
+          phone?: string;
+          nationalId?: string;
+          location?: string;
+          password?: string;
+          passcode?: string;
+          role?: UserRole;
+          departmentId?: number | null;
+          permissions?: Partial<ManagerPermissions>;
+        };
 
-        const cleanName = (name || '').trim();
+        const cleanName = (name || '').trim().slice(0, 80);
         const cleanEmail = (email || '').trim().toLowerCase();
         const rawPhone = (phone || '').trim();
-        const cleanNationalId = (nationalId || '').trim();
-        const cleanLocation = (location || '').trim();
+        const cleanNationalId = (nationalId || '').trim().slice(0, 40);
+        const cleanLocation = (location || '').trim().slice(0, 80);
         const cleanPasscode = typeof passcode === 'string' ? passcode.trim() : '';
 
         if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
@@ -6431,18 +6479,17 @@ async function startServer() {
           cleanPhone = phoneCheck.normalized;
         }
 
-        if (role === 'admin') {
-          res.status(400).json({
-            error:
-              'Additional managers must be created as Read-Only Managers (monitoring only).',
+        const validRole: UserRole =
+          role === 'admin' || role === 'manager' || role === 'department' || role === 'citizen'
+            ? role
+            : 'citizen';
+
+        if ((validRole === 'admin' || validRole === 'manager' || permissions !== undefined) && actor.role !== 'admin') {
+          res.status(403).json({
+            error: 'Only administrators can create administrator or centre manager accounts.',
           });
           return;
         }
-
-        const validRole: UserRole =
-          role === 'manager' || role === 'department' || role === 'citizen'
-            ? role
-            : 'citizen';
 
         if (!cleanName || !cleanEmail.includes('@') || !password) {
           res.status(400).json({error: 'Valid name, email, and strong password are required.'});
@@ -6455,9 +6502,23 @@ async function startServer() {
           return;
         }
 
-        if (validRole === 'department' && !departmentId) {
-          res.status(400).json({error: 'Department officers must be assigned to a department.'});
-          return;
+        let resolvedDeptId: number | null = null;
+        if (validRole === 'department') {
+          const parsedDeptId = Number(departmentId);
+          if (!Number.isInteger(parsedDeptId) || parsedDeptId <= 0) {
+            res.status(400).json({error: 'Department officers must be assigned to a department.'});
+            return;
+          }
+          const deptRow = db
+            .select({id: departments.id, isGeneral: departments.isGeneral, roomType: departments.roomType})
+            .from(departments)
+            .where(eq(departments.id, parsedDeptId))
+            .get();
+          if (!deptRow || deptRow.isGeneral || getDeptRoomType(deptRow) !== 'department') {
+            res.status(400).json({error: 'Select a valid service department for this officer.'});
+            return;
+          }
+          resolvedDeptId = deptRow.id;
         }
 
         const duplicate = findDuplicateUser(cleanEmail, cleanPhone, cleanNationalId);
@@ -6466,6 +6527,8 @@ async function startServer() {
           return;
         }
 
+        const serializedPermissions =
+          validRole === 'manager' ? serializePermissions(permissions) : '{}';
         const passwordHash = await hashPassword(password);
         const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
         const created = db
@@ -6473,13 +6536,15 @@ async function startServer() {
           .values({
             name: cleanName,
             email: cleanEmail,
+            recoveryEmail: cleanEmail,
             phone: cleanPhone,
             nationalId: cleanNationalId,
             location: cleanLocation,
             passwordHash,
             passcodeHash,
             role: validRole,
-            departmentId: validRole === 'department' ? departmentId || null : null,
+            departmentId: resolvedDeptId,
+            permissions: serializedPermissions,
             avatarColor: pickAvatarColor(cleanEmail),
             emailNotifications: true,
             pushNotifications: true,
@@ -6490,11 +6555,19 @@ async function startServer() {
           .get();
 
         const branding = getBrandingPayload();
+        const roleDescription =
+          validRole === 'admin'
+            ? 'administrator'
+            : validRole === 'manager'
+              ? 'centre manager'
+              : validRole === 'department'
+                ? 'department officer'
+                : 'citizen';
         void sendEmailNotification({
           to: created.email,
           subject: `Your ${branding.appName} Account Credentials`,
-          text: `Hello ${created.name}, an administrator created your ${validRole === 'manager' ? 'read-only monitoring manager' : validRole} account on ${branding.appName}.`,
-          html: `<p>Hello <strong>${created.name}</strong>,</p><p>An administrator created your <strong>${validRole === 'manager' ? 'Read-Only Monitoring Manager' : validRole}</strong> account on ${branding.appName}.</p>`,
+          text: `Hello ${created.name}, an administrator created your ${roleDescription} account on ${branding.appName}.`,
+          html: `<p>Hello <strong>${escapeHtml(created.name)}</strong>,</p><p>An administrator created your <strong>${escapeHtml(roleDescription)}</strong> account on ${escapeHtml(branding.appName)}.</p>`,
         });
 
         res.status(201).json({user: serializeUser(created)});
@@ -6506,88 +6579,254 @@ async function startServer() {
     },
   );
 
-  // Admin: Update user role / assigned department / block status
+  // Admin & authorized Manager: Update user rights, role, profile details, security credentials, or block status
   app.patch(
     '/api/admin/users/:id',
     requireAuth,
-    requireAdmin,
-    (req: AuthenticatedRequest, res: Response) => {
-      const targetId = Number(req.params.id);
-      if (!Number.isFinite(targetId)) {
-        res.status(400).json({error: 'Invalid user ID'});
-        return;
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const actor = req.user!;
+        const targetId = Number(req.params.id);
+        if (!Number.isFinite(targetId)) {
+          res.status(400).json({error: 'Invalid user ID'});
+          return;
+        }
+
+        const target = db.select().from(users).where(eq(users.id, targetId)).get();
+        if (!target) {
+          res.status(404).json({error: 'User not found'});
+          return;
+        }
+
+        const primaryAdminId = getPrimaryAdminId();
+        if (primaryAdminId !== null && target.id === primaryAdminId) {
+          res.status(403).json({
+            error: 'The primary centre administrator account cannot be modified or blocked.',
+          });
+          return;
+        }
+
+        const {
+          name,
+          email,
+          phone,
+          nationalId,
+          location,
+          role,
+          departmentId,
+          permissions,
+          isBlocked,
+          password,
+          passcode,
+          clearPasscode,
+          revokeSessions,
+        } = req.body as {
+          name?: string;
+          email?: string;
+          phone?: string;
+          nationalId?: string;
+          location?: string;
+          role?: UserRole;
+          departmentId?: number | null;
+          permissions?: Partial<ManagerPermissions>;
+          isBlocked?: boolean;
+          password?: string;
+          passcode?: string;
+          clearPasscode?: boolean;
+          revokeSessions?: boolean;
+        };
+
+        if (actor.role !== 'admin') {
+          if (target.role === 'admin' || target.role === 'manager') {
+            res.status(403).json({
+              error: 'Only administrators can modify administrator or centre manager accounts.',
+            });
+            return;
+          }
+          if (role === 'admin' || role === 'manager' || permissions !== undefined) {
+            res.status(403).json({
+              error: 'Only administrators can assign manager/administrator roles or configure manager rights.',
+            });
+            return;
+          }
+        }
+
+        const nextRole: UserRole =
+          role === 'admin' || role === 'manager' || role === 'department' || role === 'citizen'
+            ? role
+            : target.role;
+
+        if (target.id === actor.id && (nextRole !== 'admin' || isBlocked === true)) {
+          res.status(400).json({
+            error: 'You cannot demote or block your own administrator account.',
+          });
+          return;
+        }
+
+        const updates: Partial<typeof users.$inferInsert> = {};
+
+        if (typeof name === 'string') {
+          const cleanName = name.trim().slice(0, 80);
+          if (!cleanName) {
+            res.status(400).json({error: 'Full name cannot be empty.'});
+            return;
+          }
+          updates.name = cleanName;
+        }
+
+        let checkEmail = '';
+        if (typeof email === 'string') {
+          const cleanEmail = email.trim().toLowerCase();
+          if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length > 160) {
+            res.status(400).json({error: 'Enter a valid email address.'});
+            return;
+          }
+          if (cleanEmail !== target.email) {
+            checkEmail = cleanEmail;
+            updates.email = cleanEmail;
+          }
+        }
+
+        let checkPhone = '';
+        if (typeof phone === 'string') {
+          const rawPhone = phone.trim();
+          if (rawPhone) {
+            const phoneCheck = validateKenyanPhone(rawPhone);
+            if (!phoneCheck.valid) {
+              res.status(400).json({error: phoneCheck.error});
+              return;
+            }
+            if (phoneCheck.normalized !== target.phone) {
+              checkPhone = phoneCheck.normalized;
+              updates.phone = phoneCheck.normalized;
+            }
+          } else if (target.phone !== '') {
+            updates.phone = '';
+          }
+        }
+
+        let checkNationalId = '';
+        if (typeof nationalId === 'string') {
+          const cleanNationalId = nationalId.trim().slice(0, 40);
+          if (cleanNationalId !== target.nationalId) {
+            if (cleanNationalId) checkNationalId = cleanNationalId;
+            updates.nationalId = cleanNationalId;
+          }
+        }
+
+        if (checkEmail || checkPhone || checkNationalId) {
+          const dup = findDuplicateUser(checkEmail, checkPhone, checkNationalId, targetId);
+          if (dup) {
+            res.status(409).json({error: `An account with this ${dup} already exists.`});
+            return;
+          }
+        }
+
+        if (typeof location === 'string') {
+          updates.location = location.trim().slice(0, 80);
+        }
+
+        let resolvedDeptId: number | null = null;
+        if (nextRole === 'department') {
+          const rawDeptId =
+            departmentId !== undefined ? Number(departmentId) : Number(target.departmentId);
+          if (!Number.isInteger(rawDeptId) || rawDeptId <= 0) {
+            res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
+            return;
+          }
+          const deptRow = db
+            .select({id: departments.id, isGeneral: departments.isGeneral, roomType: departments.roomType})
+            .from(departments)
+            .where(eq(departments.id, rawDeptId))
+            .get();
+          if (!deptRow || deptRow.isGeneral || getDeptRoomType(deptRow) !== 'department') {
+            res.status(400).json({error: 'Select a valid service department for this officer.'});
+            return;
+          }
+          resolvedDeptId = deptRow.id;
+        }
+
+        updates.role = nextRole;
+        updates.departmentId = resolvedDeptId;
+        if (nextRole === 'manager') {
+          updates.permissions = serializePermissions(
+            permissions !== undefined ? permissions : parsePermissions(target.permissions),
+          );
+        } else {
+          updates.permissions = '{}';
+        }
+
+        const nextBlocked = typeof isBlocked === 'boolean' ? isBlocked : Boolean(target.isBlocked);
+        updates.isBlocked = nextBlocked;
+
+        let shouldForceSessionReset = Boolean(revokeSessions) || nextBlocked;
+        if (typeof password === 'string' && password.length > 0) {
+          const strength = evaluatePasswordStrength(password);
+          if (!strength.valid) {
+            res.status(400).json({error: strength.error});
+            return;
+          }
+          updates.passwordHash = await hashPassword(password);
+          shouldForceSessionReset = true;
+        }
+
+        if (clearPasscode === true) {
+          updates.passcodeHash = null;
+        } else if (typeof passcode === 'string' && passcode.trim().length > 0) {
+          const cleanPasscode = passcode.trim();
+          if (cleanPasscode.length < 4 || cleanPasscode.length > 12) {
+            res.status(400).json({
+              error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
+            });
+            return;
+          }
+          updates.passcodeHash = await hashPassword(cleanPasscode);
+        }
+
+        const updated = db
+          .update(users)
+          .set(updates)
+          .where(eq(users.id, targetId))
+          .returning()
+          .get();
+
+        if (shouldForceSessionReset && targetId !== actor.id) {
+          revokeAllUserSessions(targetId);
+          disconnectUserSockets(
+            targetId,
+            nextBlocked
+              ? 'Account blocked by administrator'
+              : 'Your account sessions were reset by an administrator',
+          );
+        } else if (nextRole !== target.role) {
+          disconnectUserSockets(targetId, 'Account role updated by administrator');
+        }
+
+        if (target.departmentId !== resolvedDeptId) {
+          if (target.departmentId) broadcastDepartmentUpdated(target.departmentId);
+          if (resolvedDeptId) broadcastDepartmentUpdated(resolvedDeptId);
+        }
+
+        res.json({ok: true, user: serializeUser(updated)});
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to update user account';
+        if (/UNIQUE constraint failed/i.test(msg)) {
+          res.status(409).json({error: 'An account with those unique contact/ID details already exists.'});
+          return;
+        }
+        res.status(500).json({error: msg});
       }
-
-      const target = db.select().from(users).where(eq(users.id, targetId)).get();
-      if (!target) {
-        res.status(404).json({error: 'User not found'});
-        return;
-      }
-      if (targetId === req.user!.id || target.role === 'admin') {
-        res.status(400).json({
-          error: 'The primary centre administrator account cannot be modified or blocked.',
-        });
-        return;
-      }
-
-      const {role, departmentId, isBlocked} = req.body as {
-        role?: UserRole;
-        departmentId?: number | null;
-        isBlocked?: boolean;
-      };
-
-      if (role === 'admin') {
-        res.status(400).json({
-          error:
-            'Additional managers must use the Read-Only Manager role (monitoring only).',
-        });
-        return;
-      }
-
-      const nextRole: UserRole =
-        role === 'manager' || role === 'department' || role === 'citizen'
-          ? role
-          : target.role;
-
-      const resolvedDeptId =
-        nextRole === 'department'
-          ? departmentId !== undefined
-            ? departmentId
-            : target.departmentId
-          : null;
-
-      if (nextRole === 'department' && !resolvedDeptId) {
-        res.status(400).json({error: 'Select a department when assigning Department Officer role.'});
-        return;
-      }
-
-      const nextBlocked = typeof isBlocked === 'boolean' ? isBlocked : Boolean(target.isBlocked);
-
-      const updated = db
-        .update(users)
-        .set({
-          role: nextRole,
-          departmentId: resolvedDeptId,
-          isBlocked: nextBlocked,
-        })
-        .where(eq(users.id, targetId))
-        .returning()
-        .get();
-
-      if (nextBlocked) {
-        disconnectUserSockets(targetId, 'Account blocked by administrator');
-      }
-
-      res.json({ok: true, user: serializeUser(updated)});
     },
   );
 
-  // Admin: Delete a user account
+  // Admin & authorized Manager: Delete a user account
   app.delete(
     '/api/admin/users/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageUsers'),
     (req: AuthenticatedRequest, res: Response) => {
+      const actor = req.user!;
       const targetId = Number(req.params.id);
       if (!Number.isFinite(targetId)) {
         res.status(400).json({error: 'Invalid user ID'});
@@ -6599,13 +6838,21 @@ async function startServer() {
         res.status(404).json({error: 'User not found'});
         return;
       }
-      if (targetId === req.user!.id || target.role === 'admin') {
-        res.status(400).json({
-          error: 'The primary centre administrator account cannot be deleted.',
+      const primaryAdminId = getPrimaryAdminId();
+      if (targetId === actor.id || (primaryAdminId !== null && target.id === primaryAdminId)) {
+        res.status(403).json({
+          error: 'The primary centre administrator or your currently signed-in account cannot be deleted here.',
+        });
+        return;
+      }
+      if (actor.role !== 'admin' && (target.role === 'admin' || target.role === 'manager')) {
+        res.status(403).json({
+          error: 'Only administrators can delete administrator or centre manager accounts.',
         });
         return;
       }
 
+      revokeAllUserSessions(targetId);
       disconnectUserSockets(targetId, 'Account removed by administrator');
       deleteOldAvatarFile(target.avatarUrl);
       db.delete(users).where(eq(users.id, targetId)).run();
@@ -6613,11 +6860,11 @@ async function startServer() {
     },
   );
 
-  // Admin: Delete text message (messages with uploaded media can only be deleted by the sender)
+  // Admin & authorized Manager: Delete text message (messages with uploaded media can only be deleted by the sender)
   app.delete(
     '/api/admin/messages/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canModerateMessages'),
     (req: AuthenticatedRequest, res: Response) => {
       const msgId = Number(req.params.id);
       const msg = db.select().from(messages).where(eq(messages.id, msgId)).get();
@@ -6651,11 +6898,11 @@ async function startServer() {
     },
   );
 
-  // Admin: Broadcast Announcement to #general (if created) + Web Push + Email
+  // Admin & authorized Manager: Broadcast Announcement to #general (if created) + Web Push + Email
   app.post(
     '/api/admin/broadcast',
     requireAuth,
-    requireAdmin,
+    requireRight('canSendBroadcasts'),
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const {title, content, sendEmail} = req.body as {
@@ -6948,8 +7195,8 @@ async function startServer() {
     },
   );
 
-  // Admin: Configure app settings (SMTP, webpush, theme)
-  app.get('/api/admin/config', requireAuth, requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme)
+  app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), (_req: AuthenticatedRequest, res: Response) => {
     const cfg = getAppConfigMap();
     const theme = getThemePayload();
     res.json({
@@ -6972,7 +7219,7 @@ async function startServer() {
   app.patch(
     '/api/admin/config',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageSettings'),
     (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {
         smtpHost?: string;
@@ -7059,10 +7306,10 @@ async function startServer() {
         return;
       }
       const canManage =
-        user.role === 'admin' ||
+        hasAdminRight(user, 'canManageDepartments') ||
         (user.role === 'department' && user.departmentId === dept.id);
       if (!canManage) {
-        res.status(403).json({error: 'Only department officers or administrators can add managers.'});
+        res.status(403).json({error: 'Only department officers or authorized centre managers can add managers.'});
         return;
       }
       const {mode, identifier, email, phone, nationalId, name, password} = req.body as {
@@ -7215,10 +7462,10 @@ async function startServer() {
         return;
       }
       const canManage =
-        user.role === 'admin' ||
+        hasAdminRight(user, 'canManageDepartments') ||
         (user.role === 'department' && user.departmentId === dept.id);
       if (!canManage) {
-        res.status(403).json({error: 'Only department officers or administrators can remove managers.'});
+        res.status(403).json({error: 'Only department officers or authorized centre managers can remove managers.'});
         return;
       }
 
@@ -7293,15 +7540,15 @@ async function startServer() {
     const matchDept = /^dept:(\d+)$/.exec(rawTarget);
 
     if (rawTarget === 'centre') {
-      if (user.role !== 'admin' && user.role !== 'manager') {
-        res.status(403).json({error: 'Only centre administrators or managers can save the centre poster.'});
+      if (!hasAdminRight(user, 'canManageSettings')) {
+        res.status(403).json({error: 'Only administrators or managers with Centre settings rights can save the centre poster.'});
         return;
       }
     } else if (matchDept) {
       const deptId = Number(matchDept[1]);
       if (
-        user.role !== 'admin' &&
-        user.role !== 'manager' &&
+        !hasAdminRight(user, 'canManageSettings') &&
+        !hasAdminRight(user, 'canManageDepartments') &&
         !(user.role === 'department' && user.departmentId === deptId)
       ) {
         res.status(403).json({error: 'You can only customize posters for your assigned department.'});
@@ -7332,15 +7579,15 @@ async function startServer() {
     const matchDept = /^dept:(\d+)$/.exec(rawTarget);
 
     if (rawTarget === 'centre') {
-      if (user.role !== 'admin' && user.role !== 'manager') {
+      if (!hasAdminRight(user, 'canManageSettings')) {
         res.status(403).json({error: 'Forbidden'});
         return;
       }
     } else if (matchDept) {
       const deptId = Number(matchDept[1]);
       if (
-        user.role !== 'admin' &&
-        user.role !== 'manager' &&
+        !hasAdminRight(user, 'canManageSettings') &&
+        !hasAdminRight(user, 'canManageDepartments') &&
         !(user.role === 'department' && user.departmentId === deptId)
       ) {
         res.status(403).json({error: 'Forbidden'});
@@ -7363,7 +7610,7 @@ async function startServer() {
   app.post(
     '/api/admin/chatrooms',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     logoUpload.single('logo'),
     (req: AuthenticatedRequest, res: Response) => {
       const cleanupLogo = () => {
@@ -7574,7 +7821,7 @@ async function startServer() {
   app.patch(
     '/api/admin/chatrooms/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     logoUpload.single('logo'),
     (req: AuthenticatedRequest, res: Response) => {
       const cleanupLogo = () => {
@@ -7676,7 +7923,7 @@ async function startServer() {
   app.delete(
     '/api/admin/chatrooms/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
@@ -7712,7 +7959,7 @@ async function startServer() {
   app.get(
     '/api/admin/chatrooms/:id/members',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
@@ -7761,7 +8008,7 @@ async function startServer() {
   app.post(
     '/api/admin/chatrooms/:id/members',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       if (!Number.isFinite(roomId)) {
@@ -7852,7 +8099,7 @@ async function startServer() {
   app.delete(
     '/api/admin/chatrooms/:id/members/:userId',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageChatrooms'),
     (req: AuthenticatedRequest, res: Response) => {
       const roomId = Number(req.params.id);
       const targetUserId = Number(req.params.userId);
@@ -8010,7 +8257,7 @@ async function startServer() {
   app.post(
     '/api/admin/events',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageEvents'),
     logoUpload.single('coverImage'),
     async (req: AuthenticatedRequest, res: Response) => {
       const cleanupCover = () => {
@@ -8161,7 +8408,7 @@ async function startServer() {
   app.patch(
     '/api/admin/events/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageEvents'),
     logoUpload.single('coverImage'),
     (req: AuthenticatedRequest, res: Response) => {
       const cleanupCover = () => {
@@ -8302,7 +8549,7 @@ async function startServer() {
   app.delete(
     '/api/admin/events/:id',
     requireAuth,
-    requireAdmin,
+    requireRight('canManageEvents'),
     (req: AuthenticatedRequest, res: Response) => {
       const eventId = Number(req.params.id);
       if (!Number.isFinite(eventId)) {

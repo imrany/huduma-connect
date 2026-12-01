@@ -57,6 +57,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CustomChatroom} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 
 type RoomMenuEntry =
   | {
@@ -194,9 +195,9 @@ export const AdminChatroomsPage: React.FC = () => {
     isAuthenticated: Boolean(user),
   });
 
-  const isPrimaryAdmin = user?.role === 'admin';
-  const isReadOnlyManager = user?.role === 'manager';
-  const hasMonitorAccess = isPrimaryAdmin || isReadOnlyManager;
+  const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
+  const isReadOnlyManager = user?.role === 'manager' && !canManageChatrooms;
+  const hasMonitorAccess = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -380,7 +381,7 @@ export const AdminChatroomsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isAuthLoading || !isPrimaryAdmin || !search.create) return;
+    if (isAuthLoading || !canManageChatrooms || !search.create) return;
     if (handledCreateSearchRef.current === search.create) return;
     handledCreateSearchRef.current = search.create;
     if (search.create === 'general') {
@@ -389,11 +390,11 @@ export const AdminChatroomsPage: React.FC = () => {
       openCreateChatroom();
     }
     void navigate({to: '/admin/chatrooms', search: {}, replace: true});
-  }, [isAuthLoading, isPrimaryAdmin, search.create, navigate]);
+  }, [isAuthLoading, canManageChatrooms, search.create, navigate]);
 
   const handleSaveChatroom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPrimaryAdmin) return;
+    if (!canManageChatrooms) return;
     setChatroomFormError(null);
     const cleanName = chatroomForm.name.trim().replace(/^#+/, '').trim();
     const cleanDesc = chatroomForm.description.trim();
@@ -592,7 +593,7 @@ export const AdminChatroomsPage: React.FC = () => {
           </div>
         )}
 
-        {isPrimaryAdmin && data && !generalRoom && (
+        {canManageChatrooms && data && !generalRoom && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-emerald-600 pl-4 text-xs text-neutral-700 dark:text-neutral-300">
             <div>
               <p className="font-semibold text-black dark:text-white">
@@ -653,7 +654,7 @@ export const AdminChatroomsPage: React.FC = () => {
               : 'Public reception and private centre chatrooms'
           }
           actions={
-            isPrimaryAdmin && (
+            canManageChatrooms && (
               <button
                 type="button"
                 aria-expanded={showChatroomForm}
@@ -681,7 +682,7 @@ export const AdminChatroomsPage: React.FC = () => {
             )
           }
         >
-          {isPrimaryAdmin && showChatroomForm && (
+          {canManageChatrooms && showChatroomForm && (
             <form
               ref={formRef}
               onSubmit={(e) => void handleSaveChatroom(e)}
@@ -1013,7 +1014,7 @@ export const AdminChatroomsPage: React.FC = () => {
           ) : filteredChatrooms.length === 0 ? (
             <AdminEmptyState>
               {customChatrooms.length === 0 ? (
-                isPrimaryAdmin ? (
+                canManageChatrooms ? (
                   <div className="space-y-3">
                     <p>No chatrooms created yet.</p>
                     {!showChatroomForm && (
@@ -1202,7 +1203,7 @@ export const AdminChatroomsPage: React.FC = () => {
           },
         ];
 
-        if (isPrimaryAdmin) {
+        if (canManageChatrooms) {
           items.push(
             {
               id: 'manage-members',

@@ -29,6 +29,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 
 const GENERAL_STARTER_RULES = [
   '1. Treat citizens, service officers, and fellow visitors with respect.',
@@ -91,9 +92,13 @@ export const RoomRulesPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
 
-  const isAdmin = user?.role === 'admin';
   const isCustomRoom = channel?.roomType === 'custom';
   const isDeptRoom = Boolean(channel && !channel.isGeneral && !isCustomRoom);
+  const canManageCentreRooms = hasAdminRight(user, 'canManageChatrooms');
+  const canManageDepts = hasAdminRight(user, 'canManageDepartments');
+  const canRenameRoom = Boolean(
+    channel && (isDeptRoom ? canManageDepts : canManageCentreRooms),
+  );
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -104,8 +109,8 @@ export const RoomRulesPage: React.FC = () => {
     if (channel && !canEdit) {
       toast.warning(
         channel.isGeneral || isCustomRoom
-          ? 'Only the centre administrator can edit this chatroom.'
-          : 'Only assigned department desk managers or the centre administrator can edit this chatroom.',
+          ? 'You do not have permission to edit centre chatrooms.'
+          : 'Only assigned department desk managers or authorized centre administrators can edit this chatroom.',
       );
       void navigate({to: '/channels/$channelId', params: {channelId: channel.slug}});
     }
@@ -127,16 +132,16 @@ export const RoomRulesPage: React.FC = () => {
     if (!channel) return null;
     return {
       ...channel,
-      name: isAdmin && cleanEditedName ? cleanEditedName : channel.name,
+      name: canRenameRoom && cleanEditedName ? cleanEditedName : channel.name,
       description,
       rules,
       isPublic,
     };
-  }, [channel, isAdmin, cleanEditedName, description, rules, isPublic]);
+  }, [channel, canRenameRoom, cleanEditedName, description, rules, isPublic]);
 
   const hasChanges = Boolean(
     channel &&
-      ((isAdmin && cleanEditedName !== (channel.name || '')) ||
+      ((canRenameRoom && cleanEditedName !== (channel.name || '')) ||
         description !== (channel.description || '') ||
         rules !== (channel.rules || '') ||
         isPublic !== (channel.isPublic !== false)),
@@ -145,7 +150,7 @@ export const RoomRulesPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!channel || !canEdit || saving || !isOnline) return;
-    if (isAdmin && !cleanEditedName) {
+    if (canRenameRoom && !cleanEditedName) {
       setErrorMsg('Chatroom name cannot be empty.');
       return;
     }
@@ -154,7 +159,7 @@ export const RoomRulesPage: React.FC = () => {
     setSavedBanner(false);
     try {
       await api.updateChannelRules(channel.slug, {
-        ...(isAdmin ? {name: cleanEditedName} : {}),
+        ...(canRenameRoom ? {name: cleanEditedName} : {}),
         description,
         rules,
         isPublic,
@@ -183,7 +188,7 @@ export const RoomRulesPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const centreName = branding?.centerName || 'Huduma Hub';
   const accent = isDeptRoom && channel?.accentColor ? channel.accentColor : '#DC2626';
-  const liveDisplayName = (isAdmin && cleanEditedName) || channel?.name || '';
+  const liveDisplayName = (canRenameRoom && cleanEditedName) || channel?.name || '';
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
@@ -331,7 +336,7 @@ export const RoomRulesPage: React.FC = () => {
                 )}
 
                 <div className="mt-5 space-y-5">
-                  {isAdmin && (
+                  {canRenameRoom && (
                     <div>
                       <div className="mb-1.5 flex items-center justify-between gap-2">
                         <label
@@ -438,7 +443,7 @@ export const RoomRulesPage: React.FC = () => {
                           </label>
                         </div>
 
-                        {!isPublic && isAdmin && (
+                        {!isPublic && canManageCentreRooms && (
                           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
                             <span className="text-neutral-700 dark:text-neutral-300">
                               Invited members:{' '}

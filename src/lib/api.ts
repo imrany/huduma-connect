@@ -1,5 +1,7 @@
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
+import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
+export type {ManagerPermissionKey, ManagerPermissions};
 export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
 
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
@@ -35,6 +37,8 @@ export interface UserProfile {
   location: string;
   role: UserRole;
   departmentId: number | null;
+  permissions?: ManagerPermissions;
+  isPrimaryAdmin?: boolean;
   avatarColor: string;
   avatarUrl?: string | null;
   emailNotifications: boolean;
@@ -947,6 +951,7 @@ export const api = {
     passcode?: string;
     role: UserRole;
     departmentId?: number | null;
+    permissions?: Partial<ManagerPermissions>;
   }) =>
     apiFetch<{user: UserProfile}>('/api/admin/users', {
       method: 'POST',
@@ -955,7 +960,21 @@ export const api = {
 
   updateUserRole: (
     userId: number,
-    body: {role?: UserRole; departmentId?: number | null; isBlocked?: boolean},
+    body: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      nationalId?: string;
+      location?: string;
+      role?: UserRole;
+      departmentId?: number | null;
+      permissions?: Partial<ManagerPermissions>;
+      isBlocked?: boolean;
+      password?: string;
+      passcode?: string;
+      clearPasscode?: boolean;
+      revokeSessions?: boolean;
+    },
   ) =>
     apiFetch<{ok: boolean; user: UserProfile}>(`/api/admin/users/${userId}`, {
       method: 'PATCH',

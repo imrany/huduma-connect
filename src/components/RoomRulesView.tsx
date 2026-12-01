@@ -19,17 +19,25 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect} from 'react';
 import type {AppBranding, UserProfile} from '../lib/api.ts';
 import type {CachedChannel} from '../lib/offlineDb.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {DepartmentIcon} from './DepartmentIcon.tsx';
 import {CentreLogo} from './HudumaLogo.tsx';
 import {Button} from './ui/button.tsx';
 
 export function canEditRoomRules(
-  user: Pick<UserProfile, 'role' | 'departmentId'> | null | undefined,
-  room: Pick<CachedChannel, 'id' | 'isGeneral' | 'isBlocked'> | null | undefined,
+  user: Pick<UserProfile, 'role' | 'departmentId' | 'permissions'> | null | undefined,
+  room: Pick<CachedChannel, 'id' | 'isGeneral' | 'roomType' | 'isBlocked'> | null | undefined,
 ): boolean {
   if (!user || !room) return false;
   if (user.role === 'admin') return true;
-  if (!room.isGeneral && user.role === 'department') {
+  const isCentreRoom = room.isGeneral || room.roomType === 'custom';
+  if (isCentreRoom) {
+    return hasAdminRight(user, 'canManageChatrooms');
+  }
+  if (hasAdminRight(user, 'canManageDepartments')) {
+    return true;
+  }
+  if (user.role === 'department') {
     return user.departmentId === room.id && !room.isBlocked;
   }
   return false;

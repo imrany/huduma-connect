@@ -47,6 +47,7 @@ import {
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 
@@ -63,13 +64,15 @@ export const DepartmentSettingsPage: React.FC = () => {
     queryFn: () => api.getChannels(),
   });
 
+  const canManageAllDepts = hasAdminRight(user, 'canManageDepartments');
+
   const editableDepartments = useMemo(() => {
     const all = (channelsData?.channels || []).filter((c) => !c.isGeneral);
     if (!user) return [];
-    if (user.role === 'admin') return all;
+    if (canManageAllDepts) return all;
     if (user.role === 'department') return all.filter((c) => c.id === user.departmentId);
     return [];
-  }, [channelsData?.channels, user]);
+  }, [channelsData?.channels, user, canManageAllDepts]);
 
   const [selectedSlug, setSelectedSlug] = useState<string>('');
   const backNav = useGoBack(`/channels/${selectedSlug || 'general'}`, 'Room', {
@@ -83,14 +86,14 @@ export const DepartmentSettingsPage: React.FC = () => {
       void navigate({to: '/login'});
       return;
     }
-    if (user.role === 'manager') {
+    if (user.role === 'manager' && !canManageAllDepts) {
       void navigate({to: '/admin'});
       return;
     }
     if (user.role === 'citizen') {
       void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
     }
-  }, [user, isAuthLoading, navigate]);
+  }, [user, isAuthLoading, canManageAllDepts, navigate]);
 
   useEffect(() => {
     if (editableDepartments.length === 0) return;
@@ -175,7 +178,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setRevealedManagerIds(new Set());
   }, [selectedSlug]);
 
-  if (isAuthLoading || !user || user.role === 'citizen' || user.role === 'manager') return null;
+  if (isAuthLoading || !user || user.role === 'citizen' || (user.role === 'manager' && !canManageAllDepts)) return null;
 
   const deskAccent = /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : '#DC2626';
 
@@ -410,7 +413,7 @@ export const DepartmentSettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {user.role === 'admin' && editableDepartments.length > 0 && (
+        {canManageAllDepts && editableDepartments.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5 dark:border-neutral-800">
             <div>
               <div className="text-xs font-semibold text-black dark:text-white">

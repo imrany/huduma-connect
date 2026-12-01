@@ -59,6 +59,7 @@ import {
 } from '../lib/notificationSound.ts';
 import {clearAllOfflineCache} from '../lib/offlineDb.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
+import {countGrantedRights, formatManagerRightsSummary} from '../lib/permissions.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 import {
   isPushSubscribed,
@@ -338,8 +339,8 @@ export const SettingsPage: React.FC = () => {
 
   if (isAuthLoading || !user) return null;
 
-  const isReadOnly = user.role === 'manager';
-  const canEditRecovery = user.role !== 'manager';
+  const isReadOnly = user.role === 'manager' && countGrantedRights(user.permissions) === 0;
+  const canEditRecovery = !isReadOnly;
   const isNationalIdLocked = Boolean((user.nationalId || '').trim());
   const isCitizenPhoneLocked = user.role === 'citizen' && Boolean((user.phone || '').trim());
   const phoneRequests = phoneRequestsQuery.data?.requests || [];
@@ -350,7 +351,7 @@ export const SettingsPage: React.FC = () => {
     user.role === 'admin'
       ? 'Primary administrator'
       : user.role === 'manager'
-        ? 'Manager (read-only)'
+        ? `Manager (${formatManagerRightsSummary(user.role, user.permissions)})`
         : user.role === 'department'
           ? 'Department officer'
           : 'Citizen';
@@ -898,8 +899,7 @@ export const SettingsPage: React.FC = () => {
 
             {isReadOnly && (
               <p className="rounded-lg bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-                Manager accounts are read-only. Ask the Centre Administrator to change your details
-                or password.
+                Read-only monitor accounts cannot edit profile or password details directly. Ask a centre administrator to update your details or grant manager rights.
               </p>
             )}
 

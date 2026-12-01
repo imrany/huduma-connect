@@ -18,6 +18,7 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {downloadPosterPng} from '../lib/posterCanvas.ts';
 import {
   buildPosterRenderData,
@@ -203,15 +204,21 @@ export const PosterStudioPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={openEditorPage}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Edit Poster</span>
-              </Button>
+              {(posterMode === 'centre'
+                ? hasAdminRight(user, 'canManageSettings')
+                : isDeptOfficer ||
+                  hasAdminRight(user, 'canManageSettings') ||
+                  hasAdminRight(user, 'canManageDepartments')) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={openEditorPage}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Poster</span>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"

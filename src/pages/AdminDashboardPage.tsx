@@ -41,6 +41,7 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Palette,
+  Pencil,
   Phone,
   Plus,
   Printer,
@@ -56,6 +57,11 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {
+  AdminContextMenu,
+  AdminMenuChevronTrigger,
+  type AdminMenuEntry,
+} from '../components/AdminUiPrimitives.tsx';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
@@ -94,6 +100,17 @@ import {
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
+import {
+  DEFAULT_MANAGER_PERMISSIONS,
+  MANAGER_PERMISSION_ITEMS,
+  MANAGER_PERMISSION_PRESETS,
+  countGrantedRights,
+  formatManagerRightsSummary,
+  hasAdminRight,
+  parsePermissions,
+  type ManagerPermissionKey,
+  type ManagerPermissions,
+} from '../lib/permissions.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput.ts';
 
@@ -109,6 +126,27 @@ const ADMIN_TABS = [
 type AdminTab = (typeof ADMIN_TABS)[number]['id'];
 type Dept = AdminOverviewData['departments'][number];
 type CommRow = AdminOverviewData['communications'][number];
+type AdminUserRow = AdminOverviewData['users'][number];
+
+type EditUserDraft = {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  nationalId: string;
+  location: string;
+  avatarColor: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  departmentId: string;
+  permissions: ManagerPermissions;
+  isBlocked: boolean;
+  password: string;
+  confirmPassword: string;
+  passcode: string;
+  clearPasscode: boolean;
+  revokeSessions: boolean;
+};
 
 const commTableFeatures = tableFeatures({
   columnFilteringFeature,
@@ -122,11 +160,20 @@ const commTableFeatures = tableFeatures({
 const columnHelper = createColumnHelper<typeof commTableFeatures, CommRow>();
 
 const ROLE_LABELS: Record<string, string> = {
-  admin: 'Primary admin',
-  manager: 'Manager (read-only)',
+  admin: 'Administrator',
+  manager: 'Centre manager',
   department: 'Department officer',
   citizen: 'Citizen',
 };
+
+function permissionsMatchPreset(
+  perms: ManagerPermissions,
+  preset: ManagerPermissions,
+): boolean {
+  return (Object.keys(preset) as ManagerPermissionKey[]).every(
+    (k) => Boolean(perms[k]) === Boolean(preset[k]),
+  );
+}
 
 const SIGNUP_OPTIONS: ReadonlyArray<{value: DepartmentSignupMode; title: string; desc: string}> = [
   {value: 'open', title: 'Open', desc: 'Agencies can register a desk from the portal.'},
@@ -176,11 +223,13 @@ const EMPTY_STAFF = {
   email: '',
   phone: '',
   nationalId: '',
+  location: '',
   password: '',
   confirmPassword: '',
   passcode: '',
   role: 'department' as UserRole,
   departmentId: '',
+  permissions: {...DEFAULT_MANAGER_PERMISSIONS} as ManagerPermissions,
 };
 
 const FOCUS_RING =
@@ -189,8 +238,6 @@ const ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md bor
 const ROW_NEUTRAL = `${ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white`;
 const ROW_DANGER = `${ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50`;
 const ROW_SOLID_DANGER = `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`;
-const ROW_WARN = `${ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-300 dark:hover:bg-amber-950/50`;
-const ROW_OK = `${ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950`;
 const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600 dark:text-neutral-400';
 const FIELD = 'w-full px-3 py-2 text-sm';
 
@@ -586,7 +633,23 @@ export const AdminDashboardPage: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
+  const [editUserDraft, setEditUserDraft] = useState<EditUserDraft | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
+  const [deptToDelete, setDeptToDelete] = useState<Dept | null>(null);
+  const [deptToDeny, setDeptToDeny] = useState<Dept | null>(null);
+  const [deskMenu, setDeskMenu] = useState<{
+    dept: Dept;
+    kind: 'approved' | 'pending';
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
+  const [userMenu, setUserMenu] = useState<{
+    target: AdminUserRow;
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
   const [revealedUserIds, setRevealedUserIds] = useState<ReadonlySet<number>>(new Set());
   const [revealedPhoneRequestIds, setRevealedPhoneRequestIds] = useState<ReadonlySet<number>>(new Set());
   const centreLogoInputRef = useRef<HTMLInputElement | null>(null);
@@ -616,9 +679,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
 
-  const isPrimaryAdmin = user?.role === 'admin';
-  const isReadOnlyManager = user?.role === 'manager';
-  const hasMonitorAccess = isPrimaryAdmin || isReadOnlyManager;
+  const isAdminAccount = user?.role === 'admin';
+  const canModerateMessages = hasAdminRight(user, 'canModerateMessages');
+  const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
+  const canManageUsers = hasAdminRight(user, 'canManageUsers');
+  const canSendBroadcasts = hasAdminRight(user, 'canSendBroadcasts');
+  const canManageSettings = hasAdminRight(user, 'canManageSettings');
+  const hasMonitorAccess = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -640,7 +707,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const adminConfigQuery = useQuery({
     queryKey: ['admin-config'],
-    enabled: Boolean(user && isPrimaryAdmin && isOnline),
+    enabled: Boolean(user && canManageSettings && isOnline),
     queryFn: () => api.getAdminConfig(),
   });
 
@@ -650,7 +717,7 @@ export const AdminDashboardPage: React.FC = () => {
       queryClient.invalidateQueries({queryKey: ['channels']}),
       queryClient.invalidateQueries({queryKey: ['participants']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
-      ...(isPrimaryAdmin ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
+      ...(canManageSettings ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
     ]);
   };
 
@@ -790,7 +857,7 @@ export const AdminDashboardPage: React.FC = () => {
               </span>
             ),
         }),
-        ...(isPrimaryAdmin
+        ...(canModerateMessages
           ? [
               columnHelper.display({
                 id: 'actions',
@@ -835,7 +902,7 @@ export const AdminDashboardPage: React.FC = () => {
           : []),
       ]),
     // `toast` is left out on purpose: new column definitions would remount the cells.
-    [isPrimaryAdmin, isOnline, navigate, refetch, user?.id],
+    [canModerateMessages, isOnline, navigate, refetch, user?.id],
   );
 
   const table = useTable({
@@ -1006,17 +1073,26 @@ export const AdminDashboardPage: React.FC = () => {
     if (key === ':' || handledSearchParamRef.current === key) return;
     handledSearchParamRef.current = key;
 
-    if (search.create === 'department' && isPrimaryAdmin) {
+    if (search.create === 'department' && canManageDepartments) {
       setTab('departments');
       openDeptFormPanel();
-    } else if (search.create === 'user' && isPrimaryAdmin) {
+    } else if (search.create === 'user' && canManageUsers) {
       setTab('users');
       openStaffFormPanel();
     } else if (search.tab) {
       setTab(search.tab);
     }
     void navigate({to: '/admin', search: {}, replace: true});
-  }, [isAuthLoading, user, hasMonitorAccess, isPrimaryAdmin, search.tab, search.create, navigate]);
+  }, [
+    isAuthLoading,
+    user,
+    hasMonitorAccess,
+    canManageDepartments,
+    canManageUsers,
+    search.tab,
+    search.create,
+    navigate,
+  ]);
 
   const openRoom = (slug: string) =>
     void navigate({to: '/channels/$channelId', params: {channelId: slug}});
@@ -1295,6 +1371,15 @@ export const AdminDashboardPage: React.FC = () => {
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageUsers) return;
+    if ((staffForm.role === 'admin' || staffForm.role === 'manager') && !isAdminAccount) {
+      toast.warning('Only administrators can create manager or administrator accounts.');
+      return;
+    }
+    if (staffForm.role === 'department' && !Number(staffForm.departmentId)) {
+      toast.warning('Choose a department for this officer account.');
+      return;
+    }
     const strength = evaluatePasswordStrength(staffForm.password);
     if (!strength.valid) {
       toast.warning(strength.error || 'Please choose a strong password.', {title: 'Weak password'});
@@ -1318,22 +1403,128 @@ export const AdminDashboardPage: React.FC = () => {
       'create-user',
       async () => {
         await api.createUser({
-          name: staffForm.name,
-          email: staffForm.email,
+          name: staffForm.name.trim(),
+          email: staffForm.email.trim(),
           phone,
-          nationalId: staffForm.nationalId,
+          nationalId: staffForm.nationalId.trim(),
+          location: staffForm.location.trim(),
           password: staffForm.password,
           passcode: cleanPasscode || undefined,
           role: staffForm.role,
           departmentId: staffForm.role === 'department' ? Number(staffForm.departmentId) : null,
+          permissions: staffForm.role === 'manager' ? staffForm.permissions : undefined,
         });
         setStaffForm(EMPTY_STAFF);
         setShowStaffForm(false);
-        await refetch();
+        await refreshAll();
         return 'Account created. Sign-in details are recorded in the email log.';
       },
       'Failed to create user',
     );
+  };
+
+  const openEditUserModal = (target: AdminUserRow) => {
+    const defaultDeptId = target.departmentId
+      ? String(target.departmentId)
+      : approvedDepts[0]
+        ? String(approvedDepts[0].id)
+        : '';
+    setEditUserDraft({
+      id: target.id,
+      name: target.name,
+      email: target.email,
+      phone: target.phone || '',
+      nationalId: target.nationalId || '',
+      location: target.location || '',
+      avatarColor: target.avatarColor,
+      avatarUrl: target.avatarUrl ?? null,
+      role: target.role,
+      departmentId: defaultDeptId,
+      permissions: parsePermissions(target.permissions),
+      isBlocked: Boolean(target.isBlocked),
+      password: '',
+      confirmPassword: '',
+      passcode: '',
+      clearPasscode: false,
+      revokeSessions: false,
+    });
+  };
+
+  const handleSaveEditedUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUserDraft || !canManageUsers) return;
+
+    const cleanName = editUserDraft.name.trim();
+    const cleanEmail = editUserDraft.email.trim();
+    if (!cleanName || !cleanEmail || !cleanEmail.includes('@')) {
+      toast.warning('Enter a valid full name and email address.');
+      return;
+    }
+    const phone = checkPhone(editUserDraft.phone);
+    if (phone === null) return;
+
+    if ((editUserDraft.role === 'admin' || editUserDraft.role === 'manager') && !isAdminAccount) {
+      toast.warning('Only administrators can assign manager or administrator roles.');
+      return;
+    }
+    if (editUserDraft.role === 'department' && !Number(editUserDraft.departmentId)) {
+      toast.warning('Select a department for this department officer.');
+      return;
+    }
+
+    if (editUserDraft.password) {
+      const strength = evaluatePasswordStrength(editUserDraft.password);
+      if (!strength.valid) {
+        toast.warning(strength.error || 'Choose a stronger password.', {title: 'Weak password'});
+        return;
+      }
+      if (editUserDraft.password !== editUserDraft.confirmPassword) {
+        toast.warning('New passwords do not match.', {title: 'Password mismatch'});
+        return;
+      }
+    }
+
+    const cleanPasscode = editUserDraft.passcode.trim();
+    if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
+      toast.warning('Quick-login passcode must be between 4 and 12 characters or digits.', {
+        title: 'Invalid passcode',
+      });
+      return;
+    }
+
+    const ok = await runAction(
+      `user-${editUserDraft.id}`,
+      async () => {
+        await api.updateUserRole(editUserDraft.id, {
+          name: cleanName,
+          email: cleanEmail,
+          phone,
+          nationalId: editUserDraft.nationalId.trim(),
+          location: editUserDraft.location.trim(),
+          role: editUserDraft.role,
+          departmentId:
+            editUserDraft.role === 'department' ? Number(editUserDraft.departmentId) : null,
+          ...(isAdminAccount && editUserDraft.role === 'manager'
+            ? {permissions: editUserDraft.permissions}
+            : {}),
+          isBlocked: editUserDraft.isBlocked,
+          ...(editUserDraft.password ? {password: editUserDraft.password} : {}),
+          ...(editUserDraft.clearPasscode
+            ? {clearPasscode: true}
+            : cleanPasscode
+              ? {passcode: cleanPasscode}
+              : {}),
+          ...(editUserDraft.revokeSessions ? {revokeSessions: true} : {}),
+        });
+        await refreshAll();
+        return `Updated ${cleanName}.`;
+      },
+      'Failed to save user changes',
+    );
+    if (ok) {
+      setEditUserDraft(null);
+      toast.success(`Saved updates for ${cleanName}.`);
+    }
   };
 
   const handleDeleteUser = async () => {
@@ -1683,7 +1874,7 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   About system
                 </DropdownMenuItem>
-                {isPrimaryAdmin && (
+                {canManageDepartments && (
                   <DropdownMenuItem
                     icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
                     onClick={() => {
@@ -1761,13 +1952,16 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {isReadOnlyManager && (
+        {user?.role === 'manager' && (
           <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
             <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
             <p>
-              <span className="font-semibold text-black dark:text-white">Manager access.</span> You can view all
-              rooms and logs, set the desk sign-up policy and chat upload limit, and approve or deny new desks. Other
-              changes need the primary administrator.
+              <span className="font-semibold text-black dark:text-white">
+                Centre manager ({formatManagerRightsSummary(user.role, user.permissions)}).
+              </span>{' '}
+              {countGrantedRights(user.permissions) === 0
+                ? 'You can view accessible rooms, events, and console logs in read-only mode. Ask an administrator to grant operational rights.'
+                : 'Your enabled rights are active across the workspace and admin tools. Additional rights or manager assignments require an administrator.'}
             </p>
           </div>
         )}
@@ -1971,52 +2165,87 @@ export const AdminDashboardPage: React.FC = () => {
                       removes the registration and the pending officer account.
                     </p>
                     <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                      {pendingDepts.map((dept) => (
-                        <li
-                          key={dept.id}
-                          className="flex flex-wrap items-center justify-between gap-4 py-4"
-                        >
-                          <div className="flex min-w-0 items-start gap-3">
-                            <DeptBadge dept={dept} />
-                            <div className="min-w-0 space-y-1">
-                              <div className="text-sm font-bold">
-                                {dept.name}{' '}
-                                <span className="font-mono text-xs text-red-600 dark:text-red-400">
-                                  {dept.shortCode}
-                                </span>
+                      {pendingDepts.map((dept) => {
+                        const menuOpen =
+                          deskMenu?.kind === 'pending' && deskMenu.dept.id === dept.id;
+                        return (
+                          <li
+                            key={dept.id}
+                            onContextMenu={
+                              canManageDepartments
+                                ? (e) => {
+                                    e.preventDefault();
+                                    setUserMenu(null);
+                                    setDeskMenu({
+                                      dept,
+                                      kind: 'pending',
+                                      x: e.clientX,
+                                      y: e.clientY,
+                                      viaButton: false,
+                                    });
+                                  }
+                                : undefined
+                            }
+                            className={`flex items-center justify-between gap-4 rounded-lg px-2 py-4 transition sm:px-3 ${
+                              menuOpen
+                                ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
+                                : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              <DeptBadge dept={dept} />
+                              <div className="min-w-0 space-y-1">
+                                <div className="text-sm font-bold">
+                                  {dept.name}{' '}
+                                  <span className="font-mono text-xs text-red-600 dark:text-red-400">
+                                    {dept.shortCode}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                                  {dept.description}
+                                </p>
+                                <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">
+                                  {[
+                                    dept.officeLocation,
+                                    dept.counterNumber && `Counter: ${dept.counterNumber}`,
+                                    dept.companyEmail,
+                                    dept.companyPhone,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
                               </div>
-                              <p className="text-xs text-neutral-600 dark:text-neutral-400">{dept.description}</p>
-                              <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">
-                                {[
-                                  dept.officeLocation,
-                                  dept.counterNumber && `Counter: ${dept.counterNumber}`,
-                                  dept.companyEmail,
-                                  dept.companyPhone,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </p>
                             </div>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={isBusy(`dept-${dept.id}`) || !isOnline}
-                              onClick={() => void handleApproveDepartment(dept)}
-                              className={`${ROW_BTN} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`}
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>{isBusy(`dept-${dept.id}`) ? 'Working…' : 'Approve'}</span>
-                            </button>
-                            <ConfirmButton
-                              label="Deny"
-                              confirmLabel="Confirm removal"
-                              disabled={isBusy(`dept-${dept.id}`) || !isOnline}
-                              onConfirm={() => handleDenyDepartment(dept)}
-                            />
-                          </div>
-                        </li>
-                      ))}
+                            {canManageDepartments ? (
+                              <AdminMenuChevronTrigger
+                                open={menuOpen}
+                                disabled={isBusy(`dept-${dept.id}`) || !isOnline}
+                                ariaLabel={`Actions for ${dept.name}`}
+                                onTriggerClick={(e) => {
+                                  e.stopPropagation();
+                                  setUserMenu(null);
+                                  if (menuOpen && deskMenu.viaButton) {
+                                    setDeskMenu(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setDeskMenu({
+                                    dept,
+                                    kind: 'pending',
+                                    x: rect.right - 240,
+                                    y: rect.bottom + 6,
+                                    viaButton: true,
+                                  });
+                                }}
+                              />
+                            ) : (
+                              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                Desk approval right required
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
                 )}
@@ -2025,7 +2254,7 @@ export const AdminDashboardPage: React.FC = () => {
                   title="Active service desks"
                   description={data ? `${approvedDepts.length} registered` : undefined}
                   actions={
-                    isPrimaryAdmin && (
+                    canManageDepartments && (
                       <button
                         type="button"
                         aria-expanded={showDeptForm}
@@ -2045,7 +2274,7 @@ export const AdminDashboardPage: React.FC = () => {
                     )
                   }
                 >
-                  {isPrimaryAdmin && showDeptForm && (
+                  {canManageDepartments && showDeptForm && (
                     <form
                       ref={deptFormRef}
                       onSubmit={(e) => void handleCreateDepartment(e)}
@@ -2705,7 +2934,7 @@ export const AdminDashboardPage: React.FC = () => {
                     approvedDepts.length === 0 ? (
                       <EmptyState>
                         <p>No active departments yet.</p>
-                        {isPrimaryAdmin && !showDeptForm && (
+                        {canManageDepartments && !showDeptForm && (
                           <button
                             type="button"
                             onClick={openDeptFormPanel}
@@ -2718,103 +2947,77 @@ export const AdminDashboardPage: React.FC = () => {
                       </EmptyState>
                     ) : (
                       <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                        {approvedDepts.map((d) => (
-                          <li
-                            key={d.id}
-                            className="flex flex-col gap-3 py-4 xl:flex-row xl:items-center xl:justify-between"
-                          >
-                            <div className="flex min-w-0 items-start gap-3">
-                              <DeptBadge dept={d} />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-semibold">{d.name}</span>
-                                  <StatusText blocked={d.isBlocked} />
+                        {approvedDepts.map((d) => {
+                          const menuOpen =
+                            deskMenu?.kind === 'approved' && deskMenu.dept.id === d.id;
+                          return (
+                            <li
+                              key={d.id}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setUserMenu(null);
+                                setDeskMenu({
+                                  dept: d,
+                                  kind: 'approved',
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  viaButton: false,
+                                });
+                              }}
+                              className={`flex items-start justify-between gap-4 rounded-lg px-2 py-4 transition sm:px-3 ${
+                                menuOpen
+                                  ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
+                                  : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                              }`}
+                            >
+                              <div className="flex min-w-0 flex-1 items-start gap-3">
+                                <DeptBadge dept={d} />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-semibold">{d.name}</span>
+                                    <StatusText blocked={d.isBlocked} />
+                                  </div>
+                                  <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                                    {[
+                                      d.shortCode,
+                                      d.counterNumber,
+                                      d.floorWing,
+                                      d.officeLocation || 'Main Centre',
+                                      d.companyEmail,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </p>
+                                  <p className="mt-0.5 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                                    {d.clientCount ?? 0} client{(d.clientCount ?? 0) === 1 ? '' : 's'} ·{' '}
+                                    {d.messageCount ?? 0} messages · {d.openInquiries ?? 0} open
+                                  </p>
                                 </div>
-                                <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                                  {[
-                                    d.shortCode,
-                                    d.counterNumber,
-                                    d.floorWing,
-                                    d.officeLocation || 'Main Centre',
-                                    d.companyEmail,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </p>
-                                <p className="mt-0.5 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
-                                  {d.clientCount ?? 0} client{(d.clientCount ?? 0) === 1 ? '' : 's'} ·{' '}
-                                  {d.messageCount ?? 0} messages · {d.openInquiries ?? 0} open
-                                </p>
                               </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 xl:justify-end">
-                              <button type="button" onClick={() => openRoom(d.slug)} className={ROW_NEUTRAL}>
-                                <MessageSquare className="h-3 w-3" />
-                                <span>Chats</span>
-                              </button>
-                              <Link to="/departments/$slug" params={{slug: d.slug}} className={ROW_NEUTRAL}>
-                                Public page
-                              </Link>
-                              {isPrimaryAdmin && (
-                                <>
-                                  <button type="button" onClick={() => openDeptPoster(d.slug)} className={ROW_NEUTRAL}>
-                                    <QrCode className="h-3 w-3" />
-                                    <span>Poster</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void navigate({to: '/department-settings', search: {dept: d.slug}})
-                                    }
-                                    className={ROW_NEUTRAL}
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isBusy(`dept-${d.id}`) || !isOnline}
-                                    onClick={() =>
-                                      void runAction(
-                                        `dept-${d.id}`,
-                                        async () => {
-                                          await api.updateDepartmentBlock(d.id, !d.isBlocked);
-                                          await refreshAll();
-                                          return d.isBlocked
-                                            ? `${d.name} unblocked.`
-                                            : `${d.name} blocked. Citizens cannot join or send messages.`;
-                                        },
-                                        'Failed to update department status',
-                                        d.isBlocked ? 'success' : 'warning',
-                                      )
-                                    }
-                                    className={d.isBlocked ? ROW_OK : ROW_WARN}
-                                  >
-                                    {d.isBlocked ? <CheckCircle2 className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
-                                    <span>{d.isBlocked ? 'Unblock' : 'Block'}</span>
-                                  </button>
-                                  <ConfirmButton
-                                    label="Remove"
-                                    confirmLabel="Remove desk"
-                                    icon={<Trash2 className="h-3 w-3" />}
-                                    disabled={isBusy(`dept-${d.id}`) || !isOnline}
-                                    onConfirm={() =>
-                                      runAction(
-                                        `dept-${d.id}`,
-                                        async () => {
-                                          await api.deleteDepartment(d.id);
-                                          await refreshAll();
-                                          return `Removed ${d.name}.`;
-                                        },
-                                        'Failed to remove department',
-                                        'info',
-                                      )
-                                    }
-                                  />
-                                </>
-                              )}
-                            </div>
-                          </li>
-                        ))}
+
+                              <AdminMenuChevronTrigger
+                                open={menuOpen}
+                                ariaLabel={`Actions for ${d.name}`}
+                                onTriggerClick={(e) => {
+                                  e.stopPropagation();
+                                  setUserMenu(null);
+                                  if (menuOpen && deskMenu.viaButton) {
+                                    setDeskMenu(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setDeskMenu({
+                                    dept: d,
+                                    kind: 'approved',
+                                    x: rect.right - 240,
+                                    y: rect.bottom + 6,
+                                    viaButton: true,
+                                  });
+                                }}
+                              />
+                            </li>
+                          );
+                        })}
                       </ul>
                     ),
                   )}
@@ -2893,7 +3096,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 </p>
                               </div>
                             </div>
-                            {isPrimaryAdmin ? (
+                            {canManageUsers ? (
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
@@ -2913,7 +3116,7 @@ export const AdminDashboardPage: React.FC = () => {
                               </div>
                             ) : (
                               <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                                Primary admin required
+                                User management right required
                               </span>
                             )}
                           </li>
@@ -2923,14 +3126,23 @@ export const AdminDashboardPage: React.FC = () => {
                   </section>
                 )}
 
-                {isPrimaryAdmin && showStaffForm && (
-                  <Section title="Create an account">
-                    <form ref={staffFormRef} onSubmit={(e) => void handleCreateStaff(e)} className="pt-5">
+                {canManageUsers && showStaffForm && (
+                  <Section title="Create an account" description="Create citizens, desk officers, or centre managers and administrators.">
+                    <form ref={staffFormRef} onSubmit={(e) => void handleCreateStaff(e)} className="space-y-5 pt-5">
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Role">
-                          <Select value={staffForm.role} onChange={(e) => editStaff({role: e.target.value as UserRole})} className={FIELD}>
+                          <Select
+                            value={staffForm.role}
+                            onChange={(e) =>
+                              editStaff({
+                                role: e.target.value as UserRole,
+                              })
+                            }
+                            className={FIELD}
+                          >
                             <option value="department">Department officer</option>
-                            <option value="manager">Manager (read-only)</option>
+                            {isAdminAccount && <option value="manager">Centre manager</option>}
+                            {isAdminAccount && <option value="admin">Administrator</option>}
                             <option value="citizen">Citizen</option>
                           </Select>
                         </Field>
@@ -2946,10 +3158,12 @@ export const AdminDashboardPage: React.FC = () => {
                             </Select>
                           </Field>
                         ) : (
-                          <p className="self-end pb-2 text-xs text-neutral-600">
-                            {staffForm.role === 'manager'
-                              ? 'Managers can view every room, client thread and log.'
-                              : 'Citizens use the public lobby and private inquiries.'}
+                          <p className="self-end pb-2 text-xs text-neutral-600 dark:text-neutral-400">
+                            {staffForm.role === 'admin'
+                              ? 'Administrators hold full platform, user, and manager-rights control.'
+                              : staffForm.role === 'manager'
+                                ? 'Centre managers can monitor rooms and use whichever operational rights you grant below.'
+                                : 'Citizens use the public lobby and private desk inquiries.'}
                           </p>
                         )}
                         <Field label="Full name">
@@ -2963,6 +3177,9 @@ export const AdminDashboardPage: React.FC = () => {
                         </Field>
                         <Field label="ID / staff number (optional)">
                           <Input value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className={FIELD} />
+                        </Field>
+                        <Field label="County / branch location (optional)" className="sm:col-span-2">
+                          <Input placeholder="e.g. Nairobi, Mombasa, Nakuru" value={staffForm.location} onChange={(e) => editStaff({location: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="Password">
                           <Input type="password" required autoComplete="new-password" value={staffForm.password} onChange={(e) => editStaff({password: e.target.value})} className={FIELD} />
@@ -2979,7 +3196,99 @@ export const AdminDashboardPage: React.FC = () => {
                           <Input type="password" minLength={4} maxLength={12} autoComplete="off" placeholder="e.g. 2580" value={staffForm.passcode} onChange={(e) => editStaff({passcode: e.target.value})} className={`${FIELD} font-mono`} />
                         </Field>
                       </div>
-                      <div className="mt-4 flex justify-end">
+
+                      {isAdminAccount && staffForm.role === 'manager' && (
+                        <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-semibold text-black dark:text-white">
+                                Manager rights
+                              </h3>
+                              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                                Choose a quick profile or toggle individual capabilities.
+                              </p>
+                            </div>
+                            <span className="font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
+                              {countGrantedRights(staffForm.permissions)} of {MANAGER_PERMISSION_ITEMS.length} enabled
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            {MANAGER_PERMISSION_PRESETS.map((preset) => {
+                              const active = permissionsMatchPreset(
+                                staffForm.permissions,
+                                preset.permissions,
+                              );
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  onClick={() =>
+                                    editStaff({permissions: {...preset.permissions}})
+                                  }
+                                  className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                                    active
+                                      ? 'border-red-600 bg-red-600 text-white'
+                                      : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {MANAGER_PERMISSION_ITEMS.map((item) => {
+                              const checked = Boolean(staffForm.permissions[item.key]);
+                              return (
+                                <label
+                                  key={item.key}
+                                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition ${
+                                    checked
+                                      ? 'border-red-300 bg-red-50/40 dark:border-red-900/60 dark:bg-red-950/20'
+                                      : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-700'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) =>
+                                      editStaff({
+                                        permissions: {
+                                          ...staffForm.permissions,
+                                          [item.key]: e.target.checked,
+                                        },
+                                      })
+                                    }
+                                    className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="block font-semibold text-black dark:text-white">
+                                      {item.label}
+                                    </span>
+                                    <span className="mt-0.5 block text-neutral-600 dark:text-neutral-400">
+                                      {item.description}
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setStaffForm(EMPTY_STAFF);
+                            setShowStaffForm(false);
+                          }}
+                        >
+                          Cancel
+                        </Button>
                         <Button type="submit" disabled={isBusy('create-user') || !isOnline}>
                           {isBusy('create-user') ? 'Creating…' : 'Create account'}
                         </Button>
@@ -2992,7 +3301,7 @@ export const AdminDashboardPage: React.FC = () => {
                   title="Users"
                   description={data ? `${visibleUsers.length} of ${allUsers.length} shown` : undefined}
                   actions={
-                    isPrimaryAdmin && (
+                    canManageUsers && (
                       <button
                         type="button"
                         aria-expanded={showStaffForm}
@@ -3003,7 +3312,7 @@ export const AdminDashboardPage: React.FC = () => {
                             openStaffFormPanel();
                           }
                         }}
-                        className={ROW_NEUTRAL}
+                        className={showStaffForm ? ROW_NEUTRAL : `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
                       >
                         {showStaffForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                         <span>{showStaffForm ? 'Close form' : 'Create account'}</span>
@@ -3042,30 +3351,59 @@ export const AdminDashboardPage: React.FC = () => {
                       </EmptyState>
                     ) : (
                       <div className="overflow-x-auto border-t border-neutral-200 dark:border-neutral-800">
-                        <table className="w-full min-w-[760px] border-collapse text-left">
+                        <table className="w-full min-w-[780px] border-collapse text-left">
                           <thead>
                             <tr className="border-b border-neutral-200 dark:border-neutral-800">
                               <th className={TH}>User</th>
                               <th className={TH}>ID &amp; location</th>
-                              <th className={TH}>Role</th>
+                              <th className={TH}>Role &amp; rights</th>
                               <th className={TH}>Department</th>
                               <th className={TH}>Status</th>
-                              {isPrimaryAdmin && <th className={`${TH} text-right`}>Actions</th>}
+                              {canManageUsers && <th className={`${TH} text-right`}>Actions</th>}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                             {visibleUsers.map((u) => {
-                              const isProtected = u.id === user.id || u.role === 'admin';
-                              const canEdit = isPrimaryAdmin && !isProtected;
+                              const isTargetPrimaryAdmin = Boolean(u.isPrimaryAdmin);
+                              const isSelf = u.id === user.id;
+                              const requiresFullAdmin =
+                                u.role === 'admin' || u.role === 'manager';
+                              const isProtected =
+                                isTargetPrimaryAdmin ||
+                                isSelf ||
+                                (!isAdminAccount && requiresFullAdmin);
+                              const canEditRow = canManageUsers && !isProtected;
                               const key = `user-${u.id}`;
                               const disabled = isBusy(key) || !isOnline;
                               const nextRole = pendingRole?.userId === u.id ? pendingRole.role : null;
                               const currentDept = approvedDepts.find((d) => d.id === u.departmentId);
                               const targetDept = currentDept ?? approvedDepts[0];
                               const revealed = revealedUserIds.has(u.id);
+                              const managerSummary =
+                                u.role === 'manager'
+                                  ? formatManagerRightsSummary(u.role, u.permissions)
+                                  : null;
+                              const menuOpen = userMenu?.target.id === u.id;
 
                               return (
-                                <tr key={u.id} className="align-top hover:bg-neutral-50 dark:hover:bg-neutral-900/60">
+                                <tr
+                                  key={u.id}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    setDeskMenu(null);
+                                    setUserMenu({
+                                      target: u,
+                                      x: e.clientX,
+                                      y: e.clientY,
+                                      viaButton: false,
+                                    });
+                                  }}
+                                  className={`align-top transition ${
+                                    menuOpen
+                                      ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
+                                      : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/60'
+                                  }`}
+                                >
                                   <td className="px-4 py-3">
                                     <div className="flex items-start gap-2.5">
                                       <UserAvatar name={u.name} color={u.avatarColor} src={u.avatarUrl} size="xs" />
@@ -3104,8 +3442,19 @@ export const AdminDashboardPage: React.FC = () => {
                                     {u.location && <div className="text-neutral-500 dark:text-neutral-400">{u.location}</div>}
                                   </td>
                                   <td className="px-4 py-3 text-xs">
-                                    {!canEdit ? (
-                                      <span className="font-medium">{ROLE_LABELS[u.role] || u.role}</span>
+                                    {!canEditRow ? (
+                                      <div>
+                                        <span className="font-medium text-black dark:text-white">
+                                          {isTargetPrimaryAdmin
+                                            ? 'Primary administrator'
+                                            : ROLE_LABELS[u.role] || u.role}
+                                        </span>
+                                        {managerSummary && (
+                                          <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                            {managerSummary}
+                                          </div>
+                                        )}
+                                      </div>
                                     ) : (
                                       <div className="space-y-1.5">
                                         <Select
@@ -3124,15 +3473,38 @@ export const AdminDashboardPage: React.FC = () => {
                                         >
                                           <option value="citizen">Citizen</option>
                                           <option value="department">Department officer</option>
-                                          <option value="manager">Manager (read-only)</option>
+                                          {isAdminAccount && (
+                                            <option value="manager">Centre manager</option>
+                                          )}
+                                          {isAdminAccount && (
+                                            <option value="admin">Administrator</option>
+                                          )}
                                         </Select>
+                                        {managerSummary && !nextRole && (
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditUserModal(u)}
+                                            className="block text-left text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+                                          >
+                                            {managerSummary} · Configure
+                                          </button>
+                                        )}
                                         {nextRole && (
                                           <div className="space-y-1.5">
                                             {nextRole === 'department' && targetDept && (
-                                              <p className="text-neutral-600">Assigns to {targetDept.name}</p>
+                                              <p className="text-neutral-600 dark:text-neutral-400">
+                                                Assigns to {targetDept.name}
+                                              </p>
                                             )}
                                             {nextRole === 'manager' && (
-                                              <p className="text-neutral-600">Can view all private threads</p>
+                                              <p className="text-neutral-600 dark:text-neutral-400">
+                                                Opens manager access; use Edit to adjust rights
+                                              </p>
+                                            )}
+                                            {nextRole === 'admin' && (
+                                              <p className="text-red-700 dark:text-red-400">
+                                                Grants full administrator access
+                                              </p>
                                             )}
                                             <div className="flex gap-1">
                                               <button
@@ -3149,7 +3521,7 @@ export const AdminDashboardPage: React.FC = () => {
                                                             ? (targetDept?.id ?? null)
                                                             : null,
                                                       });
-                                                      await refetch();
+                                                      await refreshAll();
                                                       setPendingRole(null);
                                                       return `${u.name} is now: ${ROLE_LABELS[nextRole]}.`;
                                                     },
@@ -3169,12 +3541,12 @@ export const AdminDashboardPage: React.FC = () => {
                                       </div>
                                     )}
                                   </td>
-                                  <td className="px-4 py-3 text-xs text-neutral-700">
+                                  <td className="px-4 py-3 text-xs text-neutral-700 dark:text-neutral-300">
                                     {u.role !== 'department' ? (
-                                      <span className="text-neutral-500">
+                                      <span className="text-neutral-500 dark:text-neutral-400">
                                         {u.role === 'citizen' ? 'Public + private inquiries' : 'All rooms'}
                                       </span>
-                                    ) : canEdit ? (
+                                    ) : canEditRow ? (
                                       <Select
                                         aria-label={`Department for ${u.name}`}
                                         value={currentDept?.id ?? ''}
@@ -3186,7 +3558,7 @@ export const AdminDashboardPage: React.FC = () => {
                                             key,
                                             async () => {
                                               await api.updateUserRole(u.id, {role: 'department', departmentId});
-                                              await refetch();
+                                              await refreshAll();
                                               return `Reassigned ${u.name}.`;
                                             },
                                             'Failed to reassign department',
@@ -3208,67 +3580,37 @@ export const AdminDashboardPage: React.FC = () => {
                                   <td className="px-4 py-3">
                                     <StatusText blocked={u.isBlocked} />
                                   </td>
-                                  {isPrimaryAdmin && (
+                                  {canManageUsers && (
                                     <td className="px-4 py-3 text-right">
                                       {isProtected ? (
-                                        <span className="text-xs text-neutral-400">Protected</span>
+                                        <span className="text-xs text-neutral-400">
+                                          {isTargetPrimaryAdmin
+                                            ? 'Primary admin'
+                                            : isSelf
+                                              ? 'You'
+                                              : 'Admin only'}
+                                        </span>
                                       ) : (
-                                        <div className="inline-flex items-center justify-end gap-1.5">
-                                          <button
-                                            type="button"
-                                            disabled={disabled}
-                                            onClick={() =>
-                                              void runAction(
-                                                key,
-                                                async () => {
-                                                  await api.updateUserRole(u.id, {isBlocked: !u.isBlocked});
-                                                  await refetch();
-                                                  return u.isBlocked
-                                                    ? `${u.name} unblocked.`
-                                                    : `${u.name} blocked and disconnected.`;
-                                                },
-                                                'Failed to update user status',
-                                                u.isBlocked ? 'success' : 'warning',
-                                              )
+                                        <AdminMenuChevronTrigger
+                                          open={menuOpen}
+                                          disabled={disabled}
+                                          ariaLabel={`Actions for ${u.name}`}
+                                          onTriggerClick={(e) => {
+                                            e.stopPropagation();
+                                            setDeskMenu(null);
+                                            if (menuOpen && userMenu.viaButton) {
+                                              setUserMenu(null);
+                                              return;
                                             }
-                                            className={u.isBlocked ? ROW_OK : ROW_WARN}
-                                          >
-                                            {u.isBlocked ? <CheckCircle2 className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
-                                            <span>{u.isBlocked ? 'Unblock' : 'Block'}</span>
-                                          </button>
-                                          {/* Deleting an account sits behind a menu and a confirm dialog */}
-                                          <DropdownMenu
-                                            align="right"
-                                            label={`More actions for ${u.name}`}
-                                            menuClassName="w-48"
-                                            trigger={({open, toggle}) => (
-                                              <button
-                                                type="button"
-                                                onClick={toggle}
-                                                aria-expanded={open}
-                                                aria-haspopup="menu"
-                                                aria-label={`More actions for ${u.name}`}
-                                                disabled={disabled}
-                                                className={`flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
-                                              >
-                                                <MoreHorizontal className="h-4 w-4" />
-                                              </button>
-                                            )}
-                                          >
-                                            {({close}) => (
-                                              <DropdownMenuItem
-                                                danger
-                                                icon={<Trash2 className="h-3.5 w-3.5 text-red-600" />}
-                                                onClick={() => {
-                                                  close();
-                                                  setUserToDelete({id: u.id, name: u.name});
-                                                }}
-                                              >
-                                                Delete account…
-                                              </DropdownMenuItem>
-                                            )}
-                                          </DropdownMenu>
-                                        </div>
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            setUserMenu({
+                                              target: u,
+                                              x: rect.right - 240,
+                                              y: rect.bottom + 6,
+                                              viaButton: true,
+                                            });
+                                          }}
+                                        />
                                       )}
                                     </td>
                                   )}
@@ -3286,7 +3628,7 @@ export const AdminDashboardPage: React.FC = () => {
 
             {tab === 'broadcasts' && (
               <div className="grid items-start gap-10 lg:grid-cols-12">
-                {isPrimaryAdmin && (() => {
+                {canSendBroadcasts && (() => {
                   const generalChatroom = (data?.customChatrooms || []).find((r) => r.isGeneral);
                   return (
                   <Section
@@ -3375,7 +3717,7 @@ export const AdminDashboardPage: React.FC = () => {
                   );
                 })()}
 
-                <Section title="Email log" className={isPrimaryAdmin ? 'lg:col-span-7' : 'lg:col-span-12'}>
+                <Section title="Email log" className={canSendBroadcasts ? 'lg:col-span-7' : 'lg:col-span-12'}>
                   {loadingOr(
                     (data?.emailLogs || []).length === 0 ? (
                       <EmptyState>No emails sent yet.</EmptyState>
@@ -3501,7 +3843,7 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   {loadingOr(
                     <form onSubmit={(e) => void handleSavePolicy(e)} className="pt-2">
-                      <fieldset>
+                      <fieldset disabled={!canManageSettings}>
                         <legend className="sr-only">Sign-up mode</legend>
                         <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
                           {SIGNUP_OPTIONS.map((option) => {
@@ -3509,7 +3851,7 @@ export const AdminDashboardPage: React.FC = () => {
                             return (
                               <label
                                 key={option.value}
-                                className="flex cursor-pointer items-start gap-3 py-3.5"
+                                className={`flex items-start gap-3 py-3.5 ${canManageSettings ? 'cursor-pointer' : 'cursor-default opacity-80'}`}
                               >
                                 <input
                                   type="radio"
@@ -3533,7 +3875,7 @@ export const AdminDashboardPage: React.FC = () => {
                         </div>
                       </fieldset>
 
-                      {policy.mode === 'restricted' && (
+                      {canManageSettings && policy.mode === 'restricted' && (
                         <div className="mt-2 flex flex-wrap items-end gap-3">
                           <Field label="Registration access code" className="min-w-[220px] flex-1">
                             <Input
@@ -3555,19 +3897,21 @@ export const AdminDashboardPage: React.FC = () => {
                         </div>
                       )}
 
-                      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-                        {policyDirty && (
-                          <>
-                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
-                            <Button type="button" variant="outline" onClick={() => setPolicyDraft(null)}>
-                              Discard
-                            </Button>
-                          </>
-                        )}
-                        <Button type="submit" disabled={!policyDirty || isBusy('policy') || !isOnline}>
-                          {isBusy('policy') ? 'Saving…' : 'Save policy'}
-                        </Button>
-                      </div>
+                      {canManageSettings && (
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+                          {policyDirty && (
+                            <>
+                              <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
+                              <Button type="button" variant="outline" onClick={() => setPolicyDraft(null)}>
+                                Discard
+                              </Button>
+                            </>
+                          )}
+                          <Button type="submit" disabled={!policyDirty || isBusy('policy') || !isOnline}>
+                            {isBusy('policy') ? 'Saving…' : 'Save policy'}
+                          </Button>
+                        </div>
+                      )}
                     </form>,
                   )}
                 </Section>
@@ -3578,7 +3922,7 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   {loadingOr(
                     <form onSubmit={(e) => void handleSaveMediaLimit(e)} className="space-y-4 pt-5">
-                      <div className="flex flex-wrap items-end gap-3">
+                      <fieldset disabled={!canManageSettings} className="flex flex-wrap items-end gap-3">
                         <Field
                           label="Maximum total per message (MB)"
                           hint="Whole number between 1 and 100 MB. Applies to up to 10 attachments per message."
@@ -3600,7 +3944,7 @@ export const AdminDashboardPage: React.FC = () => {
                             </span>
                           </div>
                         </Field>
-                        {parsedMediaLimitMb !== 5 && (
+                        {canManageSettings && parsedMediaLimitMb !== 5 && (
                           <Button
                             type="button"
                             variant="outline"
@@ -3609,29 +3953,31 @@ export const AdminDashboardPage: React.FC = () => {
                             Reset to 5 MB default
                           </Button>
                         )}
-                      </div>
+                      </fieldset>
 
-                      <div className="flex flex-wrap items-center justify-end gap-3">
-                        {mediaLimitDirty && (
-                          <>
-                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
-                            <Button type="button" variant="outline" onClick={() => setMediaLimitDraft(null)}>
-                              Discard
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          type="submit"
-                          disabled={!mediaLimitDirty || !mediaLimitValid || isBusy('media-limit') || !isOnline}
-                        >
-                          {isBusy('media-limit') ? 'Saving…' : 'Save upload limit'}
-                        </Button>
-                      </div>
+                      {canManageSettings && (
+                        <div className="flex flex-wrap items-center justify-end gap-3">
+                          {mediaLimitDirty && (
+                            <>
+                              <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
+                              <Button type="button" variant="outline" onClick={() => setMediaLimitDraft(null)}>
+                                Discard
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            type="submit"
+                            disabled={!mediaLimitDirty || !mediaLimitValid || isBusy('media-limit') || !isOnline}
+                          >
+                            {isBusy('media-limit') ? 'Saving…' : 'Save upload limit'}
+                          </Button>
+                        </div>
+                      )}
                     </form>,
                   )}
                 </Section>
 
-                {isPrimaryAdmin && (
+                {canManageSettings && (
                   <Section
                     title="Centre public profile"
                     description="Shown on the centre page and #general chatroom."
@@ -3820,7 +4166,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </Section>
                 )}
 
-                {isPrimaryAdmin && configForm && (
+                {canManageSettings && configForm && (
                   <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-10">
                     {/* 1. Theme & Appearance */}
                     <Section
@@ -4057,6 +4403,626 @@ export const AdminDashboardPage: React.FC = () => {
           </motion.div>
         </AnimatePresence>
       </main>
+
+      {/* Edit account, role, manager rights, and security modal */}
+      <Dialog
+        open={Boolean(editUserDraft)}
+        onOpenChange={(open) => {
+          if (!open && editUserDraft && !isBusy(`user-${editUserDraft.id}`)) {
+            setEditUserDraft(null);
+          }
+        }}
+        maxWidthClassName="max-w-2xl"
+      >
+        {editUserDraft && (() => {
+          const busy = isBusy(`user-${editUserDraft.id}`);
+          const patchDraft = (patch: Partial<EditUserDraft>) =>
+            setEditUserDraft((prev) => (prev ? {...prev, ...patch} : prev));
+
+          return (
+            <form onSubmit={(e) => void handleSaveEditedUser(e)}>
+              <DialogHeader onClose={() => !busy && setEditUserDraft(null)}>
+                <div className="flex items-center gap-3">
+                  <UserAvatar
+                    name={editUserDraft.name || 'User'}
+                    color={editUserDraft.avatarColor}
+                    src={editUserDraft.avatarUrl}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <DialogTitle>Edit account &amp; rights</DialogTitle>
+                    <DialogDescription className="truncate">
+                      {editUserDraft.email}
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <DialogBody className="max-h-[70vh] space-y-6 overflow-y-auto">
+                <div className="space-y-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Profile details
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Full name">
+                      <Input
+                        required
+                        value={editUserDraft.name}
+                        onChange={(e) => patchDraft({name: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    <Field label="Email address">
+                      <Input
+                        type="email"
+                        required
+                        value={editUserDraft.email}
+                        onChange={(e) => patchDraft({email: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    <Field label="Phone number">
+                      <Input
+                        type="tel"
+                        placeholder="+254 7XX XXX XXX"
+                        value={editUserDraft.phone}
+                        onChange={(e) => patchDraft({phone: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    <Field label="ID / staff number">
+                      <Input
+                        value={editUserDraft.nationalId}
+                        onChange={(e) => patchDraft({nationalId: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    <Field label="County / branch location" className="sm:col-span-2">
+                      <Input
+                        placeholder="e.g. Nairobi, Mombasa, Kisumu"
+                        value={editUserDraft.location}
+                        onChange={(e) => patchDraft({location: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                  </div>
+                </div>
+
+                <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Role &amp; account status
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Role">
+                      <Select
+                        value={editUserDraft.role}
+                        onChange={(e) =>
+                          patchDraft({role: e.target.value as UserRole})
+                        }
+                        className={FIELD}
+                      >
+                        <option value="citizen">Citizen</option>
+                        <option value="department">Department officer</option>
+                        {isAdminAccount && <option value="manager">Centre manager</option>}
+                        {isAdminAccount && <option value="admin">Administrator</option>}
+                      </Select>
+                    </Field>
+
+                    {editUserDraft.role === 'department' ? (
+                      <Field label="Assigned department">
+                        <Select
+                          required
+                          value={editUserDraft.departmentId}
+                          onChange={(e) => patchDraft({departmentId: e.target.value})}
+                          className={FIELD}
+                        >
+                          <option value="">Choose a department</option>
+                          {approvedDepts.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name} ({d.shortCode})
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    ) : (
+                      <Field label="Account status">
+                        <Select
+                          value={editUserDraft.isBlocked ? 'blocked' : 'active'}
+                          onChange={(e) =>
+                            patchDraft({isBlocked: e.target.value === 'blocked'})
+                          }
+                          className={FIELD}
+                        >
+                          <option value="active">Active</option>
+                          <option value="blocked">Blocked (sign-in disabled)</option>
+                        </Select>
+                      </Field>
+                    )}
+
+                    {editUserDraft.role === 'department' && (
+                      <Field label="Account status" className="sm:col-span-2">
+                        <Select
+                          value={editUserDraft.isBlocked ? 'blocked' : 'active'}
+                          onChange={(e) =>
+                            patchDraft({isBlocked: e.target.value === 'blocked'})
+                          }
+                          className={FIELD}
+                        >
+                          <option value="active">Active</option>
+                          <option value="blocked">Blocked (sign-in disabled)</option>
+                        </Select>
+                      </Field>
+                    )}
+                  </div>
+                </div>
+
+                {isAdminAccount && editUserDraft.role === 'manager' && (
+                  <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                          Manager rights
+                        </h3>
+                        <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                          Grant or revoke specific operational capabilities for this manager.
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
+                        {countGrantedRights(editUserDraft.permissions)} of {MANAGER_PERMISSION_ITEMS.length} enabled
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {MANAGER_PERMISSION_PRESETS.map((preset) => {
+                        const active = permissionsMatchPreset(
+                          editUserDraft.permissions,
+                          preset.permissions,
+                        );
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              patchDraft({permissions: {...preset.permissions}})
+                            }
+                            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                              active
+                                ? 'border-red-600 bg-red-600 text-white'
+                                : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {MANAGER_PERMISSION_ITEMS.map((item) => {
+                        const checked = Boolean(editUserDraft.permissions[item.key]);
+                        return (
+                          <label
+                            key={item.key}
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition ${
+                              checked
+                                ? 'border-red-300 bg-red-50/40 dark:border-red-900/60 dark:bg-red-950/20'
+                                : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-700'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                patchDraft({
+                                  permissions: {
+                                    ...editUserDraft.permissions,
+                                    [item.key]: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-semibold text-black dark:text-white">
+                                {item.label}
+                              </span>
+                              <span className="mt-0.5 block text-neutral-600 dark:text-neutral-400">
+                                {item.description}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Security &amp; sessions
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Reset password (optional)" hint="Leave blank to keep the current password.">
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        value={editUserDraft.password}
+                        onChange={(e) => patchDraft({password: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    <Field label="Confirm new password">
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        disabled={!editUserDraft.password}
+                        value={editUserDraft.confirmPassword}
+                        onChange={(e) => patchDraft({confirmPassword: e.target.value})}
+                        className={FIELD}
+                      />
+                    </Field>
+                    {editUserDraft.password && (
+                      <div className="sm:col-span-2">
+                        <PasswordStrengthHints
+                          password={editUserDraft.password}
+                          confirmPassword={editUserDraft.confirmPassword}
+                        />
+                      </div>
+                    )}
+                    <Field label="New quick-login passcode (optional)" hint="4–12 characters or digits.">
+                      <Input
+                        type="password"
+                        minLength={4}
+                        maxLength={12}
+                        autoComplete="off"
+                        disabled={editUserDraft.clearPasscode}
+                        placeholder="Leave blank to keep unchanged"
+                        value={editUserDraft.passcode}
+                        onChange={(e) => patchDraft({passcode: e.target.value})}
+                        className={`${FIELD} font-mono`}
+                      />
+                    </Field>
+                    <div className="space-y-2.5 self-end pb-1">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
+                        <input
+                          type="checkbox"
+                          checked={editUserDraft.clearPasscode}
+                          onChange={(e) =>
+                            patchDraft({
+                              clearPasscode: e.target.checked,
+                              ...(e.target.checked ? {passcode: ''} : {}),
+                            })
+                          }
+                          className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                        />
+                        <span>Clear quick-login passcode</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
+                        <input
+                          type="checkbox"
+                          checked={editUserDraft.revokeSessions}
+                          onChange={(e) => patchDraft({revokeSessions: e.target.checked})}
+                          className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                        />
+                        <span>Sign out all active sessions on save</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </DialogBody>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setEditUserDraft(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={busy || !isOnline}>
+                  {busy ? 'Saving…' : 'Save changes'}
+                </Button>
+              </DialogFooter>
+            </form>
+          );
+        })()}
+      </Dialog>
+
+      {/* Desk row context menu (right-click or chevron-down) */}
+      {deskMenu && (() => {
+        const d = deskMenu.dept;
+        const busy = isBusy(`dept-${d.id}`) || !isOnline;
+        const items: AdminMenuEntry[] =
+          deskMenu.kind === 'pending'
+            ? [
+                {id: 'hdr-desk', heading: d.name},
+                {
+                  id: 'approve-desk',
+                  label: isBusy(`dept-${d.id}`) ? 'Approving…' : 'Approve desk',
+                  icon: <CheckCircle2 />,
+                  disabled: busy,
+                  onSelect: () => void handleApproveDepartment(d),
+                },
+                {id: 'sep-danger', separator: true},
+                {
+                  id: 'deny-desk',
+                  label: 'Deny & remove…',
+                  icon: <Trash2 />,
+                  danger: true,
+                  disabled: busy,
+                  onSelect: () => setDeptToDeny(d),
+                },
+              ]
+            : [
+                {id: 'hdr-desk', heading: d.name},
+                {
+                  id: 'desk-chats',
+                  label: 'Open desk chats',
+                  icon: <MessageSquare />,
+                  onSelect: () => openRoom(d.slug),
+                },
+                {
+                  id: 'desk-public',
+                  label: 'View public page',
+                  icon: <ExternalLink />,
+                  onSelect: () =>
+                    void navigate({to: '/departments/$slug', params: {slug: d.slug}}),
+                },
+                ...(canManageDepartments
+                  ? ([
+                      {id: 'sep-manage', separator: true},
+                      {
+                        id: 'desk-poster',
+                        label: 'Desk poster & QR',
+                        icon: <QrCode />,
+                        onSelect: () => openDeptPoster(d.slug),
+                      },
+                      {
+                        id: 'desk-edit',
+                        label: 'Edit desk settings',
+                        icon: <Pencil />,
+                        onSelect: () =>
+                          void navigate({
+                            to: '/department-settings',
+                            search: {dept: d.slug},
+                          }),
+                      },
+                      {
+                        id: 'desk-block',
+                        label: d.isBlocked ? 'Unblock desk' : 'Block desk',
+                        icon: d.isBlocked ? <CheckCircle2 /> : <Ban />,
+                        disabled: busy,
+                        onSelect: () =>
+                          void runAction(
+                            `dept-${d.id}`,
+                            async () => {
+                              await api.updateDepartmentBlock(d.id, !d.isBlocked);
+                              await refreshAll();
+                              return d.isBlocked
+                                ? `${d.name} unblocked.`
+                                : `${d.name} blocked. Citizens cannot join or send messages.`;
+                            },
+                            'Failed to update department status',
+                            d.isBlocked ? 'success' : 'warning',
+                          ),
+                      },
+                      {id: 'sep-danger', separator: true},
+                      {
+                        id: 'desk-remove',
+                        label: 'Remove desk…',
+                        icon: <Trash2 />,
+                        danger: true,
+                        disabled: busy,
+                        onSelect: () => setDeptToDelete(d),
+                      },
+                    ] satisfies AdminMenuEntry[])
+                  : []),
+              ];
+
+        return (
+          <AdminContextMenu
+            x={deskMenu.x}
+            y={deskMenu.y}
+            ariaLabel={`Actions for ${d.name}`}
+            items={items}
+            onClose={() => setDeskMenu(null)}
+          />
+        );
+      })()}
+
+      {/* User row context menu (right-click or chevron-down) */}
+      {userMenu && (() => {
+        const target = userMenu.target;
+        const isTargetPrimaryAdmin = Boolean(target.isPrimaryAdmin);
+        const isSelf = target.id === user.id;
+        const requiresFullAdmin = target.role === 'admin' || target.role === 'manager';
+        const isProtected =
+          isTargetPrimaryAdmin || isSelf || (!isAdminAccount && requiresFullAdmin);
+        const canEditTarget = canManageUsers && !isProtected;
+        const targetRevealed = revealedUserIds.has(target.id);
+        const key = `user-${target.id}`;
+        const busy = isBusy(key) || !isOnline;
+
+        const items: AdminMenuEntry[] = [
+          {id: 'hdr-user', heading: target.name},
+          {
+            id: 'user-reveal',
+            label: targetRevealed ? 'Hide contact details' : 'Reveal contact details',
+            icon: targetRevealed ? <EyeOff /> : <Eye />,
+            onSelect: () => toggleRevealUser(target.id),
+          },
+          ...(isSelf
+            ? ([
+                {
+                  id: 'user-self-settings',
+                  label: 'Account settings',
+                  icon: <Settings />,
+                  onSelect: () => void navigate({to: '/settings'}),
+                },
+              ] satisfies AdminMenuEntry[])
+            : []),
+          ...(canEditTarget
+            ? ([
+                {id: 'sep-manage', separator: true},
+                {
+                  id: 'user-edit',
+                  label: 'Edit details, role & rights…',
+                  icon: <Pencil />,
+                  disabled: busy,
+                  onSelect: () => openEditUserModal(target),
+                },
+                {
+                  id: 'user-block',
+                  label: target.isBlocked ? 'Unblock user' : 'Block user',
+                  icon: target.isBlocked ? <CheckCircle2 /> : <Ban />,
+                  disabled: busy,
+                  onSelect: () =>
+                    void runAction(
+                      key,
+                      async () => {
+                        await api.updateUserRole(target.id, {isBlocked: !target.isBlocked});
+                        await refreshAll();
+                        return target.isBlocked
+                          ? `${target.name} unblocked.`
+                          : `${target.name} blocked and disconnected.`;
+                      },
+                      'Failed to update user status',
+                      target.isBlocked ? 'success' : 'warning',
+                    ),
+                },
+                {id: 'sep-danger', separator: true},
+                {
+                  id: 'user-delete',
+                  label: 'Delete account…',
+                  icon: <Trash2 />,
+                  danger: true,
+                  disabled: busy,
+                  onSelect: () => setUserToDelete({id: target.id, name: target.name}),
+                },
+              ] satisfies AdminMenuEntry[])
+            : []),
+        ];
+
+        return (
+          <AdminContextMenu
+            x={userMenu.x}
+            y={userMenu.y}
+            ariaLabel={`Actions for ${target.name}`}
+            items={items}
+            onClose={() => setUserMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Remove active desk confirmation */}
+      <Dialog
+        open={Boolean(deptToDelete)}
+        onOpenChange={(open) => {
+          if (!open && deptToDelete && !isBusy(`dept-${deptToDelete.id}`)) {
+            setDeptToDelete(null);
+          }
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {deptToDelete && (
+          <>
+            <DialogHeader
+              onClose={() => !isBusy(`dept-${deptToDelete.id}`) && setDeptToDelete(null)}
+            >
+              <DialogTitle>Remove {deptToDelete.name}?</DialogTitle>
+              <DialogDescription>
+                This permanently removes the service desk and its chatroom history. This cannot be
+                undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isBusy(`dept-${deptToDelete.id}`)}
+                onClick={() => setDeptToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={isBusy(`dept-${deptToDelete.id}`) || !isOnline}
+                onClick={async () => {
+                  const target = deptToDelete;
+                  const ok = await runAction(
+                    `dept-${target.id}`,
+                    async () => {
+                      await api.deleteDepartment(target.id);
+                      await refreshAll();
+                      return `Removed ${target.name}.`;
+                    },
+                    'Failed to remove department',
+                    'info',
+                  );
+                  if (ok) setDeptToDelete(null);
+                }}
+                className={ROW_SOLID_DANGER}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{isBusy(`dept-${deptToDelete.id}`) ? 'Removing…' : 'Remove desk'}</span>
+              </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
+
+      {/* Deny pending desk confirmation */}
+      <Dialog
+        open={Boolean(deptToDeny)}
+        onOpenChange={(open) => {
+          if (!open && deptToDeny && !isBusy(`dept-${deptToDeny.id}`)) {
+            setDeptToDeny(null);
+          }
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {deptToDeny && (
+          <>
+            <DialogHeader
+              onClose={() => !isBusy(`dept-${deptToDeny.id}`) && setDeptToDeny(null)}
+            >
+              <DialogTitle>Deny {deptToDeny.name}?</DialogTitle>
+              <DialogDescription>
+                This permanently removes the registration and its pending officer account.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isBusy(`dept-${deptToDeny.id}`)}
+                onClick={() => setDeptToDeny(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={isBusy(`dept-${deptToDeny.id}`) || !isOnline}
+                onClick={async () => {
+                  const target = deptToDeny;
+                  const ok = await handleDenyDepartment(target);
+                  if (ok) setDeptToDeny(null);
+                }}
+                className={ROW_SOLID_DANGER}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>
+                  {isBusy(`dept-${deptToDeny.id}`) ? 'Removing…' : 'Deny & remove'}
+                </span>
+              </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
 
       {/* Delete account confirmation */}
       <Dialog

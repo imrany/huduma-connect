@@ -24,6 +24,7 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
 import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {SiteFooter} from '../components/SiteFooter.tsx';
 import {SiteHeader} from '../components/SiteHeader.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -378,7 +379,9 @@ export const DepartmentPublicPage: React.FC = () => {
                         }
                       >
                         <span>
-                          {user.role === 'manager' ? 'Inspect Desk Chats' : 'Go to Desk Workspace'}
+                          {user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')
+                            ? 'Inspect Desk Chats'
+                            : 'Go to Desk Workspace'}
                         </span>
                         <ArrowRight className="h-4 w-4" />
                       </Button>

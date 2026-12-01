@@ -10,6 +10,7 @@ import {
 import React, {useEffect, useState} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type AppBranding} from '../lib/api.ts';
+import {formatManagerRightsSummary} from '../lib/permissions.ts';
 import {HudumaLogo, HudumaWordmark} from './HudumaLogo.tsx';
 import {UserAvatar} from './ui/avatar.tsx';
 import {Button} from './ui/button.tsx';
@@ -89,9 +90,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     if (user) {
       const roleTitle =
         user.role === 'admin'
-          ? 'Primary administrator'
+          ? 'Administrator'
           : user.role === 'manager'
-            ? 'Manager (monitor)'
+            ? `Manager · ${formatManagerRightsSummary(user.role, user.permissions)}`
             : user.role === 'department'
               ? 'Department officer'
               : 'Citizen account';

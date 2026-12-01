@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import {and, eq, isNull} from 'drizzle-orm';
+import {and, asc, eq, isNull} from 'drizzle-orm';
 import type {NextFunction, Request, Response} from 'express';
 import {db} from '../src/db/index.ts';
 import {
@@ -10,6 +10,13 @@ import {
   users,
   type UserRole,
 } from '../src/db/schema.ts';
+import {
+  getManagerPermissionLabel,
+  hasAdminRight,
+  parsePermissions,
+  type ManagerPermissionKey,
+  type ManagerPermissions,
+} from '../src/lib/permissions.ts';
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 let cachedDbSecret: string | null = null;
@@ -58,6 +65,8 @@ export interface AuthUser {
   location: string;
   role: UserRole;
   departmentId: number | null;
+  permissions: ManagerPermissions;
+  isPrimaryAdmin: boolean;
   avatarColor: string;
   avatarUrl: string | null;
   emailNotifications: boolean;
@@ -139,6 +148,13 @@ export function revokeAccessToken(token: string): void {
   db.update(userSessions)
     .set({revokedAt: new Date().toISOString()})
     .where(and(eq(userSessions.tokenHash, hashSessionToken(token)), isNull(userSessions.revokedAt)))
+    .run();
+}
+
+export function revokeAllUserSessions(userId: number): void {
+  db.update(userSessions)
+    .set({revokedAt: new Date().toISOString()})
+    .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)))
     .run();
 }
 
@@ -425,11 +441,51 @@ export async function verifyAndConsumeRecoveryCode(
   return false;
 }
 
+export function getPrimaryAdminId(): number | null {
+  const configured = db
+    .select({value: appConfig.value})
+    .from(appConfig)
+    .where(eq(appConfig.key, 'primary_admin_id'))
+    .get();
+  if (configured?.value) {
+    const parsedId = Number(configured.value);
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      const existingAdmin = db
+        .select({id: users.id, role: users.role})
+        .from(users)
+        .where(eq(users.id, parsedId))
+        .get();
+      if (existingAdmin && existingAdmin.role === 'admin') {
+        return existingAdmin.id;
+      }
+    }
+  }
+
+  const firstAdmin = db
+    .select({id: users.id})
+    .from(users)
+    .where(eq(users.role, 'admin'))
+    .orderBy(asc(users.id))
+    .get();
+  if (!firstAdmin) {
+    return null;
+  }
+  db.insert(appConfig)
+    .values({key: 'primary_admin_id', value: String(firstAdmin.id)})
+    .onConflictDoUpdate({
+      target: appConfig.key,
+      set: {value: String(firstAdmin.id)},
+    })
+    .run();
+  return firstAdmin.id;
+}
+
 export function loadUserById(userId: number): AuthUser | null {
   const row = db.select().from(users).where(eq(users.id, userId)).get();
   if (!row) {
     return null;
   }
+  const primaryAdminId = getPrimaryAdminId();
   return {
     id: row.id,
     name: row.name,
@@ -441,6 +497,8 @@ export function loadUserById(userId: number): AuthUser | null {
     location: row.location,
     role: row.role,
     departmentId: row.departmentId,
+    permissions: parsePermissions(row.permissions),
+    isPrimaryAdmin: primaryAdminId !== null && row.id === primaryAdminId,
     avatarColor: row.avatarColor,
     avatarUrl: row.avatarUrl || null,
     emailNotifications: row.emailNotifications,
@@ -533,4 +591,20 @@ export function requireMonitorAccess(
     return;
   }
   next();
+}
+
+export function requireRight(right: ManagerPermissionKey) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      res.status(401).json({error: 'Authentication required'});
+      return;
+    }
+    if (!hasAdminRight(req.user, right)) {
+      res.status(403).json({
+        error: `Permission denied: "${getManagerPermissionLabel(right)}" right is required.`,
+      });
+      return;
+    }
+    next();
+  };
 }

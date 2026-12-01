@@ -107,6 +107,7 @@ import {
   type ChatMessage,
   type MessageAttachment,
 } from '../lib/offlineDb.ts';
+import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
@@ -149,7 +150,7 @@ function formatDayLabel(iso: string): string {
 
 function roleLabel(role: string): string {
   if (role === 'admin') return 'Admin';
-  if (role === 'manager') return 'Manager (Read-Only)';
+  if (role === 'manager') return 'Manager';
   if (role === 'department') return 'Dept Officer';
   return 'Citizen';
 }
@@ -1485,8 +1486,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const isCustomRoom = activeChannel?.roomType === 'custom';
   const isDepartmentRoom = Boolean(activeChannel && !activeChannel.isGeneral && !isCustomRoom);
 
-  const isReadOnlyManager = user?.role === 'manager';
+  const canParticipateInChat = hasAdminRight(user, 'canParticipateInChat');
+  const isReadOnlyManager = user?.role === 'manager' && !canParticipateInChat;
   const isAdminOrManager = user?.role === 'admin' || user?.role === 'manager';
+  const canModerateMessages = hasAdminRight(user, 'canModerateMessages');
+  const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
+  const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
+  const canManageEvents = hasAdminRight(user, 'canManageEvents');
   const isDeptBlocked = Boolean(activeChannel && !activeChannel.isGeneral && activeChannel.isBlocked);
 
   const canManageInquiries = Boolean(
@@ -2276,7 +2282,7 @@ export const ChatWorkspacePage: React.FC = () => {
         items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
       }
     }
-    if (user.role === 'admin' && real) {
+    if (canModerateMessages && real) {
       items.push({
         id: 'pin',
         label: msg.isPinned ? 'Unpin message' : 'Pin message',
@@ -2328,7 +2334,7 @@ export const ChatWorkspacePage: React.FC = () => {
         });
       }
       destructive.push({id: 'delete', label: 'Delete message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'message'})});
-    } else if (real && !isOwn && user.role === 'admin' && uploadedAttachments.length === 0) {
+    } else if (real && !isOwn && canModerateMessages && uploadedAttachments.length === 0) {
       destructive.push({id: 'remove', label: 'Remove message', danger: true, icon: <Trash2 />, onSelect: () => setDeleteConfirm({msg, mode: 'moderate'})});
     }
     if (destructive.length > 0) items.push({id: 'sep-danger', separator: true}, ...destructive);
@@ -2403,7 +2409,7 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const handleTogglePinMessage = async (msg: ChatMessage) => {
-    if (user.role !== 'admin' || msg.id <= 0 || pinBusyMsgId === msg.id) return;
+    if (!canModerateMessages || msg.id <= 0 || pinBusyMsgId === msg.id) return;
     if (!isOnline) {
       toast.warning('Reconnect to pin or unpin messages.');
       return;
@@ -2473,7 +2479,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
     if (
       isDepartmentRoom &&
-      (user.role === 'department' || user.role === 'admin') &&
+      (user.role === 'department' || user.role === 'admin' || (user.role === 'manager' && canParticipateInChat)) &&
       !selectedCitizenId
     ) {
       const msg =
@@ -2863,7 +2869,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const canEditActiveDesk = Boolean(
     inDept &&
       activeChannel &&
-      (user.role === 'admin' ||
+      (canManageDepartments ||
         (user.role === 'department' && user.departmentId === activeChannel.id)),
   );
   const canEditActiveRoomRules = canEditRoomRules(user, activeChannel);
@@ -3015,7 +3021,7 @@ export const ChatWorkspacePage: React.FC = () => {
         }
       } else if (
         (isCustomRoom || (activeChannel.isGeneral && activeChannel.isPublic === false)) &&
-        user.role === 'admin'
+        canManageChatrooms
       ) {
         items.push({
           id: 'ws-manage-custom-members',
@@ -3480,12 +3486,12 @@ export const ChatWorkspacePage: React.FC = () => {
                 </button>
               </div>
 
-              {(generalChannel || customChatrooms.length > 0 || user.role === 'admin') && (
+              {(generalChannel || customChatrooms.length > 0 || canManageChatrooms) && (
                 <>
                   <CategoryHeader
                     label="Channels"
                     action={
-                      user.role === 'admin' ? (
+                      canManageChatrooms ? (
                         <button
                           type="button"
                           onClick={() =>
@@ -3558,7 +3564,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     ),
                   )}
 
-                  {!generalChannel && customChatrooms.length === 0 && user.role === 'admin' && (
+                  {!generalChannel && customChatrooms.length === 0 && canManageChatrooms && (
                     <div className="px-2">
                       <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                         No #general or chatrooms yet. Create one and set public or private access.
@@ -3592,7 +3598,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             ? 'Public channel · Open to all centre users'
                             : `Private channel · ${activeChannel.memberCount ?? channelParticipants.length} ${(activeChannel.memberCount ?? channelParticipants.length) === 1 ? 'member' : 'members'}`}
                         </p>
-                        {user.role === 'admin' && (
+                        {canManageChatrooms && (
                           <button
                             type="button"
                             onClick={() =>
@@ -3631,7 +3637,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     >
                       <Plus className="h-4 w-4" />
                     </button>
-                  ) : user.role === 'admin' ? (
+                  ) : canManageDepartments ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -3720,7 +3726,13 @@ export const ChatWorkspacePage: React.FC = () => {
                 {user.name}
               </div>
               <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                {wsConnected ? roleLabel(user.role) : isOnline ? 'Connecting…' : 'Offline'}
+                {wsConnected
+                  ? user.role === 'manager'
+                    ? formatManagerRightsSummary(user.role, user.permissions)
+                    : roleLabel(user.role)
+                  : isOnline
+                    ? 'Connecting…'
+                    : 'Offline'}
               </div>
             </div>
           </div>
@@ -4713,7 +4725,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             />
                           </button>
                         )}
-                        {user.role === 'admin' && (
+                        {canModerateMessages && (
                           <button
                             type="button"
                             disabled={pinBusyMsgId === latestPin.id || !isOnline}
@@ -4770,7 +4782,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   {pText}
                                 </p>
                               </button>
-                              {user.role === 'admin' && (
+                              {canModerateMessages && (
                                 <button
                                   type="button"
                                   disabled={pinBusyMsgId === pm.id || !isOnline}
@@ -4840,14 +4852,14 @@ export const ChatWorkspacePage: React.FC = () => {
                       Welcome to {centreName}
                     </h2>
                     <p className="mt-1.5 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
-                      {user.role === 'admin'
+                      {canManageChatrooms
                         ? 'No #general chatroom or accessible centre room exists yet. Create #general or a centre chatroom with public or private access.'
                         : user.role === 'citizen'
                           ? 'No chatrooms are available for your account yet. Browse service departments to start a private conversation with a desk.'
                           : 'No chatrooms are currently available for your account. Your centre administrator can create public or private rooms for staff and citizens.'}
                     </p>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {user.role === 'admin' && (
+                      {canManageChatrooms && (
                         <Button
                           type="button"
                           size="sm"
@@ -5499,7 +5511,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     )}
                                   </>
                                 )}
-                                {user.role === 'admin' && (
+                                {canModerateMessages && (
                                   <IconButton
                                     label={msg.isPinned ? 'Unpin message' : 'Pin message'}
                                     active={Boolean(msg.isPinned)}
@@ -5539,7 +5551,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     <Trash2 className="h-4 w-4" />
                                   </IconButton>
                                 )}
-                                {!isOwn && user.role === 'admin' && getMessageAttachments(msg).length === 0 && (
+                                {!isOwn && canModerateMessages && getMessageAttachments(msg).length === 0 && (
                                   <IconButton
                                     label="Remove message"
                                     className="h-7 w-7 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
@@ -6693,6 +6705,7 @@ export const ChatWorkspacePage: React.FC = () => {
         initialEventId={focusedEventId}
         centreName={centreName}
         userRole={user.role}
+        canManageEvents={canManageEvents}
         isOnline={isOnline}
         rsvpBusyId={rsvpBusyId}
         canShareToChat={
@@ -6736,7 +6749,7 @@ export const ChatWorkspacePage: React.FC = () => {
         const canEditThisRoom = canEditRoomRules(user, room);
         const canEditThisDesk =
           roomIsDept &&
-          (user.role === 'admin' ||
+          (canManageDepartments ||
             (user.role === 'department' && user.departmentId === room.id));
         const items: MenuEntry[] = [
           {
@@ -6772,7 +6785,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
         if (
           (roomIsCustom || (room.isGeneral && room.isPublic === false)) &&
-          user.role === 'admin'
+          canManageChatrooms
         ) {
           items.push({
             id: 'manage-custom-members',

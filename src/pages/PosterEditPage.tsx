@@ -27,6 +27,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {SPRING_SNAPPY} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 import {
   buildPosterRenderData,
   getPosterDefaults,
@@ -55,7 +56,12 @@ export const PosterEditPage: React.FC = () => {
   );
   const branding = channelsData?.branding;
 
-  const isCentreLeadership = user?.role === 'admin' || user?.role === 'manager';
+  const canEditCentrePoster = hasAdminRight(user, 'canManageSettings');
+  const canEditDeptPoster =
+    user?.role === 'department' ||
+    hasAdminRight(user, 'canManageDepartments') ||
+    hasAdminRight(user, 'canManageSettings');
+  const isCentreLeadership = canEditCentrePoster || canEditDeptPoster;
   const isDeptOfficer = user?.role === 'department';
 
   const [posterMode, setPosterMode] = useState<PosterTargetMode>('centre');
@@ -83,10 +89,13 @@ export const PosterEditPage: React.FC = () => {
       void navigate({to: '/login'});
       return;
     }
-    if (user.role === 'citizen') {
-      void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+    if (user.role === 'citizen' || (!canEditCentrePoster && !canEditDeptPoster)) {
+      void navigate({
+        to: user.role === 'manager' ? '/poster' : '/channels/$channelId',
+        ...(user.role === 'manager' ? {} : {params: {channelId: 'general'}}),
+      });
     }
-  }, [user, isAuthLoading, navigate]);
+  }, [user, isAuthLoading, canEditCentrePoster, canEditDeptPoster, navigate]);
 
   useEffect(() => {
     if (!user) return;
@@ -98,7 +107,7 @@ export const PosterEditPage: React.FC = () => {
     }
 
     if (isCentreLeadership) {
-      if (searchParams?.type === 'department' || searchParams?.dept) {
+      if (!canEditCentrePoster || searchParams?.type === 'department' || searchParams?.dept) {
         setPosterMode('department');
         if (searchParams.dept && departments.some((d) => d.slug === searchParams.dept)) {
           setSelectedDeptSlug(searchParams.dept);
@@ -288,22 +297,23 @@ export const PosterEditPage: React.FC = () => {
         ) : (
           <div className="space-y-8">
             {/* Target Type Switcher (Admin & Manager) */}
-            {isCentreLeadership && (
+            {isCentreLeadership && !isDeptOfficer && (
               <section className="space-y-4">
-                <div>
-                  <label className="mb-2 block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                    Poster Placement Type
-                  </label>
-                  <div className="grid max-w-sm grid-cols-2 gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-1 dark:border-neutral-700 dark:bg-neutral-900">
-                    <button
-                      type="button"
-                      onClick={() => setPosterMode('centre')}
-                      className={`relative inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
-                        posterMode === 'centre'
-                          ? 'text-white'
-                          : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
-                      }`}
-                    >
+                {canEditCentrePoster && canEditDeptPoster && (
+                  <div>
+                    <label className="mb-2 block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                      Poster Placement Type
+                    </label>
+                    <div className="grid max-w-sm grid-cols-2 gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-1 dark:border-neutral-700 dark:bg-neutral-900">
+                      <button
+                        type="button"
+                        onClick={() => setPosterMode('centre')}
+                        className={`relative inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                          posterMode === 'centre'
+                            ? 'text-white'
+                            : 'text-neutral-700 hover:text-black dark:text-neutral-300 dark:hover:text-white'
+                        }`}
+                      >
                       {posterMode === 'centre' && (
                         <motion.span
                           layoutId="edit-poster-mode-pill"
@@ -336,6 +346,7 @@ export const PosterEditPage: React.FC = () => {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {posterMode === 'department' && (
                   <div className="max-w-md">
@@ -501,7 +512,9 @@ export const PosterEditPage: React.FC = () => {
                 </Button>
               </div>
 
-              {posterMode === 'department' && activeDept && user.role !== 'manager' && (
+              {posterMode === 'department' &&
+                activeDept &&
+                (user.role === 'department' || hasAdminRight(user, 'canManageDepartments')) && (
                 <div>
                   <button
                     type="button"

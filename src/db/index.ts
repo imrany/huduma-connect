@@ -69,6 +69,7 @@ export function initDatabase() {
       role TEXT NOT NULL DEFAULT 'citizen',
       department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
       pending_restore_role TEXT,
+      permissions TEXT NOT NULL DEFAULT '{}',
       avatar_color TEXT NOT NULL DEFAULT '#059669',
       avatar_url TEXT,
       email_notifications INTEGER NOT NULL DEFAULT 1,
@@ -277,6 +278,7 @@ export function initDatabase() {
   ensureColumn('users', 'avatar_url', 'TEXT');
   ensureColumn('users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'pending_restore_role', 'TEXT');
+  ensureColumn('users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
 
   ensureColumn('messages', 'recipient_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('messages', 'reply_to_message_id', 'INTEGER');

@@ -11,6 +11,7 @@ import {
   verifyAccessToken,
   type AuthUser,
 } from './auth.ts';
+import {hasAdminRight} from '../src/lib/permissions.ts';
 
 export interface MessageAttachment {
   id?: number;
@@ -159,7 +160,7 @@ export function canUserReceiveChannelMessage(
   }
   const meta = getChannelAccessMeta(channelId, channelIsGeneral, roomTypeHint);
   if (meta.roomType === 'general' || meta.roomType === 'custom') {
-    if (user.role === 'admin') return true;
+    if (user.role === 'admin' || hasAdminRight(user, 'canManageChatrooms')) return true;
     if (meta.isBlocked) return false;
     if (meta.isPublic) return true;
     return isUserCustomRoomMember(channelId, user.id);
@@ -386,7 +387,7 @@ function canUserEmitTyping(
   channelId: number,
 ): {allowed: boolean; roomType: RoomType} {
   const meta = getChannelAccessMeta(channelId, channelIsGeneral);
-  if (user.isBlocked || user.role === 'manager') {
+  if (user.isBlocked || (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat'))) {
     return {allowed: false, roomType: meta.roomType};
   }
   if (meta.isBlocked) {
@@ -395,11 +396,16 @@ function canUserEmitTyping(
   if (meta.roomType === 'general' || meta.roomType === 'custom') {
     const allowed =
       user.role === 'admin' ||
+      hasAdminRight(user, 'canManageChatrooms') ||
       meta.isPublic ||
       isUserCustomRoomMember(channelId, user.id);
     return {allowed, roomType: meta.roomType};
   }
-  if (user.role === 'admin' || user.role === 'citizen') {
+  if (
+    user.role === 'admin' ||
+    user.role === 'citizen' ||
+    (user.role === 'manager' && hasAdminRight(user, 'canParticipateInChat'))
+  ) {
     return {allowed: true, roomType: meta.roomType};
   }
   if (user.role === 'department') {
