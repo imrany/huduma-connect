@@ -1,0 +1,1943 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Huduma Hub — Executive Pitch Deck for Huduma Centre Kenya</title>
+    <meta
+      name="description"
+      content="Executive proposal and system architecture pitch deck presenting Huduma Hub to Kenya Huduma Centre leadership."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --bg-subtle: #fafafa;
+        --surface: #f5f5f5;
+        --ink: #0a0a0a;
+        --ink-secondary: #404040;
+        --ink-muted: #737373;
+        --border: #e5e5e5;
+        --border-strong: #d4d4d4;
+        --crimson: #dc2626;
+        --crimson-dark: #b91c1c;
+        --crimson-tint: #fef2f2;
+        --emerald: #15803d;
+        --emerald-tint: #f0fdf4;
+        --obsidian: #0a0a0a;
+        --obsidian-surface: #171717;
+        --obsidian-border: #262626;
+        --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+        --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+        --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        scroll-behavior: smooth;
+      }
+
+      h1,
+      h2,
+      h3,
+      h4,
+      .font-display {
+        font-family: var(--font-display);
+        margin: 0;
+        letter-spacing: -0.025em;
+      }
+
+      p {
+        margin: 0;
+      }
+
+      .mono,
+      .tabular-nums {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button {
+        font-family: inherit;
+        cursor: pointer;
+        border: none;
+        background: none;
+        padding: 0;
+        color: inherit;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--crimson);
+        outline-offset: 2px;
+      }
+
+      /* Top Bar: strict 3-zone contract */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(255, 255, 255, 0.94);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-inner {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 32px;
+      }
+
+      .brand-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--font-display);
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .brand-mark {
+        width: 28px;
+        height: 28px;
+        flex-shrink: 0;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--ink-secondary);
+      }
+
+      .nav-links a {
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 4px 0;
+        border-bottom: 1.5px solid transparent;
+        transition: color 150ms var(--ease), border-color 150ms var(--ease);
+      }
+
+      .nav-links a:hover,
+      .nav-links a.active {
+        color: var(--ink);
+        border-bottom-color: var(--crimson);
+      }
+
+      .topbar-cta {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 16px;
+        border-radius: 8px;
+        background: var(--ink);
+        color: #ffffff;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
+        min-height: 40px;
+        transition: background-color 150ms var(--ease), transform 150ms var(--ease);
+      }
+
+      .topbar-cta:hover {
+        background: #262626;
+      }
+
+      .topbar-cta:active {
+        transform: scale(0.985);
+      }
+
+      /* Presentation Toolbar below header */
+      .deck-toolbar {
+        background: var(--bg-subtle);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .deck-toolbar-inner {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 10px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .mode-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .mode-btn {
+        padding: 6px 14px;
+        border-radius: 6px;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        white-space: nowrap;
+        min-height: 32px;
+        transition: background-color 150ms var(--ease), color 150ms var(--ease);
+      }
+
+      .mode-btn.active {
+        background: #ffffff;
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+
+      .slide-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .slide-nav-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 14px;
+        min-height: 36px;
+        border: 1px solid var(--border);
+        background: #ffffff;
+        border-radius: 8px;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--ink);
+        white-space: nowrap;
+        transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+      }
+
+      .slide-nav-btn:hover:not(:disabled) {
+        border-color: var(--border-strong);
+        background: var(--bg-subtle);
+      }
+
+      .slide-nav-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .slide-counter {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        padding: 0 6px;
+      }
+
+      .progress-rail {
+        height: 2px;
+        width: 100%;
+        background: var(--border);
+        position: relative;
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        background: var(--crimson);
+        width: 10%;
+        transition: width 220ms var(--ease);
+      }
+
+      /* Deck Container */
+      .deck-shell {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 28px 24px 64px;
+      }
+
+      /* Slide Card */
+      .slide {
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--bg);
+        padding: 48px 52px;
+        position: relative;
+        overflow: hidden;
+      }
+
+      .slide.slide-dark {
+        background: var(--obsidian);
+        border-color: var(--obsidian-border);
+        color: #f5f5f5;
+      }
+
+      .slide.slide-dark .kicker,
+      .slide.slide-dark .muted {
+        color: #a3a3a3;
+      }
+
+      .slide.slide-dark .hairline-card {
+        background: var(--obsidian-surface);
+        border-color: var(--obsidian-border);
+      }
+
+      .slide.slide-dark .hairline-divider {
+        border-color: var(--obsidian-border);
+      }
+
+      /* Deck Mode vs Brief Mode */
+      body[data-mode='deck'] .slide {
+        display: none;
+        min-height: 620px;
+      }
+
+      body[data-mode='deck'] .slide.is-active {
+        display: block;
+        animation: slideIn 220ms var(--ease);
+      }
+
+      body[data-mode='brief'] .slide {
+        display: block;
+        margin-bottom: 36px;
+      }
+
+      body[data-mode='brief'] .slide-controls {
+        display: none;
+      }
+
+      @keyframes slideIn {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      /* Typography Helpers */
+      .kicker {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--ink-muted);
+        margin-bottom: 18px;
+      }
+
+      .kicker-accent {
+        color: var(--crimson);
+        font-weight: 600;
+      }
+
+      .slide-dark .kicker-accent {
+        color: #f87171;
+      }
+
+      .hero-title {
+        font-size: clamp(2.15rem, 3.8vw, 3.5rem);
+        font-weight: 800;
+        line-height: 1.08;
+        text-wrap: balance;
+        max-width: 18ch;
+      }
+
+      .slide-title {
+        font-size: clamp(1.75rem, 2.8vw, 2.5rem);
+        font-weight: 700;
+        line-height: 1.15;
+        text-wrap: balance;
+        max-width: 24ch;
+      }
+
+      .lead {
+        font-size: 1.0625rem;
+        line-height: 1.65;
+        color: var(--ink-secondary);
+        max-width: 64ch;
+      }
+
+      .slide-dark .lead {
+        color: #d4d4d4;
+      }
+
+      .muted {
+        color: var(--ink-muted);
+      }
+
+      /* Grids */
+      .split-hero {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 40px;
+        align-items: stretch;
+      }
+
+      .split-50 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 36px;
+        align-items: stretch;
+      }
+
+      .split-60-40 {
+        display: grid;
+        grid-template-columns: 1.25fr 0.75fr;
+        gap: 36px;
+        align-items: start;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .grid-4 {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      /* Hairline Structural Containers (single elevation, no thick left borders) */
+      .hairline-card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg-subtle);
+        padding: 24px;
+      }
+
+      .hairline-card.white {
+        background: #ffffff;
+      }
+
+      .hairline-divider {
+        border-top: 1px solid var(--border);
+      }
+
+      .stat-strip {
+        margin-top: 32px;
+        padding-top: 24px;
+        border-top: 1px solid var(--border);
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px;
+      }
+
+      .stat-value {
+        font-family: var(--font-display);
+        font-size: 1.875rem;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+
+      .stat-label {
+        margin-top: 6px;
+        font-size: 0.875rem;
+        color: var(--ink-muted);
+      }
+
+      /* Media Frame with CSS fallback */
+      .media-frame {
+        position: relative;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        background: linear-gradient(135deg, #f5f5f5 0%, #eaeaea 100%);
+        min-height: 280px;
+        height: 100%;
+      }
+
+      .slide-dark .media-frame {
+        border-color: var(--obsidian-border);
+        background: #171717;
+      }
+
+      .media-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        opacity: 0;
+        transition: opacity 220ms var(--ease);
+      }
+
+      .media-frame.is-loaded img {
+        opacity: 1;
+      }
+
+      .media-loading {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background: linear-gradient(110deg, #f5f5f5 25%, #ececec 45%, #f5f5f5 65%);
+        background-size: 200% 100%;
+        animation: mediaShimmer 1.4s ease-in-out infinite;
+        color: var(--ink-muted);
+        font-size: 0.75rem;
+        font-weight: 500;
+        pointer-events: none;
+      }
+
+      .slide-dark .media-loading {
+        background: linear-gradient(110deg, #171717 25%, #222222 45%, #171717 65%);
+        background-size: 200% 100%;
+        color: #a3a3a3;
+      }
+
+      .media-frame.is-loaded .media-loading,
+      .media-frame.is-broken .media-loading {
+        display: none;
+      }
+
+      @keyframes mediaShimmer {
+        0% {
+          background-position: 100% 0;
+        }
+        100% {
+          background-position: -100% 0;
+        }
+      }
+
+      .media-fallback {
+        display: none;
+        position: absolute;
+        inset: 0;
+        padding: 28px;
+        flex-direction: column;
+        justify-content: flex-end;
+        background: linear-gradient(155deg, #171717 0%, #262626 100%);
+        color: #ffffff;
+      }
+
+      .media-frame.is-broken img {
+        display: none;
+      }
+
+      .media-frame.is-broken .media-fallback {
+        display: flex;
+      }
+
+      .media-caption {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 28px 20px 14px;
+        background: linear-gradient(to top, rgba(10, 10, 10, 0.82) 0%, rgba(10, 10, 10, 0.35) 55%, transparent 100%);
+        color: #ffffff;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+      }
+
+      /* Buttons inside slides */
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 22px;
+        min-height: 44px;
+        border-radius: 8px;
+        background: var(--crimson);
+        color: #ffffff;
+        font-size: 0.9375rem;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: background-color 150ms var(--ease);
+      }
+
+      .btn-primary:hover {
+        background: var(--crimson-dark);
+      }
+
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 22px;
+        min-height: 44px;
+        border-radius: 8px;
+        border: 1px solid var(--border-strong);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 0.9375rem;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: background-color 150ms var(--ease);
+      }
+
+      .btn-secondary:hover {
+        background: var(--bg-subtle);
+      }
+
+      .slide-dark .btn-secondary {
+        background: var(--obsidian-surface);
+        border-color: #404040;
+        color: #f5f5f5;
+      }
+
+      .slide-dark .btn-secondary:hover {
+        background: #262626;
+      }
+
+      /* Slide 04 Interactive Workspace Mockup */
+      .seg-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .seg-btn {
+        padding: 7px 14px;
+        border-radius: 6px;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        white-space: nowrap;
+        min-height: 36px;
+        transition: background-color 150ms var(--ease), color 150ms var(--ease);
+      }
+
+      .seg-btn.active {
+        background: #ffffff;
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+
+      .mock-shell {
+        margin-top: 20px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        min-height: 360px;
+        background: #ffffff;
+      }
+
+      .mock-sidebar {
+        background: #fafafa;
+        border-right: 1px solid var(--border);
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .mock-channel-group {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--ink-muted);
+        margin-bottom: 6px;
+      }
+
+      .mock-channel {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        border-radius: 6px;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--ink-secondary);
+      }
+
+      .mock-channel.active {
+        background: var(--ink);
+        color: #ffffff;
+      }
+
+      .mock-main {
+        padding: 20px 24px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .mock-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--border);
+        gap: 12px;
+      }
+
+      .mock-msg {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 10px 0;
+      }
+
+      .mock-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.75rem;
+        color: #ffffff;
+        flex-shrink: 0;
+      }
+
+      .mock-input-bar {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 0.8125rem;
+        color: var(--ink-muted);
+        background: var(--bg-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      /* Poster Preview Mockup (Slide 05) */
+      .poster-sheet {
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        background: #ffffff;
+        padding: 28px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        box-shadow: 0 8px 24px rgba(10, 10, 10, 0.05);
+      }
+
+      .poster-bar {
+        width: 100%;
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, #0a0a0a 0%, #0a0a0a 33%, #dc2626 33%, #dc2626 66%, #15803d 66%, #15803d 100%);
+        margin-bottom: 20px;
+      }
+
+      .qr-box {
+        margin: 18px 0;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #ffffff;
+      }
+
+      /* Flow Diagram / Pipeline (Slide 06) */
+      .pipeline {
+        margin-top: 28px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .pipeline-step {
+        border: 1px solid var(--obsidian-border);
+        background: var(--obsidian-surface);
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* Slide Index Strip (Bottom of Deck) */
+      .slide-strip {
+        margin-top: 20px;
+        display: grid;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .strip-btn {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 8px;
+        text-align: left;
+        background: #ffffff;
+        transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+        min-height: 54px;
+      }
+
+      .strip-btn:hover {
+        border-color: var(--border-strong);
+        background: var(--bg-subtle);
+      }
+
+      .strip-btn.active {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: #ffffff;
+      }
+
+      .strip-num {
+        display: block;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        opacity: 0.65;
+        margin-bottom: 2px;
+      }
+
+      .strip-label {
+        display: block;
+        font-size: 0.75rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Quiet Footer */
+      .site-footer {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 24px 24px 48px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        font-size: 0.8125rem;
+        color: var(--ink-muted);
+      }
+
+      /* Responsive Rules */
+      @media (max-width: 1024px) {
+        .slide {
+          padding: 32px 28px;
+        }
+        .split-hero,
+        .split-50,
+        .split-60-40 {
+          grid-template-columns: 1fr;
+        }
+        .grid-3,
+        .grid-4,
+        .pipeline {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .slide-strip {
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+        .mock-shell {
+          grid-template-columns: 1fr;
+        }
+        .mock-sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--border);
+        }
+      }
+
+      @media (max-width: 720px) {
+        .nav-links {
+          display: none;
+        }
+        .topbar-inner {
+          padding: 12px 16px;
+          gap: 12px;
+        }
+        .deck-shell {
+          padding: 16px 16px 40px;
+        }
+        .slide {
+          padding: 24px 18px;
+        }
+        .grid-2,
+        .grid-3,
+        .grid-4,
+        .pipeline,
+        .stat-strip {
+          grid-template-columns: 1fr;
+        }
+        .slide-strip {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      /* Print Handout Layout */
+      @page {
+        size: A4 landscape;
+        margin: 10mm;
+      }
+
+      @media print {
+        .topbar,
+        .deck-toolbar,
+        .slide-strip,
+        .progress-rail,
+        .site-footer,
+        .no-print {
+          display: none !important;
+        }
+        body {
+          background: #ffffff !important;
+        }
+        .deck-shell {
+          max-width: none;
+          padding: 0;
+        }
+        body[data-mode='deck'] .slide,
+        body[data-mode='brief'] .slide {
+          display: block !important;
+          min-height: auto !important;
+          margin: 0 0 12mm 0;
+          page-break-after: always;
+          break-after: page;
+          border-color: #d4d4d4;
+        }
+        .slide:last-child {
+          page-break-after: auto;
+          break-after: auto;
+        }
+      }
+    </style>
+  </head>
+  <body data-mode="deck">
+    <!-- Top Bar: strict 3-zone contract -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#slide-1" class="brand-link" data-jump="0">
+          <svg class="brand-mark" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M24 12H96C104.837 12 112 19.1634 112 28V82C112 90.8366 104.837 98 96 98H42L20 112V98C13.3726 98 8 92.6274 8 86V28C8 19.1634 15.1634 12 24 12Z" fill="#FFFFFF" stroke="#171717" stroke-width="5" stroke-linejoin="round" />
+            <path d="M24 17.5H72" stroke="#15803D" stroke-width="3.5" stroke-linecap="round" />
+            <path d="M78 17.5H96C101.799 17.5 106.5 22.201 106.5 28V42" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" />
+            <g transform="translate(20, 19) scale(0.67)">
+              <circle cx="64" cy="11.5" r="7.5" fill="#262626" />
+              <path d="M44 21.5C55 24 66 26.5 74.5 27.5C63.5 35 61 58 76.5 92.5C64 89 51 83.5 41 75.5C33.5 60 35 37.5 44 21.5Z" fill="#262626" />
+              <circle cx="81.5" cy="30.5" r="6.2" fill="#15803D" />
+              <path d="M62.5 39C71.5 41 79.5 43.5 85.5 44.5C75 51.5 71 71 78.5 92.5C71.5 89.5 65 85.5 59.5 80.5C56 66 57.5 50.5 62.5 39Z" fill="#15803D" />
+              <circle cx="97" cy="48.5" r="5.5" fill="#DC2626" />
+              <path d="M72.5 57.5C82.5 57 94.5 59 104 63.5C102.5 76 96.5 86.5 86 93.5C79.5 93 74.5 91.5 71.5 89C70 77.5 70.5 66.5 72.5 57.5Z" fill="#DC2626" />
+              <path d="M17.5 67.5C34 86.5 64 97.5 91 84.5C94.5 82.8 97.5 80.5 100 78C92.5 91 74 102.5 52 99.5C33.5 97 21 86 14 73.5L17.5 67.5Z" fill="#DC2626" />
+              <path d="M14 75C29.5 94 61 104.5 89.5 92C94 90 97.5 87 100.5 84C92 98 71.5 108.5 48.5 105C30 102 18 92 12 80.5L14 75Z" fill="#15803D" />
+              <path d="M19.5 84.5C34.5 101 64 109.5 90.5 97C94.5 95 97.5 92.5 100 90C90.5 104.5 69.5 113.5 46.5 110C30 107.5 20 98.5 16 89.5L19.5 84.5Z" fill="#262626" />
+            </g>
+          </svg>
+          <span>Huduma Hub</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Deck sections">
+          <a href="#slide-2" data-jump="1">Problem</a>
+          <a href="#slide-3" data-jump="2">Solution</a>
+          <a href="#slide-8" data-jump="7">Architecture</a>
+          <a href="#slide-9" data-jump="8">Rollout</a>
+        </nav>
+
+        <button type="button" id="printDeckBtn" class="topbar-cta">Save Pitch PDF</button>
+      </div>
+    </header>
+
+    <!-- Presentation Toolbar -->
+    <div class="deck-toolbar">
+      <div class="deck-toolbar-inner">
+        <div class="mode-switch" role="group" aria-label="View mode">
+          <button type="button" class="mode-btn active" id="modeDeckBtn" aria-pressed="true">Slide Deck</button>
+          <button type="button" class="mode-btn" id="modeBriefBtn" aria-pressed="false">Full Briefing</button>
+        </div>
+
+        <div class="slide-controls">
+          <button type="button" class="slide-nav-btn" id="prevSlideBtn" aria-label="Previous slide">
+            ← Previous
+          </button>
+          <span class="slide-counter mono tabular-nums" id="slideCounter">01 / 10</span>
+          <button type="button" class="slide-nav-btn" id="nextSlideBtn" aria-label="Next slide">
+            Next →
+          </button>
+        </div>
+      </div>
+      <div class="progress-rail" aria-hidden="true">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+
+    <main class="deck-shell" id="deckMain">
+      <!-- SLIDE 01: COVER -->
+      <section class="slide is-active" id="slide-1" data-slide="0" aria-label="Slide 1: Cover">
+        <div class="kicker">
+          <span>Huduma Hub · Executive Proposal to Huduma Kenya</span>
+          <span class="kicker-accent">Slide 01 / 10</span>
+        </div>
+
+        <div class="split-hero">
+          <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 24px;">
+            <div>
+              <h1 class="hero-title">Every Huduma desk, one direct conversation away.</h1>
+              <p class="lead" style="margin-top: 20px;">
+                An offline-first digital citizen service platform built specifically for Kenya Huduma Centres. Connect citizens directly to agency desks in private inquiry rooms alongside centre-wide lobbies, outreach events, and printable counter QR signage.
+              </p>
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+              <button type="button" class="btn-primary" data-jump="1">Start Pitch Walkthrough →</button>
+              <button type="button" class="btn-secondary" id="switchBriefFromHero">Read Full Briefing</button>
+            </div>
+          </div>
+
+          <div class="media-frame">
+            <div class="media-loading" aria-hidden="true">Loading photograph…</div>
+            <img
+              src="./assets/pitch_huduma_hero.jpg"
+              alt="Interior of a bright modern Kenyan Huduma Centre service hall with organized agency desks"
+              referrerpolicy="no-referrer"
+            />
+            <div class="media-fallback">
+              <strong style="font-family: var(--font-display); font-size: 1.25rem;">Kenya Huduma Centre Digital Front Desk</strong>
+              <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Unified digital reception and private agency inquiry channels.</span>
+            </div>
+            <div class="media-caption">
+              Unified digital reception and agency desk communication across Huduma Centre branches.
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-strip">
+          <div>
+            <div class="stat-value tabular-nums">61 Centres</div>
+            <div class="stat-label">Pre-indexed Kenya Huduma Centre directory spanning all 47 counties</div>
+          </div>
+          <div>
+            <div class="stat-value tabular-nums">1-to-1 Threads</div>
+            <div class="stat-label">Strictly isolated private inquiries per citizen and agency counter</div>
+          </div>
+          <div>
+            <div class="stat-value tabular-nums">Offline-First</div>
+            <div class="stat-label">Installable PWA with IndexedDB caching and automatic outbox sync</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 02: PROBLEM STATEMENT -->
+      <section class="slide" id="slide-2" data-slide="1" aria-label="Slide 2: Problem Statement">
+        <div class="kicker">
+          <span>01. Operational Challenge</span>
+          <span class="kicker-accent">Slide 02 / 10</span>
+        </div>
+
+        <h2 class="slide-title">Physical queues should handle final biometrics, not routine inquiries.</h2>
+        <p class="lead" style="margin-top: 14px;">
+          Thousands of citizens travel to Huduma Centres daily solely to ask prerequisite questions, verify document readiness, or check pending agency updates—congesting service halls and stretching counter officers thin.
+        </p>
+
+        <div class="grid-2" style="margin-top: 28px;">
+          <article class="hairline-card white">
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">01 / CONGESTION</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Repeated In-Person Status Visits</h3>
+            <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
+              Without a structured asynchronous inquiry channel back to a specific counter, citizens must queue in person simply to confirm missing requirements or application progress.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">02 / WAYFINDING</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Reception Desk Bottlenecks</h3>
+            <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
+              Visitors spend valuable minutes waiting at general information desks just to learn room numbers, service hours, fee rules, or which supporting documents to bring.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">03 / ACCOUNTABILITY</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Informal Communication Gaps</h3>
+            <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
+              Ad-hoc phone calls and personal chat apps mix official agency advice with personal numbers, leaving Centre Administrators without resolution status or audit visibility.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">04 / CONNECTIVITY</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Unreliable Mobile & Field Networks</h3>
+            <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
+              Standard web forms fail mid-submission when mobile data drops in busy civic halls or rural counties—forcing citizens to restart inquiries from scratch.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- SLIDE 03: THE SOLUTION -->
+      <section class="slide" id="slide-3" data-slide="2" aria-label="Slide 3: The Huduma Hub Solution">
+        <div class="kicker">
+          <span>02. Proposed Platform</span>
+          <span class="kicker-accent">Slide 03 / 10</span>
+        </div>
+
+        <div class="split-50">
+          <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
+            <div>
+              <h2 class="slide-title">One channel-based service hub mirroring the Huduma floor plan.</h2>
+              <p class="lead" style="margin-top: 14px;">
+                Huduma Hub mirrors how a physical Huduma Centre operates—organizing public reception, topical community chatrooms, and private agency counters inside one unified browser &amp; mobile PWA.
+              </p>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <h3 style="font-size: 1rem; font-weight: 700;">#general Lobby &amp; Custom Chatrooms</h3>
+                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
+                  Public centre-wide welcome hall with pinned rules and checklists, plus admin-managed public or invite-only chatrooms for specific programmes.
+                </p>
+              </div>
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <h3 style="font-size: 1rem; font-weight: 700;">Private 1-to-1 Agency Inquiry Rooms</h3>
+                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
+                  Each department (NTSA, NRB, KRA, eCitizen, SHA) receives an isolated inbox where every citizen’s case tracks cleanly from Open to Resolved.
+                </p>
+              </div>
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <h3 style="font-size: 1rem; font-weight: 700;">Huduma Centre Events &amp; Outreach</h3>
+                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
+                  Schedule mobile outreach clinics and service drives with rich announcement cards, an interactive event side-sheet, and Going / Interested RSVP tracking.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="media-frame">
+            <div class="media-loading" aria-hidden="true">Loading photograph…</div>
+            <img
+              src="./assets/pitch_citizen_qr.jpg"
+              alt="Kenyan citizen scanning a tabletop QR poster at a Huduma Centre service desk"
+              referrerpolicy="no-referrer"
+            />
+            <div class="media-fallback">
+              <strong style="font-family: var(--font-display); font-size: 1.25rem;">Instant Counter Check-In</strong>
+              <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Scan at the desk, inspect requirements, and continue the conversation anywhere.</span>
+            </div>
+            <div class="media-caption">
+              Citizens scan printed counter QR posters to open a verified agency inquiry room in seconds.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 04: INTERACTIVE WORKSPACE WALKTHROUGH -->
+      <section class="slide" id="slide-4" data-slide="3" aria-label="Slide 4: Interactive Workspace Preview">
+        <div class="kicker">
+          <span>03. Product Walkthrough</span>
+          <span class="kicker-accent">Slide 04 / 10</span>
+        </div>
+
+        <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
+          <div>
+            <h2 class="slide-title">Built for fast officer replies and rich citizen evidence.</h2>
+            <p class="lead" style="margin-top: 10px;">
+              Select a workspace view below to inspect how citizens, officers, and administrators interact in real time.
+            </p>
+          </div>
+
+          <div class="seg-bar" role="tablist" aria-label="Workspace preview tabs">
+            <button type="button" class="seg-btn active" data-preview="inquiry" role="tab" aria-selected="true">Private Desk Thread</button>
+            <button type="button" class="seg-btn" data-preview="lobby" role="tab" aria-selected="false">#general Lobby</button>
+            <button type="button" class="seg-btn" data-preview="events" role="tab" aria-selected="false">Centre Events</button>
+          </div>
+        </div>
+
+        <div class="mock-shell" id="workspacePreview">
+          <!-- Rendered dynamically by script below for crisp real interactivity -->
+        </div>
+      </section>
+
+      <!-- SLIDE 05: PHYSICAL-TO-DIGITAL BRIDGE (QR POSTERS) -->
+      <section class="slide" id="slide-5" data-slide="4" aria-label="Slide 5: Counter QR Poster Studio">
+        <div class="kicker">
+          <span>04. On-Site Wayfinding &amp; QR Studio</span>
+          <span class="kicker-accent">Slide 05 / 10</span>
+        </div>
+
+        <div class="split-50">
+          <div class="poster-sheet" id="posterPreview">
+            <div class="poster-bar"></div>
+            <div class="mono muted" style="font-size: 0.72rem; letter-spacing: 0.08em;">HUDUMA KENYA · GPO NAIROBI BRANCH</div>
+            <h3 id="posterTitle" style="font-size: 1.35rem; font-weight: 800; margin-top: 8px;">National Transport &amp; Safety Authority</h3>
+            <p id="posterSub" class="muted" style="font-size: 0.875rem; margin-top: 4px;">Ground Floor, Wing B · Counter 14</p>
+
+            <div class="qr-box" aria-label="Printable QR matrix preview">
+              <!-- Deterministic crisp SVG QR pattern -->
+              <svg width="136" height="136" viewBox="0 0 29 29" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+                <rect width="29" height="29" fill="#ffffff" />
+                <path fill="#0a0a0a" d="M1 1h7v7H1V1zm1 1v5h5V2H2zm1 1h3v3H3V3zM21 1h7v7h-7V1zm1 1v5h5V2h-5zm1 1h3v3h-3V3zM1 21h7v7H1v-7zm1 1v5h5v-5H2zm1 1h3v3H3v-3zM10 2h2v2h-2V2zm4 0h2v1h-2V2zm3 1h2v3h-2V3zm-5 2h3v2h-3V5zM10 7h1v2h-1V7zm4 2h3v2h-3V9zM2 10h2v3H2v-3zm4 1h3v2H6v-2zm5 0h2v3h-2v-3zm5 1h3v2h-3v-2zm5-1h3v3h-3v-3zm4 2h2v3h-2v-3zM1 15h3v2H1v-2zm5 1h2v3H6v-3zm4-1h3v3h-3v-3zm5 1h2v2h-2v-2zm4-1h2v4h-2v-4zm4 2h4v2h-4v-2zM10 20h2v2h-2v-2zm4 1h3v2h-3v-2zm5 0h2v3h-2v-3zm4 1h4v2h-4v-2zM10 24h3v3h-3v-3zm5 1h2v2h-2v-2zm4 0h3v3h-3v-3zm5 1h3v2h-3v-2z" />
+              </svg>
+            </div>
+
+            <p id="posterDesc" style="font-size: 0.875rem; color: var(--ink-secondary); max-width: 34ch;">
+              Scan with your phone camera to view document checklists and chat directly with Counter 14 officers.
+            </p>
+            <div class="mono muted" style="font-size: 0.72rem; margin-top: 14px;">Mon–Fri · 08:00 – 17:00 EAT</div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
+            <div>
+              <h2 class="slide-title">Built-in A4 &amp; PNG QR Poster Studio for every branch.</h2>
+              <p class="lead" style="margin-top: 14px;">
+                No third-party design tools or external QR generators required. Administrators and Desk Managers export crisp A4 printable or PNG counter posters straight from <span class="mono">/poster</span>.
+              </p>
+
+              <div class="seg-bar" style="margin-top: 20px;" role="group" aria-label="Poster preview mode">
+                <button type="button" class="seg-btn active" data-poster="counter">Counter Desk Poster</button>
+                <button type="button" class="seg-btn" data-poster="centre">Main Reception Poster</button>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <h3 style="font-size: 1rem; font-weight: 700;">Public vs. Unlisted Desk Visibility</h3>
+                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
+                  Sensitive counters can operate in Unlisted mode—hidden from the public directory and reachable strictly when a citizen scans the physical counter QR poster or receives an official desk link.
+                </p>
+              </div>
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <h3 style="font-size: 1rem; font-weight: 700;">Zero App Store Friction</h3>
+                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
+                  Scanning opens the verified room instantly in Chrome or Safari, with an optional one-tap install prompt for repeat visits.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 06: OFFLINE-FIRST & KENYAN CONNECTIVITY -->
+      <section class="slide slide-dark" id="slide-6" data-slide="5" aria-label="Slide 6: Offline-First Resilience">
+        <div class="kicker">
+          <span>05. Network Resilience &amp; Citizen Access</span>
+          <span class="kicker-accent">Slide 06 / 10</span>
+        </div>
+
+        <h2 class="slide-title">Engineered for intermittent mobile data and low-end devices.</h2>
+        <p class="lead" style="margin-top: 14px;">
+          Built on Workbox service workers, IndexedDB local storage, and cursor-paginated delta synchronization so citizen inquiries never vanish during signal drops.
+        </p>
+
+        <div class="pipeline">
+          <div class="pipeline-step">
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">STEP 01</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Local IndexedDB Cache</h3>
+            <p class="muted" style="font-size: 0.875rem;">
+              Channels, room rules, and recent message pages remain readable immediately offline with zero blank loading screens.
+            </p>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">STEP 02</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Offline Outbox Queue</h3>
+            <p class="muted" style="font-size: 0.875rem;">
+              Messages composed without internet are queued securely on-device and dispatched automatically when connectivity resumes.
+            </p>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">STEP 03</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Cursor-Paginated Sync</h3>
+            <p class="muted" style="font-size: 0.875rem;">
+              Rooms fetch bounded 60-message pages (<span class="mono">before</span> cursor) plus delta WebSocket presence events (<span class="mono">presence:delta</span>).
+            </p>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">STEP 04</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Web Push &amp; Email Alerts</h3>
+            <p class="muted" style="font-size: 0.875rem;">
+              VAPID browser push notifications and SMTP email alerts notify citizens immediately when an officer updates their thread.
+            </p>
+          </div>
+        </div>
+
+        <div class="stat-strip" style="border-color: var(--obsidian-border);">
+          <div>
+            <div class="stat-value tabular-nums">+254 &amp; ID</div>
+            <div class="stat-label">Kenyan phone validation and National ID onboarding with optional 4–12 char Quick Passcode</div>
+          </div>
+          <div>
+            <div class="stat-value tabular-nums">Up to 10 Files</div>
+            <div class="stat-label">Images, PDFs, Word docs, video, and in-browser voice notes per message (configurable 1–100 MB)</div>
+          </div>
+          <div>
+            <div class="stat-value tabular-nums">Single-Use Codes</div>
+            <div class="stat-label">Self-service recovery codes and admin-reviewed phone change queue prevent lockouts</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 07: GOVERNANCE & RBAC -->
+      <section class="slide" id="slide-7" data-slide="6" aria-label="Slide 7: Governance & Administration">
+        <div class="kicker">
+          <span>06. Centre Governance &amp; Roles</span>
+          <span class="kicker-accent">Slide 07 / 10</span>
+        </div>
+
+        <div class="split-60-40">
+          <div>
+            <h2 class="slide-title">Clear separation between Centre oversight and agency counters.</h2>
+            <p class="lead" style="margin-top: 12px;">
+              Four distinct role tiers with nine delegatable manager permissions let Centre Administrators empower floor supervisors without exposing destructive system controls.
+            </p>
+
+            <div class="grid-2" style="margin-top: 24px;">
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 01</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Primary Administrator</h3>
+                <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+                  Selects the Huduma Centre branch, configures emblem, SMTP/VAPID credentials, upload limits (1–100 MB), manager rights, and signup policies.
+                </p>
+              </div>
+
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 02</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Delegated Manager</h3>
+                <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+                  Assigned granular rights across Overview, Moderation, Desk Approvals, Chatrooms, Events, Users, Broadcasts, Posters, or Read-Only Monitor mode.
+                </p>
+              </div>
+
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">ROLE 03</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Department Officer</h3>
+                <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+                  Replies under the official agency desk handle, marks inquiries Open or Resolved, maintains counter rules, and appoints desk co-managers.
+                </p>
+              </div>
+
+              <div class="hairline-card white" style="padding: 18px 20px;">
+                <div class="mono muted" style="font-size: 0.72rem;">ROLE 04</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Citizen</h3>
+                <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+                  Joins agency rooms, participates in #general and public chatrooms, RSVPs to centre events, and opens private 1-to-1 agency inquiries.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="media-frame" style="min-height: 440px;">
+            <div class="media-loading" aria-hidden="true">Loading photograph…</div>
+            <img
+              src="./assets/pitch_officer_desk.jpg"
+              alt="Kenyan public service officer assisting citizens at an organized agency desk"
+              referrerpolicy="no-referrer"
+            />
+            <div class="media-fallback">
+              <strong style="font-family: var(--font-display); font-size: 1.25rem;">Official Agency Desk Identity</strong>
+              <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Co-managed counters ensure continuity across officer shifts.</span>
+            </div>
+            <div class="media-caption">
+              Officers answer private inquiries under their official desk identity, with co-managers for shift handovers.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 08: ARCHITECTURE & SECURITY -->
+      <section class="slide" id="slide-8" data-slide="7" aria-label="Slide 8: Technical Architecture and Security">
+        <div class="kicker">
+          <span>07. Technical Architecture &amp; Security</span>
+          <span class="kicker-accent">Slide 08 / 10</span>
+        </div>
+
+        <h2 class="slide-title">Sovereign self-hosting: start on one node, scale to a national cluster.</h2>
+        <p class="lead" style="margin-top: 12px;">
+          Built on Node.js 22, Express, Drizzle ORM, and React 19 with automatic database and object-storage switching—giving Huduma Kenya full data ownership on-premise or in government cloud.
+        </p>
+
+        <!-- Clean inline SVG architectural schematic -->
+        <div class="hairline-card white" style="margin-top: 22px; padding: 20px;">
+          <svg viewBox="0 0 960 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Huduma Hub deployment architecture schematic">
+            <rect x="10" y="22" width="190" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
+            <text x="26" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">Citizens &amp; Officers</text>
+            <text x="26" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Installable PWA · Workbox</text>
+            <text x="26" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">IndexedDB Offline Outbox</text>
+            <text x="26" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">HTTPS + Web Push (VAPID)</text>
+
+            <line x1="200" y1="77" x2="248" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="248,73 256,77 248,81" fill="#0A0A0A" />
+
+            <rect x="256" y="22" width="190" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
+            <text x="272" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">Nginx Reverse Proxy</text>
+            <text x="272" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">TLS Termination &amp; Headers</text>
+            <text x="272" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Sticky WS Upstream (/ws)</text>
+            <text x="272" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">105 MB Upload Envelope</text>
+
+            <line x1="446" y1="77" x2="494" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="494,73 502,77 494,81" fill="#0A0A0A" />
+
+            <rect x="502" y="22" width="200" height="110" rx="10" fill="#0A0A0A" stroke="#0A0A0A" />
+            <text x="518" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Huduma Hub App</text>
+            <text x="518" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Express API + ws Engine</text>
+            <text x="518" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Scrypt + Rate Limiters</text>
+            <text x="518" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">GET /api/health (DB ping)</text>
+
+            <line x1="702" y1="54" x2="748" y2="54" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="748,50 756,54 748,58" fill="#0A0A0A" />
+            <line x1="702" y1="100" x2="748" y2="100" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="748,96 756,100 748,104" fill="#0A0A0A" />
+
+            <rect x="756" y="16" width="194" height="58" rx="10" fill="#F0FDF4" stroke="#BBF7D0" />
+            <text x="770" y="40" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#0A0A0A">SQLite WAL / PostgreSQL</text>
+            <text x="770" y="58" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">Auto-detected via Drizzle</text>
+
+            <rect x="756" y="84" width="194" height="58" rx="10" fill="#FEF2F2" stroke="#FECACA" />
+            <text x="770" y="108" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#0A0A0A">Async Disk / S3 Storage</text>
+            <text x="770" y="126" font-family="JetBrains Mono, monospace" font-size="11" fill="#B91C1C">Signed HMAC Media URLs</text>
+          </svg>
+        </div>
+
+        <div class="grid-3" style="margin-top: 18px;">
+          <div class="hairline-card white" style="padding: 18px 20px;">
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Dual Database Engine</h3>
+            <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+              Zero-setup SQLite (WAL &amp; mmap tuned) for branch servers, or pooled PostgreSQL (<span class="mono">pg</span>) with composite indexes for multi-replica clusters.
+            </p>
+          </div>
+          <div class="hairline-card white" style="padding: 18px 20px;">
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Zero-Dependency S3 SigV4</h3>
+            <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+              Media uploads stream to AWS S3, Cloudflare R2, MinIO, or GCS S3-interop using built-in SigV4 signing and strict path confinement.
+            </p>
+          </div>
+          <div class="hairline-card white" style="padding: 18px 20px;">
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Hardened Auth &amp; Rate Limits</h3>
+            <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
+              Scrypt password hashing, DB-backed revocable sessions, time-limited HMAC upload signatures, and bounded sliding-window rate limits.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 09: PHASED ROLLOUT ROADMAP -->
+      <section class="slide" id="slide-9" data-slide="8" aria-label="Slide 9: 90-Day Rollout Roadmap">
+        <div class="kicker">
+          <span>08. Implementation Roadmap</span>
+          <span class="kicker-accent">Slide 09 / 10</span>
+        </div>
+
+        <h2 class="slide-title">A low-risk 90-day pilot-to-network deployment plan.</h2>
+        <p class="lead" style="margin-top: 12px;">
+          Designed for rapid adoption without disrupting existing government back-office systems or forcing citizens to download native mobile apps.
+        </p>
+
+        <div class="grid-3" style="margin-top: 28px;">
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.75rem; color: var(--crimson); font-weight: 600;">PHASE 01 · DAYS 1–30</div>
+            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Flagship Branch Pilot</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
+              Deploy at one high-footfall pilot branch (e.g., GPO Nairobi or City Square) via single-container Docker or local server.
+            </p>
+            <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
+              <li>Complete 3-step branch identity &amp; emblem setup</li>
+              <li>Onboard 8–12 priority agency counters</li>
+              <li>Print entrance &amp; counter A4 QR posters</li>
+              <li>Verify officer dual-identity workflows</li>
+            </ul>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.75rem; color: var(--emerald); font-weight: 600;">PHASE 02 · DAYS 31–60</div>
+            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Telemetry &amp; Optimization</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
+              Measure queue deflection, inquiry resolution rates, and citizen adoption while tuning centre operations.
+            </p>
+            <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
+              <li>Enable VAPID Web Push &amp; SMTP email alerts</li>
+              <li>Publish pinned checklists in #general</li>
+              <li>Launch first Huduma Mashinani event RSVPs</li>
+              <li>Delegate floor supervision via Manager roles</li>
+            </ul>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.75rem; color: var(--ink); font-weight: 600;">PHASE 03 · DAYS 61–90</div>
+            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Regional &amp; National Scale</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
+              Expand across regional Huduma Centres with centralized PostgreSQL and S3-compatible object storage.
+            </p>
+            <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
+              <li>Provision multi-node cluster behind Nginx</li>
+              <li>Replicate template rooms &amp; desk standards</li>
+              <li>Enable automated DB backups &amp; health checks</li>
+              <li>Extend across Kenya’s 61 Huduma Centres</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="hairline-card" style="margin-top: 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
+          <div>
+            <div style="font-weight: 700;">Pre-Built Deployment Stack Included</div>
+            <div class="muted" style="font-size: 0.875rem;">Dockerfile, Docker Compose (SQLite &amp; PostgreSQL profiles), Nginx config, systemd &amp; Windows launch scripts are already implemented in the repository.</div>
+          </div>
+          <span class="mono" style="font-size: 0.8125rem; font-weight: 600;">Zero Per-Seat Licensing</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 10: CLOSING & NEXT STEPS -->
+      <section class="slide slide-dark" id="slide-10" data-slide="9" aria-label="Slide 10: Next Steps">
+        <div class="kicker">
+          <span>09. Partnership &amp; Pilot Approval</span>
+          <span class="kicker-accent">Slide 10 / 10</span>
+        </div>
+
+        <div class="split-50" style="align-items: center;">
+          <div>
+            <h2 class="hero-title" style="max-width: 15ch;">Ready to pilot at your flagship Huduma Centre.</h2>
+            <p class="lead" style="margin-top: 18px;">
+              Huduma Hub is built, compiled, and ready for a live 30-day pilot with Centre Managers, Department Officers, and citizens—requiring only a branch champion and a server or container host.
+            </p>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px;">
+              <button type="button" class="btn-primary" id="printFromClosingBtn">Export Pitch PDF</button>
+              <button type="button" class="btn-secondary" data-jump="0">Back to Slide 01</button>
+            </div>
+          </div>
+
+          <div class="hairline-card" style="padding: 28px;">
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">PILOT READINESS CHECKLIST</div>
+            <h3 style="font-size: 1.25rem; font-weight: 700; margin-top: 8px;">What We Need to Begin</h3>
+
+            <dl style="margin: 20px 0 0; display: flex; flex-direction: column; gap: 14px;">
+              <div style="padding-bottom: 12px; border-bottom: 1px solid var(--obsidian-border);">
+                <dt style="font-weight: 600; font-size: 0.9375rem;">01. Pilot Branch Selection</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">One Huduma Centre from the 61 pre-indexed branches to host the initial 30-day rollout.</dd>
+              </div>
+              <div style="padding-bottom: 12px; border-bottom: 1px solid var(--obsidian-border);">
+                <dt style="font-weight: 600; font-size: 0.9375rem;">02. Priority Agency Desks</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Nominate initial desk officers (e.g., NRB, NTSA, eCitizen, KRA, SHA) for counter onboarding.</dd>
+              </div>
+              <div>
+                <dt style="font-weight: 600; font-size: 0.9375rem;">03. Hosting Target</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Standard Linux/Docker VM or government cloud instance running Node.js 22 with SQLite or PostgreSQL.</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Quick Slide Strip -->
+      <nav class="slide-strip" aria-label="Slide selector">
+        <button type="button" class="strip-btn active" data-jump="0"><span class="strip-num">01</span><span class="strip-label">Cover</span></button>
+        <button type="button" class="strip-btn" data-jump="1"><span class="strip-num">02</span><span class="strip-label">Problem</span></button>
+        <button type="button" class="strip-btn" data-jump="2"><span class="strip-num">03</span><span class="strip-label">Solution</span></button>
+        <button type="button" class="strip-btn" data-jump="3"><span class="strip-num">04</span><span class="strip-label">Workspace</span></button>
+        <button type="button" class="strip-btn" data-jump="4"><span class="strip-num">05</span><span class="strip-label">QR Studio</span></button>
+        <button type="button" class="strip-btn" data-jump="5"><span class="strip-num">06</span><span class="strip-label">Offline PWA</span></button>
+        <button type="button" class="strip-btn" data-jump="6"><span class="strip-num">07</span><span class="strip-label">Governance</span></button>
+        <button type="button" class="strip-btn" data-jump="7"><span class="strip-num">08</span><span class="strip-label">Architecture</span></button>
+        <button type="button" class="strip-btn" data-jump="8"><span class="strip-num">09</span><span class="strip-label">Rollout</span></button>
+        <button type="button" class="strip-btn" data-jump="9"><span class="strip-num">10</span><span class="strip-label">Next Steps</span></button>
+      </nav>
+    </main>
+
+    <footer class="site-footer">
+      <div>Huduma Hub · Digital Citizen Service &amp; Department Workspace for Kenya Huduma Centres</div>
+      <div>Use ← / → arrow keys to navigate slides · Print button exports landscape PDF handout</div>
+    </footer>
+
+    <script>
+      (function () {
+        var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+        var stripButtons = Array.prototype.slice.call(document.querySelectorAll('.strip-btn'));
+        var jumpTriggers = Array.prototype.slice.call(document.querySelectorAll('[data-jump]'));
+        var prevBtn = document.getElementById('prevSlideBtn');
+        var nextBtn = document.getElementById('nextSlideBtn');
+        var counterEl = document.getElementById('slideCounter');
+        var progressEl = document.getElementById('progressFill');
+        var modeDeckBtn = document.getElementById('modeDeckBtn');
+        var modeBriefBtn = document.getElementById('modeBriefBtn');
+        var switchBriefHeroBtn = document.getElementById('switchBriefFromHero');
+        var printBtns = [document.getElementById('printDeckBtn'), document.getElementById('printFromClosingBtn')];
+
+        var currentIndex = 0;
+
+        function pad2(n) {
+          return n < 10 ? '0' + n : String(n);
+        }
+
+        function setMode(mode) {
+          document.body.setAttribute('data-mode', mode);
+          var isDeck = mode === 'deck';
+          modeDeckBtn.classList.toggle('active', isDeck);
+          modeDeckBtn.setAttribute('aria-pressed', String(isDeck));
+          modeBriefBtn.classList.toggle('active', !isDeck);
+          modeBriefBtn.setAttribute('aria-pressed', String(!isDeck));
+        }
+
+        function showSlide(index, shouldScroll) {
+          if (index < 0) index = 0;
+          if (index >= slides.length) index = slides.length - 1;
+          currentIndex = index;
+
+          slides.forEach(function (slide, idx) {
+            slide.classList.toggle('is-active', idx === currentIndex);
+          });
+
+          stripButtons.forEach(function (btn, idx) {
+            btn.classList.toggle('active', idx === currentIndex);
+          });
+
+          counterEl.textContent = pad2(currentIndex + 1) + ' / ' + pad2(slides.length);
+          progressEl.style.width = ((currentIndex + 1) / slides.length) * 100 + '%';
+          prevBtn.disabled = currentIndex === 0;
+          nextBtn.disabled = currentIndex === slides.length - 1;
+
+          if (document.body.getAttribute('data-mode') === 'brief' && shouldScroll) {
+            slides[currentIndex].scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else if (shouldScroll) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }
+
+        jumpTriggers.forEach(function (el) {
+          el.addEventListener('click', function (e) {
+            var target = Number(el.getAttribute('data-jump'));
+            if (!Number.isNaN(target)) {
+              if (el.tagName === 'A') e.preventDefault();
+              showSlide(target, true);
+            }
+          });
+        });
+
+        prevBtn.addEventListener('click', function () {
+          showSlide(currentIndex - 1, true);
+        });
+
+        nextBtn.addEventListener('click', function () {
+          showSlide(currentIndex + 1, true);
+        });
+
+        modeDeckBtn.addEventListener('click', function () {
+          setMode('deck');
+          showSlide(currentIndex, true);
+        });
+
+        modeBriefBtn.addEventListener('click', function () {
+          setMode('brief');
+        });
+
+        if (switchBriefHeroBtn) {
+          switchBriefHeroBtn.addEventListener('click', function () {
+            setMode('brief');
+          });
+        }
+
+        printBtns.forEach(function (btn) {
+          if (btn) {
+            btn.addEventListener('click', function () {
+              window.print();
+            });
+          }
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (document.body.getAttribute('data-mode') !== 'deck') return;
+          var tag = (e.target && e.target.tagName) || '';
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+            e.preventDefault();
+            showSlide(currentIndex + 1, false);
+          } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+            e.preventDefault();
+            showSlide(currentIndex - 1, false);
+          }
+        });
+
+        // Interactive Workspace Mockup (Slide 04)
+        var PREVIEW_DATA = {
+          inquiry: {
+            roomTitle: 'NTSA · Driving Licence & Smart DL',
+            roomMeta: 'Private 1-to-1 Inquiry · Status: Open · Counter 14',
+            inputHint: 'Reply as NTSA Desk or attach document checklist (PDF, JPG, Voice Note)...',
+            messages: [
+              {
+                initials: 'AW',
+                bg: '#15803D',
+                author: 'Amina Wanjiku',
+                meta: 'Citizen · +254 712 ••• 890 · 09:14',
+                body: 'Good morning. My Smart DL status shows printed. Can I collect at GPO Nairobi today and what documents should I bring?',
+              },
+              {
+                initials: 'NT',
+                bg: '#DC2626',
+                author: 'NTSA Desk (Counter 14)',
+                meta: 'Official Department Handle · 09:16',
+                body: 'Habari Amina. Your Smart DL is ready at Wing B, Counter 14. Please carry your original National ID and your interim driving licence slip. Collection closes at 17:00 EAT.',
+              },
+              {
+                initials: 'AW',
+                bg: '#15803D',
+                author: 'Amina Wanjiku',
+                meta: 'Citizen · 09:18',
+                body: 'Thank you—I have my National ID and receipt PDF attached here just to verify before heading over.',
+              },
+            ],
+          },
+          lobby: {
+            roomTitle: '#general · GPO Nairobi Reception Lobby',
+            roomMeta: 'Public Centre Room · Pinned Advisory Active',
+            inputHint: 'Message #general lobby or view room rules...',
+            messages: [
+              {
+                initials: 'HC',
+                bg: '#0A0A0A',
+                author: 'Centre Administration',
+                meta: 'Pinned Message · Today 08:00',
+                body: 'Welcome to GPO Nairobi Huduma Centre. Biometric passport appointments open at 08:00 sharp on 1st Floor Wing A. Check each agency’s room rules before queuing.',
+              },
+              {
+                initials: 'JK',
+                bg: '#0284C7',
+                author: 'John Kamau',
+                meta: 'Citizen · 08:42',
+                body: 'Which floor handles SHA registration updates today?',
+              },
+              {
+                initials: 'SH',
+                bg: '#15803D',
+                author: 'SHA Desk',
+                meta: 'Department Handle · 08:44',
+                body: 'Ground Floor, Counter 06. You can also open our private room in the left sidebar to verify your ID details before walking in.',
+              },
+            ],
+          },
+          events: {
+            roomTitle: '#centre-events · Huduma Mashinani & Clinics',
+            roomMeta: 'Public Event Feed · Live RSVP Tracking',
+            inputHint: 'Open event side-sheet to update your Going / Interested RSVP...',
+            messages: [
+              {
+                initials: 'EV',
+                bg: '#DC2626',
+                author: 'Centre Events Notice',
+                meta: 'Outreach Clinic · Saturday 09:00 – 15:00 · 142 Going',
+                body: 'Huduma Mashinani Mobile Clinic at Kamukunji Grounds: NRB ID collection, KRA PIN registration, and eCitizen onboarding. Click RSVP Going to receive SMS/Push reminders.',
+              },
+              {
+                initials: 'MK',
+                bg: '#7C3AED',
+                author: 'Mercy Kiprop',
+                meta: 'Citizen · RSVP: Going · 10:05',
+                body: 'Will replacement ID collection also be available at the Saturday outreach desk?',
+              },
+              {
+                initials: 'NR',
+                bg: '#0A0A0A',
+                author: 'National Registration Bureau Desk',
+                meta: 'Official Department Handle · 10:08',
+                body: 'Yes—carry your waiting card and original police abstract if replacing a lost ID.',
+              },
+            ],
+          },
+        };
+
+        var previewContainer = document.getElementById('workspacePreview');
+        var previewTabs = Array.prototype.slice.call(document.querySelectorAll('[data-preview]'));
+
+        function renderPreview(key) {
+          var data = PREVIEW_DATA[key] || PREVIEW_DATA.inquiry;
+          var channelsHtml = [
+            { id: 'lobby', label: '# general', note: 'Public' },
+            { id: 'events', label: '# centre-events', note: 'RSVP' },
+            { id: 'inquiry', label: 'NTSA · Counter 14', note: 'Private 1:1' },
+          ]
+            .map(function (c) {
+              var activeClass = c.id === key ? 'mock-channel active' : 'mock-channel';
+              return (
+                '<div class="' +
+                activeClass +
+                '"><span>' +
+                c.label +
+                '</span><span class="mono" style="font-size:0.7rem;opacity:0.75">' +
+                c.note +
+                '</span></div>'
+              );
+            })
+            .join('');
+
+          var msgsHtml = data.messages
+            .map(function (m) {
+              return (
+                '<div class="mock-msg">' +
+                '<div class="mock-avatar" style="background:' +
+                m.bg +
+                '">' +
+                m.initials +
+                '</div>' +
+                '<div>' +
+                '<div style="font-size:0.875rem;font-weight:700">' +
+                m.author +
+                ' <span style="font-weight:400;color:#737373;font-size:0.75rem;margin-left:6px">' +
+                m.meta +
+                '</span></div>' +
+                '<p style="font-size:0.875rem;color:#404040;margin-top:3px">' +
+                m.body +
+                '</p>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('');
+
+          previewContainer.innerHTML =
+            '<aside class="mock-sidebar">' +
+            '<div><div class="mock-channel-group">CENTRE ROOMS</div>' +
+            channelsHtml +
+            '</div>' +
+            '<div class="hairline-divider" style="padding-top:12px;font-size:0.75rem;color:#737373">' +
+            'Private department threads isolate every citizen conversation automatically.' +
+            '</div>' +
+            '</aside>' +
+            '<div class="mock-main">' +
+            '<div>' +
+            '<div class="mock-header">' +
+            '<div>' +
+            '<div style="font-weight:700;font-size:0.95rem">' +
+            data.roomTitle +
+            '</div>' +
+            '<div style="font-size:0.75rem;color:#737373;margin-top:2px">' +
+            data.roomMeta +
+            '</div>' +
+            '</div>' +
+            '<div class="mono" style="font-size:0.72rem;color:#15803D;font-weight:600">WS Synced</div>' +
+            '</div>' +
+            '<div style="margin-top:6px">' +
+            msgsHtml +
+            '</div>' +
+            '</div>' +
+            '<div class="mock-input-bar">' +
+            '<span>' +
+            data.inputHint +
+            '</span>' +
+            '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Enter ↵</span>' +
+            '</div>' +
+            '</div>';
+
+          previewTabs.forEach(function (tab) {
+            var isMatch = tab.getAttribute('data-preview') === key;
+            tab.classList.toggle('active', isMatch);
+            tab.setAttribute('aria-selected', String(isMatch));
+          });
+        }
+
+        previewTabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            renderPreview(tab.getAttribute('data-preview'));
+          });
+        });
+
+        // Interactive Poster Mode (Slide 05)
+        var POSTER_VARIANTS = {
+          counter: {
+            title: 'National Transport & Safety Authority',
+            sub: 'Ground Floor, Wing B · Counter 14',
+            desc: 'Scan with your phone camera to view document checklists and chat directly with Counter 14 officers.',
+          },
+          centre: {
+            title: 'GPO Nairobi Huduma Centre',
+            sub: 'Teleposta Building, Kenyatta Avenue · Main Reception',
+            desc: 'Scan to browse all open agency counters, public notices, and upcoming outreach events.',
+          },
+        };
+
+        var posterTabs = Array.prototype.slice.call(document.querySelectorAll('[data-poster]'));
+        var posterTitleEl = document.getElementById('posterTitle');
+        var posterSubEl = document.getElementById('posterSub');
+        var posterDescEl = document.getElementById('posterDesc');
+
+        posterTabs.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var variant = POSTER_VARIANTS[btn.getAttribute('data-poster')] || POSTER_VARIANTS.counter;
+            posterTitleEl.textContent = variant.title;
+            posterSubEl.textContent = variant.sub;
+            posterDescEl.textContent = variant.desc;
+            posterTabs.forEach(function (b) {
+              b.classList.toggle('active', b === btn);
+            });
+          });
+        });
+
+        Array.prototype.slice.call(document.querySelectorAll('.media-frame img')).forEach(function (img) {
+          var frame = img.parentElement;
+          function markLoaded() {
+            if (img.naturalWidth > 0) {
+              frame.classList.add('is-loaded');
+              frame.classList.remove('is-broken');
+            } else {
+              frame.classList.add('is-broken');
+            }
+          }
+          function markBroken() {
+            frame.classList.add('is-broken');
+            frame.classList.remove('is-loaded');
+          }
+          if (img.complete) {
+            markLoaded();
+          } else {
+            img.addEventListener('load', markLoaded);
+            img.addEventListener('error', markBroken);
+          }
+        });
+
+        renderPreview('inquiry');
+        showSlide(0, false);
+      })();
+    </script>
+  </body>
+</html>

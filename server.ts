@@ -8618,6 +8618,8 @@ async function startServer() {
   const httpServer = http.createServer(app);
   attachWebSocketServer(httpServer);
 
+  app.use('/docs', express.static(path.resolve(process.cwd(), 'docs')));
+
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
