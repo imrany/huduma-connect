@@ -799,14 +799,14 @@
       .slide-strip {
         margin-top: 20px;
         display: grid;
-        grid-template-columns: repeat(10, minmax(0, 1fr));
-        gap: 8px;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 6px;
       }
 
       .strip-btn {
         border: 1px solid var(--border);
         border-radius: 8px;
-        padding: 10px 8px;
+        padding: 9px 7px;
         text-align: left;
         background: #ffffff;
         transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
@@ -827,18 +827,74 @@
       .strip-num {
         display: block;
         font-family: var(--font-mono);
-        font-size: 0.7rem;
+        font-size: 0.68rem;
         opacity: 0.65;
         margin-bottom: 2px;
       }
 
       .strip-label {
         display: block;
-        font-size: 0.75rem;
+        font-size: 0.72rem;
         font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      /* Interactive Event & Rules Simulator Utilities */
+      .mock-event-card {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+        background: #ffffff;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .mock-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 12px;
+        border-radius: 7px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        border: 1px solid var(--border-strong);
+        background: #ffffff;
+        color: var(--ink);
+        transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+      }
+
+      .mock-btn:hover {
+        background: var(--bg-subtle);
+      }
+
+      .mock-btn.is-primary {
+        background: var(--crimson);
+        border-color: var(--crimson);
+        color: #ffffff;
+      }
+
+      .mock-btn.is-going {
+        background: var(--emerald-tint);
+        border-color: #bbf7d0;
+        color: var(--emerald);
+      }
+
+      .mock-progress-track {
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        background: #e5e5e5;
+        overflow: hidden;
+        margin-top: 6px;
+      }
+
+      .mock-progress-fill {
+        height: 100%;
+        background: var(--crimson);
+        transition: width 180ms var(--ease);
       }
 
       /* Quiet Footer */
@@ -872,7 +928,7 @@
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .slide-strip {
-          grid-template-columns: repeat(5, minmax(0, 1fr));
+          grid-template-columns: repeat(6, minmax(0, 1fr));
         }
         .mock-shell {
           grid-template-columns: 1fr;
@@ -982,9 +1038,9 @@
 
         <nav class="nav-links" aria-label="Deck sections">
           <a href="#slide-2" data-jump="1">Challenges</a>
-          <a href="#slide-3" data-jump="2">Scope &amp; Use</a>
-          <a href="#slide-6" data-jump="5">Trade-Offs</a>
-          <a href="#slide-9" data-jump="8">Pilot Plan</a>
+          <a href="#slide-5" data-jump="4">Rooms &amp; Auth</a>
+          <a href="#slide-6" data-jump="5">Events &amp; Chat</a>
+          <a href="#slide-11" data-jump="10">Pilot Plan</a>
         </nav>
 
         <button type="button" id="printDeckBtn" class="topbar-cta">Save Pitch PDF</button>
@@ -1003,7 +1059,7 @@
           <button type="button" class="slide-nav-btn" id="prevSlideBtn" aria-label="Previous slide">
             ← Previous
           </button>
-          <span class="slide-counter mono tabular-nums" id="slideCounter">01 / 10</span>
+          <span class="slide-counter mono tabular-nums" id="slideCounter">01 / 12</span>
           <button type="button" class="slide-nav-btn" id="nextSlideBtn" aria-label="Next slide">
             Next →
           </button>
@@ -1018,21 +1074,21 @@
       <!-- SLIDE 01: COVER -->
       <section class="slide is-active" id="slide-1" data-slide="0" aria-label="Slide 1: Cover">
         <div class="kicker">
-          <span>Huduma Hub · Grounded Pilot Proposal for Huduma Centres</span>
-          <span class="kicker-accent">Slide 01 / 10</span>
+          <span>Huduma Hub · Complete System Walkthrough &amp; Pilot Proposal</span>
+          <span class="kicker-accent">Slide 01 / 12</span>
         </div>
 
         <div class="split-hero">
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 24px;">
             <div>
-              <h1 class="hero-title">Preparing visitors before arrival—and easing routine desk pressure.</h1>
+              <h1 class="hero-title">How Huduma Hub works—from citizen check-in to events, rooms, and shift handovers.</h1>
               <p class="lead" style="margin-top: 20px;">
-                Huduma Hub is a complementary pre-visit checklist and inquiry workspace for Kenya’s Huduma Centres. It helps smartphone visitors and reception guides verify documents ahead of queuing, deflects repetitive desk questions, and keeps follow-up threads organized across officer shifts.
+                Huduma Hub is a complementary pre-visit checklist, private inquiry workspace, and branch events hub for Kenya’s Huduma Centres. This deck explains every mechanism step by step alongside grounded operational boundaries.
               </p>
             </div>
 
             <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
-              <button type="button" class="btn-primary" data-jump="1">Examine Real Floor Challenges →</button>
+              <button type="button" class="btn-primary" data-jump="4">See How Every Feature Works →</button>
               <button type="button" class="btn-secondary" id="switchBriefFromHero">Read Full Briefing</button>
             </div>
           </div>
@@ -1074,7 +1130,7 @@
       <section class="slide" id="slide-2" data-slide="1" aria-label="Slide 2: Service Hall Challenges">
         <div class="kicker">
           <span>01. Service Hall Realities</span>
-          <span class="kicker-accent">Slide 02 / 10</span>
+          <span class="kicker-accent">Slide 02 / 12</span>
         </div>
 
         <h2 class="slide-title">Where queues actually stall—and why existing portals still leave floor gaps.</h2>
@@ -1111,25 +1167,25 @@
             <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">04 / OUTREACH COORDINATION</div>
             <h3 style="font-size: 1.125rem; font-weight: 700;">Uncertain Demand at Mashinani Clinics</h3>
             <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
-              Huduma Mashinani mobile drives rely on static posters without lightweight RSVP counts or pre-event document checklists, making officer and stock planning guesswork.
+              Huduma Mashinani mobile drives rely on static posters without seat caps, RSVP counts, calendar exports, or linked desk rooms to answer pre-event questions.
             </p>
           </article>
         </div>
       </section>
 
       <!-- SLIDE 03: HOW HUDUMA HUB APPLIES & SYSTEM BOUNDARIES -->
-      <section class="slide" id="slide-3" data-slide="2" aria-label="Slide 3: Scope and Practical Application">
+      <section class="slide" id="slide-3" data-slide="2" aria-label="Slide 3: Scope and Clear Boundaries">
         <div class="kicker">
           <span>02. Practical Scope &amp; Clear Boundaries</span>
-          <span class="kicker-accent">Slide 03 / 10</span>
+          <span class="kicker-accent">Slide 03 / 12</span>
         </div>
 
         <div class="split-50">
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
             <div>
-              <h2 class="slide-title">How a centre applies it—and what it deliberately does NOT replace.</h2>
+              <h2 class="slide-title">What the platform covers—and what it deliberately does NOT replace.</h2>
               <p class="lead" style="margin-top: 14px;">
-                Realistic rollout treats Huduma Hub strictly as a pre-visit readiness, triage, and follow-up layer sitting beside physical ticket queues and parent-agency portals.
+                Realistic rollout treats Huduma Hub strictly as a pre-visit readiness, triage, and communication layer sitting beside physical ticket queues and parent-agency portals.
               </p>
             </div>
 
@@ -1137,7 +1193,7 @@
               <div class="hairline-card white" style="padding: 16px 20px;">
                 <h3 style="font-size: 0.975rem; font-weight: 700;">1. Self-Service Pinned Checklists First</h3>
                 <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
-                  Pinned Room Rules inside each desk workspace answer routine document and fee questions automatically—deflecting questions before an officer ever types a reply.
+                  Every room and desk has a dedicated Room Rules page &amp; pinned notices so visitors verify required paperwork and fees before ever sending a message.
                 </p>
               </div>
               <div class="hairline-card white" style="padding: 16px 20px;">
@@ -1149,7 +1205,7 @@
               <div class="hairline-card white" style="padding: 16px 20px;">
                 <h3 style="font-size: 0.975rem; font-weight: 700;">3. Digital Triage Supports Physical Queues</h3>
                 <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
-                  #general and QR signage serve smartphone visitors in the foyer, freeing reception officers to focus on elderly, urgent, and non-smartphone walk-ins.
+                  #general, Events Hub, and QR signage serve smartphone visitors in the foyer, freeing reception officers to focus on elderly, urgent, and non-smartphone walk-ins.
                 </p>
               </div>
               <div class="hairline-card white" style="padding: 16px 20px; border-color: #fecaca; background: #fef2f2;">
@@ -1179,25 +1235,26 @@
         </div>
       </section>
 
-      <!-- SLIDE 04: EVERYDAY SCENARIOS WORKSPACE PREVIEW -->
-      <section class="slide" id="slide-4" data-slide="3" aria-label="Slide 4: Everyday Branch Scenarios">
+      <!-- SLIDE 04: INTERACTIVE LIVE WORKSPACE & EVENTS SIMULATOR -->
+      <section class="slide" id="slide-4" data-slide="3" aria-label="Slide 4: Interactive System Preview">
         <div class="kicker">
-          <span>03. Realistic Floor Scenarios</span>
-          <span class="kicker-accent">Slide 04 / 10</span>
+          <span>03. Interactive System Preview (Rooms, Inquiries, Events &amp; Rules)</span>
+          <span class="kicker-accent">Slide 04 / 12</span>
         </div>
 
         <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
           <div>
-            <h2 class="slide-title">How asynchronous triage, lobby rules, and outreach work in practice.</h2>
+            <h2 class="slide-title">Explore how Inquiries, #general, Centre Events, and Room Rules actually behave.</h2>
             <p class="lead" style="margin-top: 10px;">
-              Notice realistic counter turnaround windows and explicit PII privacy warnings rather than unrealistic instant-chat promises.
+              Switch tabs below—try toggling an inquiry between Open/Resolved or clicking RSVP Going inside the Centre Events drawer.
             </p>
           </div>
 
           <div class="seg-bar" role="tablist" aria-label="Scenario preview tabs">
-            <button type="button" class="seg-btn active" data-preview="inquiry" role="tab" aria-selected="true">Batch Counter Follow-Up</button>
-            <button type="button" class="seg-btn" data-preview="lobby" role="tab" aria-selected="false">Reception &amp; PII Rules</button>
-            <button type="button" class="seg-btn" data-preview="events" role="tab" aria-selected="false">Outreach &amp; RSVPs</button>
+            <button type="button" class="seg-btn active" data-preview="inquiry" role="tab" aria-selected="true">Private 1:1 Inquiry</button>
+            <button type="button" class="seg-btn" data-preview="lobby" role="tab" aria-selected="false">#general &amp; Chatrooms</button>
+            <button type="button" class="seg-btn" data-preview="events" role="tab" aria-selected="false">Centre Events Drawer</button>
+            <button type="button" class="seg-btn" data-preview="rules" role="tab" aria-selected="false">Room Rules &amp; Checklist</button>
           </div>
         </div>
 
@@ -1206,11 +1263,105 @@
         </div>
       </section>
 
-      <!-- SLIDE 05: PHYSICAL-TO-DIGITAL SIGNAGE (QR POSTERS) -->
-      <section class="slide" id="slide-5" data-slide="4" aria-label="Slide 5: Counter QR Signage">
+      <!-- SLIDE 05: EXACT MECHANICS — ACCOUNTS, RECOVERY & ROOM ARCHITECTURE -->
+      <section class="slide" id="slide-5" data-slide="4" aria-label="Slide 5: How Accounts, Authentication, and Rooms Work">
         <div class="kicker">
-          <span>04. Hybrid Floor Signage</span>
-          <span class="kicker-accent">Slide 05 / 10</span>
+          <span>04. Exact System Mechanics — Accounts &amp; Rooms</span>
+          <span class="kicker-accent">Slide 05 / 12</span>
+        </div>
+
+        <h2 class="slide-title">Exactly how onboarding, citizen accounts, and the 3 room types work.</h2>
+        <p class="lead" style="margin-top: 12px;">
+          Every user enters through clear identity rules, and every conversation routes cleanly into one of three distinct room models.
+        </p>
+
+        <div class="grid-2" style="margin-top: 24px;">
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">01 / BRANCH ONBOARDING &amp; DIRECTORY</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">61-Centre Claim &amp; Public Profile</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              On first boot, the Centre Admin selects the branch from all 61 pre-indexed Kenya Huduma Centres, uploads the branch emblem and hall photo, sets operating hours, and toggles whether department officers can self-register or must be admin-created.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / CITIZEN SIGN-UP, PASSCODES &amp; PHONE CHANGES</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">+254 Phone + National ID &amp; Admin Recovery</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Citizens register with a Kenyan <span class="mono">+254</span> phone number, National ID, and password. Inside Settings they can add a recovery email, set a Quick Login Passcode, download one-time backup recovery codes, or submit a Phone Change Request for Admin/Manager approval.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / THREE DISTINCT ROOM TYPES</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">#general, Custom Chatrooms &amp; Agency Desks</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              <strong>#general</strong> serves as the public reception room. <strong>Custom Chatrooms</strong> can be public (e.g., Passport Guidance) or invite-only via explicit member lists for staff briefings. <strong>Agency Desks</strong> (e.g., NTSA, NRB) are either Public directory desks or <strong>Unlisted</strong> counter-only rooms accessed via QR.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">04 / PRIVATE 1:1 INQUIRY LIFECYCLE</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Scoped Threads + Open → Resolved Status</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Opening an agency desk creates a private thread scoped strictly to that citizen’s ID and that desk’s officers/co-managers—never visible to other citizens. Officers review attachments, reply as the official desk handle, and mark the inquiry <strong>Open</strong> or <strong>Resolved</strong>.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- SLIDE 06: EXACT MECHANICS — EVENTS, RICH MESSAGING & BROADCASTS -->
+      <section class="slide" id="slide-6" data-slide="5" aria-label="Slide 6: How Events, Messaging, and Broadcasts Work">
+        <div class="kicker">
+          <span>05. Exact System Mechanics — Events, Chat &amp; Alerts</span>
+          <span class="kicker-accent">Slide 06 / 12</span>
+        </div>
+
+        <h2 class="slide-title">Exactly how Events &amp; RSVPs, Voice/Media Messaging, and Notifications work.</h2>
+        <p class="lead" style="margin-top: 12px;">
+          Every operational detail of the Centre Events Hub, real-time messaging engine, and multi-channel alert pipeline.
+        </p>
+
+        <div class="grid-2" style="margin-top: 24px;">
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">01 / EVENTS CREATION &amp; LINKED ROOMS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Scheduling, Capacity Caps &amp; Auto-Announce</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Centre Admins or permitted Managers publish events (Mobile Outreach, Service Drive, Holiday Notice, Public Forum) with date, all-day or start/end time, venue, cover photo, <em>What to Bring</em> checklist, optional seat capacity, a linked Q&amp;A room, and optional auto-announcement into <span class="mono">#general</span>. Events can also be cancelled or edited live.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--crimson); font-weight: 600;">02 / CITIZEN EVENTS DRAWER &amp; RSVPS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Filter Tabs, Going Toggle &amp; .ics Calendar</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Citizens browse <strong>Upcoming / Going / Past / All</strong> tabs, filter by category or search, toggle <strong>RSVP Going</strong> (enforcing capacity limits with real-time count sync), download a standard <strong>.ics calendar file</strong>, jump straight into the linked agency room, or share rich event cards into chat.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">03 / REAL-TIME CHAT, VOICE NOTES &amp; 5 MB MEDIA</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Cursor Pagination, Search &amp; Attachments</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Channels load with cursor pagination and sync live over WebSockets (<span class="mono">/ws</span>). Messages support reply quotes, emoji reactions, pinning, Room Rules viewing, full-text search, link previews, in-browser <strong>Voice Notes</strong>, and photo/PDF uploads (5 MB default, admin-adjustable) with skeleton loading placeholders.
+            </p>
+          </article>
+
+          <article class="hairline-card white">
+            <div class="mono" style="font-size: 0.72rem; color: var(--emerald); font-weight: 600;">04 / BROADCASTS, WEB PUSH &amp; SMTP EMAIL</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700; margin-top: 6px;">Outage Advisories &amp; Resolution Alerts</h3>
+            <p class="muted" style="font-size: 0.875rem; margin-top: 6px;">
+              Centre Admins dispatch official broadcasts across <span class="mono">#general</span>, Web Push (<span class="mono">VAPID</span>), and user recovery emails simultaneously. Citizens also opt into Push/Email alerts so they are notified automatically whenever an officer replies or marks their 1:1 inquiry <strong>Resolved</strong>.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- SLIDE 07: PHYSICAL-TO-DIGITAL SIGNAGE (QR POSTER STUDIO) -->
+      <section class="slide" id="slide-7" data-slide="6" aria-label="Slide 7: Counter QR Signage">
+        <div class="kicker">
+          <span>06. QR Poster Studio &amp; Hybrid Signage</span>
+          <span class="kicker-accent">Slide 07 / 12</span>
         </div>
 
         <div class="split-50">
@@ -1235,9 +1386,9 @@
 
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
             <div>
-              <h2 class="slide-title">Serve smartphone visitors silently—keep printed &amp; human help for everyone else.</h2>
+              <h2 class="slide-title">Built-in A4 Poster Studio—paired with printed help for non-smartphone visitors.</h2>
               <p class="lead" style="margin-top: 14px;">
-                Because not every citizen carries a smartphone or mobile data bundle, QR posters work best paired with printed requirement summaries and floor reception ambassadors.
+                Staff customize printable A4 posters per counter or for the main reception hall (headline, wing, hours, footer instructions, and live QR routing directly to <span class="mono">/d/:slug</span> or <span class="mono">/centre</span>).
               </p>
 
               <div class="seg-bar" style="margin-top: 20px;" role="group" aria-label="Poster preview mode">
@@ -1250,13 +1401,13 @@
               <div class="hairline-card white" style="padding: 18px 20px;">
                 <h3 style="font-size: 1rem; font-weight: 700;">Unlisted Counter Mode Prevents Remote Flooding</h3>
                 <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  High-capacity desks can stay publicly listed for remote pre-checks, while busy or specialized desks remain Unlisted—accessible only by scanning the plaque inside the centre.
+                  High-capacity desks stay publicly listed for remote pre-checks, while specialized desks stay Unlisted—accessible only by scanning the physical plaque inside the hall.
                 </p>
               </div>
               <div class="hairline-card white" style="padding: 18px 20px;">
                 <h3 style="font-size: 1rem; font-weight: 700;">Always Pair Digital QR With Physical Triage</h3>
                 <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Each generated A4 poster lists counter wing, hours, and physical location visibly on paper so non-smartphone visitors still benefit immediately without scanning.
+                  Printed poster headings state wing, counter number, and operating hours visibly on paper so visitors without smartphones or bundles still get immediate directions.
                 </p>
               </div>
             </div>
@@ -1264,11 +1415,11 @@
         </div>
       </section>
 
-      <!-- SLIDE 06: OPERATIONAL IMPACT & TRADE-OFFS -->
-      <section class="slide slide-dark" id="slide-6" data-slide="5" aria-label="Slide 6: Benefits and Operational Trade-Offs">
+      <!-- SLIDE 08: OPERATIONAL IMPACT & TRADE-OFFS -->
+      <section class="slide slide-dark" id="slide-8" data-slide="7" aria-label="Slide 8: Benefits and Operational Trade-Offs">
         <div class="kicker">
-          <span>05. Operational Impact &amp; Trade-Offs</span>
-          <span class="kicker-accent">Slide 06 / 10</span>
+          <span>07. Operational Impact &amp; Trade-Offs</span>
+          <span class="kicker-accent">Slide 08 / 12</span>
         </div>
 
         <h2 class="slide-title">Realistic benefits per role—and the operational discipline required.</h2>
@@ -1326,50 +1477,50 @@
         </div>
       </section>
 
-      <!-- SLIDE 07: MULTI-AGENCY GOVERNANCE & PRIVACY -->
-      <section class="slide" id="slide-7" data-slide="6" aria-label="Slide 7: Branch Governance and Data Protection">
+      <!-- SLIDE 09: MULTI-AGENCY GOVERNANCE, ROLES & 8 PERMISSIONS -->
+      <section class="slide" id="slide-9" data-slide="8" aria-label="Slide 9: Roles, Permissions, and Privacy">
         <div class="kicker">
-          <span>06. Multi-Agency Governance &amp; Privacy</span>
-          <span class="kicker-accent">Slide 07 / 10</span>
+          <span>08. Roles, 8 Manager Permissions &amp; Shift Continuity</span>
+          <span class="kicker-accent">Slide 09 / 12</span>
         </div>
 
         <div class="split-60-40">
           <div>
-            <h2 class="slide-title">Respecting agency silos, shift rotations, and Kenyan Data Protection rules.</h2>
+            <h2 class="slide-title">Exact role model: 4 user tiers, Co-Managers, and 8 granular admin permissions.</h2>
             <p class="lead" style="margin-top: 12px;">
-              A Huduma Centre brings multiple ministries and state agencies under one roof. Permissions and privacy rules must respect those institutional boundaries.
+              Huduma Centres house independent ministries under one roof. Access controls isolate each agency desk while letting Centre Admins delegate safely.
             </p>
 
             <div class="grid-2" style="margin-top: 24px;">
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">GOVERNANCE 01</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Independent Agency Desks</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 01 · CITIZEN</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Verified Visitor Workspace</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  NTSA, NRB, KRA, and SHA officers manage only their own desk threads—preserving parent-agency accountability while Centre Admins oversee foyer channels.
+                  Joins <span class="mono">#general</span> &amp; public rooms, reads Room Rules, opens private 1:1 threads with agencies, RSVPs to events, exports <span class="mono">.ics</span>, and manages security/passcode settings.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">GOVERNANCE 02</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Shift Co-Managers for Continuity</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 02 · DEPARTMENT &amp; CO-MANAGERS</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Shift Continuity Under One Desk Handle</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Assign two or more officers per counter so inquiries do not stall when one officer rotates shifts, goes on leave, or attends outreach duty.
+                  Agency leads promote colleagues as <strong>Department Co-Managers</strong>. Every officer sees only their desk’s threads and replies under the official handle—protecting personal phone numbers across shifts.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">GOVERNANCE 03</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Strict Public vs. Private PII Rules</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">ROLE 03 · DELEGATED MANAGER (8 RIGHTS)</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Granular Floor Supervision</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Public rooms enforce “no ID numbers or receipts” rules. Personal scans stay strictly inside private 1-to-1 threads aligned with Kenya Data Protection principles.
+                  Presets (<em>Read-only monitor</em>, <em>Chat &amp; events</em>, <em>Operations manager</em>, <em>Full</em>) toggle 8 exact rights: chat replies, moderation, desks, chatrooms, events, broadcasts, users/phone changes, and settings.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono muted" style="font-size: 0.72rem;">GOVERNANCE 04</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Honest Outage &amp; Holiday Notices</h3>
+                <div class="mono muted" style="font-size: 0.72rem;">ROLE 04 · CENTRE ADMIN &amp; DATA PRIVACY</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Full Oversight &amp; PII Separation</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  When upstream eCitizen or agency networks experience downtime, Centre Admins broadcast one notice early to spare citizens wasted morning travel.
+                  Centre Admins approve/block desks, review phone-change requests, transfer ownership if stepping down, and enforce “no ID numbers in public rooms” under Kenya Data Protection principles.
                 </p>
               </div>
             </div>
@@ -1393,35 +1544,35 @@
         </div>
       </section>
 
-      <!-- SLIDE 08: CONSTRAINTS & INFRASTRUCTURE REALITIES -->
-      <section class="slide" id="slide-8" data-slide="7" aria-label="Slide 8: Constraints and Hosting Prerequisites">
+      <!-- SLIDE 10: OFFLINE PWA, CONSTRAINTS & INFRASTRUCTURE REALITIES -->
+      <section class="slide" id="slide-10" data-slide="9" aria-label="Slide 10: Offline PWA, Constraints, and Hosting Prerequisites">
         <div class="kicker">
-          <span>07. Network Constraints &amp; Hosting Reality</span>
-          <span class="kicker-accent">Slide 08 / 10</span>
+          <span>09. Offline PWA Mechanics &amp; Hosting Reality</span>
+          <span class="kicker-accent">Slide 10 / 12</span>
         </div>
 
-        <h2 class="slide-title">Built for patchy mobile data—and honest about hosting prerequisites.</h2>
+        <h2 class="slide-title">How offline caching works—and what branch hosting actually requires.</h2>
         <p class="lead" style="margin-top: 12px;">
-          Low-bandwidth caching helps citizens on modest data bundles, while reliable branch operations still depend on dedicated hosting, email relay, and counter internet.
+          An installable Service Worker (<span class="mono">sw.ts</span>) keeps checklists usable on weak mobile connections, while reliable operations still depend on dedicated hosting, email relay, and counter internet.
         </p>
 
         <!-- Clean operational resilience & deployment schematic -->
         <div class="hairline-card white" style="margin-top: 22px; padding: 20px;">
-          <svg viewBox="0 0 960 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Huduma Hub citizen-to-centre flow schematic">
+          <svg viewBox="0 0 960 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Huduma Hub end-to-end technical and operational flow schematic">
             <rect x="10" y="22" width="205" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
             <text x="26" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">1. Phone / Reception</text>
             <text x="26" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">QR scan or assisted desk</text>
-            <text x="26" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Offline checklists &amp; drafts</text>
+            <text x="26" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">PWA offline rules &amp; drafts</text>
             <text x="26" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">+254 + National ID + Passcode</text>
 
             <line x1="215" y1="77" x2="255" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
             <polygon points="255,73 263,77 255,81" fill="#0A0A0A" />
 
             <rect x="263" y="22" width="210" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
-            <text x="279" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">2. Huduma Hub Rules</text>
-            <text x="279" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Pinned checklists deflect first</text>
-            <text x="279" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Private 1:1 thread if needed</text>
-            <text x="279" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">5 MB media &amp; voice cap</text>
+            <text x="279" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">2. Rooms &amp; Events</text>
+            <text x="279" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Rules deflect routine Qs</text>
+            <text x="279" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Private 1:1 · Events RSVPs</text>
+            <text x="279" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">WS /ws · 5 MB voice &amp; docs</text>
 
             <line x1="473" y1="77" x2="513" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
             <polygon points="513,73 521,77 513,81" fill="#0A0A0A" />
@@ -1430,46 +1581,46 @@
             <text x="537" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">3. Scheduled Triage</text>
             <text x="537" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Batch replies off-peak</text>
             <text x="537" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Marks Open → Resolved</text>
-            <text x="537" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">Push / Email alert on ready</text>
+            <text x="537" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">VAPID Push + SMTP alert</text>
 
             <line x1="726" y1="77" x2="766" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
             <polygon points="766,73 774,77 766,81" fill="#0A0A0A" />
 
             <rect x="774" y="22" width="176" height="110" rx="10" fill="#F0FDF4" stroke="#BBF7D0" />
             <text x="790" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">4. Sovereign Host</text>
-            <text x="790" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Gov VM + PostgreSQL</text>
-            <text x="790" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">+ S3 object storage</text>
+            <text x="790" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Node/Express + SQLite</text>
+            <text x="790" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">or Postgres + S3 storage</text>
             <text x="790" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">Needs SMTP &amp; backups</text>
           </svg>
         </div>
 
         <div class="grid-3" style="margin-top: 18px;">
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Weak Mobile Network Tolerance</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Offline PWA &amp; Draft Queuing</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Cached checklists open offline, and messages composed on weak 3G/4G connections queue locally and send once signal returns—without heavy video or bloat.
+              Cached pages and Room Rules stay readable offline; an offline banner warns citizens when signal drops, and drafted replies send automatically once mobile data returns.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Controlled Identity &amp; Recovery</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Account &amp; Upload Guardrails</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Kenyan <span class="mono">+254</span> phone numbers and National ID checks limit spam accounts, while phone-number changes go through Centre Admin approval to prevent impersonation.
+              Rate-limited auth endpoints, media loading placeholders, configurable 5 MB upload limits, and admin-reviewed phone changes prevent spam and oversized scans.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
             <h3 style="font-size: 0.95rem; font-weight: 700;">Real Hosting &amp; Ops Prerequisites</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              A single-branch pilot can start on one Linux host, but multi-branch production requires managed PostgreSQL, S3/GCS storage, an SMTP relay for emails, and desk connectivity.
+              Single-branch pilots run on one Linux VM (SQLite + local disk), while multi-branch production scales horizontally using PostgreSQL, S3/GCS object storage, and SMTP email relay.
             </p>
           </div>
         </div>
       </section>
 
-      <!-- SLIDE 09: REALISTIC PHASED PILOT ROADMAP -->
-      <section class="slide" id="slide-9" data-slide="8" aria-label="Slide 9: Realistic Phased Pilot Roadmap">
+      <!-- SLIDE 11: REALISTIC PHASED PILOT ROADMAP -->
+      <section class="slide" id="slide-11" data-slide="10" aria-label="Slide 11: Realistic Phased Pilot Roadmap">
         <div class="kicker">
-          <span>08. Realistic Adoption Roadmap</span>
-          <span class="kicker-accent">Slide 09 / 10</span>
+          <span>10. Realistic Adoption Roadmap</span>
+          <span class="kicker-accent">Slide 11 / 12</span>
         </div>
 
         <h2 class="slide-title">Start with 2–3 busy desks in one branch—prove value before scaling.</h2>
@@ -1488,7 +1639,7 @@
               <li>Deploy sandbox VM, domain &amp; SMTP relay</li>
               <li>Publish verified checklists in Room Rules</li>
               <li>Print laminated A4 QR posters with SLA hours</li>
-              <li>Set 2 daily 20-min officer triage windows</li>
+              <li>Run one test Mashinani event with RSVPs</li>
             </ul>
           </article>
 
@@ -1530,11 +1681,11 @@
         </div>
       </section>
 
-      <!-- SLIDE 10: CLOSING & NEXT STEPS -->
-      <section class="slide slide-dark" id="slide-10" data-slide="9" aria-label="Slide 10: Next Steps">
+      <!-- SLIDE 12: CLOSING & NEXT STEPS -->
+      <section class="slide slide-dark" id="slide-12" data-slide="11" aria-label="Slide 12: Next Steps">
         <div class="kicker">
-          <span>09. Proposed 4-Week Pilot Scope</span>
-          <span class="kicker-accent">Slide 10 / 10</span>
+          <span>11. Proposed 4-Week Pilot Scope</span>
+          <span class="kicker-accent">Slide 12 / 12</span>
         </div>
 
         <div class="split-50" style="align-items: center;">
@@ -1576,14 +1727,16 @@
       <nav class="slide-strip" aria-label="Slide selector">
         <button type="button" class="strip-btn active" data-jump="0"><span class="strip-num">01</span><span class="strip-label">Overview</span></button>
         <button type="button" class="strip-btn" data-jump="1"><span class="strip-num">02</span><span class="strip-label">Challenges</span></button>
-        <button type="button" class="strip-btn" data-jump="2"><span class="strip-num">03</span><span class="strip-label">Scope &amp; Use</span></button>
-        <button type="button" class="strip-btn" data-jump="3"><span class="strip-num">04</span><span class="strip-label">Scenarios</span></button>
-        <button type="button" class="strip-btn" data-jump="4"><span class="strip-num">05</span><span class="strip-label">QR Signage</span></button>
-        <button type="button" class="strip-btn" data-jump="5"><span class="strip-num">06</span><span class="strip-label">Trade-Offs</span></button>
-        <button type="button" class="strip-btn" data-jump="6"><span class="strip-num">07</span><span class="strip-label">Governance</span></button>
-        <button type="button" class="strip-btn" data-jump="7"><span class="strip-num">08</span><span class="strip-label">Constraints</span></button>
-        <button type="button" class="strip-btn" data-jump="8"><span class="strip-num">09</span><span class="strip-label">Pilot Plan</span></button>
-        <button type="button" class="strip-btn" data-jump="9"><span class="strip-num">10</span><span class="strip-label">Next Steps</span></button>
+        <button type="button" class="strip-btn" data-jump="2"><span class="strip-num">03</span><span class="strip-label">Scope</span></button>
+        <button type="button" class="strip-btn" data-jump="3"><span class="strip-num">04</span><span class="strip-label">Live Demo</span></button>
+        <button type="button" class="strip-btn" data-jump="4"><span class="strip-num">05</span><span class="strip-label">Rooms &amp; Auth</span></button>
+        <button type="button" class="strip-btn" data-jump="5"><span class="strip-num">06</span><span class="strip-label">Events &amp; Chat</span></button>
+        <button type="button" class="strip-btn" data-jump="6"><span class="strip-num">07</span><span class="strip-label">QR Studio</span></button>
+        <button type="button" class="strip-btn" data-jump="7"><span class="strip-num">08</span><span class="strip-label">Trade-Offs</span></button>
+        <button type="button" class="strip-btn" data-jump="8"><span class="strip-num">09</span><span class="strip-label">Governance</span></button>
+        <button type="button" class="strip-btn" data-jump="9"><span class="strip-num">10</span><span class="strip-label">Offline &amp; Ops</span></button>
+        <button type="button" class="strip-btn" data-jump="10"><span class="strip-num">11</span><span class="strip-label">Pilot Plan</span></button>
+        <button type="button" class="strip-btn" data-jump="11"><span class="strip-num">12</span><span class="strip-label">Next Steps</span></button>
       </nav>
     </main>
 
@@ -1700,13 +1853,21 @@
           }
         });
 
-        // Interactive Scenario Mockup (Slide 04)
+        // Interactive System Simulator (Slide 04)
+        var simState = {
+          inquiryStatus: 'resolved',
+          eventRsvpGoing: false,
+          eventCount: 58,
+          eventCapacity: 120,
+          activeEventTab: 'upcoming',
+          simFeedback: '',
+        };
+
         var PREVIEW_DATA = {
           inquiry: {
-            roomTitle: 'NTSA · Driving Licence & Smart DL (Batch Triage)',
-            roomMeta: 'Private 1-to-1 Inquiry · Counter 14 · Target SLA: Same-day batch reply',
-            inputHint: 'Reply during triage window (11:00 or 15:30) or mark Resolved...',
-            statusLabel: 'Resolved · Same Day',
+            roomTitle: 'NTSA · Driving Licence & Smart DL (Private 1:1 Thread)',
+            roomMeta: 'Scoped solely to Amina Wanjiku ↔ NTSA Counter 14 Officers · Batch SLA: Same day',
+            inputHint: 'Reply as NTSA Desk, record a Voice Note, or attach checklist PDF (max 5 MB)...',
             messages: [
               {
                 initials: 'AW',
@@ -1719,7 +1880,7 @@
                 initials: 'NT',
                 bg: '#DC2626',
                 author: 'NTSA Desk (Counter 14)',
-                meta: 'Afternoon Triage Slot · 15:35',
+                meta: 'Official Department Handle · Afternoon Triage · 15:35',
                 body: 'Habari Amina. Checked our afternoon tray: your card is ready at Wing B, Counter 14. Carry your original National ID and interim slip. Note: physical queue ticket is still required on arrival.',
               },
               {
@@ -1727,65 +1888,36 @@
                 bg: '#15803D',
                 author: 'Amina Wanjiku',
                 meta: 'Citizen · 15:52',
-                body: 'Asante—will come tomorrow morning with both documents.',
+                body: 'Asante—received the Web Push alert. Coming tomorrow morning with both documents.',
               },
             ],
           },
           lobby: {
-            roomTitle: '#general · GPO Nairobi Reception (Rule Deflection & Privacy)',
-            roomMeta: 'Public Reception Room · Strict No-PII Policy Enforced',
-            inputHint: 'Read Room Rules first — do not post ID numbers or receipts here...',
+            roomTitle: '#general · GPO Nairobi Reception (Public Lobby)',
+            roomMeta: 'Shared Branch Room · Pinned Notices + Custom Topic/Staff Rooms',
+            inputHint: 'Ask a public wayfinding question (no National IDs or receipts in public rooms)...',
             statusLabel: 'Pinned Rules Active',
             messages: [
               {
                 initials: 'HC',
                 bg: '#0A0A0A',
                 author: 'Centre Administration',
-                meta: 'Pinned Privacy & Wayfinding Notice · 08:00',
-                body: 'Privacy Reminder: NEVER post National ID numbers, KRA PINs, or receipts in #general. Use a Private 1:1 Agency Room for personal documents. Passports: 1st Fl Wing A · SHA: Ground Fl Counter 06.',
+                meta: 'Pinned Daily Notice & Event Auto-Post · 08:00',
+                body: 'Privacy Rule: NEVER post National ID numbers, KRA PINs, or receipts in #general. Use a Private 1:1 Agency Room for personal scans. Upcoming Event: Huduma Mashinani Saturday 09:00 at Kamukunji Grounds.',
               },
               {
                 initials: 'JK',
                 bg: '#0284C7',
                 author: 'John Kamau',
                 meta: 'Citizen (Waiting in Hall) · 09:12',
-                body: 'What is required for a lost National ID replacement at Counter 03?',
+                body: 'Which documents do I carry for a lost National ID replacement at Counter 03?',
               },
               {
                 initials: 'NR',
                 bg: '#15803D',
                 author: 'NRB Desk',
                 meta: 'Pinned Checklist Reply · 11:10',
-                body: 'Original police abstract, copy of birth certificate or old ID if available, and KSh 1,000 eCitizen receipt. See our Room Rules checklist above—if missing any item, ask at Reception before queuing.',
-              },
-            ],
-          },
-          events: {
-            roomTitle: '#centre-events · Huduma Mashinani Outreach',
-            roomMeta: 'Outreach Planning · 58 Going · 34 Interested',
-            inputHint: 'RSVP Going/Interested so mobile teams estimate stock & officers...',
-            statusLabel: '58 Going',
-            messages: [
-              {
-                initials: 'EV',
-                bg: '#DC2626',
-                author: 'Centre Outreach Notice',
-                meta: 'Saturday 09:00 – 15:00 · Kamukunji Grounds',
-                body: 'Huduma Mashinani Mobile Clinic for NRB ID collection and KRA PIN help. Smartphone users can RSVP Going to help us plan forms—walk-ins without phones are still served on site.',
-              },
-              {
-                initials: 'MK',
-                bg: '#7C3AED',
-                author: 'Mercy Kiprop',
-                meta: 'Citizen · RSVP: Going · 11:05',
-                body: 'Will replacement ID collection also be available at Saturday’s tent?',
-              },
-              {
-                initials: 'NR',
-                bg: '#0A0A0A',
-                author: 'NRB Desk',
-                meta: 'Afternoon Triage Slot · 15:20',
-                body: 'Yes—carry your waiting card and original police abstract if replacing a lost ID. Collection depends on whether your printed ID batch has arrived from headquarters.',
+                body: 'Original police abstract, copy of birth certificate or old ID if available, and KSh 1,000 eCitizen receipt. Click the Room Rules tab to view the full checklist before queuing.',
               },
             ],
           },
@@ -1795,85 +1927,252 @@
         var previewTabs = Array.prototype.slice.call(document.querySelectorAll('[data-preview]'));
 
         function renderPreview(key) {
-          var data = PREVIEW_DATA[key] || PREVIEW_DATA.inquiry;
           var channelsHtml = [
-            { id: 'lobby', label: '# general', note: 'Wayfinding' },
-            { id: 'events', label: '# centre-events', note: 'Outreach' },
+            { id: 'lobby', label: '# general', note: 'Public Lobby' },
             { id: 'inquiry', label: 'NTSA · Counter 14', note: 'Private 1:1' },
+            { id: 'events', label: 'Centre Events', note: 'Upcoming (2)' },
+            { id: 'rules', label: 'NRB · Room Rules', note: 'Checklist' },
           ]
             .map(function (c) {
               var activeClass = c.id === key ? 'mock-channel active' : 'mock-channel';
               return (
-                '<div class="' +
+                '<button type="button" class="' +
                 activeClass +
-                '"><span>' +
+                '" data-side-preview="' +
+                c.id +
+                '" style="width:100%;text-align:left;cursor:pointer;"><span>' +
                 c.label +
                 '</span><span class="mono" style="font-size:0.7rem;opacity:0.75">' +
                 c.note +
-                '</span></div>'
+                '</span></button>'
               );
             })
             .join('');
 
-          var msgsHtml = data.messages
-            .map(function (m) {
-              return (
-                '<div class="mock-msg">' +
-                '<div class="mock-avatar" style="background:' +
-                m.bg +
-                '">' +
-                m.initials +
-                '</div>' +
-                '<div>' +
-                '<div style="font-size:0.875rem;font-weight:700">' +
-                m.author +
-                ' <span style="font-weight:400;color:#737373;font-size:0.75rem;margin-left:6px">' +
-                m.meta +
-                '</span></div>' +
-                '<p style="font-size:0.875rem;color:#404040;margin-top:3px">' +
-                m.body +
-                '</p>' +
-                '</div>' +
-                '</div>'
-              );
-            })
-            .join('');
+          var mainHtml = '';
+
+          if (key === 'events') {
+            var pct = Math.min(100, Math.round((simState.eventCount / simState.eventCapacity) * 100));
+            mainHtml =
+              '<div>' +
+              '<div class="mock-header">' +
+              '<div>' +
+              '<div style="font-weight:700;font-size:0.95rem">GPO Nairobi Events Hub</div>' +
+              '<div style="font-size:0.75rem;color:#737373;margin-top:2px">Tabs: Upcoming (2) · Going (' +
+              (simState.eventRsvpGoing ? '1' : '0') +
+              ') · Past (1) · All (3) · Category &amp; Search Filter</div>' +
+              '</div>' +
+              '<span class="mono" style="font-size:0.72rem;color:#DC2626;font-weight:600">Mobile Outreach</span>' +
+              '</div>' +
+              '<div class="mock-event-card" style="margin-top:12px">' +
+              '<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">' +
+              '<div style="width:54px;border:1px solid #e5e5e5;border-radius:8px;padding:6px 0;text-align:center;background:#fafafa;flex-shrink:0">' +
+              '<div class="mono" style="font-size:0.65rem;color:#dc2626;font-weight:700">SAT</div>' +
+              '<div style="font-size:1.25rem;font-weight:800;line-height:1.1" class="tabular-nums">14</div>' +
+              '</div>' +
+              '<div style="flex:1;min-width:220px">' +
+              '<div class="mono" style="font-size:0.7rem;color:#15803d;font-weight:600">UPCOMING · MOBILE OUTREACH · 09:00 – 15:00 EAT</div>' +
+              '<div style="font-weight:700;font-size:1rem;margin-top:2px">Huduma Mashinani — Kamukunji Grounds</div>' +
+              '<p style="font-size:0.84rem;color:#404040;margin-top:4px">Mobile tent offering NRB ID collection, KRA PIN registration, and eCitizen onboarding. Walk-ins without phones remain served on site.</p>' +
+              '</div>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;padding:10px 0;font-size:0.8rem">' +
+              '<div><strong>Venue:</strong> <span class="muted">Kamukunji Grounds, Starehe</span></div>' +
+              '<div><strong>What to bring:</strong> <span class="muted">Original ID, Police Abstract &amp; Waiting Card</span></div>' +
+              '</div>' +
+              '<div>' +
+              '<div style="display:flex;justify-content:space-between;font-size:0.78rem">' +
+              '<span style="font-weight:600">Seat Attendance &amp; Capacity</span>' +
+              '<span class="mono tabular-nums" style="font-weight:600">' +
+              simState.eventCount +
+              ' / ' +
+              simState.eventCapacity +
+              ' seats</span>' +
+              '</div>' +
+              '<div class="mock-progress-track"><div class="mock-progress-fill" style="width:' +
+              pct +
+              '%"></div></div>' +
+              '</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+              '<button type="button" class="mock-btn ' +
+              (simState.eventRsvpGoing ? 'is-going' : 'is-primary') +
+              '" id="simRsvpBtn">' +
+              (simState.eventRsvpGoing ? '✓ Going (Click to Cancel)' : 'RSVP Going') +
+              '</button>' +
+              '<button type="button" class="mock-btn" id="simIcsBtn">Add to calendar (.ics)</button>' +
+              '<button type="button" class="mock-btn" id="simOpenLinkedBtn">Open Linked Room (NRB)</button>' +
+              '</div>' +
+              (simState.simFeedback
+                ? '<div class="mono" style="font-size:0.72rem;color:#15803d">' + simState.simFeedback + '</div>'
+                : '') +
+              '</div>' +
+              '</div>' +
+              '<div class="mock-input-bar">' +
+              '<span>Created in Admin Events · Optionally auto-posts summary to #general &amp; syncs live via /ws</span>' +
+              '<span class="mono" style="font-size:0.7rem;color:#0a0a0a;font-weight:600">Events Drawer</span>' +
+              '</div>';
+          } else if (key === 'rules') {
+            mainHtml =
+              '<div>' +
+              '<div class="mock-header">' +
+              '<div>' +
+              '<div style="font-weight:700;font-size:0.95rem">NRB Desk · Room Rules &amp; Document Checklist</div>' +
+              '<div style="font-size:0.75rem;color:#737373;margin-top:2px">Ground Floor, Wing A · Counter 03 · Cached offline via Service Worker</div>' +
+              '</div>' +
+              '<span class="mono" style="font-size:0.72rem;color:#15803d;font-weight:600">Deflects Walk-In Errors</span>' +
+              '</div>' +
+              '<div class="mock-event-card" style="margin-top:12px;gap:10px">' +
+              '<div class="mono" style="font-size:0.72rem;color:#dc2626;font-weight:600">BEFORE YOU QUEUE — CHECKLIST</div>' +
+              '<ul style="margin:0;padding-left:18px;font-size:0.86rem;color:#262626;display:flex;flex-direction:column;gap:6px">' +
+              '<li><strong>Lost ID Replacement:</strong> Original police abstract + copy of old ID or birth certificate + KSh 1,000 eCitizen receipt.</li>' +
+              '<li><strong>First-Time ID (18+):</strong> Original birth certificate + parents’ ID copies + school leaving certificate (if applicable).</li>' +
+              '<li><strong>Collection Check:</strong> Carry your yellow waiting card; do NOT post your ID number in #general.</li>' +
+              '<li><strong>Triage Hours:</strong> Online 1:1 follow-up questions are reviewed at 11:00 and 15:30 EAT on weekdays.</li>' +
+              '</ul>' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #e5e5e5">' +
+              '<button type="button" class="mock-btn is-primary" id="simJumpInquiryBtn">Still Unsure? Open Private 1:1 Thread →</button>' +
+              '</div>' +
+              '</div>' +
+              '</div>' +
+              '<div class="mock-input-bar">' +
+              '<span>Editable by Department Lead, Co-Managers, or Admin · Readable offline anytime</span>' +
+              '<span class="mono" style="font-size:0.7rem;color:#0a0a0a;font-weight:600">Room Rules</span>' +
+              '</div>';
+          } else {
+            var data = PREVIEW_DATA[key] || PREVIEW_DATA.inquiry;
+            var statusText =
+              key === 'inquiry'
+                ? simState.inquiryStatus === 'resolved'
+                  ? 'Resolved · Push/Email Sent'
+                  : 'Open · Awaiting Triage'
+                : data.statusLabel;
+            var statusColor = key === 'inquiry' && simState.inquiryStatus === 'open' ? '#DC2626' : '#15803D';
+
+            var msgsHtml = data.messages
+              .map(function (m) {
+                return (
+                  '<div class="mock-msg">' +
+                  '<div class="mock-avatar" style="background:' +
+                  m.bg +
+                  '">' +
+                  m.initials +
+                  '</div>' +
+                  '<div>' +
+                  '<div style="font-size:0.875rem;font-weight:700">' +
+                  m.author +
+                  ' <span style="font-weight:400;color:#737373;font-size:0.75rem;margin-left:6px">' +
+                  m.meta +
+                  '</span></div>' +
+                  '<p style="font-size:0.875rem;color:#404040;margin-top:3px">' +
+                  m.body +
+                  '</p>' +
+                  '</div>' +
+                  '</div>'
+                );
+              })
+              .join('');
+
+            var toggleBtnHtml =
+              key === 'inquiry'
+                ? '<button type="button" class="mock-btn" id="simToggleStatusBtn" style="padding:4px 10px;font-size:0.72rem">Toggle ' +
+                  (simState.inquiryStatus === 'resolved' ? 'Re-open' : 'Mark Resolved') +
+                  '</button>'
+                : '';
+
+            mainHtml =
+              '<div>' +
+              '<div class="mock-header">' +
+              '<div>' +
+              '<div style="font-weight:700;font-size:0.95rem">' +
+              data.roomTitle +
+              '</div>' +
+              '<div style="font-size:0.75rem;color:#737373;margin-top:2px">' +
+              data.roomMeta +
+              '</div>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+              '<span class="mono" style="font-size:0.72rem;color:' +
+              statusColor +
+              ';font-weight:600">' +
+              statusText +
+              '</span>' +
+              toggleBtnHtml +
+              '</div>' +
+              '</div>' +
+              '<div style="margin-top:6px">' +
+              msgsHtml +
+              '</div>' +
+              '</div>' +
+              '<div class="mock-input-bar">' +
+              '<span>' +
+              data.inputHint +
+              '</span>' +
+              '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Send · Voice · 5MB</span>' +
+              '</div>';
+          }
 
           previewContainer.innerHTML =
             '<aside class="mock-sidebar">' +
-            '<div><div class="mock-channel-group">BRANCH ROOMS</div>' +
+            '<div><div class="mock-channel-group">WORKSPACE NAVIGATION</div>' +
             channelsHtml +
             '</div>' +
             '<div class="hairline-divider" style="padding-top:12px;font-size:0.75rem;color:#737373">' +
-            'Private counter conversations stay strictly between one citizen and that agency desk.' +
+            'Private 1:1 threads isolate each citizen’s documents from public channels and other visitors.' +
             '</div>' +
             '</aside>' +
             '<div class="mock-main">' +
-            '<div>' +
-            '<div class="mock-header">' +
-            '<div>' +
-            '<div style="font-weight:700;font-size:0.95rem">' +
-            data.roomTitle +
-            '</div>' +
-            '<div style="font-size:0.75rem;color:#737373;margin-top:2px">' +
-            data.roomMeta +
-            '</div>' +
-            '</div>' +
-            '<div class="mono" style="font-size:0.72rem;color:#15803D;font-weight:600">' +
-            data.statusLabel +
-            '</div>' +
-            '</div>' +
-            '<div style="margin-top:6px">' +
-            msgsHtml +
-            '</div>' +
-            '</div>' +
-            '<div class="mock-input-bar">' +
-            '<span>' +
-            data.inputHint +
-            '</span>' +
-            '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Send ↵</span>' +
-            '</div>' +
+            mainHtml +
             '</div>';
+
+          Array.prototype.slice.call(previewContainer.querySelectorAll('[data-side-preview]')).forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              simState.simFeedback = '';
+              renderPreview(btn.getAttribute('data-side-preview'));
+            });
+          });
+
+          var toggleStatusBtn = document.getElementById('simToggleStatusBtn');
+          if (toggleStatusBtn) {
+            toggleStatusBtn.addEventListener('click', function () {
+              simState.inquiryStatus = simState.inquiryStatus === 'resolved' ? 'open' : 'resolved';
+              renderPreview('inquiry');
+            });
+          }
+
+          var rsvpBtn = document.getElementById('simRsvpBtn');
+          if (rsvpBtn) {
+            rsvpBtn.addEventListener('click', function () {
+              simState.eventRsvpGoing = !simState.eventRsvpGoing;
+              simState.eventCount += simState.eventRsvpGoing ? 1 : -1;
+              simState.simFeedback = simState.eventRsvpGoing
+                ? 'RSVP saved! Live seat count broadcast via /ws.'
+                : 'RSVP removed; seat released for other visitors.';
+              renderPreview('events');
+            });
+          }
+
+          var icsBtn = document.getElementById('simIcsBtn');
+          if (icsBtn) {
+            icsBtn.addEventListener('click', function () {
+              simState.simFeedback = 'Generated huduma-mashinani.ics calendar file for phone/Outlook.';
+              renderPreview('events');
+            });
+          }
+
+          var linkedBtn = document.getElementById('simOpenLinkedBtn');
+          if (linkedBtn) {
+            linkedBtn.addEventListener('click', function () {
+              simState.simFeedback = '';
+              renderPreview('rules');
+            });
+          }
+
+          var jumpInquiryBtn = document.getElementById('simJumpInquiryBtn');
+          if (jumpInquiryBtn) {
+            jumpInquiryBtn.addEventListener('click', function () {
+              renderPreview('inquiry');
+            });
+          }
 
           previewTabs.forEach(function (tab) {
             var isMatch = tab.getAttribute('data-preview') === key;
@@ -1884,11 +2183,12 @@
 
         previewTabs.forEach(function (tab) {
           tab.addEventListener('click', function () {
+            simState.simFeedback = '';
             renderPreview(tab.getAttribute('data-preview'));
           });
         });
 
-        // Interactive Poster Mode (Slide 05)
+        // Interactive Poster Mode (Slide 07)
         var POSTER_VARIANTS = {
           counter: {
             title: 'National Transport & Safety Authority',
