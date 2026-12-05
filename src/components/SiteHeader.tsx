@@ -31,6 +31,11 @@ interface SiteHeaderProps {
    * then a frosted, sticky bar once the page scrolls.
    */
   overlay?: boolean;
+  /**
+   * Float fixed over a standard light/dark page surface: transparent and borderless at the top
+   * with surface-contrast text, then a frosted bar once the page scrolls.
+   */
+  floating?: boolean;
 }
 
 const FOCUS_RING =
@@ -52,6 +57,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   isFirstRunSetup = false,
   joinSlug,
   overlay = false,
+  floating = false,
 }) => {
   const navigate = useNavigate();
   const {user} = useHuduma();
@@ -66,8 +72,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const centreIsConfigured = Boolean(bootstrap?.hasAdmin);
   const effectiveFirstRunSetup = isFirstRunSetup || Boolean(bootstrap && !bootstrap.hasAdmin);
 
-  // "Light" = white text over a dark hero. Only while overlaying and not yet scrolled.
+  const isFixedHeader = overlay || floating;
+  // "Light" = white text over a dark hero. Only while overlaying a dark hero and not yet scrolled.
   const light = overlay && !scrolled;
+  const transparentAtTop = isFixedHeader && !scrolled;
 
   const linkClass = (active: boolean) =>
     `relative whitespace-nowrap py-1 transition-colors ${FOCUS_RING} ${
@@ -210,8 +218,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
   return (
     <header
-      className={`${overlay ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300 motion-reduce:transition-none ${
-        light
+      className={`${isFixedHeader ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300 motion-reduce:transition-none ${
+        transparentAtTop
           ? 'border-transparent bg-transparent'
           : 'border-neutral-200/70 bg-white/75 shadow-sm backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter)]:bg-white/95 dark:border-neutral-800/80 dark:bg-neutral-950/80 dark:supports-[not(backdrop-filter)]:bg-neutral-950/95'
       }`}
