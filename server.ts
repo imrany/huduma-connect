@@ -49,8 +49,10 @@ import {
   type ManagerPermissions,
 } from './src/lib/permissions.ts';
 import {
+  getWebPushAdminStatus,
   initWebPush,
   isEmailConfigured,
+  isValidVapidSubject,
   isWebPushConfigured,
   resetNotificationTransporter,
   sendEmailNotification,
@@ -10340,10 +10342,17 @@ async function startServer() {
 
   // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme, face verification)
   app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), async (_req: AuthenticatedRequest, res: Response) => {
+    if (await isWebPushConfigured()) {
+      await initWebPush();
+    }
     const cfg = await getAppConfigMap();
     const theme = await getThemePayload();
     const faceVerificationMode = await getFaceVerificationMode();
     const faceAuthEnabled = await getFaceAuthEnabled();
+    const webpushStatus = await getWebPushAdminStatus();
+    const hasEnvVapid = Boolean(
+      process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
+    );
     res.json({
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
@@ -10352,7 +10361,7 @@ async function startServer() {
       smtpFrom: cfg.smtp_from || '',
       smtpSecure: cfg.smtp_secure === 'true',
       emailEnabled: cfg.email_enabled !== undefined ? cfg.email_enabled === 'true' : Boolean(process.env.SMTP_HOST?.trim()),
-      webpushEnabled: cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : Boolean(process.env.VAPID_PUBLIC_KEY?.trim()),
+      webpushEnabled: cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvVapid,
       vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
       themeMode: theme.mode,
       themeForced: theme.forced,
@@ -10361,6 +10370,7 @@ async function startServer() {
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
+      ...webpushStatus,
     });
   });
 
@@ -10386,13 +10396,45 @@ async function startServer() {
         faceAuthEnabled?: boolean;
       };
 
+      const existingCfg = await getAppConfigMap();
+      const hasEnvVapid = Boolean(
+        process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
+      );
+
       if (typeof body.smtpPort === 'string' && body.smtpPort.trim()) {
         const portNum = Number(body.smtpPort.trim());
         if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
           res.status(400).json({error: 'SMTP port must be a number between 1 and 65535.'});
           return;
         }
-        await setAppConfigValue('smtp_port', String(portNum));
+      }
+
+      const nextSubject =
+        typeof body.vapidSubject === 'string'
+          ? body.vapidSubject.trim()
+          : (existingCfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
+      const nextWebpushEnabled =
+        typeof body.webpushEnabled === 'boolean'
+          ? body.webpushEnabled
+          : existingCfg.webpush_enabled !== undefined
+            ? existingCfg.webpush_enabled === 'true'
+            : hasEnvVapid;
+
+      if (nextSubject && !isValidVapidSubject(nextSubject)) {
+        res.status(400).json({
+          error: 'VAPID contact must be a valid mailto:email@domain or https:// URL.',
+        });
+        return;
+      }
+      if (body.webpushEnabled === true && !nextSubject && !hasEnvVapid) {
+        res.status(400).json({
+          error: 'Enter a VAPID contact (mailto: or https://) before enabling browser Web Push.',
+        });
+        return;
+      }
+
+      if (typeof body.smtpPort === 'string' && body.smtpPort.trim()) {
+        await setAppConfigValue('smtp_port', String(Number(body.smtpPort.trim())));
       }
       if (typeof body.smtpHost === 'string') await setAppConfigValue('smtp_host', body.smtpHost.trim());
       if (typeof body.smtpUser === 'string') await setAppConfigValue('smtp_user', body.smtpUser.trim());
@@ -10405,14 +10447,11 @@ async function startServer() {
       if (typeof body.smtpSecure === 'boolean') await setAppConfigValue('smtp_secure', body.smtpSecure ? 'true' : 'false');
       if (typeof body.emailEnabled === 'boolean') await setAppConfigValue('email_enabled', body.emailEnabled ? 'true' : 'false');
       if (typeof body.vapidSubject === 'string') {
-        const cleanSub = body.vapidSubject.trim();
-        if (cleanSub && !cleanSub.startsWith('mailto:') && !cleanSub.startsWith('https://')) {
-          res.status(400).json({error: 'VAPID contact must begin with mailto: or https://'});
-          return;
-        }
-        await setAppConfigValue('vapid_subject', cleanSub);
+        await setAppConfigValue('vapid_subject', nextSubject);
       }
-      if (typeof body.webpushEnabled === 'boolean') await setAppConfigValue('webpush_enabled', body.webpushEnabled ? 'true' : 'false');
+      if (typeof body.webpushEnabled === 'boolean') {
+        await setAppConfigValue('webpush_enabled', body.webpushEnabled ? 'true' : 'false');
+      }
       if (typeof body.themeMode === 'string' && ['light', 'dark', 'system'].includes(body.themeMode)) {
         await setAppConfigValue('theme_mode', body.themeMode);
       }
@@ -10428,7 +10467,7 @@ async function startServer() {
       }
 
       resetNotificationTransporter();
-      if (await isWebPushConfigured()) {
+      if (nextWebpushEnabled && (isValidVapidSubject(nextSubject) || hasEnvVapid)) {
         await initWebPush();
       }
       broadcastConfigUpdated();
@@ -10437,6 +10476,7 @@ async function startServer() {
       const theme = await getThemePayload();
       const faceVerificationMode = await getFaceVerificationMode();
       const faceAuthEnabled = await getFaceAuthEnabled();
+      const webpushStatus = await getWebPushAdminStatus();
       res.json({
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
@@ -10445,7 +10485,7 @@ async function startServer() {
         smtpFrom: cfg.smtp_from || '',
         smtpSecure: cfg.smtp_secure === 'true',
         emailEnabled: cfg.email_enabled !== undefined ? cfg.email_enabled === 'true' : Boolean(process.env.SMTP_HOST?.trim()),
-        webpushEnabled: cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : Boolean(process.env.VAPID_PUBLIC_KEY?.trim()),
+        webpushEnabled: cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvVapid,
         vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
         themeMode: theme.mode,
         themeForced: theme.forced,
@@ -10454,6 +10494,7 @@ async function startServer() {
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),
+        ...webpushStatus,
       });
     },
   );

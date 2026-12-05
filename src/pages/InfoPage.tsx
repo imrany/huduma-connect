@@ -3,6 +3,7 @@ import {Link, useNavigate} from '@tanstack/react-router';
 import {
   ArrowRight,
   Building2,
+  CalendarDays,
   Check,
   ChevronDown,
   FileText,
@@ -12,9 +13,9 @@ import {
   Lock,
   Mic,
   RefreshCw,
+  ScanFace,
   ScrollText,
   ShieldCheck,
-  Users,
   Wifi,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
@@ -47,115 +48,123 @@ const ROLE_DATA: Record<
 > = {
   citizen: {
     label: 'Citizens & Clients',
-    headline: 'Skip guesswork at reception and keep every inquiry organized.',
+    headline: 'Direct counter guidance, verified identity, and single-device protection.',
     summary:
-      'Verify once with your Kenyan phone number and National ID, browse public centre chatrooms and listed department desks, and open private 1-to-1 counter chats from anywhere.',
+      'Register once with your Kenyan phone number and National ID, join public centre #chatrooms and listed desks, and keep your account protected across a single active device.',
     steps: [
       {
         num: '01',
-        title: 'Quick Onboarding',
+        title: 'Identity & Face Setup',
         detail:
-          'Register with your full legal name, verified Kenyan phone (+254), and National ID, plus an optional 4–12 character Quick Passcode.',
+          'Sign up with your full name, Kenyan phone (+254), and National ID. Optionally set a Quick Passcode and enroll a reference face for faster sign-in, unlocking, recovery, and device verification.',
       },
       {
         num: '02',
-        title: 'Join Public Rooms & Desks',
+        title: 'Join Rooms, Events & Desks',
         detail:
-          'Participate in #general and public centre chatrooms, or connect to listed and QR-linked department desks anytime.',
+          'Browse public centre #chatrooms, #general (when enabled), upcoming centre events, and listed or QR-linked department service desks.',
       },
       {
         num: '03',
         title: 'Review Rules & Chat 1-to-1',
         detail:
-          'Inspect any room’s description, access level, and rules side panel, then share PDFs, photos, or voice notes privately with desk officers.',
+          'Check Access & Visibility and numbered guidelines in any room’s Rules & Description panel, then share PDFs, photos, or voice notes privately with desk officers.',
       },
     ],
     highlights: [
-      'Works offline with automatic outbox queuing and Web Push alerts',
-      'Passcode login for rapid repeat visits on shared or personal mobile devices',
-      'Live Rules & Description panel showing room guidelines and access visibility',
+      'Works offline with automatic outbox sync and instant browser Web Push alerts',
+      'Single-device session protection: switching devices prompts identity or face verification',
+      'Optional face verification option at login, account unlock, and password recovery when enabled',
     ],
   },
   department: {
     label: 'Department Desks',
     headline: 'A dedicated counter inbox with flexible directory visibility.',
     summary:
-      'Operate an official agency room with logo, counter number, floor wing, service hours, room rules, and Public directory or Unlisted (link & QR only) visibility.',
+      'Operate an official agency counter with custom description, service hours, numbered room rules, live viewer preview, and Public directory or Unlisted (link & QR only) visibility.',
     steps: [
       {
         num: '01',
         title: 'Desk Setup & Approval',
         detail:
-          'Create a new officer account or link an existing Huduma Hub account to register your agency desk for administrator review.',
+          'Create a new officer account or link an existing Huduma Hub account to register your agency desk for administrator approval.',
       },
       {
         num: '02',
-        title: 'Configure Chatroom & QR',
+        title: 'Edit Chatroom & QR Posters',
         detail:
-          'Set room description, numbered guidelines, and Public or Unlisted directory visibility via Edit chatroom, plus printable A4 counter QR posters.',
+          'Use Edit chatroom to update room name, description, Access & Visibility, and rules with a Live Viewer Preview, plus print A4 counter QR posters.',
       },
       {
         num: '03',
-        title: 'Reply Under Your Desk Handle',
+        title: 'Reply & Triage 1-to-1',
         detail:
-          'Private citizen threads always send as your official department handle, while desk managers can toggle between department and personal handles in #general.',
+          'Reply to citizens under your official department handle, manage counter tasks and handoff notes, and review citizen face verification checks.',
       },
     ],
     highlights: [
       'Public directory listing or Unlisted mode reachable strictly via link & QR',
-      'Printable A4 counter QR posters ready for physical counter display',
+      'Edit chatroom includes a live preview of how citizens see Rules & Description',
       'Strictly isolated 1-to-1 citizen inquiry threads per department counter',
     ],
   },
   admin: {
     label: 'Centre Administrators',
-    headline: 'Complete governance across chatrooms, visibility, and desk approvals.',
+    headline: 'Dedicated pages and full governance over rooms, events, and security.',
     summary:
-      'Configure Huduma Centre identity, create public or private custom chatrooms, set #general access rules, approve department desks, and monitor live rooms.',
+      'Manage custom #chatrooms and #general visibility on standalone pages, schedule centre events, approve department desks, and configure face verification and auto-generated Web Push.',
     steps: [
       {
         num: '01',
-        title: 'Configure Branch Identity',
+        title: 'Rooms & Events Pages',
         detail:
-          'Select your official branch from all 61 Huduma Centres in Kenya and set official emblem, hero image, and service hours.',
+          'Create #general and topic #chatrooms on the Chatrooms page (Public or Private with Manage Members) and organize schedules on the Events page.',
       },
       {
         num: '02',
-        title: 'Manage Chatrooms & Access',
+        title: 'Configure Push & Face Auth',
         detail:
-          'Create custom centre chatrooms, set #general or custom rooms as Public or Private (invited members only), and edit room rules and descriptions.',
+          'Enable Face Verification for sign-in, unlocking, recovery, and device linking, and activate Web Push with just a mailto: or https:// contact—VAPID keys auto-generate securely.',
       },
       {
         num: '03',
-        title: 'Approve Desks & Monitor',
+        title: 'Approve Desks & Protect Edits',
         detail:
-          'Approve, restrict, or block department desks, inspect live channel communications, and dispatch centre-wide advisories.',
+          'Approve or restrict department desks, delegate Manager permissions, and rely on unsaved-changes prompts so pending Admin Settings edits are never lost accidentally.',
       },
     ],
     highlights: [
-      'Full Edit chatroom editor with live Rules & Description side-panel preview',
-      'Per-room member management for Private #general and custom chatrooms',
-      'Delegated Manager accounts for day-to-day oversight without destructive permissions',
+      'Standalone Chatrooms & Events pages with chevron/context menus and Manage Members modals',
+      'Auto-generated server VAPID key pairs stored encrypted with zero environment file edits',
+      'Single-device session tracking plus admin settings unsaved-changes navigation guard',
     ],
   },
 };
 
 const SYSTEM_FAQS = [
   {
-    q: 'What are the three types of chatrooms in Huduma Hub?',
-    a: 'Huduma Hub organizes communication into (1) #general, the centre-wide reception lobby; (2) Custom Centre Chatrooms created by administrators for specific clinics, outreaches, or working groups; and (3) Department Service Desks for private 1-to-1 citizen inquiries.',
+    q: 'How are #general and custom chatrooms created and organized?',
+    a: 'Administrators create #general and topic chatrooms from the dedicated Chatrooms management page rather than seeding rooms automatically. Created rooms display cleanly under the Huduma Centre using a # prefix (such as #general followed by custom rooms) without cluttering accent colors or room images.',
   },
   {
-    q: 'How do Public, Private, and Unlisted room visibility modes work?',
-    a: 'Centre administrators can set #general and custom chatrooms to Public (open to all users) or Private (invited members only). Department desks can be set to Public directory (listed on the Huduma Centre directory) or Unlisted (hidden from public browsing and reachable only via direct link or QR poster).',
+    q: 'How do Public, Private, and Unlisted room Access & Visibility settings work?',
+    a: 'Administrators set #general and custom #chatrooms to Public (open to all centre users) or Private (restricted to users added via the Manage Members modal). Department service desks can be Public in the Huduma Centre directory or Unlisted, reachable strictly by direct link or printed QR poster.',
+  },
+  {
+    q: 'How do Face Verification and Single-Device session limits work?',
+    a: 'When a user enrolls a face reference in Settings and the administrator enables face verification, live face checks appear right on the sign-in screen alongside password and passcode options. Face verification also supports unlocking locked accounts, recovering lost access, and verifying a new device—because each account stays active on one device at a time and tracks login sessions.',
+  },
+  {
+    q: 'Where can I check or edit a chatroom’s rules, name, and visibility?',
+    a: 'Open the Room Information / Rules & Description panel inside any chatroom (or from the centre directory) to see the room’s Access & Visibility status, description, and numbered guidelines. Authorized admins and officers can click Edit chatroom to update the room name, description, access level, and rules alongside a Live Viewer Preview.',
   },
   {
     q: 'Are personal department conversations hidden from other citizens?',
     a: 'Yes. Every department service desk enforces strict 1-to-1 isolation—citizens only view their own thread and replies from that department counter, regardless of whether the desk is Public or Unlisted.',
   },
   {
-    q: 'Where can users check a chatroom’s rules, description, and access rules?',
-    a: 'Open the Room Information drawer in any chatroom (or click Rules & details in the Huduma Public Directory) to inspect the room description, Access & Visibility status, and numbered guidelines before messaging.',
+    q: 'How does Browser Web Push work without manual VAPID environment keys?',
+    a: 'In Admin Settings, enabling browser Web Push and saving a valid mailto: or https:// VAPID contact automatically generates the server’s VAPID public and private keys, encrypts the private key at rest in the database, and activates push alerts across the platform right away.',
   },
   {
     q: 'What happens if my phone loses internet inside the Huduma hall?',
@@ -210,18 +219,20 @@ export const InfoPage: React.FC = () => {
         >
           <div className="lg:col-span-7">
             <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-              Huduma Hub Architecture · Citizen Service Workspace
+              Huduma Hub Architecture · Governed Citizen Service Workspace
             </div>
             <h1
               className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
               style={{textWrap: 'balance'}}
             >
-              Every Huduma desk, one direct conversation away.
+              Every Huduma desk, one verified conversation away.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Huduma Hub replaces crowded reception queues and lost ticket slips with governed
-              service chatrooms—combining the #general reception lobby, public or private topic
-              rooms, and isolated 1-to-1 department counter desks.
+              Huduma Hub replaces crowded reception queues with governed service spaces—combining
+              admin-created <span className="font-mono font-semibold">#chatrooms</span> and{' '}
+              <span className="font-mono font-semibold">#general</span> lobbies, centre events,
+              isolated 1-to-1 department desks, and single-device session protection with optional
+              face verification.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               {user ? (
@@ -268,7 +279,7 @@ export const InfoPage: React.FC = () => {
                   {(
                     [
                       {id: 'lobby', label: '#general'},
-                      {id: 'custom', label: 'Centre Rooms'},
+                      {id: 'custom', label: '#custom'},
                       {id: 'private', label: '1-to-1 Desk'},
                     ] as const
                   ).map((tab) => {
@@ -314,11 +325,11 @@ export const InfoPage: React.FC = () => {
                       <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
                           <Hash className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          <span>#general</span>
+                          <span>general</span>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Globe className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
-                          <span>Public or Private · Rules</span>
+                          <span>Admin-created · Public or Private</span>
                         </span>
                       </div>
 
@@ -357,8 +368,8 @@ export const InfoPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-black dark:text-white">
-                          <Users className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          <span>#huduma-outreach</span>
+                          <Hash className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
+                          <span>huduma-outreach</span>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Lock className="h-3 w-3 text-neutral-500 dark:text-neutral-400" />
@@ -375,14 +386,14 @@ export const InfoPage: React.FC = () => {
                         </div>
                         <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
                           Saturday mobile registration clinic starts at 09:00 in Courtyard B. Check
-                          the room Rules &amp; Description panel for required documents.
+                          Access &amp; Visibility and required documents inside Edit chatroom or Rules.
                         </p>
                       </div>
 
                       <div className="flex items-center justify-between px-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
                         <span className="inline-flex items-center gap-1.5">
                           <ScrollText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          <span>Admins toggle Public vs. Private &amp; manage room members</span>
+                          <span>Edit name, description &amp; rules with Live Viewer Preview</span>
                         </span>
                       </div>
                     </motion.div>
@@ -441,11 +452,11 @@ export const InfoPage: React.FC = () => {
         <motion.section {...sectionReveal} className="py-12">
           <div className="max-w-2xl">
             <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-              How Huduma Hub chatrooms are structured
+              How Huduma Hub spaces and security work
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Every room has clear rules, descriptions, and access controls—separating open
-              reception guidance and topic rooms from strictly private citizen desk threads.
+              Every chatroom, event, and service desk enforces clear Access &amp; Visibility rules—backed
+              by resilient offline sync, auto-configured Web Push, and verified single-device sessions.
             </p>
           </div>
 
@@ -459,25 +470,29 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
-                    01. Centre Chatrooms
+                    01. Chatrooms &amp; Events
                   </span>
-                  <Hash className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                    <Hash className="h-4 w-4" />
+                    <CalendarDays className="h-4 w-4" />
+                  </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Shared <span className="text-[#15803D] dark:text-emerald-400">#general</span> Lobby &amp; Custom Rooms
+                  Admin-Created <span className="text-[#15803D] dark:text-emerald-400">#general</span> &amp; Centre Rooms
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Citizens, desk officers, and administrators coordinate in #general alongside
-                  admin-created custom chatrooms. Each room publishes a live Rules &amp; Description
-                  panel and can be set to Public for all users or Private for selected members only.
+                  Administrators create <span className="font-mono">#general</span> and topic rooms
+                  from dedicated Chatrooms &amp; Events pages—choosing Public access or Private
+                  member lists, managing room names and guidelines via Edit chatroom with a Live
+                  Viewer Preview of Access &amp; Visibility.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>Public or Private Access</span>
+                <span>#room Format</span>
                 <span aria-hidden="true">·</span>
-                <span>Rules &amp; Description Panel</span>
+                <span>Manage Members Modal</span>
                 <span aria-hidden="true">·</span>
-                <span>Invited Member Lists</span>
+                <span>Edit Chatroom &amp; Live Preview</span>
               </div>
             </motion.div>
 
@@ -508,11 +523,11 @@ export const InfoPage: React.FC = () => {
                 <span aria-hidden="true">·</span>
                 <span>Public or Unlisted</span>
                 <span aria-hidden="true">·</span>
-                <span>Desk Handle Replies</span>
+                <span>Counter QR Posters</span>
               </div>
             </motion.div>
 
-            {/* 03 Interactive Offline Outbox Bento Card */}
+            {/* 03 Interactive Offline Outbox & Push Bento Card */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -521,16 +536,18 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
-                    03. Resilient Sync
+                    03. Sync &amp; Push Alerts
                   </span>
                   <Wifi className="h-4 w-4 text-red-600 dark:text-red-400" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Offline-First PWA &amp; Outbox
+                  Offline Outbox &amp; Auto-VAPID Web Push
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Installable Progressive Web App with IndexedDB caching. Draft messages or attach
-                  files on unstable mobile networks and let the outbox sync on reconnection.
+                  Draft messages offline with automatic IndexedDB sync, and receive browser Web Push
+                  alerts powered by auto-generated encrypted VAPID keys once enabled with a{' '}
+                  <span className="font-mono">mailto:</span> or{' '}
+                  <span className="font-mono">https://</span> contact.
                 </p>
               </div>
 
@@ -592,7 +609,7 @@ export const InfoPage: React.FC = () => {
               </div>
             </motion.div>
 
-            {/* 04 Wide Security & Identity Bento Card */}
+            {/* 04 Wide Identity, Face Verification & Single-Device Bento Card */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -601,26 +618,30 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-black tabular-nums dark:text-white">
-                    04. Identity &amp; Recovery
+                    04. Face Verification &amp; Device Security
                   </span>
-                  <KeyRound className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                    <ScanFace className="h-4 w-4" />
+                    <KeyRound className="h-4 w-4" />
+                  </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Verified Kenyan Identities, Quick Passcodes &amp; Backup Codes
+                  Face Sign-In, Recovery, Unlocking &amp; Single-Device Sessions
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Every citizen registers with validated Kenyan phone numbers (+254), full legal
-                  name, and National ID, plus an optional 4–12 character Quick Passcode.
-                  Administrators and department desks receive recovery email codes and 6 single-use
-                  backup recovery codes.
+                  Accounts track login sessions and permit one active device at a time—switching to a
+                  new device requires verifying yourself first. When set up by a user and enabled by
+                  the administrator, live face verification powers sign-in, account unlocking,
+                  password recovery, and new-device linking alongside Kenyan ID, passcodes, and{' '}
+                  <span className="font-mono">HC-XXXX-XXXX</span> backup codes.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>Kenyan Phone Verification</span>
+                <span>Single Active Device</span>
                 <span aria-hidden="true">·</span>
-                <span>Strong Password Policy</span>
+                <span>Face Login, Unlock &amp; Recovery</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono">HC-XXXX-XXXX Recovery</span>
+                <span>Session &amp; Device History</span>
               </div>
             </motion.div>
           </div>
@@ -731,7 +752,9 @@ export const InfoPage: React.FC = () => {
                 Common Platform Questions
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                How chatroom access, thread isolation, rules, and offline queuing work across the hub.
+                How <span className="font-mono font-semibold">#chatrooms</span>, Access &amp;
+                Visibility, face verification, single-device sessions, Web Push, and offline sync
+                work across the hub.
               </p>
             </div>
 
@@ -788,7 +811,7 @@ export const InfoPage: React.FC = () => {
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     Set up your branch identity, Huduma Centre emblem, and primary administrator account to
-                    activate the public directory, #general lobby, custom rooms, and department desks.
+                    configure security settings and create #general, topic #chatrooms, events, and service desks.
                   </p>
                 </div>
                 <Link to="/login">
@@ -806,11 +829,12 @@ export const InfoPage: React.FC = () => {
                     <span>Active Huduma Centre Directory</span>
                   </div>
                   <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black dark:text-white">
-                    Looking for public chatrooms, branch hours, or specific service desks?
+                    Looking for public #chatrooms, upcoming events, branch hours, or service desks?
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                    Visit the Huduma Centre directory to browse public chatrooms, read room rules and
-                    descriptions, view branch hours, and connect with registered counters.
+                    Visit the Huduma Centre directory to browse public #chatrooms, view upcoming
+                    centre events, review room Access &amp; Visibility rules, check branch hours,
+                    and connect with registered counters.
                   </p>
                 </div>
                 <Link to="/centre">

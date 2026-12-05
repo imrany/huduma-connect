@@ -600,6 +600,9 @@ export type AdminConfig = {
   faceAuthEnabled?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
+  vapidKeysConfigured?: boolean;
+  vapidKeySource?: 'env' | 'generated' | 'none';
+  vapidPublicKeyPreview?: string;
 };
 
 export interface PosterSavedConfig {

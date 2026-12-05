@@ -377,11 +377,11 @@ export const CentrePublicPage: React.FC = () => {
             src={branding.heroImageUrl}
             alt=""
             referrerPolicy="no-referrer"
-            wrapperClassName="absolute inset-0 h-full w-full"
+            wrapperClassName="absolute inset-0 z-0 h-full w-full"
             placeholderClassName="bg-neutral-900 text-neutral-500"
             placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
             fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+              <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
                 <Building2 className="h-12 w-12 text-red-500" aria-hidden />
               </div>
             }
@@ -392,11 +392,11 @@ export const CentrePublicPage: React.FC = () => {
             src={civicBackdropImg}
             alt=""
             referrerPolicy="no-referrer"
-            wrapperClassName="absolute inset-0 h-full w-full"
+            wrapperClassName="absolute inset-0 z-0 h-full w-full"
             placeholderClassName="bg-neutral-900 text-neutral-500"
             placeholderContent={<Building2 className="h-12 w-12 opacity-40" aria-hidden />}
             fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+              <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
                 <Building2 className="h-12 w-12 text-red-500" aria-hidden />
               </div>
             }
@@ -404,14 +404,20 @@ export const CentrePublicPage: React.FC = () => {
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+          <div className="absolute inset-0 z-0 flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
             <Building2 className="h-12 w-12 text-red-500" aria-hidden />
           </div>
         )}
 
-        {/* Scrim: darker at the top so the transparent navbar stays legible, and at the bottom for text */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/10" />
-        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
+        {/* Scrim: darker bottom-to-top gradient over the hero image plus top gradient for the transparent navbar */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/95 via-black/70 to-black/35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-36 bg-gradient-to-b from-black/75 via-black/35 to-transparent"
+        />
 
         <input
           ref={heroFileInputRef}

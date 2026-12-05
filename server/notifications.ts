@@ -8,8 +8,29 @@ import {decryptText, encryptText} from './crypto.ts';
 let vapidInitialized = false;
 let cachedPublicKey = '';
 let cachedVapidSignature = '';
+let initWebPushPromise: Promise<string | null> | null = null;
 let cachedTransporter: Transporter | null = null;
 let cachedSmtpSignature = '';
+
+const UNREADABLE_ENCRYPTED_MARKER = '[Encrypted text unavailable]';
+
+export function isValidVapidSubject(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('mailto:')) {
+    const email = trimmed.slice('mailto:'.length).trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  }
+  if (trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 async function getEmailSettings() {
   const cfg = await getAppConfigMap();
@@ -17,7 +38,12 @@ async function getEmailSettings() {
   const portRaw = (cfg.smtp_port || process.env.SMTP_PORT || '587').trim();
   const port = Number(portRaw) || 587;
   const user = (cfg.smtp_user || process.env.SMTP_USER || '').trim();
-  const pass = (decryptText(cfg.smtp_pass || '') || process.env.SMTP_PASS || '').trim();
+  const decryptedPass = decryptText(cfg.smtp_pass || '');
+  const pass = (
+    (decryptedPass && decryptedPass !== UNREADABLE_ENCRYPTED_MARKER ? decryptedPass : '') ||
+    process.env.SMTP_PASS ||
+    ''
+  ).trim();
   const from = (cfg.smtp_from || process.env.SMTP_FROM || (user ? `Huduma Hub <${user}>` : '')).trim();
   const secure = cfg.smtp_secure !== undefined ? cfg.smtp_secure === 'true' : port === 465;
   const hasEnvSmtp = Boolean(
@@ -45,14 +71,56 @@ async function getWebPushSettings() {
     cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvPush;
   const subject = (cfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
   const publicKey = envPublic || (cfg.vapid_public_key || '').trim();
-  const privateKey = envPrivate || decryptText((cfg.vapid_private_key || '').trim());
+  const rawStoredPrivate = (cfg.vapid_private_key || '').trim();
+  const decryptedPrivate = rawStoredPrivate ? decryptText(rawStoredPrivate) : '';
+  const validStoredPrivate =
+    decryptedPrivate &&
+    decryptedPrivate !== UNREADABLE_ENCRYPTED_MARKER &&
+    !decryptedPrivate.startsWith('enc:v1:')
+      ? decryptedPrivate.trim()
+      : '';
+  const privateKey = envPrivate || validStoredPrivate;
   return {enabled, subject, publicKey, privateKey, hasEnvPush};
 }
 
 export async function isWebPushConfigured(): Promise<boolean> {
   const wp = await getWebPushSettings();
   if (!wp.enabled) return false;
-  return Boolean(wp.subject || wp.hasEnvPush);
+  if (isValidVapidSubject(wp.subject)) return true;
+  return Boolean(wp.hasEnvPush && !wp.subject);
+}
+
+export async function getWebPushAdminStatus(): Promise<{
+  vapidKeysConfigured: boolean;
+  vapidKeySource: 'env' | 'generated' | 'none';
+  vapidPublicKeyPreview: string;
+}> {
+  const wp = await getWebPushSettings();
+  if (wp.hasEnvPush) {
+    return {
+      vapidKeysConfigured: true,
+      vapidKeySource: 'env',
+      vapidPublicKeyPreview:
+        wp.publicKey.length > 18
+          ? `${wp.publicKey.slice(0, 10)}…${wp.publicKey.slice(-6)}`
+          : wp.publicKey,
+    };
+  }
+  if (wp.publicKey && wp.privateKey) {
+    return {
+      vapidKeysConfigured: true,
+      vapidKeySource: 'generated',
+      vapidPublicKeyPreview:
+        wp.publicKey.length > 18
+          ? `${wp.publicKey.slice(0, 10)}…${wp.publicKey.slice(-6)}`
+          : wp.publicKey,
+    };
+  }
+  return {
+    vapidKeysConfigured: false,
+    vapidKeySource: 'none',
+    vapidPublicKeyPreview: '',
+  };
 }
 
 export function resetNotificationTransporter(): void {
@@ -63,37 +131,75 @@ export function resetNotificationTransporter(): void {
   cachedVapidSignature = '';
 }
 
+async function generateAndPersistVapidKeys(): Promise<{publicKey: string; privateKey: string}> {
+  const generated = webpush.generateVAPIDKeys();
+  await setAppConfigValue('vapid_public_key', generated.publicKey);
+  await setAppConfigValue('vapid_private_key', encryptText(generated.privateKey));
+  return generated;
+}
+
 export async function initWebPush(): Promise<string | null> {
-  if (!(await isWebPushConfigured())) {
-    vapidInitialized = false;
-    cachedPublicKey = '';
-    cachedVapidSignature = '';
-    return null;
+  if (initWebPushPromise) {
+    return initWebPushPromise;
   }
 
-  const wp = await getWebPushSettings();
-  let publicKey = wp.publicKey;
-  let privateKey = wp.privateKey;
-  const subject = wp.subject || 'mailto:support@hudumacentre.go.ke';
+  initWebPushPromise = (async () => {
+    if (!(await isWebPushConfigured())) {
+      vapidInitialized = false;
+      cachedPublicKey = '';
+      cachedVapidSignature = '';
+      return null;
+    }
 
-  if (!publicKey || !privateKey) {
-    const generated = webpush.generateVAPIDKeys();
-    publicKey = generated.publicKey;
-    privateKey = generated.privateKey;
-    await setAppConfigValue('vapid_public_key', publicKey);
-    await setAppConfigValue('vapid_private_key', encryptText(privateKey));
-  }
+    const wp = await getWebPushSettings();
+    let publicKey = wp.publicKey;
+    let privateKey = wp.privateKey;
+    const subject = isValidVapidSubject(wp.subject)
+      ? wp.subject
+      : 'mailto:support@hudumacentre.go.ke';
 
-  const sig = `${subject}|${publicKey}`;
-  if (vapidInitialized && cachedPublicKey && cachedVapidSignature === sig) {
+    if (!publicKey || !privateKey) {
+      const generated = await generateAndPersistVapidKeys();
+      publicKey = generated.publicKey;
+      privateKey = generated.privateKey;
+    }
+
+    const sig = `${subject}|${publicKey}`;
+    if (vapidInitialized && cachedPublicKey && cachedVapidSignature === sig) {
+      return cachedPublicKey;
+    }
+
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+    } catch {
+      if (wp.hasEnvPush) {
+        vapidInitialized = false;
+        cachedPublicKey = '';
+        cachedVapidSignature = '';
+        return null;
+      }
+      const regenerated = await generateAndPersistVapidKeys();
+      publicKey = regenerated.publicKey;
+      privateKey = regenerated.privateKey;
+      try {
+        webpush.setVapidDetails(subject, publicKey, privateKey);
+      } catch {
+        vapidInitialized = false;
+        cachedPublicKey = '';
+        cachedVapidSignature = '';
+        return null;
+      }
+    }
+
+    cachedPublicKey = publicKey;
+    cachedVapidSignature = `${subject}|${publicKey}`;
+    vapidInitialized = true;
     return cachedPublicKey;
-  }
+  })().finally(() => {
+    initWebPushPromise = null;
+  });
 
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  cachedPublicKey = publicKey;
-  cachedVapidSignature = sig;
-  vapidInitialized = true;
-  return cachedPublicKey;
+  return initWebPushPromise;
 }
 
 async function getMailTransporter(): Promise<{transporter: Transporter; from: string} | null> {

@@ -2108,6 +2108,33 @@ export const ChatWorkspacePage: React.FC = () => {
     if (draft) el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   }, [draft]);
 
+  const selectedInquiry = inquiries.find((i) => i.citizenId === selectedCitizenId);
+
+  useEffect(() => {
+    setInternalNotesDraft(selectedInquiry?.internalNotes || '');
+  }, [selectedInquiry?.citizenId, selectedInquiry?.internalNotes]);
+
+  const transferDestinations = useMemo(
+    () =>
+      channels.filter(
+        (c) =>
+          !c.isGeneral &&
+          c.roomType !== 'custom' &&
+          !c.isBlocked &&
+          activeChannel &&
+          c.id !== activeChannel.id,
+      ),
+    [channels, activeChannel],
+  );
+
+  const liveRulesDrawerChannel = useMemo(
+    () =>
+      rulesDrawerChannel
+        ? channels.find((c) => c.id === rulesDrawerChannel.id) || rulesDrawerChannel
+        : null,
+    [rulesDrawerChannel, channels],
+  );
+
   if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
@@ -3312,25 +3339,6 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const selectedInquiry = inquiries.find((i) => i.citizenId === selectedCitizenId);
-
-  useEffect(() => {
-    setInternalNotesDraft(selectedInquiry?.internalNotes || '');
-  }, [selectedInquiry?.citizenId, selectedInquiry?.internalNotes]);
-
-  const transferDestinations = useMemo(
-    () =>
-      channels.filter(
-        (c) =>
-          !c.isGeneral &&
-          c.roomType !== 'custom' &&
-          !c.isBlocked &&
-          activeChannel &&
-          c.id !== activeChannel.id,
-      ),
-    [channels, activeChannel],
-  );
-
   const discoverTerm = discoverQuery.trim().toLowerCase();
   const discoverResults = availableDepartments.filter(
     (d) =>
@@ -3354,13 +3362,6 @@ export const ChatWorkspacePage: React.FC = () => {
         (user.role === 'department' && user.departmentId === activeChannel.id)),
   );
   const canEditActiveRoomRules = canEditRoomRules(user, activeChannel);
-  const liveRulesDrawerChannel = useMemo(
-    () =>
-      rulesDrawerChannel
-        ? channels.find((c) => c.id === rulesDrawerChannel.id) || rulesDrawerChannel
-        : null,
-    [rulesDrawerChannel, channels],
-  );
   const canRequestPoster =
     user.role === 'admin' ||
     user.role === 'manager' ||

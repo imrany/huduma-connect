@@ -78,7 +78,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
     <div
       aria-busy={isLoading || undefined}
       className={cn(
-        'relative overflow-hidden',
+        'relative isolate overflow-hidden',
         wrapperClassName,
         isLoading && loadingWrapperClassName,
       )}

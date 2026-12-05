@@ -87,6 +87,8 @@ export function describeRouteLabel(
 ): string {
   const pathname = normalizePathname(href);
   if (pathname === '/admin') return 'Admin Console';
+  if (pathname === '/admin/chatrooms') return 'Centre Chatrooms';
+  if (pathname === '/admin/events') return 'Centre Events';
   if (pathname === '/settings') return 'Settings';
   if (pathname === '/department-settings') return 'Desk Settings';
   if (pathname === '/poster/edit') return 'Edit Poster';

@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useNavigate, useSearch} from '@tanstack/react-router';
+import {Link, useBlocker, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   columnFilteringFeature,
   createColumnHelper,
@@ -101,7 +101,7 @@ import {
   type UserRole,
 } from '../lib/api.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
-import {useGoBack} from '../lib/navigationHistory.ts';
+import {describeRouteLabel, useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {
   DEFAULT_MANAGER_PERMISSIONS,
@@ -934,28 +934,70 @@ export const AdminDashboardPage: React.FC = () => {
     onGlobalFilterChange: setGlobalFilter,
   });
 
-  if (isAuthLoading || !user || !hasMonitorAccess) return null;
-
-  const kpis = data?.kpis;
-  const nonGeneralDepts = (data?.departments || []).filter((d) => !d.isGeneral);
-  const pendingDepts = nonGeneralDepts.filter((d) => d.isApproved === false);
-  const approvedDepts = nonGeneralDepts.filter((d) => d.isApproved !== false);
-  const pendingApprovalsCount = pendingDepts.length || kpis?.pendingDepartments || 0;
-
-  const allPhoneRequests = data?.phoneChangeRequests || [];
-  const pendingPhoneRequests = allPhoneRequests.filter((r) => r.status === 'pending');
-  const pendingPhoneCount = pendingPhoneRequests.length || kpis?.pendingPhoneChanges || 0;
-
   const allUsers = data?.users || [];
-  const userQuery = userSearch.trim().toLowerCase();
-  const visibleUsers = allUsers.filter(
-    (u) =>
-      (roleFilter === 'all' || u.role === roleFilter) &&
-      (!userQuery ||
-        [u.name, u.email, u.phone, u.nationalId].some((v) =>
-          v?.toLowerCase().includes(userQuery),
-        )),
+  const eligibleExistingUsers = useMemo(
+    () => allUsers.filter((u) => u.role !== 'admin' && !u.isBlocked),
+    [allUsers],
   );
+
+  const matchingExistingUsers = useMemo(() => {
+    const q = deptManagerIdentifier.trim().toLowerCase();
+    const list = q
+      ? eligibleExistingUsers.filter((u) =>
+          [u.name, u.email, u.phone, u.nationalId].some((v) =>
+            v?.toLowerCase().includes(q),
+          ),
+        )
+      : eligibleExistingUsers;
+    return list.slice(0, 6);
+  }, [eligibleExistingUsers, deptManagerIdentifier]);
+
+  const openDeptFormPanel = () => {
+    setDeptFormError(null);
+    if (!showDeptForm && eligibleExistingUsers.length === 0) {
+      setDeptManagerMode('new');
+    }
+    setShowDeptForm(true);
+    window.setTimeout(() => {
+      deptFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      deptNameInputRef.current?.focus({preventScroll: true});
+    }, 60);
+  };
+
+  const openStaffFormPanel = () => {
+    setShowStaffForm(true);
+    window.setTimeout(() => {
+      staffFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      staffNameInputRef.current?.focus({preventScroll: true});
+    }, 60);
+  };
+
+  useEffect(() => {
+    if (isAuthLoading || !user || !hasMonitorAccess) return;
+    const key = `${search.tab || ''}:${search.create || ''}`;
+    if (key === ':' || handledSearchParamRef.current === key) return;
+    handledSearchParamRef.current = key;
+
+    if (search.create === 'department' && canManageDepartments) {
+      setTab('departments');
+      openDeptFormPanel();
+    } else if (search.create === 'user' && canManageUsers) {
+      setTab('users');
+      openStaffFormPanel();
+    } else if (search.tab) {
+      setTab(search.tab);
+    }
+    void navigate({to: '/admin', search: {}, replace: true});
+  }, [
+    isAuthLoading,
+    user,
+    hasMonitorAccess,
+    canManageDepartments,
+    canManageUsers,
+    search.tab,
+    search.create,
+    navigate,
+  ]);
 
   const savedPolicy = {
     mode: data?.departmentSignupMode || 'open',
@@ -975,7 +1017,7 @@ export const AdminDashboardPage: React.FC = () => {
     parsedMediaLimitMb >= 1 &&
     parsedMediaLimitMb <= 100;
   const mediaLimitDirty =
-    mediaLimitDraft !== null && parsedMediaLimitMb !== savedMediaLimitMb;
+    mediaLimitDraft !== null && mediaLimitDraft.trim() !== String(savedMediaLimitMb);
 
   const savedProfile = {
     centerName: data?.branding?.centerName || '',
@@ -986,6 +1028,99 @@ export const AdminDashboardPage: React.FC = () => {
     centerDescription: data?.branding?.centerDescription || '',
   };
   const profile = profileDraft ?? savedProfile;
+  const profileDirty = Boolean(
+    profileDraft &&
+      (profileDraft.centerName !== savedProfile.centerName ||
+        profileDraft.centerLocation !== savedProfile.centerLocation ||
+        profileDraft.supportEmail !== savedProfile.supportEmail ||
+        profileDraft.supportPhone !== savedProfile.supportPhone ||
+        profileDraft.serviceHours !== savedProfile.serviceHours ||
+        profileDraft.centerDescription !== savedProfile.centerDescription),
+  );
+  const locationLocked = Boolean(savedProfile.centerLocation.trim());
+
+  const savedConfig = adminConfigQuery.data;
+  const configForm = savedConfig ? {...savedConfig, ...configDraft} : null;
+  const configDirty = Boolean(
+    configDraft &&
+      savedConfig &&
+      ((configDraft.smtpHost !== undefined && configDraft.smtpHost !== savedConfig.smtpHost) ||
+        (configDraft.smtpPort !== undefined && configDraft.smtpPort !== savedConfig.smtpPort) ||
+        (configDraft.smtpUser !== undefined && configDraft.smtpUser !== savedConfig.smtpUser) ||
+        Boolean(configDraft.smtpPass && configDraft.smtpPass.length > 0) ||
+        Boolean(configDraft.clearSmtpPass) ||
+        (configDraft.smtpFrom !== undefined && configDraft.smtpFrom !== savedConfig.smtpFrom) ||
+        (configDraft.smtpSecure !== undefined && configDraft.smtpSecure !== savedConfig.smtpSecure) ||
+        (configDraft.emailEnabled !== undefined && configDraft.emailEnabled !== savedConfig.emailEnabled) ||
+        (configDraft.webpushEnabled !== undefined &&
+          configDraft.webpushEnabled !== savedConfig.webpushEnabled) ||
+        (configDraft.vapidSubject !== undefined && configDraft.vapidSubject !== savedConfig.vapidSubject) ||
+        (configDraft.themeMode !== undefined && configDraft.themeMode !== savedConfig.themeMode) ||
+        (configDraft.themeForced !== undefined && configDraft.themeForced !== savedConfig.themeForced) ||
+        (configDraft.faceVerificationMode !== undefined &&
+          configDraft.faceVerificationMode !== (savedConfig.faceVerificationMode ?? 'auto')) ||
+        (configDraft.faceAuthEnabled !== undefined &&
+          configDraft.faceAuthEnabled !== (savedConfig.faceAuthEnabled !== false))),
+  );
+
+  const unsavedSettingSections = [
+    policyDirty ? 'Department desk sign-up policy' : null,
+    mediaLimitDirty ? 'Chat media upload limit' : null,
+    profileDirty ? 'Centre public profile' : null,
+    configDirty ? 'Platform settings' : null,
+  ].filter((item): item is string => Boolean(item));
+
+  const hasUnsavedSettings = Boolean(
+    canManageSettings && tab === 'settings' && unsavedSettingSections.length > 0,
+  );
+
+  const [pendingTab, setPendingTab] = useState<AdminTab | null>(null);
+  const [navGuardSaving, setNavGuardSaving] = useState(false);
+  const [navGuardError, setNavGuardError] = useState<string | null>(null);
+  const allowRouterNavRef = useRef(false);
+  const hasUnsavedSettingsRef = useRef(false);
+  const canGuardNavRef = useRef(false);
+  canGuardNavRef.current = Boolean(!isAuthLoading && user && hasMonitorAccess);
+  hasUnsavedSettingsRef.current = hasUnsavedSettings;
+
+  useEffect(() => {
+    if (!hasUnsavedSettings) {
+      setNavGuardError(null);
+    }
+  }, [hasUnsavedSettings]);
+
+  const navBlocker = useBlocker({
+    withResolver: true,
+    enableBeforeUnload: () => canGuardNavRef.current && hasUnsavedSettingsRef.current,
+    shouldBlockFn: ({current, next}) => {
+      if (allowRouterNavRef.current) return false;
+      if (!canGuardNavRef.current || !hasUnsavedSettingsRef.current) return false;
+      return current.pathname === '/admin' && next.pathname !== '/admin';
+    },
+  });
+
+  if (isAuthLoading || !user || !hasMonitorAccess) return null;
+
+  const kpis = data?.kpis;
+  const nonGeneralDepts = (data?.departments || []).filter((d) => !d.isGeneral);
+  const pendingDepts = nonGeneralDepts.filter((d) => d.isApproved === false);
+  const approvedDepts = nonGeneralDepts.filter((d) => d.isApproved !== false);
+  const pendingApprovalsCount = pendingDepts.length || kpis?.pendingDepartments || 0;
+
+  const allPhoneRequests = data?.phoneChangeRequests || [];
+  const pendingPhoneRequests = allPhoneRequests.filter((r) => r.status === 'pending');
+  const pendingPhoneCount = pendingPhoneRequests.length || kpis?.pendingPhoneChanges || 0;
+
+  const userQuery = userSearch.trim().toLowerCase();
+  const visibleUsers = allUsers.filter(
+    (u) =>
+      (roleFilter === 'all' || u.role === roleFilter) &&
+      (!userQuery ||
+        [u.name, u.email, u.phone, u.nationalId].some((v) =>
+          v?.toLowerCase().includes(userQuery),
+        )),
+  );
+
   const editProfile = (patch: Partial<typeof savedProfile>) =>
     setProfileDraft({...profile, ...patch});
 
@@ -999,23 +1134,6 @@ export const AdminDashboardPage: React.FC = () => {
     setBroadcast((prev) => ({...prev, ...patch}));
     setConfirmBroadcast(false);
   };
-
-  const eligibleExistingUsers = useMemo(
-    () => allUsers.filter((u) => u.role !== 'admin' && !u.isBlocked),
-    [allUsers],
-  );
-
-  const matchingExistingUsers = useMemo(() => {
-    const q = deptManagerIdentifier.trim().toLowerCase();
-    const list = q
-      ? eligibleExistingUsers.filter((u) =>
-          [u.name, u.email, u.phone, u.nationalId].some((v) =>
-            v?.toLowerCase().includes(q),
-          ),
-        )
-      : eligibleExistingUsers;
-    return list.slice(0, 6);
-  }, [eligibleExistingUsers, deptManagerIdentifier]);
 
   const selectExistingManager = (u: {
     id: number;
@@ -1064,53 +1182,6 @@ export const AdminDashboardPage: React.FC = () => {
       // ignore
     }
   };
-
-  const openDeptFormPanel = () => {
-    setDeptFormError(null);
-    if (!showDeptForm && eligibleExistingUsers.length === 0) {
-      setDeptManagerMode('new');
-    }
-    setShowDeptForm(true);
-    window.setTimeout(() => {
-      deptFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-      deptNameInputRef.current?.focus({preventScroll: true});
-    }, 60);
-  };
-
-  const openStaffFormPanel = () => {
-    setShowStaffForm(true);
-    window.setTimeout(() => {
-      staffFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-      staffNameInputRef.current?.focus({preventScroll: true});
-    }, 60);
-  };
-
-  useEffect(() => {
-    if (isAuthLoading || !user || !hasMonitorAccess) return;
-    const key = `${search.tab || ''}:${search.create || ''}`;
-    if (key === ':' || handledSearchParamRef.current === key) return;
-    handledSearchParamRef.current = key;
-
-    if (search.create === 'department' && canManageDepartments) {
-      setTab('departments');
-      openDeptFormPanel();
-    } else if (search.create === 'user' && canManageUsers) {
-      setTab('users');
-      openStaffFormPanel();
-    } else if (search.tab) {
-      setTab(search.tab);
-    }
-    void navigate({to: '/admin', search: {}, replace: true});
-  }, [
-    isAuthLoading,
-    user,
-    hasMonitorAccess,
-    canManageDepartments,
-    canManageUsers,
-    search.tab,
-    search.create,
-    navigate,
-  ]);
 
   const openRoom = (slug: string) =>
     void navigate({to: '/channels/$channelId', params: {channelId: slug}});
@@ -1726,8 +1797,6 @@ export const AdminDashboardPage: React.FC = () => {
       'info',
     );
 
-  const locationLocked = Boolean(savedProfile.centerLocation.trim());
-
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const supportPhone = checkSupportPhone(profile.supportPhone);
@@ -1756,36 +1825,50 @@ export const AdminDashboardPage: React.FC = () => {
     );
   };
 
-  const savedConfig = adminConfigQuery.data;
-  const configForm = savedConfig ? {...savedConfig, ...configDraft} : null;
-  const configDirty = Boolean(
-    configDraft &&
-      savedConfig &&
-      (configDraft.smtpHost !== undefined ||
-        configDraft.smtpPort !== undefined ||
-        configDraft.smtpUser !== undefined ||
-        (configDraft.smtpPass && configDraft.smtpPass.length > 0) ||
-        configDraft.clearSmtpPass ||
-        configDraft.smtpFrom !== undefined ||
-        configDraft.smtpSecure !== undefined ||
-        configDraft.emailEnabled !== undefined ||
-        configDraft.webpushEnabled !== undefined ||
-        configDraft.vapidSubject !== undefined ||
-        configDraft.themeMode !== undefined ||
-        configDraft.themeForced !== undefined ||
-        configDraft.faceVerificationMode !== undefined ||
-        configDraft.faceAuthEnabled !== undefined),
-  );
-
   const editConfig = (
     patch: Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean},
   ) => {
     setConfigDraft((prev) => ({...(prev || {}), ...patch}));
   };
 
+  const validateVapidContactInput = (subjectRaw: string, enabled: boolean, keySource?: string): string | null => {
+    const cleanSub = subjectRaw.trim();
+    if (cleanSub) {
+      if (cleanSub.startsWith('mailto:')) {
+        const email = cleanSub.slice('mailto:'.length).trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return 'Enter a valid email address after mailto: for the VAPID contact.';
+        }
+      } else if (cleanSub.startsWith('https://')) {
+        try {
+          const parsed = new URL(cleanSub);
+          if (parsed.protocol !== 'https:' || !parsed.hostname) {
+            return 'Enter a valid https:// URL for the VAPID contact.';
+          }
+        } catch {
+          return 'Enter a valid https:// URL for the VAPID contact.';
+        }
+      } else {
+        return 'VAPID contact must begin with mailto: or https://.';
+      }
+    } else if (enabled && keySource !== 'env') {
+      return 'Enter a VAPID contact (mailto: or https://) before enabling browser Web Push.';
+    }
+    return null;
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!configForm || !configDirty) return;
+    const vapidErr = validateVapidContactInput(
+      configForm.vapidSubject || '',
+      configForm.webpushEnabled,
+      configForm.vapidKeySource,
+    );
+    if (vapidErr) {
+      toast.warning(vapidErr);
+      return;
+    }
     await runAction(
       'admin-config',
       async () => {
@@ -1799,7 +1882,7 @@ export const AdminDashboardPage: React.FC = () => {
           smtpSecure: configForm.smtpSecure,
           emailEnabled: configForm.emailEnabled,
           webpushEnabled: configForm.webpushEnabled,
-          vapidSubject: configForm.vapidSubject,
+          vapidSubject: configForm.vapidSubject.trim(),
           themeMode: configForm.themeMode,
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
@@ -1812,6 +1895,190 @@ export const AdminDashboardPage: React.FC = () => {
       },
       'Failed to save platform settings',
     );
+  };
+
+  const discardAllSettingsDrafts = () => {
+    setPolicyDraft(null);
+    setMediaLimitDraft(null);
+    setProfileDraft(null);
+    setConfigDraft(null);
+    setNavGuardError(null);
+  };
+
+  const proceedBlockedNavigation = () => {
+    allowRouterNavRef.current = true;
+    hasUnsavedSettingsRef.current = false;
+    if (pendingTab) {
+      const next = pendingTab;
+      setPendingTab(null);
+      setTab(next);
+    } else if (navBlocker.status === 'blocked') {
+      navBlocker.proceed();
+    }
+    window.setTimeout(() => {
+      allowRouterNavRef.current = false;
+    }, 250);
+  };
+
+  const handleIgnoreUnsavedAndContinue = () => {
+    discardAllSettingsDrafts();
+    proceedBlockedNavigation();
+  };
+
+  const handleStayOnSettings = () => {
+    if (navGuardSaving) return;
+    setNavGuardError(null);
+    if (pendingTab) setPendingTab(null);
+    if (navBlocker.status === 'blocked') navBlocker.reset();
+  };
+
+  const handleSaveAllDirtyAndContinue = async () => {
+    if (!isOnline || navGuardSaving) return;
+    setNavGuardError(null);
+
+    if (policyDirty && policy.mode === 'restricted' && policy.code.trim().length < 4) {
+      const msg = 'Enter a department access code of at least 4 characters.';
+      setNavGuardError(msg);
+      toast.warning(msg);
+      return;
+    }
+    if (mediaLimitDirty && !mediaLimitValid) {
+      const msg = 'Chat media upload limit must be a whole number between 1 and 100 MB.';
+      setNavGuardError(msg);
+      toast.warning(msg);
+      return;
+    }
+    let validatedSupportPhone = '';
+    if (profileDirty) {
+      if (!profile.centerName.trim()) {
+        const msg = 'Centre name is required.';
+        setNavGuardError(msg);
+        toast.warning(msg);
+        return;
+      }
+      if (!locationLocked && !profile.centerLocation.trim()) {
+        const msg = 'Centre location is required.';
+        setNavGuardError(msg);
+        toast.warning(msg);
+        return;
+      }
+      if (profile.supportPhone.trim()) {
+        const res = validateKenyanSupportPhone(profile.supportPhone);
+        if (!res.valid) {
+          const msg = res.error || 'Enter a valid Kenyan phone number or 4-digit support code.';
+          setNavGuardError(msg);
+          toast.warning(msg);
+          return;
+        }
+        validatedSupportPhone = res.normalized;
+      }
+    }
+    if (configDirty && configForm) {
+      const portStr = (configForm.smtpPort || '').trim();
+      if (portStr) {
+        const portNum = Number(portStr);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+          const msg = 'SMTP port must be a number between 1 and 65535.';
+          setNavGuardError(msg);
+          toast.warning(msg);
+          return;
+        }
+      }
+      const vapidErr = validateVapidContactInput(
+        configForm.vapidSubject || '',
+        configForm.webpushEnabled,
+        configForm.vapidKeySource,
+      );
+      if (vapidErr) {
+        setNavGuardError(vapidErr);
+        toast.warning(vapidErr);
+        return;
+      }
+    }
+
+    setNavGuardSaving(true);
+    try {
+      if (policyDirty) {
+        const res = await api.updateDepartmentSignupPolicy({
+          mode: policy.mode,
+          signupCode: policy.code.trim(),
+        });
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old
+            ? {
+                ...old,
+                departmentSignupMode: res.departmentSignupMode,
+                departmentSignupCode: res.departmentSignupCode,
+              }
+            : old,
+        );
+        setPolicyDraft(null);
+      }
+
+      if (mediaLimitDirty) {
+        const res = await api.updateMessageMediaLimit(parsedMediaLimitMb);
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old ? {...old, maxMessageMediaMb: res.maxMessageMediaMb} : old,
+        );
+        setMediaLimitDraft(null);
+      }
+
+      if (profileDirty) {
+        const res = await api.updateCentreProfile({
+          centerName: profile.centerName,
+          ...(locationLocked ? {} : {centerLocation: profile.centerLocation}),
+          supportEmail: profile.supportEmail,
+          supportPhone: validatedSupportPhone,
+          serviceHours: profile.serviceHours,
+          centerDescription: profile.centerDescription,
+        });
+        queryClient.setQueryData<AdminOverviewData>(['admin-overview'], (old) =>
+          old ? {...old, branding: {...old.branding, ...res.branding}} : old,
+        );
+        setProfileDraft(null);
+      }
+
+      if (configDirty && configForm) {
+        const updated = await api.updateAdminConfig({
+          smtpHost: configForm.smtpHost,
+          smtpPort: configForm.smtpPort,
+          smtpUser: configForm.smtpUser,
+          ...(configDraft?.smtpPass ? {smtpPass: configDraft.smtpPass} : {}),
+          ...(configDraft?.clearSmtpPass ? {clearSmtpPass: true} : {}),
+          smtpFrom: configForm.smtpFrom,
+          smtpSecure: configForm.smtpSecure,
+          emailEnabled: configForm.emailEnabled,
+          webpushEnabled: configForm.webpushEnabled,
+          vapidSubject: configForm.vapidSubject.trim(),
+          themeMode: configForm.themeMode,
+          themeForced: configForm.themeForced,
+          faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
+          faceAuthEnabled: configForm.faceAuthEnabled !== false,
+        });
+        queryClient.setQueryData(['admin-config'], updated);
+        setConfigDraft(null);
+      }
+
+      await refreshAll();
+      toast.success('Admin settings saved.');
+      proceedBlockedNavigation();
+    } catch (err) {
+      const message = errorText(err, 'Failed to save changes');
+      setNavGuardError(message);
+      toast.error(message);
+    } finally {
+      setNavGuardSaving(false);
+    }
+  };
+
+  const requestTabChange = (nextTab: AdminTab) => {
+    if (nextTab === tab) return;
+    if (hasUnsavedSettings) {
+      setNavGuardError(null);
+      setPendingTab(nextTab);
+      return;
+    }
+    setTab(nextTab);
   };
 
   const toggleRevealUser = (userId: number) => {
@@ -2042,7 +2309,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         <AdminTabs
           value={tab}
-          onChange={setTab}
+          onChange={requestTabChange}
           pendingCount={pendingApprovalsCount}
           pendingPhoneCount={pendingPhoneCount}
         />
@@ -4224,7 +4491,7 @@ export const AdminDashboardPage: React.FC = () => {
                             </Field>
                           </div>
                           <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-                            {profileDraft && (
+                            {profileDirty && (
                               <>
                                 <span className="text-xs font-medium text-amber-800 dark:text-amber-300">Unsaved changes</span>
                                 <Button type="button" variant="outline" onClick={() => setProfileDraft(null)}>
@@ -4232,7 +4499,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 </Button>
                               </>
                             )}
-                            <Button type="submit" disabled={!profileDraft || isBusy('profile') || !isOnline}>
+                            <Button type="submit" disabled={!profileDirty || isBusy('profile') || !isOnline}>
                               {isBusy('profile') ? 'Saving…' : 'Save details'}
                             </Button>
                           </div>
@@ -4435,7 +4702,10 @@ export const AdminDashboardPage: React.FC = () => {
                           <span>Enable browser Web Push notifications</span>
                         </label>
 
-                        <Field label="VAPID contact (mailto: or https://)">
+                        <Field
+                          label="VAPID contact (mailto: or https://)"
+                          hint="Required for Web Push alerts. VAPID public and private keys are generated and stored securely on the server automatically."
+                        >
                           <Input
                             value={configForm.vapidSubject}
                             onChange={(e) => editConfig({vapidSubject: e.target.value})}
@@ -4444,13 +4714,26 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                         </Field>
 
-                        {!configForm.webpushSupported && (
+                        {configForm.webpushSupported ? (
+                          <p className="flex items-start gap-2 border-l-2 border-emerald-500 pl-3 text-xs text-emerald-800 dark:text-emerald-300">
+                            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Web Push is active.{' '}
+                              {configForm.vapidKeySource === 'env'
+                                ? 'Using server environment VAPID keys'
+                                : 'Both VAPID public and private keys are auto-generated and stored securely on the server'}
+                              {configForm.vapidPublicKeyPreview
+                                ? ` (public key ${configForm.vapidPublicKeyPreview})`
+                                : ''}
+                              .
+                            </span>
+                          </p>
+                        ) : (
                           <p className="flex items-start gap-2 border-l-2 border-neutral-300 pl-3 text-xs text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
                             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-500" />
                             <span>
-                              Web Push stays hidden from users until enabled above and both{' '}
-                              <code className="font-mono">VAPID_PUBLIC_KEY</code> and{' '}
-                              <code className="font-mono">VAPID_PRIVATE_KEY</code> are configured in the server environment.
+                              Enable browser Web Push above, enter a valid <code className="font-mono">mailto:</code> or{' '}
+                              <code className="font-mono">https://</code> contact, and save platform settings. VAPID public and private keys are auto-generated automatically without server environment variables.
                             </span>
                           </p>
                         )}
@@ -5319,6 +5602,91 @@ export const AdminDashboardPage: React.FC = () => {
             </DialogFooter>
           </>
         )}
+      </Dialog>
+
+      {/* Unsaved Admin Settings navigation guard */}
+      <Dialog
+        open={navBlocker.status === 'blocked' || pendingTab !== null}
+        onOpenChange={(open) => {
+          if (!open) handleStayOnSettings();
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {(navBlocker.status === 'blocked' || pendingTab !== null) && (() => {
+          const targetDestination =
+            pendingTab !== null
+              ? ADMIN_TABS.find((t) => t.id === pendingTab)?.label || 'another section'
+              : navBlocker.status === 'blocked'
+                ? describeRouteLabel(navBlocker.next.pathname, {
+                    centreName: data?.branding?.centerName,
+                    channels: data?.departments,
+                  })
+                : 'the clicked link';
+
+          return (
+            <>
+              <DialogHeader onClose={handleStayOnSettings}>
+                <DialogTitle>Save unsaved changes?</DialogTitle>
+                <DialogDescription>
+                  You have unsaved changes in Admin Settings. Save your changes or ignore them before continuing to {targetDestination}.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogBody className="space-y-3">
+                {unsavedSettingSections.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-200">
+                    <div className="font-semibold">Unsaved sections:</div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {unsavedSettingSections.map((sectionName) => (
+                        <li key={sectionName}>{sectionName}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {navGuardError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                  >
+                    {navGuardError}
+                  </div>
+                )}
+                {!isOnline && (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    You are currently offline. Reconnect to save, or ignore your edits to continue.
+                  </p>
+                )}
+              </DialogBody>
+              <DialogFooter className="flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={navGuardSaving}
+                  onClick={handleStayOnSettings}
+                >
+                  Stay on Settings
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={navGuardSaving}
+                  onClick={handleIgnoreUnsavedAndContinue}
+                >
+                  Ignore &amp; continue
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={navGuardSaving || !isOnline}
+                  onClick={() => void handleSaveAllDirtyAndContinue()}
+                >
+                  {navGuardSaving ? 'Saving…' : 'Save & continue'}
+                </Button>
+              </DialogFooter>
+            </>
+          );
+        })()}
       </Dialog>
     </div>
   );
