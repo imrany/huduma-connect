@@ -179,6 +179,13 @@ export interface DepartmentOfficerItem {
   avatarUrl: string | null;
 }
 
+export interface DepartmentTaskAssignee {
+  id: number;
+  name: string;
+  avatarColor?: string | null;
+  avatarUrl?: string | null;
+}
+
 export interface DepartmentTaskItem {
   id: number;
   departmentId: number;
@@ -188,6 +195,8 @@ export interface DepartmentTaskItem {
   createdById: number;
   createdByName?: string;
   assigneeId: number | null;
+  assigneeIds?: number[];
+  assignees?: DepartmentTaskAssignee[];
   assigneeName?: string | null;
   assigneeAvatarColor?: string | null;
   assigneeAvatarUrl?: string | null;
@@ -1177,6 +1186,7 @@ export const api = {
       priority?: DepartmentTaskPriority;
       status?: DepartmentTaskStatus;
       assigneeId?: number | null;
+      assigneeIds?: number[];
       citizenId: number;
       dueDate?: string | null;
     },
@@ -1195,6 +1205,7 @@ export const api = {
       priority?: DepartmentTaskPriority;
       status?: DepartmentTaskStatus;
       assigneeId?: number | null;
+      assigneeIds?: number[];
       citizenId?: number | null;
       dueDate?: string | null;
     },

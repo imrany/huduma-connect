@@ -444,6 +444,7 @@ export const departmentTasks = sqliteTable('department_tasks', {
   assigneeId: integer('assignee_id').references(() => users.id, {
     onDelete: 'set null',
   }),
+  assigneeIds: text('assignee_ids').notNull().default('[]'),
   createdById: integer('created_by_id')
     .notNull()
     .references(() => users.id, {onDelete: 'cascade'}),

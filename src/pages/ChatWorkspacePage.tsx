@@ -3664,25 +3664,39 @@ export const ChatWorkspacePage: React.FC = () => {
           {(
             [
               {id: 'all', label: 'Queue'},
-              {id: 'mine', label: 'Mine'},
-              {id: 'unassigned', label: 'Unassigned'},
+              {
+                id: 'mine',
+                label: `Mine (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
+              },
+              {
+                id: 'unassigned',
+                label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
+              },
               {id: 'priority', label: 'Urgent/High'},
             ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={clientAssignFilter === tab.id}
-              onClick={() => setClientAssignFilter(tab.id)}
-              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${FOCUS_RING} ${
-                clientAssignFilter === tab.id
-                  ? 'bg-red-600 text-white'
-                  : 'bg-neutral-200/70 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ).map((tab) => {
+            const activeTab = clientAssignFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={activeTab}
+                onClick={() => setClientAssignFilter(tab.id)}
+                style={
+                  activeTab
+                    ? {backgroundColor: deptAccent || '#DC2626', color: '#FFFFFF'}
+                    : undefined
+                }
+                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold tabular-nums transition ${FOCUS_RING} ${
+                  activeTab
+                    ? ''
+                    : 'bg-neutral-200/70 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="mb-2 px-1">
@@ -3729,9 +3743,14 @@ export const ChatWorkspacePage: React.FC = () => {
               const resolved = inq.status === 'resolved';
               const inqPriority = inq.priority || 'normal';
               const inqLane = inq.queueLane || 'intake';
-              const assigneeShort = inq.assignedOfficerName
-                ? inq.assignedOfficerName.split(' ')[0]
-                : 'Unassigned';
+              const isAssigned = Boolean(inq.assignedOfficerId);
+              const isAssignedToMe = Boolean(
+                inq.assignedOfficerId && inq.assignedOfficerId === user.id,
+              );
+              const officerDisplayName = isAssignedToMe
+                ? 'You'
+                : inq.assignedOfficerName || 'Officer';
+              const rowAccent = deptAccent || '#DC2626';
               return (
                 <li key={inq.citizenId}>
                   <button
@@ -3743,12 +3762,20 @@ export const ChatWorkspacePage: React.FC = () => {
                     aria-current={isSelected ? 'true' : undefined}
                     style={
                       isSelected && deptAccent
-                        ? {borderLeftColor: deptAccent, borderLeftWidth: '3px'}
-                        : undefined
+                        ? {
+                            borderLeftColor: deptAccent,
+                            borderLeftWidth: '3px',
+                            backgroundColor: `${deptAccent}14`,
+                          }
+                        : !isSelected && isAssignedToMe && deptAccent
+                          ? {borderLeftColor: `${deptAccent}88`, borderLeftWidth: '2px'}
+                          : undefined
                     }
                     className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition ${FOCUS_RING} ${
                       isSelected
-                        ? 'bg-neutral-200/80 dark:bg-neutral-800'
+                        ? deptAccent
+                          ? ''
+                          : 'bg-neutral-200/80 dark:bg-neutral-800'
                         : 'hover:bg-neutral-200/50 dark:hover:bg-neutral-800/60'
                     }`}
                   >
@@ -3783,7 +3810,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         {typing ? (
                           <span
                             className="truncate text-xs font-medium"
-                            style={{color: deptAccent || '#DC2626'}}
+                            style={{color: rowAccent}}
                           >
                             typing…
                           </span>
@@ -3808,22 +3835,44 @@ export const ChatWorkspacePage: React.FC = () => {
                           />
                         )}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
                         {inqPriority !== 'normal' && (
-                          <>
-                            <span className={`font-bold ${PRIORITY_TEXT_CLASS[inqPriority]}`}>
-                              {PRIORITY_LABELS[inqPriority]}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                          </>
+                          <span className={`font-bold ${PRIORITY_TEXT_CLASS[inqPriority]}`}>
+                            {PRIORITY_LABELS[inqPriority]}
+                          </span>
                         )}
                         {inqLane !== 'intake' && (
                           <>
+                            {inqPriority !== 'normal' && <span aria-hidden="true">·</span>}
                             <span>{QUEUE_LANE_LABELS[inqLane]}</span>
-                            <span aria-hidden="true">·</span>
                           </>
                         )}
-                        <span className="truncate">{assigneeShort}</span>
+                        {isAssigned ? (
+                          <span
+                            style={
+                              isAssignedToMe
+                                ? {
+                                    backgroundColor: `${rowAccent}1A`,
+                                    color: rowAccent,
+                                  }
+                                : undefined
+                            }
+                            className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isAssignedToMe
+                                ? ''
+                                : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            }`}
+                            title={`Assigned to ${inq.assignedOfficerName || 'department officer'}`}
+                          >
+                            <UserCheck className="h-2.5 w-2.5 shrink-0" />
+                            <span className="truncate">Officer: {officerDisplayName}</span>
+                          </span>
+                        ) : (
+                          <span>
+                            {(inqPriority !== 'normal' || inqLane !== 'intake') && '· '}
+                            Unassigned
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -3915,7 +3964,16 @@ export const ChatWorkspacePage: React.FC = () => {
         <div
           data-workspace-header
           onContextMenu={(e) => openWorkspaceMenu(e, false)}
-          style={deptAccent ? {borderTopColor: deptAccent, borderTopWidth: '2px'} : undefined}
+          style={
+            deptAccent
+              ? {
+                  borderTopColor: deptAccent,
+                  borderTopWidth: '2px',
+                  backgroundColor: `${deptAccent}0D`,
+                  borderBottomColor: `${deptAccent}44`,
+                }
+              : undefined
+          }
           title="Right-click or click the arrow for workspace options"
           className="flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-2.5 select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80"
         >
@@ -5170,8 +5228,19 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
           {/* Channel header */}
           <header
-            style={deptAccent ? {borderBottomColor: `${deptAccent}55`} : undefined}
-            className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)] dark:border-neutral-800 dark:bg-neutral-950"
+            style={
+              deptAccent
+                ? {
+                    backgroundColor: `${deptAccent}0D`,
+                    borderBottomColor: `${deptAccent}44`,
+                    borderTopColor: deptAccent,
+                    borderTopWidth: '2px',
+                  }
+                : undefined
+            }
+            className={`flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)] dark:border-neutral-800 ${
+              deptAccent ? '' : 'bg-white dark:bg-neutral-950'
+            }`}
           >
             <div className="flex min-w-0 items-center gap-2">
               <IconButton
@@ -5418,7 +5487,9 @@ export const ChatWorkspacePage: React.FC = () => {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search"
                   aria-label="Search messages"
-                  className="h-7 w-36 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
+                  className={`h-7 w-36 rounded-md pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700 ${
+                    deptAccent ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-100 dark:bg-neutral-900'
+                  }`}
                 />
               </div>
 

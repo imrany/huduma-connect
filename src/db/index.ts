@@ -452,6 +452,7 @@ function initSqliteSchema(sqlite: Database.Database): void {
       priority TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'todo',
       assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assignee_ids TEXT NOT NULL DEFAULT '[]',
       created_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       due_date TEXT,
       completed_at TEXT,
@@ -550,6 +551,13 @@ function initSqliteSchema(sqlite: Database.Database): void {
   );
   ensureSqliteColumn(sqlite, 'messages', 'edited_at', 'TEXT');
   ensureSqliteColumn(sqlite, 'inquiry_tickets', 'resolved_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'department_tasks', 'assignee_ids', "TEXT NOT NULL DEFAULT '[]'");
+  sqlite.exec(`
+    UPDATE department_tasks
+    SET assignee_ids = '[' || assignee_id || ']'
+    WHERE assignee_id IS NOT NULL
+      AND (assignee_ids IS NULL OR assignee_ids = '' OR assignee_ids = '[]');
+  `);
   ensureSqliteColumn(sqlite, 'face_verifications', 'reviewed_at', 'TEXT');
   ensureSqliteColumn(sqlite, 'face_verifications', 'review_note', "TEXT NOT NULL DEFAULT ''");
 
@@ -885,6 +893,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       priority TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'todo',
       assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assignee_ids TEXT NOT NULL DEFAULT '[]',
       created_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       due_date TEXT,
       completed_at TEXT,
@@ -939,6 +948,11 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS revoked_reason TEXT NOT NULL DEFAULT '';
     ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
     ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE department_tasks ADD COLUMN IF NOT EXISTS assignee_ids TEXT NOT NULL DEFAULT '[]';
+    UPDATE department_tasks
+    SET assignee_ids = '[' || assignee_id::text || ']'
+    WHERE assignee_id IS NOT NULL
+      AND (assignee_ids IS NULL OR assignee_ids = '' OR assignee_ids = '[]');
 
     UPDATE departments SET room_type = 'general' WHERE is_general = TRUE AND room_type != 'general';
 

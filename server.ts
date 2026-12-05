@@ -5192,6 +5192,7 @@ async function startServer() {
             createdAt: now,
           })
           .onConflictDoNothing());
+        broadcastDepartmentUpdated(d.id);
       }
 
       res.json({ok: true, subscribedDepartmentIds: validDepts.map((d) => d.id)});
@@ -5230,6 +5231,7 @@ async function startServer() {
         })
         .onConflictDoNothing());
 
+      broadcastDepartmentUpdated(dept.id);
       res.json({ok: true, joined: true, department: dept});
     },
   );
@@ -6541,6 +6543,7 @@ async function startServer() {
             }));
         }
 
+        let didReopenTicket = false;
         if (!dept.isGeneral && roomType === 'department' && targetCitizenId && user.role === 'citizen') {
           (await db.insert(userDepartments)
             .values({
@@ -6559,7 +6562,8 @@ async function startServer() {
               ),
             ));
 
-          (await db.update(inquiryTickets)
+          const reopenedTickets = (await db
+            .update(inquiryTickets)
             .set({status: 'open', resolvedAt: null, updatedAt: now})
             .where(
               and(
@@ -6567,11 +6571,20 @@ async function startServer() {
                 eq(inquiryTickets.citizenId, targetCitizenId),
                 eq(inquiryTickets.status, 'resolved'),
               ),
-            ));
+            )
+            .returning({id: inquiryTickets.id}));
+          didReopenTicket = reopenedTickets.length > 0;
         }
 
         const [hydrated] = await hydrateMessages([inserted], dept.slug);
         await broadcastNewMessage(hydrated, dept.isGeneral);
+        if (didReopenTicket && targetCitizenId) {
+          await broadcastInquiryStatus({
+            channelId: dept.id,
+            citizenId: targetCitizenId,
+            status: 'open',
+          });
+        }
 
         void (async () => {
           const previewText =
@@ -8037,6 +8050,214 @@ async function startServer() {
     },
   );
 
+  function parseTaskAssigneeIds(
+    rawJson: string | null | undefined,
+    fallbackAssigneeId: number | null | undefined,
+  ): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    if (typeof rawJson === 'string' && rawJson.trim()) {
+      try {
+        const parsed = JSON.parse(rawJson);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            const num = Number(item);
+            if (Number.isInteger(num) && num > 0 && !seen.has(num)) {
+              seen.add(num);
+              out.push(num);
+            }
+          }
+        }
+      } catch {
+        // ignore malformed json
+      }
+    }
+    if (out.length === 0 && typeof fallbackAssigneeId === 'number' && fallbackAssigneeId > 0) {
+      out.push(fallbackAssigneeId);
+    }
+    return out;
+  }
+
+  async function resolveTaskAssignees(
+    departmentId: number,
+    input: {assigneeIds?: unknown; assigneeId?: unknown},
+  ): Promise<
+    | {ok: true; assigneeIds: number[]; primaryAssigneeId: number | null}
+    | {ok: false; error: string}
+  > {
+    let rawIds: number[] = [];
+    if (input.assigneeIds !== undefined) {
+      if (!Array.isArray(input.assigneeIds)) {
+        return {ok: false, error: 'Assignees must be a list of officer IDs.'};
+      }
+      const seen = new Set<number>();
+      for (const item of input.assigneeIds) {
+        const num = Number(item);
+        if (!Number.isInteger(num) || num <= 0) {
+          return {ok: false, error: 'Invalid officer ID in task assignees.'};
+        }
+        if (!seen.has(num)) {
+          seen.add(num);
+          rawIds.push(num);
+        }
+      }
+    } else if (input.assigneeId !== undefined) {
+      if (input.assigneeId !== null && input.assigneeId !== '') {
+        const num = Number(input.assigneeId);
+        if (!Number.isInteger(num) || num <= 0) {
+          return {ok: false, error: 'Invalid assignee ID.'};
+        }
+        rawIds = [num];
+      }
+    }
+
+    if (rawIds.length === 0) {
+      return {ok: true, assigneeIds: [], primaryAssigneeId: null};
+    }
+
+    const officerRows = await db
+      .select({
+        id: users.id,
+        role: users.role,
+        departmentId: users.departmentId,
+        isBlocked: users.isBlocked,
+      })
+      .from(users)
+      .where(inArray(users.id, rawIds));
+
+    const officerMap = new Map(officerRows.map((o) => [o.id, o]));
+    for (const id of rawIds) {
+      const officer = officerMap.get(id);
+      if (
+        !officer ||
+        officer.isBlocked ||
+        (officer.role !== 'admin' &&
+          officer.role !== 'manager' &&
+          !(officer.role === 'department' && officer.departmentId === departmentId))
+      ) {
+        return {
+          ok: false,
+          error: 'Every assignee must be an active officer in this desk or a centre manager.',
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      assigneeIds: rawIds,
+      primaryAssigneeId: rawIds[0] ?? null,
+    };
+  }
+
+  async function hydrateDepartmentTasks(
+    departmentId: number,
+    rows: Array<typeof departmentTasks.$inferSelect>,
+  ) {
+    if (rows.length === 0) return [];
+
+    const parsedAssigneesByTask = new Map<number, number[]>();
+    const userIdSet = new Set<number>();
+    const citizenIdSet = new Set<number>();
+
+    for (const t of rows) {
+      const ids = parseTaskAssigneeIds(t.assigneeIds, t.assigneeId);
+      parsedAssigneesByTask.set(t.id, ids);
+      userIdSet.add(t.createdById);
+      for (const id of ids) userIdSet.add(id);
+      if (typeof t.citizenId === 'number') {
+        userIdSet.add(t.citizenId);
+        citizenIdSet.add(t.citizenId);
+      }
+    }
+
+    const userIds = Array.from(userIdSet);
+    const taskCitizenIds = Array.from(citizenIdSet);
+
+    const [userRows, latestCitizenMsgs, citizenTicketRows] = await Promise.all([
+      userIds.length > 0
+        ? db
+            .select({
+              id: users.id,
+              name: users.name,
+              avatarColor: users.avatarColor,
+              avatarUrl: users.avatarUrl,
+            })
+            .from(users)
+            .where(inArray(users.id, userIds))
+        : Promise.resolve([]),
+      taskCitizenIds.length > 0
+        ? db
+            .select({
+              citizenId: messages.citizenId,
+              status: messages.status,
+              id: messages.id,
+            })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.channelId, departmentId),
+                inArray(messages.citizenId, taskCitizenIds),
+              ),
+            )
+            .orderBy(desc(messages.id))
+        : Promise.resolve([]),
+      taskCitizenIds.length > 0
+        ? db
+            .select({
+              citizenId: inquiryTickets.citizenId,
+              status: inquiryTickets.status,
+            })
+            .from(inquiryTickets)
+            .where(
+              and(
+                eq(inquiryTickets.channelId, departmentId),
+                inArray(inquiryTickets.citizenId, taskCitizenIds),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+    const uMap = new Map(userRows.map((u) => [u.id, u]));
+    const latestMsgStatusMap = new Map<number, 'open' | 'resolved'>();
+    for (const m of latestCitizenMsgs) {
+      if (m.citizenId && !latestMsgStatusMap.has(m.citizenId)) {
+        latestMsgStatusMap.set(m.citizenId, m.status);
+      }
+    }
+    const ticketStatusMap = new Map(citizenTicketRows.map((t) => [t.citizenId, t.status]));
+
+    return rows.map((t) => {
+      const ids = parsedAssigneesByTask.get(t.id) || [];
+      const assignees = ids
+        .map((id) => uMap.get(id))
+        .filter(
+          (u): u is {id: number; name: string; avatarColor: string; avatarUrl: string | null} =>
+            Boolean(u),
+        );
+      const validIds = assignees.map((a) => a.id);
+      const primaryAssignee = assignees[0] || null;
+      const citizenChatStatus: 'open' | 'resolved' | null = t.citizenId
+        ? ticketStatusMap.get(t.citizenId) === 'resolved' ||
+          latestMsgStatusMap.get(t.citizenId) === 'resolved'
+          ? 'resolved'
+          : 'open'
+        : null;
+
+      return {
+        ...t,
+        assigneeId: primaryAssignee ? primaryAssignee.id : null,
+        assigneeIds: validIds,
+        assignees,
+        createdByName: uMap.get(t.createdById)?.name || 'Officer',
+        assigneeName: assignees.length > 0 ? assignees.map((a) => a.name).join(', ') : null,
+        assigneeAvatarColor: primaryAssignee?.avatarColor || null,
+        assigneeAvatarUrl: primaryAssignee?.avatarUrl || null,
+        citizenName: t.citizenId ? uMap.get(t.citizenId)?.name || null : null,
+        citizenChatStatus,
+      };
+    });
+  }
+
   // Department Tasks (strictly staff-only; officers assign and track work among themselves)
   app.get(
     '/api/channels/:slug/tasks',
@@ -8063,73 +8284,7 @@ async function startServer() {
         .where(eq(departmentTasks.departmentId, dept.id))
         .orderBy(desc(departmentTasks.id)));
 
-      const userIds = Array.from(
-        new Set(
-          rows
-            .flatMap((t) => [t.createdById, t.assigneeId, t.citizenId])
-            .filter((id): id is number => typeof id === 'number'),
-        ),
-      );
-      const userRows =
-        userIds.length > 0
-          ? await db
-              .select({
-                id: users.id,
-                name: users.name,
-                avatarColor: users.avatarColor,
-                avatarUrl: users.avatarUrl,
-              })
-              .from(users)
-              .where(inArray(users.id, userIds))
-          : [];
-      const uMap = new Map(userRows.map((u) => [u.id, u]));
-
-      const taskCitizenIds = Array.from(
-        new Set(
-          rows
-            .map((t) => t.citizenId)
-            .filter((id): id is number => typeof id === 'number'),
-        ),
-      );
-      const [latestCitizenMsgs, citizenTicketRows] =
-        taskCitizenIds.length > 0
-          ? await Promise.all([
-              db
-                .select({
-                  citizenId: messages.citizenId,
-                  status: messages.status,
-                  id: messages.id,
-                })
-                .from(messages)
-                .where(
-                  and(
-                    eq(messages.channelId, dept.id),
-                    inArray(messages.citizenId, taskCitizenIds),
-                  ),
-                )
-                .orderBy(desc(messages.id)),
-              db
-                .select({
-                  citizenId: inquiryTickets.citizenId,
-                  status: inquiryTickets.status,
-                })
-                .from(inquiryTickets)
-                .where(
-                  and(
-                    eq(inquiryTickets.channelId, dept.id),
-                    inArray(inquiryTickets.citizenId, taskCitizenIds),
-                  ),
-                ),
-            ])
-          : [[], []];
-
-      const latestMsgStatusMap = new Map<number, 'open' | 'resolved'>();
-      for (const m of latestCitizenMsgs) {
-        if (m.citizenId && !latestMsgStatusMap.has(m.citizenId)) {
-          latestMsgStatusMap.set(m.citizenId, m.status);
-        }
-      }
-      const ticketStatusMap = new Map(citizenTicketRows.map((t) => [t.citizenId, t.status]));
+      const hydrated = await hydrateDepartmentTasks(dept.id, rows);
 
       const priorityRank: Record<DepartmentTaskPriority, number> = {
         urgent: 4,
@@ -8144,31 +8299,13 @@ async function startServer() {
         done: 3,
       };
 
-      const tasks = rows
-        .map((t) => {
-          const citizenChatStatus: 'open' | 'resolved' | null = t.citizenId
-            ? ticketStatusMap.get(t.citizenId) === 'resolved' ||
-              latestMsgStatusMap.get(t.citizenId) === 'resolved'
-              ? 'resolved'
-              : 'open'
-            : null;
-          return {
-            ...t,
-            createdByName: uMap.get(t.createdById)?.name || 'Officer',
-            assigneeName: t.assigneeId ? uMap.get(t.assigneeId)?.name || null : null,
-            assigneeAvatarColor: t.assigneeId ? uMap.get(t.assigneeId)?.avatarColor || null : null,
-            assigneeAvatarUrl: t.assigneeId ? uMap.get(t.assigneeId)?.avatarUrl || null : null,
-            citizenName: t.citizenId ? uMap.get(t.citizenId)?.name || null : null,
-            citizenChatStatus,
-          };
-        })
-        .sort((a, b) => {
-          const sDiff = statusRank[a.status] - statusRank[b.status];
-          if (sDiff !== 0) return sDiff;
-          const pDiff = priorityRank[b.priority] - priorityRank[a.priority];
-          if (pDiff !== 0) return pDiff;
-          return b.id - a.id;
-        });
+      const tasks = hydrated.sort((a, b) => {
+        const sDiff = statusRank[a.status] - statusRank[b.status];
+        if (sDiff !== 0) return sDiff;
+        const pDiff = priorityRank[b.priority] - priorityRank[a.priority];
+        if (pDiff !== 0) return pDiff;
+        return b.id - a.id;
+      });
 
       res.json({tasks});
     },
@@ -8257,6 +8394,7 @@ async function startServer() {
         priority?: DepartmentTaskPriority;
         status?: DepartmentTaskStatus;
         assigneeId?: number | null;
+        assigneeIds?: number[];
         citizenId?: number | null;
         dueDate?: string | null;
       };
@@ -8274,20 +8412,13 @@ async function startServer() {
       const status: DepartmentTaskStatus =
         body.status && validStatuses.includes(body.status) ? body.status : 'todo';
 
-      let resolvedAssigneeId: number | null = null;
-      if (body.assigneeId !== undefined && body.assigneeId !== null) {
-        const officer = (await db.select().from(users).where(eq(users.id, Number(body.assigneeId))))[0];
-        if (
-          !officer ||
-          officer.isBlocked ||
-          (officer.role !== 'admin' &&
-            officer.role !== 'manager' &&
-            !(officer.role === 'department' && officer.departmentId === dept.id))
-        ) {
-          res.status(400).json({error: 'Assignee must be an active desk officer or centre manager.'});
-          return;
-        }
-        resolvedAssigneeId = officer.id;
+      const assigneeResult = await resolveTaskAssignees(dept.id, {
+        assigneeIds: body.assigneeIds,
+        assigneeId: body.assigneeId,
+      });
+      if (assigneeResult.ok === false) {
+        res.status(400).json({error: assigneeResult.error});
+        return;
       }
 
       const citizenCheck = await validateUnresolvedDepartmentClientChat(dept.id, body.citizenId);
@@ -8305,7 +8436,8 @@ async function startServer() {
           channelId: dept.id,
           citizenId: resolvedCitizenId,
           createdById: user.id,
-          assigneeId: resolvedAssigneeId,
+          assigneeId: assigneeResult.primaryAssigneeId,
+          assigneeIds: JSON.stringify(assigneeResult.assigneeIds),
           title,
           description: typeof body.description === 'string' ? body.description.trim().slice(0, 1000) : '',
           priority,
@@ -8317,8 +8449,9 @@ async function startServer() {
         })
         .returning())[0];
 
+      const [hydratedTask] = await hydrateDepartmentTasks(dept.id, [created]);
       broadcastTaskUpdated(dept.id, created.id);
-      res.status(201).json({task: created});
+      res.status(201).json({task: hydratedTask || created});
     },
   );
 
@@ -8357,6 +8490,7 @@ async function startServer() {
         priority?: DepartmentTaskPriority;
         status?: DepartmentTaskStatus;
         assigneeId?: number | null;
+        assigneeIds?: number[];
         citizenId?: number | null;
         dueDate?: string | null;
       };
@@ -8385,23 +8519,17 @@ async function startServer() {
         updates.status = body.status;
         updates.completedAt = body.status === 'done' ? new Date().toISOString() : null;
       }
-      if (body.assigneeId !== undefined) {
-        if (body.assigneeId === null) {
-          updates.assigneeId = null;
-        } else {
-          const officer = (await db.select().from(users).where(eq(users.id, Number(body.assigneeId))))[0];
-          if (
-            !officer ||
-            officer.isBlocked ||
-            (officer.role !== 'admin' &&
-              officer.role !== 'manager' &&
-              !(officer.role === 'department' && officer.departmentId === dept.id))
-          ) {
-            res.status(400).json({error: 'Assignee must be an active desk officer or centre manager.'});
-            return;
-          }
-          updates.assigneeId = officer.id;
+      if (body.assigneeIds !== undefined || body.assigneeId !== undefined) {
+        const assigneeResult = await resolveTaskAssignees(dept.id, {
+          assigneeIds: body.assigneeIds,
+          assigneeId: body.assigneeId,
+        });
+        if (assigneeResult.ok === false) {
+          res.status(400).json({error: assigneeResult.error});
+          return;
         }
+        updates.assigneeId = assigneeResult.primaryAssigneeId;
+        updates.assigneeIds = JSON.stringify(assigneeResult.assigneeIds);
       }
       if (body.citizenId !== undefined) {
         const citizenCheck = await validateUnresolvedDepartmentClientChat(dept.id, body.citizenId);
@@ -8422,8 +8550,9 @@ async function startServer() {
         .where(eq(departmentTasks.id, existing.id))
         .returning())[0];
 
+      const [hydratedTask] = await hydrateDepartmentTasks(dept.id, [updated]);
       broadcastTaskUpdated(dept.id, updated.id);
-      res.json({task: updated});
+      res.json({task: hydratedTask || updated});
     },
   );
 

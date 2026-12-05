@@ -1,17 +1,21 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
+  Check,
   CheckSquare,
+  ChevronDown,
   ClipboardList,
   MessageSquare,
   Plus,
   Trash2,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
+  type DepartmentTaskAssignee,
   type DepartmentTaskItem,
   type DepartmentTaskPriority,
   type DepartmentTaskStatus,
@@ -77,6 +81,45 @@ function contrastTextForHex(hex: string): '#000000' | '#FFFFFF' {
   return luminance > 0.62 ? '#000000' : '#FFFFFF';
 }
 
+function getTaskAssigneeIds(task: DepartmentTaskItem): number[] {
+  if (Array.isArray(task.assigneeIds) && task.assigneeIds.length > 0) {
+    return task.assigneeIds;
+  }
+  if (Array.isArray(task.assignees) && task.assignees.length > 0) {
+    return task.assignees.map((a) => a.id);
+  }
+  return typeof task.assigneeId === 'number' ? [task.assigneeId] : [];
+}
+
+function getTaskAssignees(
+  task: DepartmentTaskItem,
+  officers: Array<{id: number; name: string; avatarColor: string; avatarUrl: string | null}>,
+): DepartmentTaskAssignee[] {
+  if (Array.isArray(task.assignees) && task.assignees.length > 0) {
+    return task.assignees;
+  }
+  const ids = getTaskAssigneeIds(task);
+  if (ids.length === 0) return [];
+  const officerMap = new Map(officers.map((o) => [o.id, o]));
+  return ids.map((id) => {
+    const match = officerMap.get(id);
+    if (match) {
+      return {
+        id: match.id,
+        name: match.name,
+        avatarColor: match.avatarColor,
+        avatarUrl: match.avatarUrl,
+      };
+    }
+    return {
+      id,
+      name: id === task.assigneeId && task.assigneeName ? task.assigneeName : `Officer #${id}`,
+      avatarColor: id === task.assigneeId ? task.assigneeAvatarColor : null,
+      avatarUrl: id === task.assigneeId ? task.assigneeAvatarUrl : null,
+    };
+  });
+}
+
 export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
   open,
   onOpenChange,
@@ -113,15 +156,19 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<DepartmentTaskPriority>('normal');
-  const [assigneeId, setAssigneeId] = useState<string>('');
+  const [assigneeIds, setAssigneeIds] = useState<number[]>([]);
   const [selectedCitizenId, setSelectedCitizenId] = useState<string>(defaultCitizenValue);
   const [dueDate, setDueDate] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [openAssigneePickerId, setOpenAssigneePickerId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setOpenAssigneePickerId(null);
+      return;
+    }
     setSelectedCitizenId((prev) => {
       if (
         prev &&
@@ -149,8 +196,9 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
   const officers = officersQuery.data?.officers || [];
 
   const filteredTasks = tasks.filter((task) => {
+    const taskAssigneeIds = getTaskAssigneeIds(task);
     if (filter === 'mine') {
-      return task.assigneeId === currentUser.id && task.status !== 'done';
+      return taskAssigneeIds.includes(currentUser.id) && task.status !== 'done';
     }
     if (filter === 'citizen') {
       return Boolean(activeCitizenId) && task.citizenId === activeCitizenId;
@@ -163,12 +211,18 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
 
   const openCount = tasks.filter((t) => t.status !== 'done').length;
   const myOpenCount = tasks.filter(
-    (t) => t.assigneeId === currentUser.id && t.status !== 'done',
+    (t) => getTaskAssigneeIds(t).includes(currentUser.id) && t.status !== 'done',
   ).length;
   const doneCount = tasks.filter((t) => t.status === 'done').length;
 
   const invalidateTasks = async () => {
     await queryClient.invalidateQueries({queryKey: ['department-tasks', channelSlug]});
+  };
+
+  const toggleComposerOfficer = (officerId: number) => {
+    setAssigneeIds((prev) =>
+      prev.includes(officerId) ? prev.filter((id) => id !== officerId) : [...prev, officerId],
+    );
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -187,13 +241,14 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
         description: description.trim(),
         priority,
         status: 'todo',
-        assigneeId: assigneeId ? Number(assigneeId) : null,
+        assigneeIds,
         citizenId: citizenIdNum,
         dueDate: dueDate || null,
       });
       setTitle('');
       setDescription('');
       setPriority('normal');
+      setAssigneeIds([]);
       setDueDate('');
       setComposerOpen(false);
       await invalidateTasks();
@@ -210,7 +265,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
     patch: {
       status?: DepartmentTaskStatus;
       priority?: DepartmentTaskPriority;
-      assigneeId?: number | null;
+      assigneeIds?: number[];
     },
   ) => {
     setBusyTaskId(task.id);
@@ -222,6 +277,14 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
     } finally {
       setBusyTaskId(null);
     }
+  };
+
+  const handleToggleTaskOfficer = async (task: DepartmentTaskItem, officerId: number) => {
+    const currentIds = getTaskAssigneeIds(task);
+    const nextIds = currentIds.includes(officerId)
+      ? currentIds.filter((id) => id !== officerId)
+      : [...currentIds, officerId];
+    await handlePatchTask(task, {assigneeIds: nextIds});
   };
 
   const handleDeleteTask = async (taskId: number) => {
@@ -263,7 +326,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
               <span>{channelName} Desk Tasks</span>
             </DialogTitle>
             <DialogDescription>
-              Internal staff queue · Linked to unresolved client chats without exposing notes to citizens.
+              Internal staff queue · Link unresolved client chats and assign one or more officers in real time.
             </DialogDescription>
           </div>
           <Button
@@ -382,47 +445,90 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                      Assign officer
+                      Priority
                     </label>
                     <Select
-                      value={assigneeId}
-                      onChange={(e) => setAssigneeId(e.target.value)}
+                      value={priority}
+                      onChange={(e) => setPriority(e.target.value as DepartmentTaskPriority)}
                     >
-                      <option value="">Unassigned (any officer)</option>
-                      {officers.map((off) => (
-                        <option key={off.id} value={String(off.id)}>
-                          {off.name}
-                          {off.id === currentUser.id ? ' (You)' : ''}
-                        </option>
-                      ))}
+                      <option value="urgent">Urgent</option>
+                      <option value="high">High</option>
+                      <option value="normal">Normal</option>
+                      <option value="low">Low</option>
                     </Select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                        Priority
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Due date
+                    </label>
+                    <Input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                        Assign officers ({assigneeIds.length === 0 ? 'Unassigned' : `${assigneeIds.length} selected`})
                       </label>
-                      <Select
-                        value={priority}
-                        onChange={(e) => setPriority(e.target.value as DepartmentTaskPriority)}
-                      >
-                        <option value="urgent">Urgent</option>
-                        <option value="high">High</option>
-                        <option value="normal">Normal</option>
-                        <option value="low">Low</option>
-                      </Select>
+                      {assigneeIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAssigneeIds([])}
+                          className="text-[11px] font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                        >
+                          Clear all
+                        </button>
+                      )}
                     </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                        Due date
-                      </label>
-                      <Input
-                        type="date"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                      />
-                    </div>
+                    {officers.length === 0 ? (
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                        No active officers found for this desk.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {officers.map((off) => {
+                          const selected = assigneeIds.includes(off.id);
+                          return (
+                            <button
+                              key={off.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => toggleComposerOfficer(off.id)}
+                              style={
+                                selected
+                                  ? {
+                                      backgroundColor: `${accent}1A`,
+                                      borderColor: accent,
+                                      color: accent,
+                                    }
+                                  : undefined
+                              }
+                              className={cn(
+                                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition',
+                                !selected &&
+                                  'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:text-black dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:border-neutral-600',
+                              )}
+                            >
+                              <span
+                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                                style={{backgroundColor: off.avatarColor || accent}}
+                              >
+                                {off.name.trim().charAt(0).toUpperCase()}
+                              </span>
+                              <span>
+                                {off.name}
+                                {off.id === currentUser.id ? ' (You)' : ''}
+                              </span>
+                              {selected && <Check className="h-3 w-3 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <div className="sm:col-span-2">
@@ -471,7 +577,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
               No tasks in this view
             </p>
             <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              Create a task linked to an unresolved client chat to delegate follow-ups among desk officers.
+              Create a task linked to an unresolved client chat to coordinate work among one or multiple officers.
             </p>
           </div>
         ) : (
@@ -479,6 +585,10 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
             {filteredTasks.map((task) => {
               const busy = busyTaskId === task.id;
               const isChatResolved = task.citizenChatStatus === 'resolved';
+              const assignedIds = getTaskAssigneeIds(task);
+              const assignedOfficers = getTaskAssignees(task, officers);
+              const isMine = assignedIds.includes(currentUser.id);
+              const pickerOpen = openAssigneePickerId === task.id;
               return (
                 <div key={task.id} className="space-y-2.5 p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -581,6 +691,46 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                     )}
                   </div>
 
+                  {/* Assigned officers chips */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {assignedOfficers.length === 0 ? (
+                      <span className="text-[11px] font-medium text-neutral-400 dark:text-neutral-500">
+                        No officers assigned yet
+                      </span>
+                    ) : (
+                      assignedOfficers.map((off) => (
+                        <span
+                          key={off.id}
+                          style={{
+                            backgroundColor: `${accent}12`,
+                            borderColor: `${accent}33`,
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold text-neutral-800 dark:text-neutral-200"
+                        >
+                          <span
+                            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold text-white"
+                            style={{backgroundColor: off.avatarColor || accent}}
+                          >
+                            {off.name.trim().charAt(0).toUpperCase()}
+                          </span>
+                          <span>
+                            {off.name}
+                            {off.id === currentUser.id ? ' (You)' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleToggleTaskOfficer(task, off.id)}
+                            aria-label={`Remove ${off.name} from ${task.title}`}
+                            className="ml-0.5 rounded p-0.5 text-neutral-400 transition hover:bg-black/5 hover:text-black dark:hover:bg-white/10 dark:hover:text-white"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <Select
                       aria-label={`Status for ${task.title}`}
@@ -591,7 +741,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                           status: e.target.value as DepartmentTaskStatus,
                         })
                       }
-                      className="h-8 w-auto min-w-[120px] px-2.5 py-1 text-xs"
+                      className="h-8 w-auto min-w-[118px] px-2.5 py-1 text-xs"
                     >
                       <option value="todo">To Do</option>
                       <option value="in_progress">In Progress</option>
@@ -608,7 +758,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                           priority: e.target.value as DepartmentTaskPriority,
                         })
                       }
-                      className="h-8 w-auto min-w-[105px] px-2.5 py-1 text-xs"
+                      className="h-8 w-auto min-w-[100px] px-2.5 py-1 text-xs"
                     >
                       <option value="urgent">Urgent</option>
                       <option value="high">High</option>
@@ -616,47 +766,127 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                       <option value="low">Low</option>
                     </Select>
 
-                    <Select
-                      aria-label={`Assignee for ${task.title}`}
-                      value={task.assigneeId ? String(task.assigneeId) : ''}
+                    <button
+                      type="button"
                       disabled={busy}
-                      onChange={(e) =>
-                        void handlePatchTask(task, {
-                          assigneeId: e.target.value ? Number(e.target.value) : null,
-                        })
+                      aria-expanded={pickerOpen}
+                      onClick={() =>
+                        setOpenAssigneePickerId((prev) => (prev === task.id ? null : task.id))
                       }
-                      className="h-8 w-auto min-w-[155px] flex-1 px-2.5 py-1 text-xs"
+                      className={cn(
+                        'inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-400 hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600',
+                        pickerOpen && 'ring-1 ring-neutral-400 dark:ring-neutral-600',
+                      )}
                     >
-                      <option value="">Unassigned</option>
-                      {officers.map((off) => (
-                        <option key={off.id} value={String(off.id)}>
-                          {off.name}
-                          {off.id === currentUser.id ? ' (You)' : ''}
-                        </option>
-                      ))}
-                    </Select>
+                      <Users className="h-3.5 w-3.5" style={{color: accent}} />
+                      <span>
+                        {assignedOfficers.length === 0
+                          ? 'Assign officers'
+                          : `Officers (${assignedOfficers.length})`}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 transition-transform',
+                          pickerOpen && 'rotate-180',
+                        )}
+                      />
+                    </button>
 
-                    {task.assigneeId !== currentUser.id && task.status !== 'done' && (
+                    {!isMine && task.status !== 'done' && (
                       <Button
                         size="xs"
                         variant="outline"
                         disabled={busy}
                         onClick={() =>
                           void handlePatchTask(task, {
-                            assigneeId: currentUser.id,
+                            assigneeIds: [...assignedIds, currentUser.id],
                             status: task.status === 'todo' ? 'in_progress' : task.status,
                           })
                         }
                       >
                         <UserCheck className="h-3 w-3" style={{color: accent}} />
-                        Take task
+                        {assignedIds.length > 0 ? 'Join task' : 'Take task'}
                       </Button>
                     )}
                   </div>
 
+                  {pickerOpen && (
+                    <div
+                      style={{borderLeftColor: accent, borderLeftWidth: '2px'}}
+                      className="rounded-lg border border-neutral-200 bg-neutral-50/90 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/70"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300">
+                          Select one or more officers
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {assignedIds.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handlePatchTask(task, {assigneeIds: []})}
+                              className="text-[11px] font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                            >
+                              Unassign all
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setOpenAssigneePickerId(null)}
+                            className="text-[11px] font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                          >
+                            Done
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {officers.map((off) => {
+                          const isSelected = assignedIds.includes(off.id);
+                          return (
+                            <button
+                              key={off.id}
+                              type="button"
+                              disabled={busy}
+                              aria-pressed={isSelected}
+                              onClick={() => void handleToggleTaskOfficer(task, off.id)}
+                              style={
+                                isSelected
+                                  ? {
+                                      backgroundColor: `${accent}1A`,
+                                      borderColor: accent,
+                                      color: accent,
+                                    }
+                                  : undefined
+                              }
+                              className={cn(
+                                'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold transition',
+                                !isSelected &&
+                                  'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300',
+                              )}
+                            >
+                              <span
+                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                                style={{backgroundColor: off.avatarColor || accent}}
+                              >
+                                {off.name.trim().charAt(0).toUpperCase()}
+                              </span>
+                              <span>
+                                {off.name}
+                                {off.id === currentUser.id ? ' (You)' : ''}
+                              </span>
+                              {isSelected && <Check className="h-3 w-3 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-500">
                     Added by {task.createdByName || 'Officer'}
-                    {task.assigneeName ? ` · Assigned to ${task.assigneeName}` : ' · Unassigned'}
+                    {assignedOfficers.length > 0
+                      ? ` · Assigned to ${assignedOfficers.map((a) => a.name).join(', ')}`
+                      : ' · Unassigned'}
                   </p>
                 </div>
               );
