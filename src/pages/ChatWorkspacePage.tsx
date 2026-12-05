@@ -17,7 +17,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
   Copy,
   CornerUpLeft,
   Download,
@@ -66,7 +65,6 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 import {CentreEventsModal} from '../components/CentreEventsModal.tsx';
 import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
-import {DepartmentTasksPanel} from '../components/DepartmentTasksPanel.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
@@ -1267,7 +1265,6 @@ export const ChatWorkspacePage: React.FC = () => {
   const [triageBusy, setTriageBusy] = useState(false);
   const [internalNotesDraft, setInternalNotesDraft] = useState('');
   const [savingInternalNotes, setSavingInternalNotes] = useState(false);
-  const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferTargetSlug, setTransferTargetSlug] = useState('');
   const [transferNote, setTransferNote] = useState('');
@@ -1574,7 +1571,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setMobileSearchOpen(false);
     setTransferModalOpen(false);
     setCitizenFaceModalOpen(false);
-    setTasksPanelOpen(false);
   }, [routeSlug]);
 
   // Never leave the microphone running after the page closes.
@@ -1684,15 +1680,6 @@ export const ChatWorkspacePage: React.FC = () => {
     },
   });
 
-  const {data: deptTasksData} = useQuery({
-    queryKey: ['department-tasks', activeChannel?.slug],
-    enabled: Boolean(canManageInquiries && activeChannel && isOnline),
-    queryFn: async () => {
-      if (!activeChannel) return {tasks: []};
-      return api.getDepartmentTasks(activeChannel.slug);
-    },
-  });
-
   const faceCitizenTargetId = canManageInquiries
     ? selectedCitizenId
     : isDepartmentRoom && user?.role === 'citizen'
@@ -1716,15 +1703,7 @@ export const ChatWorkspacePage: React.FC = () => {
   });
 
   const inquiries = inquiriesData?.inquiries || [];
-  const unresolvedInquiries = useMemo(
-    () => inquiries.filter((inq) => inq.status !== 'resolved'),
-    [inquiries],
-  );
   const deskOfficers = officersData?.officers || [];
-  const openTasksCount = useMemo(
-    () => (deptTasksData?.tasks || []).filter((t) => t.status !== 'done').length,
-    [deptTasksData?.tasks],
-  );
 
   const filteredInquiries = useMemo(() => {
     const q = clientListSearch.trim().toLowerCase();
@@ -3964,16 +3943,6 @@ export const ChatWorkspacePage: React.FC = () => {
         <div
           data-workspace-header
           onContextMenu={(e) => openWorkspaceMenu(e, false)}
-          style={
-            deptAccent
-              ? {
-                  borderTopColor: deptAccent,
-                  borderTopWidth: '2px',
-                  backgroundColor: `${deptAccent}0D`,
-                  borderBottomColor: `${deptAccent}44`,
-                }
-              : undefined
-          }
           title="Right-click or click the arrow for workspace options"
           className="flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-2.5 select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80"
         >
@@ -5228,19 +5197,7 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
           {/* Channel header */}
           <header
-            style={
-              deptAccent
-                ? {
-                    backgroundColor: `${deptAccent}0D`,
-                    borderBottomColor: `${deptAccent}44`,
-                    borderTopColor: deptAccent,
-                    borderTopWidth: '2px',
-                  }
-                : undefined
-            }
-            className={`flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)] dark:border-neutral-800 ${
-              deptAccent ? '' : 'bg-white dark:bg-neutral-950'
-            }`}
+            className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)] dark:border-neutral-800 dark:bg-neutral-950"
           >
             <div className="flex min-w-0 items-center gap-2">
               <IconButton
@@ -5397,84 +5354,24 @@ export const ChatWorkspacePage: React.FC = () => {
                 </IconButton>
               )}
 
-              {hasOpenThreadControls && !isReadOnlyManager && selectedInquiry && (
-                <>
-                  {transferDestinations.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!isOnline}
-                      onClick={() => {
-                        setTransferTargetSlug(transferDestinations[0]?.slug || '');
-                        setTransferModalOpen(true);
-                      }}
-                      className="hidden lg:inline-flex"
-                    >
-                      <ArrowRightLeft className="h-3.5 w-3.5" />
-                      <span>Transfer</span>
-                    </Button>
-                  )}
+              {hasOpenThreadControls &&
+                !isReadOnlyManager &&
+                selectedInquiry &&
+                transferDestinations.length > 0 && (
                   <Button
                     size="sm"
-                    variant={selectedInquiry.status === 'resolved' ? 'outline' : 'primary'}
-                    style={
-                      selectedInquiry.status !== 'resolved' && deptAccent
-                        ? {backgroundColor: deptAccent, borderColor: deptAccent}
-                        : undefined
-                    }
-                    className="hidden md:inline-flex"
-                    onClick={() =>
-                      void handleUpdateInquiryStatus(
-                        selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
-                      )
-                    }
+                    variant="outline"
+                    disabled={!isOnline}
+                    onClick={() => {
+                      setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                      setTransferModalOpen(true);
+                    }}
+                    className="hidden lg:inline-flex"
                   >
-                    {selectedInquiry.status === 'resolved' ? (
-                      <>
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Reopen</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Mark resolved</span>
-                      </>
-                    )}
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    <span>Transfer</span>
                   </Button>
-                </>
-              )}
-
-              {canManageInquiries && activeChannel && (
-                <button
-                  type="button"
-                  onClick={() => setTasksPanelOpen(true)}
-                  aria-label="Department tasks"
-                  style={
-                    tasksPanelOpen && deptAccent
-                      ? {borderColor: deptAccent, borderBottomWidth: '2px'}
-                      : undefined
-                  }
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
-                    tasksPanelOpen
-                      ? 'bg-neutral-200 text-black dark:bg-neutral-800 dark:text-white'
-                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <ClipboardList
-                    className="h-4 w-4"
-                    style={deptAccent ? {color: deptAccent} : undefined}
-                  />
-                  <span className="hidden md:inline">Tasks</span>
-                  {openTasksCount > 0 && (
-                    <span
-                      className="font-mono text-[11px] font-bold tabular-nums"
-                      style={{color: deptAccent || '#DC2626'}}
-                    >
-                      {openTasksCount}
-                    </span>
-                  )}
-                </button>
-              )}
+                )}
 
               <div className="relative hidden sm:block">
                 <Search
@@ -5487,9 +5384,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search"
                   aria-label="Search messages"
-                  className={`h-7 w-36 rounded-md pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700 ${
-                    deptAccent ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-100 dark:bg-neutral-900'
-                  }`}
+                  className="h-7 w-36 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
                 />
               </div>
 
@@ -8250,24 +8145,6 @@ export const ChatWorkspacePage: React.FC = () => {
         isOnline={isOnline}
         currentUserId={user.id}
       />
-
-      {canManageInquiries && activeChannel && (
-        <DepartmentTasksPanel
-          open={tasksPanelOpen}
-          onOpenChange={setTasksPanelOpen}
-          channelSlug={activeChannel.slug}
-          channelName={activeChannel.name}
-          accentColor={deptAccent || '#DC2626'}
-          currentUser={user}
-          unresolvedInquiries={unresolvedInquiries}
-          activeCitizenId={selectedInquiry?.citizenId ?? null}
-          activeCitizenName={selectedInquiry?.citizenName ?? null}
-          onSelectCitizen={(citizenId) => {
-            selectCitizen(citizenId);
-            setTasksPanelOpen(false);
-          }}
-        />
-      )}
 
       <FaceCaptureModal
         open={citizenFaceModalOpen}

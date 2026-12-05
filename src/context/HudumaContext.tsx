@@ -493,7 +493,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['messages']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['channels']});
-            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (
             payload.type === 'typing:start' &&
@@ -531,7 +530,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['participants']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['channel-officers']});
-            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['department-settings']});
             void queryClient.invalidateQueries({queryKey: ['channel-rules']});
@@ -558,12 +556,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['messages']});
             void queryClient.invalidateQueries({queryKey: ['channels']});
-            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
-          } else if (payload.type === 'task:updated') {
-            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
-            void queryClient.invalidateQueries({queryKey: ['inquiries']});
-            void queryClient.invalidateQueries({queryKey: ['channel-officers']});
           } else if (payload.type === 'face-verification:updated') {
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['my-face-verifications']});

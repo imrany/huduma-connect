@@ -525,25 +525,6 @@ export async function broadcastInquiryTriage(params: {
   }
 }
 
-export function broadcastTaskUpdated(departmentId: number, taskId?: number) {
-  if (clients.size === 0) return;
-  const payload = JSON.stringify({
-    type: 'task:updated',
-    departmentId,
-    ...(typeof taskId === 'number' ? {taskId} : {}),
-  });
-  for (const c of clients) {
-    if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (
-      c.user.role === 'admin' ||
-      c.user.role === 'manager' ||
-      (c.user.role === 'department' && c.user.departmentId === departmentId)
-    ) {
-      safeWsSend(c.ws, payload);
-    }
-  }
-}
-
 export function broadcastFaceVerificationUpdated(params: {
   userId: number;
   channelId?: number | null;

@@ -99,7 +99,7 @@ const ROLE_DATA: Record<
         num: '03',
         title: 'Reply & Triage 1-to-1',
         detail:
-          'Reply to citizens under your official department handle, manage counter tasks and handoff notes, and review citizen face verification checks.',
+          'Reply to citizens under your official department handle, manage inquiry queues and handoff notes, and review citizen face verification checks.',
       },
     ],
     highlights: [

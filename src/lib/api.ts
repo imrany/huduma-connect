@@ -129,9 +129,6 @@ export type InquiryQueueLane =
   | 'escalated';
 export type TicketStatus = 'open' | 'in_progress' | 'waiting_citizen' | 'escalated' | 'resolved';
 
-export type DepartmentTaskPriority = 'urgent' | 'high' | 'normal' | 'low';
-export type DepartmentTaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
-
 export type FaceVerificationPurpose =
   | 'self_check'
   | 'phone_change'
@@ -177,36 +174,6 @@ export interface DepartmentOfficerItem {
   departmentId: number | null;
   avatarColor: string;
   avatarUrl: string | null;
-}
-
-export interface DepartmentTaskAssignee {
-  id: number;
-  name: string;
-  avatarColor?: string | null;
-  avatarUrl?: string | null;
-}
-
-export interface DepartmentTaskItem {
-  id: number;
-  departmentId: number;
-  citizenId: number | null;
-  citizenName?: string | null;
-  citizenChatStatus?: 'open' | 'resolved' | null;
-  createdById: number;
-  createdByName?: string;
-  assigneeId: number | null;
-  assigneeIds?: number[];
-  assignees?: DepartmentTaskAssignee[];
-  assigneeName?: string | null;
-  assigneeAvatarColor?: string | null;
-  assigneeAvatarUrl?: string | null;
-  title: string;
-  description: string;
-  priority: DepartmentTaskPriority;
-  status: DepartmentTaskStatus;
-  dueDate: string | null;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface InquirySummary {
@@ -1174,51 +1141,6 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
-
-  getDepartmentTasks: (slug: string) =>
-    apiFetch<{tasks: DepartmentTaskItem[]}>(`/api/channels/${slug}/tasks`),
-
-  createDepartmentTask: (
-    slug: string,
-    body: {
-      title: string;
-      description?: string;
-      priority?: DepartmentTaskPriority;
-      status?: DepartmentTaskStatus;
-      assigneeId?: number | null;
-      assigneeIds?: number[];
-      citizenId: number;
-      dueDate?: string | null;
-    },
-  ) =>
-    apiFetch<{task: DepartmentTaskItem}>(`/api/channels/${slug}/tasks`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-
-  updateDepartmentTask: (
-    slug: string,
-    taskId: number,
-    body: {
-      title?: string;
-      description?: string;
-      priority?: DepartmentTaskPriority;
-      status?: DepartmentTaskStatus;
-      assigneeId?: number | null;
-      assigneeIds?: number[];
-      citizenId?: number | null;
-      dueDate?: string | null;
-    },
-  ) =>
-    apiFetch<{task: DepartmentTaskItem}>(`/api/channels/${slug}/tasks/${taskId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-
-  deleteDepartmentTask: (slug: string, taskId: number) =>
-    apiFetch<{ok: boolean}>(`/api/channels/${slug}/tasks/${taskId}`, {
-      method: 'DELETE',
-    }),
 
   getChannelParticipants: (slug: string, citizenId?: number | null) => {
     const q = citizenId ? `?citizenId=${citizenId}` : '';
