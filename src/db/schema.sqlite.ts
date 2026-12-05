@@ -39,7 +39,7 @@ export type FaceVerificationStatus =
   | 'mismatch'
   | 'review_required'
   | 'declined';
-export type FaceVerificationMethod = 'gemini_vision' | 'manual_review' | 'device_capture';
+export type FaceVerificationMethod = 'local_biometric' | 'manual_review' | 'device_capture';
 
 export const departments = sqliteTable('departments', {
   id: integer('id').primaryKey({autoIncrement: true}),

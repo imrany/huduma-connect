@@ -139,7 +139,7 @@ export type FaceVerificationStatus =
   | 'review_required'
   | 'declined';
 export type FaceVerificationMode = 'auto' | 'manual';
-export type FaceVerificationMethod = 'gemini_vision' | 'manual_review' | 'device_capture';
+export type FaceVerificationMethod = 'local_biometric' | 'manual_review' | 'device_capture';
 
 export interface FaceVerificationItem {
   id: number;

@@ -4472,7 +4472,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 value: 'auto',
                                 label: 'Automated (Recommended)',
                                 detail:
-                                  'Instantly compares live captures against enrolled face references with confidence scoring.',
+                                  'Runs local on-server biometric face matching against enrolled references with zero external AI API calls.',
                               },
                               {
                                 value: 'manual',
@@ -4511,16 +4511,6 @@ export const AdminDashboardPage: React.FC = () => {
                             );
                           })}
                         </div>
-
-                        {(configForm.faceVerificationMode ?? 'auto') === 'auto' &&
-                          configForm.faceVerificationAutoSupported === false && (
-                            <p className="flex items-start gap-2 border-l-2 border-amber-400 pl-3 text-xs text-amber-800 dark:border-amber-600 dark:text-amber-300">
-                              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                              <span>
-                                Configure <code className="font-mono">GEMINI_API_KEY</code> in Settings &gt; Secrets to run automated biometric checks, or switch to Manual review above.
-                              </span>
-                            </p>
-                          )}
                       </div>
                     </Section>
 

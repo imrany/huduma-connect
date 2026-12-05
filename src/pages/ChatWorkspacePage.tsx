@@ -4831,7 +4831,8 @@ export const ChatWorkspacePage: React.FC = () => {
                           }
                         >
                           {latestCheck.status === 'verified' &&
-                          latestCheck.method === 'gemini_vision' &&
+                          latestCheck.method !== 'manual_review' &&
+                          latestCheck.method !== 'device_capture' &&
                           !latestCheck.reviewedById
                             ? 'Auto-verified'
                             : FACE_STATUS_LABELS[latestCheck.status]}
@@ -5669,7 +5670,8 @@ export const ChatWorkspacePage: React.FC = () => {
                             {isPending
                               ? `${activeChannel.name} requested a live face check`
                               : isVerified
-                                ? latestCitizenFace.method === 'gemini_vision' &&
+                                ? latestCitizenFace.method !== 'manual_review' &&
+                                  latestCitizenFace.method !== 'device_capture' &&
                                   !latestCitizenFace.reviewedById
                                   ? 'Identity auto-verified for this inquiry'
                                   : 'Identity verified for this inquiry'
