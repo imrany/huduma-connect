@@ -981,9 +981,9 @@
         </a>
 
         <nav class="nav-links" aria-label="Deck sections">
-          <a href="#slide-2" data-jump="1">Problem</a>
-          <a href="#slide-3" data-jump="2">Solution</a>
-          <a href="#slide-8" data-jump="7">Architecture</a>
+          <a href="#slide-2" data-jump="1">Challenges</a>
+          <a href="#slide-3" data-jump="2">Applications</a>
+          <a href="#slide-6" data-jump="5">Benefits</a>
           <a href="#slide-9" data-jump="8">Rollout</a>
         </nav>
 
@@ -1018,21 +1018,21 @@
       <!-- SLIDE 01: COVER -->
       <section class="slide is-active" id="slide-1" data-slide="0" aria-label="Slide 1: Cover">
         <div class="kicker">
-          <span>Huduma Hub · Executive Proposal to Huduma Kenya</span>
+          <span>Huduma Hub · Practical Application Proposal for Huduma Centres</span>
           <span class="kicker-accent">Slide 01 / 10</span>
         </div>
 
         <div class="split-hero">
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 24px;">
             <div>
-              <h1 class="hero-title">Every Huduma desk, one direct conversation away.</h1>
+              <h1 class="hero-title">Faster service halls, fewer repeat queues, direct counter support.</h1>
               <p class="lead" style="margin-top: 20px;">
-                An offline-first digital citizen service platform built specifically for Kenya Huduma Centres. Connect citizens directly to agency desks in private inquiry rooms alongside centre-wide lobbies, outreach events, and printable counter QR signage.
+                How Huduma Hub applies structured service chatrooms, private 1-to-1 agency inquiries, and printable counter QR signage to decongest lobbies, prepare citizens before arrival, and help officers resolve cases faster across Kenya’s Huduma Centres.
               </p>
             </div>
 
             <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
-              <button type="button" class="btn-primary" data-jump="1">Start Pitch Walkthrough →</button>
+              <button type="button" class="btn-primary" data-jump="1">See How It Helps →</button>
               <button type="button" class="btn-secondary" id="switchBriefFromHero">Read Full Briefing</button>
             </div>
           </div>
@@ -1046,10 +1046,10 @@
             />
             <div class="media-fallback">
               <strong style="font-family: var(--font-display); font-size: 1.25rem;">Kenya Huduma Centre Digital Front Desk</strong>
-              <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Unified digital reception and private agency inquiry channels.</span>
+              <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Serving citizens before, during, and after their counter visit.</span>
             </div>
             <div class="media-caption">
-              Unified digital reception and agency desk communication across Huduma Centre branches.
+              Extending Huduma Centre hospitality beyond physical queues through structured digital desks.
             </div>
           </div>
         </div>
@@ -1060,96 +1060,102 @@
             <div class="stat-label">Pre-indexed Kenya Huduma Centre directory spanning all 47 counties</div>
           </div>
           <div>
-            <div class="stat-value tabular-nums">1-to-1 Threads</div>
-            <div class="stat-label">Strictly isolated private inquiries per citizen and agency counter</div>
+            <div class="stat-value tabular-nums">Pre-Visit Ready</div>
+            <div class="stat-label">Citizens verify documents and fees with the desk before commuting</div>
           </div>
           <div>
-            <div class="stat-value tabular-nums">Offline-First</div>
-            <div class="stat-label">Installable PWA with IndexedDB caching and automatic outbox sync</div>
+            <div class="stat-value tabular-nums">Zero App Friction</div>
+            <div class="stat-label">Opens instantly from any counter QR poster, even on low mobile data</div>
           </div>
         </div>
       </section>
 
-      <!-- SLIDE 02: PROBLEM STATEMENT -->
-      <section class="slide" id="slide-2" data-slide="1" aria-label="Slide 2: Problem Statement">
+      <!-- SLIDE 02: SERVICE HALL CHALLENGES -->
+      <section class="slide" id="slide-2" data-slide="1" aria-label="Slide 2: Service Hall Challenges">
         <div class="kicker">
-          <span>01. Operational Challenge</span>
+          <span>01. Service Hall Challenges</span>
           <span class="kicker-accent">Slide 02 / 10</span>
         </div>
 
-        <h2 class="slide-title">Physical queues should handle final biometrics, not routine inquiries.</h2>
+        <h2 class="slide-title">Why queues build up—and how routine questions slow down physical counters.</h2>
         <p class="lead" style="margin-top: 14px;">
-          Thousands of citizens travel to Huduma Centres daily solely to ask prerequisite questions, verify document readiness, or check pending agency updates—congesting service halls and stretching counter officers thin.
+          Most congestion inside Huduma Centres is not caused by final biometric capture or document issuance, but by avoidable pre-visit questions, missing paperwork, and repeat follow-up trips.
         </p>
 
         <div class="grid-2" style="margin-top: 28px;">
           <article class="hairline-card white">
-            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">01 / CONGESTION</div>
-            <h3 style="font-size: 1.125rem; font-weight: 700;">Repeated In-Person Status Visits</h3>
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">01 / UNPREPARED WALK-INS</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Missing Documents Discovered at the Window</h3>
             <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
-              Without a structured asynchronous inquiry channel back to a specific counter, citizens must queue in person simply to confirm missing requirements or application progress.
+              Citizens often queue for an hour only to learn a police abstract, original certificate, or eCitizen payment receipt is missing—wasting their day and occupying a counter slot.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">02 / WAYFINDING</div>
-            <h3 style="font-size: 1.125rem; font-weight: 700;">Reception Desk Bottlenecks</h3>
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">02 / REPEAT TRIPS</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Physical Visits Just to Check Readiness</h3>
             <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
-              Visitors spend valuable minutes waiting at general information desks just to learn room numbers, service hours, fee rules, or which supporting documents to bring.
+              Applicants travel back to the centre solely to confirm whether a Smart DL, National ID, or KRA/SHA update is ready for collection or needs a correction.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">03 / ACCOUNTABILITY</div>
-            <h3 style="font-size: 1.125rem; font-weight: 700;">Informal Communication Gaps</h3>
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">03 / RECEPTION BOTTLENECKS</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">Repetitive Wayfinding at Info Desks</h3>
             <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
-              Ad-hoc phone calls and personal chat apps mix official agency advice with personal numbers, leaving Centre Administrators without resolution status or audit visibility.
+              Front-desk staff answer the same floor wing, counter number, and service-hour questions repeatedly instead of assisting elderly, urgent, or special-needs visitors.
             </p>
           </article>
 
           <article class="hairline-card white">
-            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">04 / CONNECTIVITY</div>
-            <h3 style="font-size: 1.125rem; font-weight: 700;">Unreliable Mobile & Field Networks</h3>
+            <div class="mono muted" style="font-size: 0.75rem; margin-bottom: 8px;">04 / OUTREACH COORDINATION</div>
+            <h3 style="font-size: 1.125rem; font-weight: 700;">No Direct Follow-Up for Mashinani Drives</h3>
             <p class="muted" style="margin-top: 8px; font-size: 0.9375rem;">
-              Standard web forms fail mid-submission when mobile data drops in busy civic halls or rural counties—forcing citizens to restart inquiries from scratch.
+              Huduma Mashinani mobile clinics rely on one-way posters without attendance estimates (RSVPs) or a place for locals to confirm required paperwork ahead of arrival.
             </p>
           </article>
         </div>
       </section>
 
-      <!-- SLIDE 03: THE SOLUTION -->
-      <section class="slide" id="slide-3" data-slide="2" aria-label="Slide 3: The Huduma Hub Solution">
+      <!-- SLIDE 03: HOW HUDUMA HUB APPLIES ON THE FLOOR -->
+      <section class="slide" id="slide-3" data-slide="2" aria-label="Slide 3: Practical Application">
         <div class="kicker">
-          <span>02. Proposed Platform</span>
+          <span>02. Practical Branch Application</span>
           <span class="kicker-accent">Slide 03 / 10</span>
         </div>
 
         <div class="split-50">
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
             <div>
-              <h2 class="slide-title">One channel-based service hub mirroring the Huduma floor plan.</h2>
+              <h2 class="slide-title">Four ways a Huduma Centre applies the system every day.</h2>
               <p class="lead" style="margin-top: 14px;">
-                Huduma Hub mirrors how a physical Huduma Centre operates—organizing public reception, topical community chatrooms, and private agency counters inside one unified browser &amp; mobile PWA.
+                Huduma Hub works alongside your existing counters and government back-office portals—helping citizens before they leave home, while waiting in the hall, and after they walk out.
               </p>
             </div>
 
-            <div style="display: flex; flex-direction: column; gap: 14px;">
-              <div class="hairline-card white" style="padding: 18px 20px;">
-                <h3 style="font-size: 1rem; font-weight: 700;">#general Lobby &amp; Custom Chatrooms</h3>
-                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Public centre-wide welcome hall with pinned rules and checklists, plus admin-managed public or invite-only chatrooms for specific programmes.
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="hairline-card white" style="padding: 16px 20px;">
+                <h3 style="font-size: 0.975rem; font-weight: 700;">1. Pre-Visit Document Screening</h3>
+                <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
+                  Citizens open an agency desk room from home, check pinned requirements, and send photos or PDFs so officers confirm completeness before they travel.
                 </p>
               </div>
-              <div class="hairline-card white" style="padding: 18px 20px;">
-                <h3 style="font-size: 1rem; font-weight: 700;">Private 1-to-1 Agency Inquiry Rooms</h3>
-                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Each department (NTSA, NRB, KRA, eCitizen, SHA) receives an isolated inbox where every citizen’s case tracks cleanly from Open to Resolved.
+              <div class="hairline-card white" style="padding: 16px 20px;">
+                <h3 style="font-size: 0.975rem; font-weight: 700;">2. In-Hall Digital Reception (#general)</h3>
+                <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
+                  Scanning the entrance poster displays live branch hours, counter locations, pinned advisories, and public Q&amp;A—relieving the physical reception desk.
                 </p>
               </div>
-              <div class="hairline-card white" style="padding: 18px 20px;">
-                <h3 style="font-size: 1rem; font-weight: 700;">Huduma Centre Events &amp; Outreach</h3>
-                <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Schedule mobile outreach clinics and service drives with rich announcement cards, an interactive event side-sheet, and Going / Interested RSVP tracking.
+              <div class="hairline-card white" style="padding: 16px 20px;">
+                <h3 style="font-size: 0.975rem; font-weight: 700;">3. Private Post-Visit Follow-Ups</h3>
+                <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
+                  After submitting an application at a counter, citizens receive collection or verification updates in their private 1-to-1 thread without queuing again.
+                </p>
+              </div>
+              <div class="hairline-card white" style="padding: 16px 20px;">
+                <h3 style="font-size: 0.975rem; font-weight: 700;">4. Outreach &amp; Mobile Clinic Planning</h3>
+                <p class="muted" style="font-size: 0.86rem; margin-top: 4px;">
+                  Publish Huduma Mashinani dates, track citizen RSVPs (Going / Interested), and answer eligibility questions before dispatching field officers.
                 </p>
               </div>
             </div>
@@ -1167,31 +1173,31 @@
               <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Scan at the desk, inspect requirements, and continue the conversation anywhere.</span>
             </div>
             <div class="media-caption">
-              Citizens scan printed counter QR posters to open a verified agency inquiry room in seconds.
+              A quick QR scan at reception or at a counter connects visitors directly to verified department help.
             </div>
           </div>
         </div>
       </section>
 
-      <!-- SLIDE 04: INTERACTIVE WORKSPACE WALKTHROUGH -->
-      <section class="slide" id="slide-4" data-slide="3" aria-label="Slide 4: Interactive Workspace Preview">
+      <!-- SLIDE 04: EVERYDAY SCENARIOS WORKSPACE PREVIEW -->
+      <section class="slide" id="slide-4" data-slide="3" aria-label="Slide 4: Everyday Branch Scenarios">
         <div class="kicker">
-          <span>03. Product Walkthrough</span>
+          <span>03. Day-in-the-Life Scenarios</span>
           <span class="kicker-accent">Slide 04 / 10</span>
         </div>
 
         <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
           <div>
-            <h2 class="slide-title">Built for fast officer replies and rich citizen evidence.</h2>
+            <h2 class="slide-title">How citizens, officers, and managers use each room in practice.</h2>
             <p class="lead" style="margin-top: 10px;">
-              Select a workspace view below to inspect how citizens, officers, and administrators interact in real time.
+              Switch between real Huduma Centre scenarios below to see how inquiries stay organized and private.
             </p>
           </div>
 
-          <div class="seg-bar" role="tablist" aria-label="Workspace preview tabs">
-            <button type="button" class="seg-btn active" data-preview="inquiry" role="tab" aria-selected="true">Private Desk Thread</button>
-            <button type="button" class="seg-btn" data-preview="lobby" role="tab" aria-selected="false">#general Lobby</button>
-            <button type="button" class="seg-btn" data-preview="events" role="tab" aria-selected="false">Centre Events</button>
+          <div class="seg-bar" role="tablist" aria-label="Scenario preview tabs">
+            <button type="button" class="seg-btn active" data-preview="inquiry" role="tab" aria-selected="true">Counter Follow-Up</button>
+            <button type="button" class="seg-btn" data-preview="lobby" role="tab" aria-selected="false">Reception &amp; Wayfinding</button>
+            <button type="button" class="seg-btn" data-preview="events" role="tab" aria-selected="false">Outreach &amp; RSVPs</button>
           </div>
         </div>
 
@@ -1200,10 +1206,10 @@
         </div>
       </section>
 
-      <!-- SLIDE 05: PHYSICAL-TO-DIGITAL BRIDGE (QR POSTERS) -->
-      <section class="slide" id="slide-5" data-slide="4" aria-label="Slide 5: Counter QR Poster Studio">
+      <!-- SLIDE 05: PHYSICAL-TO-DIGITAL SIGNAGE (QR POSTERS) -->
+      <section class="slide" id="slide-5" data-slide="4" aria-label="Slide 5: Counter QR Signage">
         <div class="kicker">
-          <span>04. On-Site Wayfinding &amp; QR Studio</span>
+          <span>04. Entrance &amp; Counter QR Signage</span>
           <span class="kicker-accent">Slide 05 / 10</span>
         </div>
 
@@ -1215,7 +1221,6 @@
             <p id="posterSub" class="muted" style="font-size: 0.875rem; margin-top: 4px;">Ground Floor, Wing B · Counter 14</p>
 
             <div class="qr-box" aria-label="Printable QR matrix preview">
-              <!-- Deterministic crisp SVG QR pattern -->
               <svg width="136" height="136" viewBox="0 0 29 29" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
                 <rect width="29" height="29" fill="#ffffff" />
                 <path fill="#0a0a0a" d="M1 1h7v7H1V1zm1 1v5h5V2H2zm1 1h3v3H3V3zM21 1h7v7h-7V1zm1 1v5h5V2h-5zm1 1h3v3h-3V3zM1 21h7v7H1v-7zm1 1v5h5v-5H2zm1 1h3v3H3v-3zM10 2h2v2h-2V2zm4 0h2v1h-2V2zm3 1h2v3h-2V3zm-5 2h3v2h-3V5zM10 7h1v2h-1V7zm4 2h3v2h-3V9zM2 10h2v3H2v-3zm4 1h3v2H6v-2zm5 0h2v3h-2v-3zm5 1h3v2h-3v-2zm5-1h3v3h-3v-3zm4 2h2v3h-2v-3zM1 15h3v2H1v-2zm5 1h2v3H6v-3zm4-1h3v3h-3v-3zm5 1h2v2h-2v-2zm4-1h2v4h-2v-4zm4 2h4v2h-4v-2zM10 20h2v2h-2v-2zm4 1h3v2h-3v-2zm5 0h2v3h-2v-3zm4 1h4v2h-4v-2zM10 24h3v3h-3v-3zm5 1h2v2h-2v-2zm4 0h3v3h-3v-3zm5 1h3v2h-3v-2z" />
@@ -1223,16 +1228,16 @@
             </div>
 
             <p id="posterDesc" style="font-size: 0.875rem; color: var(--ink-secondary); max-width: 34ch;">
-              Scan with your phone camera to view document checklists and chat directly with Counter 14 officers.
+              Scan with your phone camera to check document requirements and message Counter 14 officers directly.
             </p>
             <div class="mono muted" style="font-size: 0.72rem; margin-top: 14px;">Mon–Fri · 08:00 – 17:00 EAT</div>
           </div>
 
           <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 20px;">
             <div>
-              <h2 class="slide-title">Built-in A4 &amp; PNG QR Poster Studio for every branch.</h2>
+              <h2 class="slide-title">Turn waiting benches and counter plaques into instant self-service.</h2>
               <p class="lead" style="margin-top: 14px;">
-                No third-party design tools or external QR generators required. Administrators and Desk Managers export crisp A4 printable or PNG counter posters straight from <span class="mono">/poster</span>.
+                Centre staff generate print-ready A4 posters for main entrances and individual desks in one click—giving seated citizens immediate checklists and direct desk access while they wait.
               </p>
 
               <div class="seg-bar" style="margin-top: 20px;" role="group" aria-label="Poster preview mode">
@@ -1243,15 +1248,15 @@
 
             <div style="display: flex; flex-direction: column; gap: 12px;">
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <h3 style="font-size: 1rem; font-weight: 700;">Public vs. Unlisted Desk Visibility</h3>
+                <h3 style="font-size: 1rem; font-weight: 700;">Public Directory or Unlisted Counter-Only Access</h3>
                 <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Sensitive counters can operate in Unlisted mode—hidden from the public directory and reachable strictly when a citizen scans the physical counter QR poster or receives an official desk link.
+                  High-volume desks can stay publicly listed for remote pre-screening, while specialized counters can be set to Unlisted—accessible strictly to citizens who scan the plaque at that desk.
                 </p>
               </div>
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <h3 style="font-size: 1rem; font-weight: 700;">Zero App Store Friction</h3>
+                <h3 style="font-size: 1rem; font-weight: 700;">Instant Preparation While Seated</h3>
                 <p class="muted" style="font-size: 0.875rem; margin-top: 4px;">
-                  Scanning opens the verified room instantly in Chrome or Safari, with an optional one-tap install prompt for repeat visits.
+                  Visitors waiting for their ticket number can verify required forms, download PDFs, or clarify fees before reaching the officer.
                 </p>
               </div>
             </div>
@@ -1259,112 +1264,112 @@
         </div>
       </section>
 
-      <!-- SLIDE 06: OFFLINE-FIRST & KENYAN CONNECTIVITY -->
-      <section class="slide slide-dark" id="slide-6" data-slide="5" aria-label="Slide 6: Offline-First Resilience">
+      <!-- SLIDE 06: MEASURABLE VALUE FOR EVERY STAKEHOLDER -->
+      <section class="slide slide-dark" id="slide-6" data-slide="5" aria-label="Slide 6: Benefits for Citizens, Officers, and Leadership">
         <div class="kicker">
-          <span>05. Network Resilience &amp; Citizen Access</span>
+          <span>05. Operational Impact</span>
           <span class="kicker-accent">Slide 06 / 10</span>
         </div>
 
-        <h2 class="slide-title">Engineered for intermittent mobile data and low-end devices.</h2>
+        <h2 class="slide-title">How Huduma Hub helps every person inside a Huduma Centre.</h2>
         <p class="lead" style="margin-top: 14px;">
-          Built on Workbox service workers, IndexedDB local storage, and cursor-paginated delta synchronization so citizen inquiries never vanish during signal drops.
+          Every feature translates directly into shorter physical queues, fewer wasted citizen commutes, and clearer accountability across shifts and agency desks.
         </p>
 
         <div class="pipeline">
           <div class="pipeline-step">
-            <div class="mono" style="font-size: 0.75rem; color: #f87171;">STEP 01</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Local IndexedDB Cache</h3>
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">FOR CITIZENS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Fewer Wasted Trips</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Channels, room rules, and recent message pages remain readable immediately offline with zero blank loading screens.
+              Confirm required documents, fees, and collection readiness remotely—saving transport fare and full-day wait times, with voice notes and offline queuing included.
             </p>
           </div>
 
           <div class="pipeline-step">
-            <div class="mono" style="font-size: 0.75rem; color: #f87171;">STEP 02</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Offline Outbox Queue</h3>
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">FOR DESK OFFICERS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Prepared Walk-Ins &amp; Privacy</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Messages composed without internet are queued securely on-device and dispatched automatically when connectivity resumes.
+              Spend counter time processing ready applications rather than repeating checklists, and reply under an official desk handle without sharing personal phone numbers.
             </p>
           </div>
 
           <div class="pipeline-step">
-            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">STEP 03</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Cursor-Paginated Sync</h3>
+            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">FOR FLOOR MANAGERS</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Shared Shift Supervision</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              Rooms fetch bounded 60-message pages (<span class="mono">before</span> cursor) plus delta WebSocket presence events (<span class="mono">presence:delta</span>).
+              Delegate room moderation, desk approvals, event scheduling, and citizen phone-change verification across supervisors without exposing core admin settings.
             </p>
           </div>
 
           <div class="pipeline-step">
-            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">STEP 04</div>
-            <h3 style="font-size: 1.05rem; font-weight: 700;">Web Push &amp; Email Alerts</h3>
+            <div class="mono" style="font-size: 0.75rem; color: #4ade80;">FOR CENTRE LEADERSHIP</div>
+            <h3 style="font-size: 1.05rem; font-weight: 700;">Clear Resolution Oversight</h3>
             <p class="muted" style="font-size: 0.875rem;">
-              VAPID browser push notifications and SMTP email alerts notify citizens immediately when an officer updates their thread.
+              Monitor open vs. resolved citizen cases across departments, publish urgent branch-wide advisories in seconds, and retain complete institutional ownership of data.
             </p>
           </div>
         </div>
 
         <div class="stat-strip" style="border-color: var(--obsidian-border);">
           <div>
-            <div class="stat-value tabular-nums">+254 &amp; ID</div>
-            <div class="stat-label">Kenyan phone validation and National ID onboarding with optional 4–12 char Quick Passcode</div>
+            <div class="stat-value tabular-nums">Open → Resolved</div>
+            <div class="stat-label">Every private citizen inquiry carries explicit resolution status across desk handovers</div>
           </div>
           <div>
-            <div class="stat-value tabular-nums">Up to 10 Files</div>
-            <div class="stat-label">Images, PDFs, Word docs, video, and in-browser voice notes per message (configurable 1–100 MB)</div>
+            <div class="stat-value tabular-nums">Voice + Docs</div>
+            <div class="stat-label">Citizens attach photos, PDFs, or quick voice notes in English or Kiswahili</div>
           </div>
           <div>
-            <div class="stat-value tabular-nums">Single-Use Codes</div>
-            <div class="stat-label">Self-service recovery codes and admin-reviewed phone change queue prevent lockouts</div>
+            <div class="stat-value tabular-nums">Push &amp; Email</div>
+            <div class="stat-label">Automated alerts bring citizens back to the counter only when their item is ready</div>
           </div>
         </div>
       </section>
 
-      <!-- SLIDE 07: GOVERNANCE & RBAC -->
-      <section class="slide" id="slide-7" data-slide="6" aria-label="Slide 7: Governance & Administration">
+      <!-- SLIDE 07: BRANCH GOVERNANCE & SHIFT WORKFLOWS -->
+      <section class="slide" id="slide-7" data-slide="6" aria-label="Slide 7: Branch Governance and Shift Workflows">
         <div class="kicker">
-          <span>06. Centre Governance &amp; Roles</span>
+          <span>06. Branch Governance &amp; Shift Continuity</span>
           <span class="kicker-accent">Slide 07 / 10</span>
         </div>
 
         <div class="split-60-40">
           <div>
-            <h2 class="slide-title">Clear separation between Centre oversight and agency counters.</h2>
+            <h2 class="slide-title">Built around how agency desks and shifts actually operate.</h2>
             <p class="lead" style="margin-top: 12px;">
-              Four distinct role tiers with nine delegatable manager permissions let Centre Administrators empower floor supervisors without exposing destructive system controls.
+              Staff rotate across counters, agencies operate independently under one roof, and Centre Administrators need calm oversight without micromanaging every ticket.
             </p>
 
             <div class="grid-2" style="margin-top: 24px;">
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 01</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Primary Administrator</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">WORKFLOW 01</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">5-Minute Branch Onboarding</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Selects the Huduma Centre branch, configures emblem, SMTP/VAPID credentials, upload limits (1–100 MB), manager rights, and signup policies.
+                  Pick your Huduma Centre from all 61 pre-loaded Kenya locations, upload your branch emblem, and set official operating hours in one guided setup.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">ROLE 02</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Delegated Manager</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--crimson);">WORKFLOW 02</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Multi-Officer Desk Handovers</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Assigned granular rights across Overview, Moderation, Desk Approvals, Chatrooms, Events, Users, Broadcasts, Posters, or Read-Only Monitor mode.
+                  Department leads assign co-managers to their agency counter so morning and afternoon shifts share the same inquiry queue with full conversation history.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">ROLE 03</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Department Officer</h3>
+                <div class="mono" style="font-size: 0.72rem; color: var(--emerald);">WORKFLOW 03</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Custom Internal &amp; Public Rooms</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Replies under the official agency desk handle, marks inquiries Open or Resolved, maintains counter rules, and appoints desk co-managers.
+                  Run public topical rooms for citizens (e.g., Passport Guidance) or invite-only staff chatrooms for morning briefings and inter-agency escalation.
                 </p>
               </div>
 
               <div class="hairline-card white" style="padding: 18px 20px;">
-                <div class="mono muted" style="font-size: 0.72rem;">ROLE 04</div>
-                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Citizen</h3>
+                <div class="mono muted" style="font-size: 0.72rem;">WORKFLOW 04</div>
+                <h3 style="font-size: 1rem; font-weight: 700; margin-top: 4px;">Instant Centre Advisories</h3>
                 <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-                  Joins agency rooms, participates in #general and public chatrooms, RSVPs to centre events, and opens private 1-to-1 agency inquiries.
+                  Broadcast urgent notices (portal maintenance, public holidays, or Huduma Mashinani schedules) across channels and citizen notifications at once.
                 </p>
               </div>
             </div>
@@ -1382,83 +1387,79 @@
               <span style="font-size: 0.875rem; color: #d4d4d4; margin-top: 6px;">Co-managed counters ensure continuity across officer shifts.</span>
             </div>
             <div class="media-caption">
-              Officers answer private inquiries under their official desk identity, with co-managers for shift handovers.
+              Officers answer inquiries under an official department identity—protecting personal privacy while preserving agency continuity across shifts.
             </div>
           </div>
         </div>
       </section>
 
-      <!-- SLIDE 08: ARCHITECTURE & SECURITY -->
-      <section class="slide" id="slide-8" data-slide="7" aria-label="Slide 8: Technical Architecture and Security">
+      <!-- SLIDE 08: INCLUSIVE ACCESS & SOVEREIGN DEPLOYMENT -->
+      <section class="slide" id="slide-8" data-slide="7" aria-label="Slide 8: Inclusive Access and Sovereign Deployment">
         <div class="kicker">
-          <span>07. Technical Architecture &amp; Security</span>
+          <span>07. Citizen Accessibility &amp; Data Sovereignty</span>
           <span class="kicker-accent">Slide 08 / 10</span>
         </div>
 
-        <h2 class="slide-title">Sovereign self-hosting: start on one node, scale to a national cluster.</h2>
+        <h2 class="slide-title">Designed for Kenyan mobile networks—and owned entirely by Huduma Kenya.</h2>
         <p class="lead" style="margin-top: 12px;">
-          Built on Node.js 22, Express, Drizzle ORM, and React 19 with automatic database and object-storage switching—giving Huduma Kenya full data ownership on-premise or in government cloud.
+          Citizens access help smoothly even on patchy data connections, while Huduma Kenya retains full sovereignty over citizen records, attachments, and branch hosting.
         </p>
 
-        <!-- Clean inline SVG architectural schematic -->
+        <!-- Clean operational resilience & deployment schematic -->
         <div class="hairline-card white" style="margin-top: 22px; padding: 20px;">
-          <svg viewBox="0 0 960 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Huduma Hub deployment architecture schematic">
-            <rect x="10" y="22" width="190" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
-            <text x="26" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">Citizens &amp; Officers</text>
-            <text x="26" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Installable PWA · Workbox</text>
-            <text x="26" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">IndexedDB Offline Outbox</text>
-            <text x="26" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">HTTPS + Web Push (VAPID)</text>
+          <svg viewBox="0 0 960 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Huduma Hub citizen-to-centre flow schematic">
+            <rect x="10" y="22" width="205" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
+            <text x="26" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">1. Citizen Phone / Kiosk</text>
+            <text x="26" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Scan QR or open branch link</text>
+            <text x="26" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Works offline &amp; saves drafts</text>
+            <text x="26" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">+254 + National ID + Passcode</text>
 
-            <line x1="200" y1="77" x2="248" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
-            <polygon points="248,73 256,77 248,81" fill="#0A0A0A" />
+            <line x1="215" y1="77" x2="255" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="255,73 263,77 255,81" fill="#0A0A0A" />
 
-            <rect x="256" y="22" width="190" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
-            <text x="272" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">Nginx Reverse Proxy</text>
-            <text x="272" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">TLS Termination &amp; Headers</text>
-            <text x="272" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Sticky WS Upstream (/ws)</text>
-            <text x="272" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">105 MB Upload Envelope</text>
+            <rect x="263" y="22" width="210" height="110" rx="10" fill="#FAFAFA" stroke="#D4D4D4" />
+            <text x="279" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">2. Huduma Hub Workspace</text>
+            <text x="279" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">#general lobby &amp; counter rules</text>
+            <text x="279" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Private 1-to-1 agency threads</text>
+            <text x="279" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#525252">Voice notes, PDFs &amp; images</text>
 
-            <line x1="446" y1="77" x2="494" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
-            <polygon points="494,73 502,77 494,81" fill="#0A0A0A" />
+            <line x1="473" y1="77" x2="513" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="513,73 521,77 513,81" fill="#0A0A0A" />
 
-            <rect x="502" y="22" width="200" height="110" rx="10" fill="#0A0A0A" stroke="#0A0A0A" />
-            <text x="518" y="52" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Huduma Hub App</text>
-            <text x="518" y="74" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Express API + ws Engine</text>
-            <text x="518" y="92" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Scrypt + Rate Limiters</text>
-            <text x="518" y="110" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">GET /api/health (DB ping)</text>
+            <rect x="521" y="22" width="205" height="110" rx="10" fill="#0A0A0A" stroke="#0A0A0A" />
+            <text x="537" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">3. Officer &amp; Admin Desk</text>
+            <text x="537" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Replies as official desk</text>
+            <text x="537" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#D4D4D4">Marks Open / Resolved</text>
+            <text x="537" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#F87171">Sends Web Push / Email alert</text>
 
-            <line x1="702" y1="54" x2="748" y2="54" stroke="#0A0A0A" stroke-width="1.5" />
-            <polygon points="748,50 756,54 748,58" fill="#0A0A0A" />
-            <line x1="702" y1="100" x2="748" y2="100" stroke="#0A0A0A" stroke-width="1.5" />
-            <polygon points="748,96 756,100 748,104" fill="#0A0A0A" />
+            <line x1="726" y1="77" x2="766" y2="77" stroke="#0A0A0A" stroke-width="1.5" />
+            <polygon points="766,73 774,77 766,81" fill="#0A0A0A" />
 
-            <rect x="756" y="16" width="194" height="58" rx="10" fill="#F0FDF4" stroke="#BBF7D0" />
-            <text x="770" y="40" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#0A0A0A">SQLite WAL / PostgreSQL</text>
-            <text x="770" y="58" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">Auto-detected via Drizzle</text>
-
-            <rect x="756" y="84" width="194" height="58" rx="10" fill="#FEF2F2" stroke="#FECACA" />
-            <text x="770" y="108" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#0A0A0A">Async Disk / S3 Storage</text>
-            <text x="770" y="126" font-family="JetBrains Mono, monospace" font-size="11" fill="#B91C1C">Signed HMAC Media URLs</text>
+            <rect x="774" y="22" width="176" height="110" rx="10" fill="#F0FDF4" stroke="#BBF7D0" />
+            <text x="790" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#0A0A0A">4. Sovereign Host</text>
+            <text x="790" y="72" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">Branch server or</text>
+            <text x="790" y="90" font-family="DM Sans, sans-serif" font-size="12" fill="#525252">National gov cloud</text>
+            <text x="790" y="108" font-family="JetBrains Mono, monospace" font-size="11" fill="#15803D">Zero external lock-in</text>
           </svg>
         </div>
 
         <div class="grid-3" style="margin-top: 18px;">
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Dual Database Engine</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Resilient on Weak Networks</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Zero-setup SQLite (WAL &amp; mmap tuned) for branch servers, or pooled PostgreSQL (<span class="mono">pg</span>) with composite indexes for multi-replica clusters.
+              Cached checklists stay readable offline, and queued citizen inquiries send automatically as soon as mobile connectivity returns.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Zero-Dependency S3 SigV4</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Verified Identity &amp; Recovery</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Media uploads stream to AWS S3, Cloudflare R2, MinIO, or GCS S3-interop using built-in SigV4 signing and strict path confinement.
+              Kenyan <span class="mono">+254</span> phone numbers, National ID validation, Quick Passcodes for repeat visits, and admin-reviewed phone change requests keep accounts secure.
             </p>
           </div>
           <div class="hairline-card white" style="padding: 18px 20px;">
-            <h3 style="font-size: 0.95rem; font-weight: 700;">Hardened Auth &amp; Rate Limits</h3>
+            <h3 style="font-size: 0.95rem; font-weight: 700;">Single-Branch to National Scale</h3>
             <p class="muted" style="font-size: 0.85rem; margin-top: 6px;">
-              Scrypt password hashing, DB-backed revocable sessions, time-limited HMAC upload signatures, and bounded sliding-window rate limits.
+              Start on one branch workstation or Docker host and expand smoothly to centralized PostgreSQL and S3 storage without changing citizen workflows.
             </p>
           </div>
         </div>
@@ -1467,13 +1468,13 @@
       <!-- SLIDE 09: PHASED ROLLOUT ROADMAP -->
       <section class="slide" id="slide-9" data-slide="8" aria-label="Slide 9: 90-Day Rollout Roadmap">
         <div class="kicker">
-          <span>08. Implementation Roadmap</span>
+          <span>08. Practical Adoption Plan</span>
           <span class="kicker-accent">Slide 09 / 10</span>
         </div>
 
-        <h2 class="slide-title">A low-risk 90-day pilot-to-network deployment plan.</h2>
+        <h2 class="slide-title">Launch in one flagship Huduma Centre in days—without disrupting queues.</h2>
         <p class="lead" style="margin-top: 12px;">
-          Designed for rapid adoption without disrupting existing government back-office systems or forcing citizens to download native mobile apps.
+          Because Huduma Hub runs alongside existing counter operations, branches can test it safely on priority desks first and expand once value is proven.
         </p>
 
         <div class="grid-3" style="margin-top: 28px;">
@@ -1481,66 +1482,66 @@
             <div class="mono" style="font-size: 0.75rem; color: var(--crimson); font-weight: 600;">PHASE 01 · DAYS 1–30</div>
             <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Flagship Branch Pilot</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
-              Deploy at one high-footfall pilot branch (e.g., GPO Nairobi or City Square) via single-container Docker or local server.
+              Launch at one high-traffic Huduma Centre (e.g., GPO Nairobi or City Square) to relieve peak reception and desk pressure.
             </p>
             <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
-              <li>Complete 3-step branch identity &amp; emblem setup</li>
-              <li>Onboard 8–12 priority agency counters</li>
-              <li>Print entrance &amp; counter A4 QR posters</li>
-              <li>Verify officer dual-identity workflows</li>
+              <li>Configure official centre profile, emblem &amp; hours</li>
+              <li>Onboard 8–12 highest-demand agency desks</li>
+              <li>Place entrance &amp; counter A4 QR posters</li>
+              <li>Train counter officers on Open/Resolved triage</li>
             </ul>
           </article>
 
           <article class="hairline-card white">
             <div class="mono" style="font-size: 0.75rem; color: var(--emerald); font-weight: 600;">PHASE 02 · DAYS 31–60</div>
-            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Telemetry &amp; Optimization</h3>
+            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Refine &amp; Measure Impact</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
-              Measure queue deflection, inquiry resolution rates, and citizen adoption while tuning centre operations.
+              Use pilot feedback from officers and citizens to measure inquiry deflection and streamline hall communication.
             </p>
             <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
-              <li>Enable VAPID Web Push &amp; SMTP email alerts</li>
-              <li>Publish pinned checklists in #general</li>
-              <li>Launch first Huduma Mashinani event RSVPs</li>
-              <li>Delegate floor supervision via Manager roles</li>
+              <li>Review resolved inquiry volume &amp; response times</li>
+              <li>Publish pinned checklists for top citizen questions</li>
+              <li>Enable Web Push &amp; email collection alerts</li>
+              <li>Run a Huduma Mashinani event with live RSVPs</li>
             </ul>
           </article>
 
           <article class="hairline-card white">
             <div class="mono" style="font-size: 0.75rem; color: var(--ink); font-weight: 600;">PHASE 03 · DAYS 61–90</div>
-            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Regional &amp; National Scale</h3>
+            <h3 style="font-size: 1.2rem; font-weight: 700; margin-top: 8px;">Multi-Centre Expansion</h3>
             <p class="muted" style="font-size: 0.875rem; margin-top: 8px;">
-              Expand across regional Huduma Centres with centralized PostgreSQL and S3-compatible object storage.
+              Standardize proven desk rules, poster templates, and manager permissions across regional centres nationwide.
             </p>
             <ul style="margin: 16px 0 0; padding-left: 18px; font-size: 0.875rem; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px;">
-              <li>Provision multi-node cluster behind Nginx</li>
-              <li>Replicate template rooms &amp; desk standards</li>
-              <li>Enable automated DB backups &amp; health checks</li>
-              <li>Extend across Kenya’s 61 Huduma Centres</li>
+              <li>Deploy centralized regional or national hosting</li>
+              <li>Roll out across county &amp; regional branches</li>
+              <li>Onboard specialized Unlisted counter rooms</li>
+              <li>Establish unified branch oversight &amp; backups</li>
             </ul>
           </article>
         </div>
 
         <div class="hairline-card" style="margin-top: 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
           <div>
-            <div style="font-weight: 700;">Pre-Built Deployment Stack Included</div>
-            <div class="muted" style="font-size: 0.875rem;">Dockerfile, Docker Compose (SQLite &amp; PostgreSQL profiles), Nginx config, systemd &amp; Windows launch scripts are already implemented in the repository.</div>
+            <div style="font-weight: 700;">Zero Per-Seat Licensing Fees</div>
+            <div class="muted" style="font-size: 0.875rem;">Add unlimited citizens, agency desks, and counter officers without escalating software subscription costs per user.</div>
           </div>
-          <span class="mono" style="font-size: 0.8125rem; font-weight: 600;">Zero Per-Seat Licensing</span>
+          <span class="mono" style="font-size: 0.8125rem; font-weight: 600;">Ready for Pilot Evaluation</span>
         </div>
       </section>
 
       <!-- SLIDE 10: CLOSING & NEXT STEPS -->
       <section class="slide slide-dark" id="slide-10" data-slide="9" aria-label="Slide 10: Next Steps">
         <div class="kicker">
-          <span>09. Partnership &amp; Pilot Approval</span>
+          <span>09. Next Steps for Huduma Kenya</span>
           <span class="kicker-accent">Slide 10 / 10</span>
         </div>
 
         <div class="split-50" style="align-items: center;">
           <div>
-            <h2 class="hero-title" style="max-width: 15ch;">Ready to pilot at your flagship Huduma Centre.</h2>
+            <h2 class="hero-title" style="max-width: 15ch;">Ready to help your busiest Huduma Centre serve more citizens calmly.</h2>
             <p class="lead" style="margin-top: 18px;">
-              Huduma Hub is built, compiled, and ready for a live 30-day pilot with Centre Managers, Department Officers, and citizens—requiring only a branch champion and a server or container host.
+              The platform is already built and operational. A 30-day pilot requires only one host branch, a handful of participating counters, and printed A4 QR signage.
             </p>
 
             <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px;">
@@ -1550,21 +1551,21 @@
           </div>
 
           <div class="hairline-card" style="padding: 28px;">
-            <div class="mono" style="font-size: 0.75rem; color: #f87171;">PILOT READINESS CHECKLIST</div>
-            <h3 style="font-size: 1.25rem; font-weight: 700; margin-top: 8px;">What We Need to Begin</h3>
+            <div class="mono" style="font-size: 0.75rem; color: #f87171;">30-DAY PILOT CHECKLIST</div>
+            <h3 style="font-size: 1.25rem; font-weight: 700; margin-top: 8px;">What Is Needed to Start</h3>
 
             <dl style="margin: 20px 0 0; display: flex; flex-direction: column; gap: 14px;">
               <div style="padding-bottom: 12px; border-bottom: 1px solid var(--obsidian-border);">
-                <dt style="font-weight: 600; font-size: 0.9375rem;">01. Pilot Branch Selection</dt>
-                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">One Huduma Centre from the 61 pre-indexed branches to host the initial 30-day rollout.</dd>
+                <dt style="font-weight: 600; font-size: 0.9375rem;">01. Nominate One Pilot Branch</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Select a high-footfall Huduma Centre and designate a Centre Administrator or Floor Manager champion.</dd>
               </div>
               <div style="padding-bottom: 12px; border-bottom: 1px solid var(--obsidian-border);">
-                <dt style="font-weight: 600; font-size: 0.9375rem;">02. Priority Agency Desks</dt>
-                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Nominate initial desk officers (e.g., NRB, NTSA, eCitizen, KRA, SHA) for counter onboarding.</dd>
+                <dt style="font-weight: 600; font-size: 0.9375rem;">02. Pick Priority Agency Counters</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Start with 8–12 busy counters (e.g., NRB, NTSA, eCitizen, KRA, SHA) and print their A4 QR plaques.</dd>
               </div>
               <div>
-                <dt style="font-weight: 600; font-size: 0.9375rem;">03. Hosting Target</dt>
-                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Standard Linux/Docker VM or government cloud instance running Node.js 22 with SQLite or PostgreSQL.</dd>
+                <dt style="font-weight: 600; font-size: 0.9375rem;">03. Provision Hosting &amp; Launch</dt>
+                <dd class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">Deploy on an internal branch server or government cloud VM, review daily inquiries, and evaluate after 30 days.</dd>
               </div>
             </dl>
           </div>
@@ -1573,22 +1574,22 @@
 
       <!-- Bottom Quick Slide Strip -->
       <nav class="slide-strip" aria-label="Slide selector">
-        <button type="button" class="strip-btn active" data-jump="0"><span class="strip-num">01</span><span class="strip-label">Cover</span></button>
-        <button type="button" class="strip-btn" data-jump="1"><span class="strip-num">02</span><span class="strip-label">Problem</span></button>
-        <button type="button" class="strip-btn" data-jump="2"><span class="strip-num">03</span><span class="strip-label">Solution</span></button>
-        <button type="button" class="strip-btn" data-jump="3"><span class="strip-num">04</span><span class="strip-label">Workspace</span></button>
-        <button type="button" class="strip-btn" data-jump="4"><span class="strip-num">05</span><span class="strip-label">QR Studio</span></button>
-        <button type="button" class="strip-btn" data-jump="5"><span class="strip-num">06</span><span class="strip-label">Offline PWA</span></button>
-        <button type="button" class="strip-btn" data-jump="6"><span class="strip-num">07</span><span class="strip-label">Governance</span></button>
-        <button type="button" class="strip-btn" data-jump="7"><span class="strip-num">08</span><span class="strip-label">Architecture</span></button>
+        <button type="button" class="strip-btn active" data-jump="0"><span class="strip-num">01</span><span class="strip-label">Overview</span></button>
+        <button type="button" class="strip-btn" data-jump="1"><span class="strip-num">02</span><span class="strip-label">Challenges</span></button>
+        <button type="button" class="strip-btn" data-jump="2"><span class="strip-num">03</span><span class="strip-label">Applications</span></button>
+        <button type="button" class="strip-btn" data-jump="3"><span class="strip-num">04</span><span class="strip-label">Scenarios</span></button>
+        <button type="button" class="strip-btn" data-jump="4"><span class="strip-num">05</span><span class="strip-label">QR Signage</span></button>
+        <button type="button" class="strip-btn" data-jump="5"><span class="strip-num">06</span><span class="strip-label">Benefits</span></button>
+        <button type="button" class="strip-btn" data-jump="6"><span class="strip-num">07</span><span class="strip-label">Shift Teams</span></button>
+        <button type="button" class="strip-btn" data-jump="7"><span class="strip-num">08</span><span class="strip-label">Access</span></button>
         <button type="button" class="strip-btn" data-jump="8"><span class="strip-num">09</span><span class="strip-label">Rollout</span></button>
         <button type="button" class="strip-btn" data-jump="9"><span class="strip-num">10</span><span class="strip-label">Next Steps</span></button>
       </nav>
     </main>
 
     <footer class="site-footer">
-      <div>Huduma Hub · Digital Citizen Service &amp; Department Workspace for Kenya Huduma Centres</div>
-      <div>Use ← / → arrow keys to navigate slides · Print button exports landscape PDF handout</div>
+      <div>Huduma Hub · Practical Digital Counter &amp; Citizen Inquiry Platform for Kenya Huduma Centres</div>
+      <div>Use ← / → arrow keys to navigate slides · Save Pitch PDF exports a landscape handout</div>
     </footer>
 
     <script>
@@ -1699,87 +1700,90 @@
           }
         });
 
-        // Interactive Workspace Mockup (Slide 04)
+        // Interactive Scenario Mockup (Slide 04)
         var PREVIEW_DATA = {
           inquiry: {
-            roomTitle: 'NTSA · Driving Licence & Smart DL',
-            roomMeta: 'Private 1-to-1 Inquiry · Status: Open · Counter 14',
+            roomTitle: 'NTSA · Driving Licence & Smart DL (Saves a Commute)',
+            roomMeta: 'Private 1-to-1 Inquiry · Status: Resolved · Counter 14',
             inputHint: 'Reply as NTSA Desk or attach document checklist (PDF, JPG, Voice Note)...',
+            statusLabel: 'Case Resolved',
             messages: [
               {
                 initials: 'AW',
                 bg: '#15803D',
                 author: 'Amina Wanjiku',
                 meta: 'Citizen · +254 712 ••• 890 · 09:14',
-                body: 'Good morning. My Smart DL status shows printed. Can I collect at GPO Nairobi today and what documents should I bring?',
+                body: 'Habari. My Smart DL shows printed. Before I travel from Ruiru to GPO Nairobi today, can I confirm it is ready and which documents I should carry?',
               },
               {
                 initials: 'NT',
                 bg: '#DC2626',
                 author: 'NTSA Desk (Counter 14)',
                 meta: 'Official Department Handle · 09:16',
-                body: 'Habari Amina. Your Smart DL is ready at Wing B, Counter 14. Please carry your original National ID and your interim driving licence slip. Collection closes at 17:00 EAT.',
+                body: 'Habari Amina. Your Smart DL is ready at Wing B, Counter 14. Please carry your original National ID and interim licence slip. Counter closes at 17:00 EAT.',
               },
               {
                 initials: 'AW',
                 bg: '#15803D',
                 author: 'Amina Wanjiku',
                 meta: 'Citizen · 09:18',
-                body: 'Thank you—I have my National ID and receipt PDF attached here just to verify before heading over.',
+                body: 'Attached my receipt photo here—thank you for confirming before I commute.',
               },
             ],
           },
           lobby: {
-            roomTitle: '#general · GPO Nairobi Reception Lobby',
-            roomMeta: 'Public Centre Room · Pinned Advisory Active',
-            inputHint: 'Message #general lobby or view room rules...',
+            roomTitle: '#general · GPO Nairobi Reception (Foyer Deflection)',
+            roomMeta: 'Public Reception Room · Pinned Daily Advisory',
+            inputHint: 'Ask a general branch question or open Room Rules...',
+            statusLabel: 'Lobby Active',
             messages: [
               {
                 initials: 'HC',
                 bg: '#0A0A0A',
                 author: 'Centre Administration',
-                meta: 'Pinned Message · Today 08:00',
-                body: 'Welcome to GPO Nairobi Huduma Centre. Biometric passport appointments open at 08:00 sharp on 1st Floor Wing A. Check each agency’s room rules before queuing.',
+                meta: 'Pinned Daily Notice · 08:00',
+                body: 'Today’s Counter Guide: Passport biometrics at 1st Floor Wing A; SHA updates at Ground Floor Counter 06; Good Conduct certificates processed via eCitizen desk Counter 09.',
               },
               {
                 initials: 'JK',
                 bg: '#0284C7',
                 author: 'John Kamau',
-                meta: 'Citizen · 08:42',
-                body: 'Which floor handles SHA registration updates today?',
+                meta: 'Citizen (Waiting in Hall) · 08:42',
+                body: 'Which documents are needed for a lost ID replacement at Counter 03?',
               },
               {
-                initials: 'SH',
+                initials: 'NR',
                 bg: '#15803D',
-                author: 'SHA Desk',
+                author: 'NRB Desk',
                 meta: 'Department Handle · 08:44',
-                body: 'Ground Floor, Counter 06. You can also open our private room in the left sidebar to verify your ID details before walking in.',
+                body: 'Original police abstract, copy of birth certificate or old ID if available, and KSh 1,000 eCitizen receipt. Check our Room Rules panel for the full checklist.',
               },
             ],
           },
           events: {
-            roomTitle: '#centre-events · Huduma Mashinani & Clinics',
-            roomMeta: 'Public Event Feed · Live RSVP Tracking',
-            inputHint: 'Open event side-sheet to update your Going / Interested RSVP...',
+            roomTitle: '#centre-events · Huduma Mashinani Outreach',
+            roomMeta: 'Outreach Planning · 142 Confirmed RSVPs',
+            inputHint: 'Click Going or Interested in the event panel to track attendance...',
+            statusLabel: '142 Going',
             messages: [
               {
                 initials: 'EV',
                 bg: '#DC2626',
-                author: 'Centre Events Notice',
-                meta: 'Outreach Clinic · Saturday 09:00 – 15:00 · 142 Going',
-                body: 'Huduma Mashinani Mobile Clinic at Kamukunji Grounds: NRB ID collection, KRA PIN registration, and eCitizen onboarding. Click RSVP Going to receive SMS/Push reminders.',
+                author: 'Centre Outreach Notice',
+                meta: 'Saturday 09:00 – 15:00 · Kamukunji Grounds',
+                body: 'Huduma Mashinani Mobile Clinic bringing NRB ID collection, KRA PIN registration, and eCitizen onboarding. RSVP Going so our team carries enough ready IDs and officers.',
               },
               {
                 initials: 'MK',
                 bg: '#7C3AED',
                 author: 'Mercy Kiprop',
                 meta: 'Citizen · RSVP: Going · 10:05',
-                body: 'Will replacement ID collection also be available at the Saturday outreach desk?',
+                body: 'Will replacement ID collection also be available at Saturday’s mobile tent?',
               },
               {
                 initials: 'NR',
                 bg: '#0A0A0A',
-                author: 'National Registration Bureau Desk',
+                author: 'NRB Desk',
                 meta: 'Official Department Handle · 10:08',
                 body: 'Yes—carry your waiting card and original police abstract if replacing a lost ID.',
               },
@@ -1793,8 +1797,8 @@
         function renderPreview(key) {
           var data = PREVIEW_DATA[key] || PREVIEW_DATA.inquiry;
           var channelsHtml = [
-            { id: 'lobby', label: '# general', note: 'Public' },
-            { id: 'events', label: '# centre-events', note: 'RSVP' },
+            { id: 'lobby', label: '# general', note: 'Wayfinding' },
+            { id: 'events', label: '# centre-events', note: 'Outreach' },
             { id: 'inquiry', label: 'NTSA · Counter 14', note: 'Private 1:1' },
           ]
             .map(function (c) {
@@ -1837,11 +1841,11 @@
 
           previewContainer.innerHTML =
             '<aside class="mock-sidebar">' +
-            '<div><div class="mock-channel-group">CENTRE ROOMS</div>' +
+            '<div><div class="mock-channel-group">BRANCH ROOMS</div>' +
             channelsHtml +
             '</div>' +
             '<div class="hairline-divider" style="padding-top:12px;font-size:0.75rem;color:#737373">' +
-            'Private department threads isolate every citizen conversation automatically.' +
+            'Private counter conversations stay strictly between one citizen and that agency desk.' +
             '</div>' +
             '</aside>' +
             '<div class="mock-main">' +
@@ -1855,7 +1859,9 @@
             data.roomMeta +
             '</div>' +
             '</div>' +
-            '<div class="mono" style="font-size:0.72rem;color:#15803D;font-weight:600">WS Synced</div>' +
+            '<div class="mono" style="font-size:0.72rem;color:#15803D;font-weight:600">' +
+            data.statusLabel +
+            '</div>' +
             '</div>' +
             '<div style="margin-top:6px">' +
             msgsHtml +
@@ -1865,7 +1871,7 @@
             '<span>' +
             data.inputHint +
             '</span>' +
-            '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Enter ↵</span>' +
+            '<span class="mono" style="font-size:0.72rem;font-weight:600;color:#0A0A0A">Send ↵</span>' +
             '</div>' +
             '</div>';
 
@@ -1887,12 +1893,12 @@
           counter: {
             title: 'National Transport & Safety Authority',
             sub: 'Ground Floor, Wing B · Counter 14',
-            desc: 'Scan with your phone camera to view document checklists and chat directly with Counter 14 officers.',
+            desc: 'Scan with your phone camera to check document requirements and message Counter 14 officers directly.',
           },
           centre: {
             title: 'GPO Nairobi Huduma Centre',
             sub: 'Teleposta Building, Kenyatta Avenue · Main Reception',
-            desc: 'Scan to browse all open agency counters, public notices, and upcoming outreach events.',
+            desc: 'Scan to view all open agency counters, floor directions, daily notices, and outreach events.',
           },
         };
 
