@@ -1519,138 +1519,178 @@ export const SettingsPage: React.FC = () => {
               </form>
             </div>
 
-            <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 text-sm font-semibold">
-                  <ScanFace className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
-                  Face verification reference
-                </h3>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="text-neutral-500 dark:text-neutral-400">
-                    {faceVerificationMode === 'manual' ? 'Manual review' : 'Automated check'}
-                  </span>
-                  <span aria-hidden className="text-neutral-300 dark:text-neutral-700">·</span>
-                  <span
-                    className={`font-medium ${
-                      user.hasFaceReference
-                        ? 'text-green-700 dark:text-green-400'
-                        : 'text-neutral-500 dark:text-neutral-400'
-                    }`}
-                  >
-                    {user.hasFaceReference ? 'Enrolled' : 'Not enrolled'}
-                  </span>
-                </div>
-              </div>
+            {(() => {
+              const hasMatchedFaceTest = Boolean(
+                user.hasFaceReference &&
+                  (myFaceVerificationsQuery.data?.hasMatchedFaceTest ||
+                    (myFaceVerificationsQuery.data?.verifications || []).some((fv) => {
+                      if (fv.purpose !== 'self_check' || fv.status !== 'verified') return false;
+                      if (!user.faceCapturedAt) return true;
+                      const capturedMs = new Date(user.faceCapturedAt).getTime();
+                      const checkedMs = new Date(fv.completedAt || fv.createdAt).getTime();
+                      return (
+                        !Number.isFinite(capturedMs) ||
+                        !Number.isFinite(checkedMs) ||
+                        checkedMs >= capturedMs - 2000
+                      );
+                    })),
+              );
 
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
-                <div className="flex min-w-0 items-center gap-3.5">
-                  {user.faceReferenceUrl ? (
-                    <MediaImage
-                      src={user.faceReferenceUrl}
-                      alt="Enrolled face verification portrait"
-                      wrapperClassName="h-14 w-14 shrink-0 rounded-lg border border-neutral-300 dark:border-neutral-700"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-400 dark:border-neutral-700 dark:bg-neutral-950">
-                      <Camera className="h-5 w-5" />
+              return (
+                <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <ScanFace className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                      Face verification reference
+                    </h3>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-neutral-500 dark:text-neutral-400">
+                        {faceVerificationMode === 'manual' ? 'Manual review' : 'Automated check'}
+                      </span>
+                      <span aria-hidden className="text-neutral-300 dark:text-neutral-700">·</span>
+                      <span
+                        className={`font-medium ${
+                          user.hasFaceReference
+                            ? 'text-green-700 dark:text-green-400'
+                            : 'text-neutral-500 dark:text-neutral-400'
+                        }`}
+                      >
+                        {user.hasFaceReference
+                          ? hasMatchedFaceTest
+                            ? 'Enrolled · Verified'
+                            : 'Enrolled'
+                          : 'Not enrolled'}
+                      </span>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-neutral-900 dark:text-white">
-                      {user.hasFaceReference
-                        ? 'Private face reference active'
-                        : 'Enroll a private face reference'}
-                    </p>
-                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                      {user.faceCapturedAt
-                        ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
-                            faceAuthEnabled
-                              ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
-                              : 'Used when desk officers or phone change reviews verify identity.'
-                          }`
-                        : faceAuthEnabled
-                          ? 'Capture a quick webcam portrait to sign in with face verification, unlock or recover your account, and link devices.'
-                          : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
-                    </p>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={faceBusy || !isOnline}
-                    onClick={() => setFaceModalMode('enroll')}
-                  >
-                    <Camera className="h-3.5 w-3.5" />
-                    {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
-                  </Button>
-                  {user.hasFaceReference && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={faceBusy || !isOnline}
-                      onClick={() => setFaceModalMode('self_check')}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Test match
-                    </Button>
-                  )}
-                  {user.hasFaceReference && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={faceBusy || !isOnline}
-                      onClick={() => {
-                        setRemoveFacePassword('');
-                        setShowRemoveFaceConfirm(true);
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {(myFaceVerificationsQuery.data?.verifications || []).length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                    Recent verification checks
-                  </div>
-                  <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white text-xs dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
-                    {(myFaceVerificationsQuery.data?.verifications || []).slice(0, 4).map((fv) => (
-                      <li key={fv.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                        <div className="min-w-0">
-                          <span className="font-semibold capitalize text-neutral-900 dark:text-white">
-                            {fv.purpose.replace(/_/g, ' ')}
-                          </span>
-                          <span className="mx-1.5 text-neutral-300 dark:text-neutral-700">·</span>
-                          <span className="text-neutral-600 dark:text-neutral-400">
-                            {fv.summary}
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      {user.faceReferenceUrl ? (
+                        <div
+                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
+                          title="Blurred for privacy and security"
+                        >
+                          <MediaImage
+                            src={user.faceReferenceUrl}
+                            alt="Enrolled face verification portrait (blurred for security)"
+                            draggable={false}
+                            wrapperClassName="h-full w-full pointer-events-none select-none"
+                            className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
+                          />
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-white/90"
+                          >
+                            <Lock className="h-4 w-4 drop-shadow" />
                           </span>
                         </div>
-                        <span
-                          className={`font-semibold uppercase tracking-wide tabular-nums ${
-                            fv.status === 'verified'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : fv.status === 'mismatch' || fv.status === 'declined'
-                                ? 'text-red-700 dark:text-red-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                          }`}
+                      ) : (
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-400 dark:border-neutral-700 dark:bg-neutral-950">
+                          <Camera className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-neutral-900 dark:text-white">
+                          {user.hasFaceReference
+                            ? hasMatchedFaceTest
+                              ? 'Verified private face reference active'
+                              : 'Private face reference active'
+                            : 'Enroll a private face reference'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                          {user.faceCapturedAt
+                            ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · Preview blurred for security · ${
+                                faceAuthEnabled
+                                  ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
+                                  : 'Used when desk officers or phone change reviews verify identity.'
+                              }`
+                            : faceAuthEnabled
+                              ? 'Capture a quick webcam portrait to sign in with face verification, unlock or recover your account, and link devices.'
+                              : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(!user.hasFaceReference || !hasMatchedFaceTest) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={faceBusy || !isOnline}
+                          onClick={() => setFaceModalMode('enroll')}
                         >
-                          {fv.status.replace(/_/g, ' ')}
-                          {typeof fv.confidence === 'number' ? ` (${fv.confidence}%)` : ''}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                          <Camera className="h-3.5 w-3.5" />
+                          {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
+                        </Button>
+                      )}
+                      {user.hasFaceReference && !hasMatchedFaceTest && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={faceBusy || !isOnline}
+                          onClick={() => setFaceModalMode('self_check')}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Test match
+                        </Button>
+                      )}
+                      {user.hasFaceReference && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={faceBusy || !isOnline}
+                          onClick={() => {
+                            setRemoveFacePassword('');
+                            setShowRemoveFaceConfirm(true);
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {(myFaceVerificationsQuery.data?.verifications || []).length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                        Recent verification checks
+                      </div>
+                      <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white text-xs dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                        {(myFaceVerificationsQuery.data?.verifications || []).slice(0, 4).map((fv) => (
+                          <li key={fv.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <span className="font-semibold capitalize text-neutral-900 dark:text-white">
+                                {fv.purpose.replace(/_/g, ' ')}
+                              </span>
+                              <span className="mx-1.5 text-neutral-300 dark:text-neutral-700">·</span>
+                              <span className="text-neutral-600 dark:text-neutral-400">
+                                {fv.summary}
+                              </span>
+                            </div>
+                            <span
+                              className={`font-semibold uppercase tracking-wide tabular-nums ${
+                                fv.status === 'verified'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : fv.status === 'mismatch' || fv.status === 'declined'
+                                    ? 'text-red-700 dark:text-red-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {fv.status.replace(/_/g, ' ')}
+                              {typeof fv.confidence === 'number' ? ` (${fv.confidence}%)` : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </Section>
 
           {/* Sessions & linked devices */}
@@ -1661,43 +1701,67 @@ export const SettingsPage: React.FC = () => {
             description="Accounts allow one active device at a time. Review signed-in browsers and manage linked devices."
           >
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-neutral-900 dark:text-white">
-                    Single-device sign-in protection is active
+              {(() => {
+                const currentLinkedDevice = (mySessionsQuery.data?.devices || []).find(
+                  (dev) => dev.isCurrent && dev.isLinked,
+                );
+                const linkedViaFace =
+                  currentLinkedDevice?.verifiedVia === 'face_verification';
+                const linkedViaPassword =
+                  currentLinkedDevice?.verifiedVia === 'credential_confirm';
+
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-neutral-900 dark:text-white">
+                        <span>Single-device sign-in protection is active</span>
+                        {currentLinkedDevice && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
+                            {linkedViaFace
+                              ? 'This device linked with face'
+                              : linkedViaPassword
+                                ? 'This device linked with password'
+                                : 'This device is linked'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                        Signing in on another browser or unlinked device requires verification before switching over.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {faceAuthEnabled && user.hasFaceReference && !linkedViaFace && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={faceBusy || linkingDevice || !isOnline}
+                          onClick={() => setFaceModalMode('link_device')}
+                        >
+                          <ScanFace className="h-3.5 w-3.5" />
+                          Verify &amp; link with face
+                        </Button>
+                      )}
+                      {!linkedViaPassword && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={linkingDevice || !isOnline}
+                          onClick={() => {
+                            setLinkDevicePassword('');
+                            setShowPasswordLinkModal(true);
+                          }}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Link with password
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                    Signing in on another browser or unlinked device requires verification before switching over.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {faceAuthEnabled && user.hasFaceReference && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={faceBusy || linkingDevice || !isOnline}
-                      onClick={() => setFaceModalMode('link_device')}
-                    >
-                      <ScanFace className="h-3.5 w-3.5" />
-                      Verify &amp; link with face
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={linkingDevice || !isOnline}
-                    onClick={() => {
-                      setLinkDevicePassword('');
-                      setShowPasswordLinkModal(true);
-                    }}
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                    Link with password
-                  </Button>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Linked devices */}
               <div className="space-y-2">
@@ -2258,11 +2322,17 @@ export const SettingsPage: React.FC = () => {
           try {
             if (faceModalMode === 'enroll') {
               await api.uploadFaceReference(dataUrl);
-              await refreshUser();
+              await Promise.all([
+                refreshUser(),
+                queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
+              ]);
               toast.success('Face reference saved securely to your account.');
             } else if (faceModalMode === 'link_device') {
               const res = await api.linkCurrentDevice({method: 'face', imageDataUrl: dataUrl});
-              await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+              await Promise.all([
+                queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]}),
+                queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
+              ]);
               toast.success(res.message);
             } else {
               const res = await api.verifyLiveFace({
@@ -2425,7 +2495,10 @@ export const SettingsPage: React.FC = () => {
             setFaceBusy(true);
             try {
               await api.deleteFaceReference(removeFacePassword);
-              await refreshUser();
+              await Promise.all([
+                refreshUser(),
+                queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
+              ]);
               setShowRemoveFaceConfirm(false);
               setRemoveFacePassword('');
               toast.success('Face reference removed.');

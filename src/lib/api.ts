@@ -163,6 +163,7 @@ export interface FaceVerificationItem {
   reviewedByName?: string | null;
   reviewedAt: string | null;
   reviewNote: string;
+  completedAt?: string | null;
   createdAt: string;
 }
 
@@ -904,7 +905,9 @@ export const api = {
     }),
 
   getMyFaceVerifications: () =>
-    apiFetch<{verifications: FaceVerificationItem[]}>('/api/auth/face-verifications'),
+    apiFetch<{verifications: FaceVerificationItem[]; hasMatchedFaceTest?: boolean}>(
+      '/api/auth/face-verifications',
+    ),
 
   verifyLiveFace: (body: {imageDataUrl: string; purpose?: FaceVerificationPurpose}) =>
     apiFetch<{verification: FaceVerificationItem; mode?: FaceVerificationMode}>('/api/auth/verify-face', {

@@ -3989,14 +3989,57 @@ async function startServer() {
 
   // List recent face verifications for the authenticated account
   app.get('/api/auth/face-verifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const rows = (await db
-      .select()
-      .from(faceVerifications)
-      .where(eq(faceVerifications.userId, req.user!.id))
-      .orderBy(desc(faceVerifications.id))
-      .limit(20));
+    const [rows, accountRow, latestMatchedSelfCheck] = await Promise.all([
+      db
+        .select()
+        .from(faceVerifications)
+        .where(eq(faceVerifications.userId, req.user!.id))
+        .orderBy(desc(faceVerifications.id))
+        .limit(20),
+      db
+        .select({
+          faceReferenceUrl: users.faceReferenceUrl,
+          faceCapturedAt: users.faceCapturedAt,
+        })
+        .from(users)
+        .where(eq(users.id, req.user!.id))
+        .limit(1)
+        .then((r) => r[0]),
+      db
+        .select({
+          createdAt: faceVerifications.createdAt,
+          completedAt: faceVerifications.completedAt,
+        })
+        .from(faceVerifications)
+        .where(
+          and(
+            eq(faceVerifications.userId, req.user!.id),
+            eq(faceVerifications.purpose, 'self_check'),
+            eq(faceVerifications.status, 'verified'),
+          ),
+        )
+        .orderBy(desc(faceVerifications.id))
+        .limit(1)
+        .then((r) => r[0]),
+    ]);
 
-    res.json({verifications: rows});
+    let hasMatchedFaceTest = false;
+    if (accountRow?.faceReferenceUrl && latestMatchedSelfCheck) {
+      if (!accountRow.faceCapturedAt) {
+        hasMatchedFaceTest = true;
+      } else {
+        const capturedMs = new Date(accountRow.faceCapturedAt).getTime();
+        const checkedMs = new Date(
+          latestMatchedSelfCheck.completedAt || latestMatchedSelfCheck.createdAt,
+        ).getTime();
+        hasMatchedFaceTest =
+          !Number.isFinite(capturedMs) ||
+          !Number.isFinite(checkedMs) ||
+          checkedMs >= capturedMs - 2000;
+      }
+    }
+
+    res.json({verifications: rows, hasMatchedFaceTest});
   });
 
   // Submit a live face verification check (self-check, phone change proof, etc.)
