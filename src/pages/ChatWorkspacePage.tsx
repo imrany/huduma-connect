@@ -4776,33 +4776,6 @@ export const ChatWorkspacePage: React.FC = () => {
           </div>
 
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                  Face Verification
-                </span>
-                <span className="text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
-                  · {faceVerificationMode === 'manual' ? 'Manual' : 'Auto'}
-                </span>
-                {deptRequiresFace && (
-                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    · Required
-                  </span>
-                )}
-              </div>
-              {!isReadOnlyManager && (
-                <button
-                  type="button"
-                  disabled={requestingFaceCheck || !isOnline}
-                  onClick={() => void handleRequestFaceCheck()}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
-                >
-                  <ScanFace className="h-3 w-3" />
-                  <span>{requestingFaceCheck ? 'Sending…' : 'Request check'}</span>
-                </button>
-              )}
-            </div>
-
             {(() => {
               const enrolledUrl =
                 inquiryFaceData?.citizenFaceReferenceUrl ||
@@ -4825,126 +4798,223 @@ export const ChatWorkspacePage: React.FC = () => {
                 inquiryFaceData?.verifications?.[0] ||
                 selectedInquiry.latestFaceVerification ||
                 null;
+              const latestCheckAtMs = latestCheck
+                ? new Date(
+                    latestCheck.completedAt || latestCheck.reviewedAt || latestCheck.createdAt,
+                  ).getTime()
+                : NaN;
+              const capturedAtMs = capturedAt ? new Date(capturedAt).getTime() : NaN;
+              const isStaleFromReenroll = Boolean(
+                latestCheck?.status === 'verified' &&
+                  capturedAt &&
+                  Number.isFinite(capturedAtMs) &&
+                  Number.isFinite(latestCheckAtMs) &&
+                  capturedAtMs > latestCheckAtMs + 2000,
+              );
+              const isMatched = Boolean(latestCheck?.status === 'verified' && !isStaleFromReenroll);
+
               return (
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
-                    <span
-                      className={`font-semibold ${
-                        hasAccountFace
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-neutral-600 dark:text-neutral-400'
-                      }`}
-                    >
-                      {hasAccountFace ? 'Account Face ID active' : 'No Face ID on account'}
-                    </span>
-                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                      {hasAccountFace
-                        ? capturedAt
-                          ? `Set up ${new Date(capturedAt).toLocaleDateString()}`
-                          : 'Enrolled'
-                        : accountVerifiedBefore
-                          ? 'Prior verified check'
-                          : 'Auto-enrolls on check'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                      {enrolledUrl ? (
-                        <MediaImage
-                          src={enrolledUrl}
-                          alt="Enrolled portrait"
-                          wrapperClassName="mx-auto h-16 w-full rounded"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
-                          No sign-up face
-                        </div>
-                      )}
-                      <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
-                        Enrolled
+                <>
+                  <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                        Face Verification
                       </span>
-                    </div>
-
-                    <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
-                      {latestCheck?.snapshotUrl ? (
-                        <MediaImage
-                          src={latestCheck.snapshotUrl}
-                          alt="Live verification capture"
-                          wrapperClassName="mx-auto h-16 w-full rounded"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
-                          {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
-                        </div>
-                      )}
-                      <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
-                        Live check
+                      <span className="text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
+                        · {faceVerificationMode === 'manual' ? 'Manual' : 'Auto'}
                       </span>
-                    </div>
-                  </div>
-
-                  {latestCheck && (
-                    <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
-                      <div className="flex items-center justify-between gap-2 font-semibold">
-                        <span
-                          className={
-                            latestCheck.status === 'verified'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : latestCheck.status === 'mismatch'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                          }
-                        >
-                          {latestCheck.status === 'verified' &&
-                          latestCheck.method !== 'manual_review' &&
-                          latestCheck.method !== 'device_capture' &&
-                          !latestCheck.reviewedById
-                            ? 'Auto-verified'
-                            : FACE_STATUS_LABELS[latestCheck.status]}
+                      {deptRequiresFace && (
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          · Required
                         </span>
-                        {latestCheck.confidence !== null && (
-                          <span className="font-mono text-[10px] text-neutral-500 tabular-nums">
-                            {latestCheck.confidence}% match
-                          </span>
-                        )}
-                      </div>
-                      {latestCheck.summary && (
-                        <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                          {latestCheck.summary}
-                        </p>
                       )}
-                      {!isReadOnlyManager &&
-                        latestCheck.snapshotUrl &&
-                        latestCheck.status !== 'pending' && (
-                          <div className="mt-2 flex gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={latestCheck.status === 'verified' ? 'outline' : 'primary'}
-                              disabled={reviewingFaceId === latestCheck.id || !isOnline}
-                              onClick={() => void handleReviewFaceCheck(latestCheck.id, 'verified')}
-                              className="h-7 flex-1 px-2 text-[11px]"
-                            >
-                              <ShieldCheck className="h-3 w-3" />
-                              <span>Confirm</span>
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={reviewingFaceId === latestCheck.id || !isOnline}
-                              onClick={() => void handleReviewFaceCheck(latestCheck.id, 'mismatch')}
-                              className="h-7 flex-1 px-2 text-[11px]"
-                            >
-                              <span>Mismatch</span>
-                            </Button>
+                    </div>
+                    {isMatched ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Matched</span>
+                      </span>
+                    ) : (
+                      !isReadOnlyManager && (
+                        <button
+                          type="button"
+                          disabled={requestingFaceCheck || !isOnline}
+                          onClick={() => void handleRequestFaceCheck()}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                        >
+                          <ScanFace className="h-3 w-3" />
+                          <span>{requestingFaceCheck ? 'Sending…' : 'Request check'}</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
+                      <span
+                        className={`font-semibold ${
+                          hasAccountFace || isMatched
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-neutral-600 dark:text-neutral-400'
+                        }`}
+                      >
+                        {hasAccountFace
+                          ? 'Account Face ID active'
+                          : isMatched
+                            ? 'Identity matched'
+                            : 'No Face ID on account'}
+                      </span>
+                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                        {hasAccountFace
+                          ? capturedAt
+                            ? `Set up ${new Date(capturedAt).toLocaleDateString()}`
+                            : 'Enrolled'
+                          : accountVerifiedBefore
+                            ? 'Prior verified check'
+                            : 'Auto-enrolls on check'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                        {enrolledUrl ? (
+                          <div
+                            className="relative mx-auto h-16 w-full overflow-hidden rounded"
+                            title={isMatched ? 'Blurred for security after match' : undefined}
+                          >
+                            <MediaImage
+                              src={enrolledUrl}
+                              alt={
+                                isMatched
+                                  ? 'Enrolled portrait (blurred for security)'
+                                  : 'Enrolled portrait'
+                              }
+                              draggable={!isMatched}
+                              wrapperClassName={`h-full w-full ${
+                                isMatched ? 'pointer-events-none select-none' : ''
+                              }`}
+                              className={`h-full w-full object-cover ${
+                                isMatched ? 'scale-110 blur-md pointer-events-none select-none' : ''
+                              }`}
+                            />
+                            {isMatched && (
+                              <span
+                                aria-hidden
+                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                              >
+                                <Lock className="h-4 w-4 drop-shadow" />
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
+                            No sign-up face
                           </div>
                         )}
+                        <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                          Enrolled
+                        </span>
+                      </div>
+
+                      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                        {latestCheck?.snapshotUrl ? (
+                          <div
+                            className="relative mx-auto h-16 w-full overflow-hidden rounded"
+                            title={isMatched ? 'Blurred for security after match' : undefined}
+                          >
+                            <MediaImage
+                              src={latestCheck.snapshotUrl}
+                              alt={
+                                isMatched
+                                  ? 'Live verification capture (blurred for security)'
+                                  : 'Live verification capture'
+                              }
+                              draggable={!isMatched}
+                              wrapperClassName={`h-full w-full ${
+                                isMatched ? 'pointer-events-none select-none' : ''
+                              }`}
+                              className={`h-full w-full object-cover ${
+                                isMatched ? 'scale-110 blur-md pointer-events-none select-none' : ''
+                              }`}
+                            />
+                            {isMatched && (
+                              <span
+                                aria-hidden
+                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                              >
+                                <Lock className="h-4 w-4 drop-shadow" />
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
+                            {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
+                          </div>
+                        )}
+                        <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                          Live check
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    {latestCheck && (
+                      <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              latestCheck.status === 'verified'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : latestCheck.status === 'mismatch'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {latestCheck.status === 'verified' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                            <span>{FACE_STATUS_LABELS[latestCheck.status]}</span>
+                          </span>
+                          {latestCheck.confidence !== null && (
+                            <span className="font-mono text-[10px] text-neutral-500 tabular-nums">
+                              {latestCheck.confidence}% match
+                            </span>
+                          )}
+                        </div>
+                        {latestCheck.summary && (
+                          <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                            {latestCheck.summary}
+                          </p>
+                        )}
+                        {!isReadOnlyManager &&
+                          !isMatched &&
+                          latestCheck.snapshotUrl &&
+                          latestCheck.status !== 'pending' &&
+                          latestCheck.status !== 'verified' && (
+                            <div className="mt-2 flex gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                                onClick={() => void handleReviewFaceCheck(latestCheck.id, 'verified')}
+                                className="h-7 flex-1 px-2 text-[11px]"
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                                <span>Confirm</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                                onClick={() => void handleReviewFaceCheck(latestCheck.id, 'mismatch')}
+                                className="h-7 flex-1 px-2 text-[11px]"
+                              >
+                                <span>Mismatch</span>
+                              </Button>
+                            </div>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                </>
               );
             })()}
           </div>
@@ -5696,7 +5766,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     headline = 'Live face capture queued for desk review';
                     detailText = latestCitizenFace?.summary || '';
                   } else if (isVerified) {
-                    headline = `Identity verified for ${activeChannel.name}`;
+                    headline = `Identity matched for ${activeChannel.name}`;
                     detailText = citizenHasFaceSetup
                       ? `Account Face ID active${latestCitizenFace?.summary ? ` · ${latestCitizenFace.summary}` : ''}`
                       : latestCitizenFace?.summary || '';

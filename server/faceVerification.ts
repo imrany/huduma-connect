@@ -748,7 +748,7 @@ export async function verifyLiveFaceAgainstReference(params: {
       status: 'verified',
       confidence,
       method: 'local_biometric',
-      summary: `Automatically verified against enrolled face reference (${confidence}% biometric match).`,
+      summary: 'Automatically verified against enrolled face reference.',
     };
   }
 
@@ -757,7 +757,7 @@ export async function verifyLiveFaceAgainstReference(params: {
       status: 'review_required',
       confidence,
       method: 'local_biometric',
-      summary: `Biometric match confidence was borderline (${confidence}%). Retake in even lighting or confirm at desk.`,
+      summary: 'Face verification could not be confirmed automatically. Retake in even lighting or confirm at desk.',
     };
   }
 
@@ -765,7 +765,7 @@ export async function verifyLiveFaceAgainstReference(params: {
     status: 'mismatch',
     confidence,
     method: 'local_biometric',
-    summary: `Live camera capture does not match the enrolled face reference (${confidence}% biometric similarity).`,
+    summary: 'Live camera capture does not match the enrolled face reference.',
   };
 }
 

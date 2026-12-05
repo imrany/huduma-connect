@@ -1557,7 +1557,7 @@ export const SettingsPage: React.FC = () => {
                       >
                         {user.hasFaceReference
                           ? hasMatchedFaceTest
-                            ? 'Enrolled · Verified'
+                            ? 'Enrolled · Matched'
                             : 'Enrolled'
                           : 'Not enrolled'}
                       </span>
@@ -1680,8 +1680,10 @@ export const SettingsPage: React.FC = () => {
                                     : 'text-amber-700 dark:text-amber-400'
                               }`}
                             >
-                              {fv.status.replace(/_/g, ' ')}
-                              {typeof fv.confidence === 'number' ? ` (${fv.confidence}%)` : ''}
+                              {fv.status === 'verified' ? 'Matched' : fv.status.replace(/_/g, ' ')}
+                              {user.role !== 'citizen' && typeof fv.confidence === 'number'
+                                ? ` (${fv.confidence}%)`
+                                : ''}
                             </span>
                           </li>
                         ))}

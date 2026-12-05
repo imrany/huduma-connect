@@ -768,6 +768,26 @@ async function getFaceAuthEnabled(): Promise<boolean> {
   return true;
 }
 
+function stripBiometricPercentageText(text: string): string {
+  return text
+    .replace(/\s*\(\s*\d+(?:\.\d+)?%\s*(?:biometric\s+(?:match|similarity))?\s*\)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function redactFaceVerificationForCitizen<
+  T extends {confidence?: number | null; summary?: string | null},
+>(item: T): T {
+  return {
+    ...item,
+    confidence: null,
+    summary:
+      typeof item.summary === 'string'
+        ? stripBiometricPercentageText(item.summary)
+        : item.summary,
+  };
+}
+
 const MAX_LOGIN_FAILURES = 5;
 const ACCOUNT_LOCK_DURATION_MS = 30 * 60 * 1000;
 
@@ -2837,7 +2857,9 @@ async function startServer() {
           return;
         }
         res.status(401).json({
-          error: assessment.summary || 'Face verification did not match your enrolled reference.',
+          error:
+            (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+            'Face verification did not match your enrolled reference.',
         });
         return;
       }
@@ -3035,7 +3057,9 @@ async function startServer() {
 
         if (assessment.status !== 'verified') {
           res.status(401).json({
-            error: assessment.summary || 'Face verification failed. Retake a clear live portrait.',
+            error:
+              (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+              'Face verification failed. Retake a clear live portrait.',
           });
           return;
         }
@@ -3244,7 +3268,9 @@ async function startServer() {
 
         if (assessment.status !== 'verified') {
           res.status(401).json({
-            error: assessment.summary || 'Face verification did not match. Account remains locked.',
+            error:
+              (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+              'Face verification did not match. Account remains locked.',
           });
           return;
         }
@@ -3368,7 +3394,9 @@ async function startServer() {
 
       if (assessment.status !== 'verified') {
         res.status(401).json({
-          error: assessment.summary || 'Face verification did not match your enrolled reference.',
+          error:
+            (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+            'Face verification did not match your enrolled reference.',
         });
         return;
       }
@@ -3386,7 +3414,6 @@ async function startServer() {
         ok: true,
         resetToken,
         email: userRow.email,
-        confidence: assessment.confidence,
         message: 'Identity verified via face match. Set your new password below.',
       });
     } catch (err) {
@@ -4039,7 +4066,11 @@ async function startServer() {
       }
     }
 
-    res.json({verifications: rows, hasMatchedFaceTest});
+    const isCitizenUser = req.user!.role === 'citizen';
+    res.json({
+      verifications: isCitizenUser ? rows.map((r) => redactFaceVerificationForCitizen(r)) : rows,
+      hasMatchedFaceTest,
+    });
   });
 
   // Submit a live face verification check (self-check, phone change proof, etc.)
@@ -4081,6 +4112,43 @@ async function startServer() {
       await deleteFaceFile(saved.url);
       res.status(404).json({error: 'Account not found'});
       return;
+    }
+
+    if (resolvedPurpose === 'self_check' && row.faceReferenceUrl) {
+      const existingMatch = (await db
+        .select({
+          completedAt: faceVerifications.completedAt,
+          reviewedAt: faceVerifications.reviewedAt,
+          createdAt: faceVerifications.createdAt,
+        })
+        .from(faceVerifications)
+        .where(
+          and(
+            eq(faceVerifications.userId, user.id),
+            eq(faceVerifications.purpose, 'self_check'),
+            eq(faceVerifications.status, 'verified'),
+          ),
+        )
+        .orderBy(desc(faceVerifications.id))
+        .limit(1))[0];
+      if (existingMatch) {
+        const capturedMs = row.faceCapturedAt ? new Date(row.faceCapturedAt).getTime() : NaN;
+        const checkedMs = new Date(
+          existingMatch.completedAt || existingMatch.reviewedAt || existingMatch.createdAt,
+        ).getTime();
+        const isCurrentMatch =
+          !row.faceCapturedAt ||
+          !Number.isFinite(capturedMs) ||
+          !Number.isFinite(checkedMs) ||
+          checkedMs >= capturedMs - 2000;
+        if (isCurrentMatch) {
+          await deleteFaceFile(saved.url);
+          res.status(409).json({
+            error: 'Your enrolled face photo is already matched and locked.',
+          });
+          return;
+        }
+      }
     }
 
     const mode = await getFaceVerificationMode();
@@ -4128,7 +4196,11 @@ async function startServer() {
       verificationId: inserted.id,
     });
 
-    res.status(201).json({verification: inserted, mode});
+    res.status(201).json({
+      verification:
+        user.role === 'citizen' ? redactFaceVerificationForCitizen(inserted) : inserted,
+      mode,
+    });
   });
 
   // Security & Account Recovery Status (authenticated)
@@ -4283,7 +4355,9 @@ async function startServer() {
 
       if (assessment.status !== 'verified') {
         res.status(401).json({
-          error: assessment.summary || 'Face verification failed. Retake a clear live portrait.',
+          error:
+            (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+            'Face verification failed. Retake a clear live portrait.',
         });
         return;
       }
@@ -7879,11 +7953,14 @@ async function startServer() {
               latestVerifiedAccountRow.reviewedAt ||
               latestVerifiedAccountRow.createdAt)
           : null,
-        verifications: rows.map((r) => ({
-          ...r,
-          requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
-          reviewedByName: r.reviewedById ? staffMap.get(r.reviewedById) || null : null,
-        })),
+        verifications: rows.map((r) => {
+          const item = {
+            ...r,
+            requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
+            reviewedByName: r.reviewedById ? staffMap.get(r.reviewedById) || null : null,
+          };
+          return isStaff ? item : redactFaceVerificationForCitizen(item);
+        }),
       });
     },
   );
@@ -7914,6 +7991,30 @@ async function startServer() {
       if (!citizen) {
         res.status(404).json({error: 'Citizen account not found'});
         return;
+      }
+
+      const latestDeptCheck = (await db
+        .select()
+        .from(faceVerifications)
+        .where(and(eq(faceVerifications.channelId, dept.id), eq(faceVerifications.userId, citizenId)))
+        .orderBy(desc(faceVerifications.id))
+        .limit(1))[0];
+      if (latestDeptCheck?.status === 'verified') {
+        const capturedMs = citizen.faceCapturedAt ? new Date(citizen.faceCapturedAt).getTime() : NaN;
+        const checkedMs = new Date(
+          latestDeptCheck.completedAt || latestDeptCheck.reviewedAt || latestDeptCheck.createdAt,
+        ).getTime();
+        const stillCurrent =
+          !citizen.faceCapturedAt ||
+          !Number.isFinite(capturedMs) ||
+          !Number.isFinite(checkedMs) ||
+          checkedMs >= capturedMs - 2000;
+        if (stillCurrent) {
+          res.status(409).json({
+            error: 'Face verification is already matched for this inquiry.',
+          });
+          return;
+        }
       }
 
       const cleanNote =
@@ -8011,6 +8112,31 @@ async function startServer() {
         await deleteFaceFile(saved.url);
         res.status(404).json({error: 'Citizen account not found'});
         return;
+      }
+
+      const latestDeptCheck = (await db
+        .select()
+        .from(faceVerifications)
+        .where(and(eq(faceVerifications.channelId, dept.id), eq(faceVerifications.userId, citizenId)))
+        .orderBy(desc(faceVerifications.id))
+        .limit(1))[0];
+      if (latestDeptCheck?.status === 'verified') {
+        const capturedMs = citizen.faceCapturedAt ? new Date(citizen.faceCapturedAt).getTime() : NaN;
+        const checkedMs = new Date(
+          latestDeptCheck.completedAt || latestDeptCheck.reviewedAt || latestDeptCheck.createdAt,
+        ).getTime();
+        const stillCurrent =
+          !citizen.faceCapturedAt ||
+          !Number.isFinite(capturedMs) ||
+          !Number.isFinite(checkedMs) ||
+          checkedMs >= capturedMs - 2000;
+        if (stillCurrent) {
+          await deleteFaceFile(saved.url);
+          res.status(409).json({
+            error: 'Identity is already matched for this inquiry.',
+          });
+          return;
+        }
       }
 
       const mode = await getFaceVerificationMode();
@@ -8173,7 +8299,7 @@ async function startServer() {
       });
 
       res.status(201).json({
-        verification: savedRow,
+        verification: isStaff ? savedRow : redactFaceVerificationForCitizen(savedRow),
         mode,
         ...(enrolledUserRow ? {user: await serializeUser(enrolledUserRow)} : {}),
       });
@@ -8224,6 +8350,10 @@ async function startServer() {
         res.status(404).json({error: 'Face verification check not found'});
         return;
       }
+      if (row.status === 'verified') {
+        res.status(409).json({error: 'This face verification is already matched and locked.'});
+        return;
+      }
 
       const nextStatus: FaceVerificationStatus =
         req.body?.status === 'verified'
@@ -8243,6 +8373,7 @@ async function startServer() {
           status: nextStatus,
           reviewedById: user.id,
           reviewedAt: now,
+          completedAt: nextStatus === 'verified' ? now : row.completedAt,
           reviewNote: reviewNote || row.reviewNote,
           summary:
             nextStatus === 'verified'

@@ -3485,52 +3485,105 @@ export const AdminDashboardPage: React.FC = () => {
                                     Reason: {reqItem.reason}
                                   </p>
                                 )}
-                                {(reqItem.faceVerificationSnapshotUrl || reqItem.userFaceReferenceUrl) && (
-                                  <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900">
-                                    {reqItem.userFaceReferenceUrl && (
-                                      <div className="flex items-center gap-1.5">
-                                        <MediaImage
-                                          src={reqItem.userFaceReferenceUrl}
-                                          alt="Enrolled account face"
-                                          wrapperClassName="h-9 w-9 rounded border border-neutral-300 dark:border-neutral-700"
-                                          className="h-full w-full object-cover"
-                                        />
-                                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                                          Enrolled
+                                {(reqItem.faceVerificationSnapshotUrl || reqItem.userFaceReferenceUrl) && (() => {
+                                  const isPhoneFaceMatched = reqItem.faceVerificationStatus === 'verified';
+                                  return (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900">
+                                      {reqItem.userFaceReferenceUrl && (
+                                        <div className="flex items-center gap-1.5">
+                                          <div
+                                            className="relative h-9 w-9 overflow-hidden rounded border border-neutral-300 dark:border-neutral-700"
+                                            title={isPhoneFaceMatched ? 'Blurred for security after match' : undefined}
+                                          >
+                                            <MediaImage
+                                              src={reqItem.userFaceReferenceUrl}
+                                              alt={
+                                                isPhoneFaceMatched
+                                                  ? 'Enrolled account face (blurred for security)'
+                                                  : 'Enrolled account face'
+                                              }
+                                              draggable={!isPhoneFaceMatched}
+                                              wrapperClassName={`h-full w-full ${
+                                                isPhoneFaceMatched ? 'pointer-events-none select-none' : ''
+                                              }`}
+                                              className={`h-full w-full object-cover ${
+                                                isPhoneFaceMatched
+                                                  ? 'scale-110 blur-sm pointer-events-none select-none'
+                                                  : ''
+                                              }`}
+                                            />
+                                            {isPhoneFaceMatched && (
+                                              <span
+                                                aria-hidden
+                                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                                              >
+                                                <Lock className="h-3 w-3 drop-shadow" />
+                                              </span>
+                                            )}
+                                          </div>
+                                          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                            Enrolled
+                                          </span>
+                                        </div>
+                                      )}
+                                      {reqItem.faceVerificationSnapshotUrl && (
+                                        <div className="flex items-center gap-1.5">
+                                          <div
+                                            className="relative h-9 w-9 overflow-hidden rounded border border-neutral-300 dark:border-neutral-700"
+                                            title={isPhoneFaceMatched ? 'Blurred for security after match' : undefined}
+                                          >
+                                            <MediaImage
+                                              src={reqItem.faceVerificationSnapshotUrl}
+                                              alt={
+                                                isPhoneFaceMatched
+                                                  ? 'Live face check (blurred for security)'
+                                                  : 'Live face check'
+                                              }
+                                              draggable={!isPhoneFaceMatched}
+                                              wrapperClassName={`h-full w-full ${
+                                                isPhoneFaceMatched ? 'pointer-events-none select-none' : ''
+                                              }`}
+                                              className={`h-full w-full object-cover ${
+                                                isPhoneFaceMatched
+                                                  ? 'scale-110 blur-sm pointer-events-none select-none'
+                                                  : ''
+                                              }`}
+                                            />
+                                            {isPhoneFaceMatched && (
+                                              <span
+                                                aria-hidden
+                                                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/90"
+                                              >
+                                                <Lock className="h-3 w-3 drop-shadow" />
+                                              </span>
+                                            )}
+                                          </div>
+                                          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                            Live check
+                                          </span>
+                                        </div>
+                                      )}
+                                      {reqItem.faceVerificationStatus && (
+                                        <span
+                                          className={`text-[11px] font-semibold uppercase tracking-wide ${
+                                            isPhoneFaceMatched
+                                              ? 'text-emerald-700 dark:text-emerald-400'
+                                              : reqItem.faceVerificationStatus === 'mismatch'
+                                                ? 'text-red-700 dark:text-red-400'
+                                                : 'text-amber-700 dark:text-amber-400'
+                                          }`}
+                                        >
+                                          {isPhoneFaceMatched
+                                            ? 'Matched'
+                                            : reqItem.faceVerificationStatus.replace(/_/g, ' ')}
+                                          {typeof reqItem.faceVerificationConfidence === 'number'
+                                            ? ` · ${reqItem.faceVerificationConfidence}%`
+                                            : ''}
                                         </span>
-                                      </div>
-                                    )}
-                                    {reqItem.faceVerificationSnapshotUrl && (
-                                      <div className="flex items-center gap-1.5">
-                                        <MediaImage
-                                          src={reqItem.faceVerificationSnapshotUrl}
-                                          alt="Live face check"
-                                          wrapperClassName="h-9 w-9 rounded border border-neutral-300 dark:border-neutral-700"
-                                          className="h-full w-full object-cover"
-                                        />
-                                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                                          Live check
-                                        </span>
-                                      </div>
-                                    )}
-                                    {reqItem.faceVerificationStatus && (
-                                      <span
-                                        className={`text-[11px] font-semibold uppercase tracking-wide ${
-                                          reqItem.faceVerificationStatus === 'verified'
-                                            ? 'text-emerald-700 dark:text-emerald-400'
-                                            : reqItem.faceVerificationStatus === 'mismatch'
-                                              ? 'text-red-700 dark:text-red-400'
-                                              : 'text-amber-700 dark:text-amber-400'
-                                        }`}
-                                      >
-                                        {reqItem.faceVerificationStatus.replace(/_/g, ' ')}
-                                        {typeof reqItem.faceVerificationConfidence === 'number'
-                                          ? ` · ${reqItem.faceVerificationConfidence}%`
-                                          : ''}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                                 <p className="text-neutral-500 dark:text-neutral-400">
                                   {reqItem.userEmail
                                     ? `${revealed ? reqItem.userEmail : maskValue(reqItem.userEmail, 'email')} · `

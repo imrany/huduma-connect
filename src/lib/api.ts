@@ -777,7 +777,6 @@ export const api = {
       ok: boolean;
       resetToken: string;
       email: string;
-      confidence?: number | null;
       message: string;
     }>('/api/auth/forgot-password/face', {
       method: 'POST',
