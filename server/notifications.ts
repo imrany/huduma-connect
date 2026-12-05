@@ -3,6 +3,7 @@ import nodemailer, {type Transporter} from 'nodemailer';
 import * as webpush from 'web-push';
 import {db, getAppConfigMap, setAppConfigValue} from '../src/db/index.ts';
 import {emailLogs, pushSubscriptions, users} from '../src/db/schema.ts';
+import {decryptText, encryptText} from './crypto.ts';
 
 let vapidInitialized = false;
 let cachedPublicKey = '';
@@ -16,7 +17,7 @@ async function getEmailSettings() {
   const portRaw = (cfg.smtp_port || process.env.SMTP_PORT || '587').trim();
   const port = Number(portRaw) || 587;
   const user = (cfg.smtp_user || process.env.SMTP_USER || '').trim();
-  const pass = (cfg.smtp_pass || process.env.SMTP_PASS || '').trim();
+  const pass = (decryptText(cfg.smtp_pass || '') || process.env.SMTP_PASS || '').trim();
   const from = (cfg.smtp_from || process.env.SMTP_FROM || (user ? `Huduma Hub <${user}>` : '')).trim();
   const secure = cfg.smtp_secure !== undefined ? cfg.smtp_secure === 'true' : port === 465;
   const hasEnvSmtp = Boolean(
@@ -44,7 +45,7 @@ async function getWebPushSettings() {
     cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvPush;
   const subject = (cfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
   const publicKey = envPublic || (cfg.vapid_public_key || '').trim();
-  const privateKey = envPrivate || (cfg.vapid_private_key || '').trim();
+  const privateKey = envPrivate || decryptText((cfg.vapid_private_key || '').trim());
   return {enabled, subject, publicKey, privateKey, hasEnvPush};
 }
 
@@ -80,7 +81,7 @@ export async function initWebPush(): Promise<string | null> {
     publicKey = generated.publicKey;
     privateKey = generated.privateKey;
     await setAppConfigValue('vapid_public_key', publicKey);
-    await setAppConfigValue('vapid_private_key', privateKey);
+    await setAppConfigValue('vapid_private_key', encryptText(privateKey));
   }
 
   const sig = `${subject}|${publicKey}`;

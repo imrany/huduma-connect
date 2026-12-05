@@ -54,9 +54,11 @@ import {
   activeStorageDriver,
   deleteStoredFile,
   initStorage,
+  migrateLocalStorageToEncrypted,
   putStoredFile,
   sendStoredFile,
 } from './server/storage.ts';
+import {decryptText, encryptText} from './server/crypto.ts';
 import {
   deleteFaceFile,
   FaceVerificationError,
@@ -96,6 +98,7 @@ import {
   getAppConfigMap,
   getDepartmentBySlug,
   initDatabase,
+  migrateDatabaseTextToEncrypted,
   pingDatabase,
   runTransaction,
   setAppConfigValue,
@@ -138,6 +141,8 @@ const HOST = process.env.HOST?.trim() || '0.0.0.0';
 
 await initStorage();
 await initDatabase();
+await migrateLocalStorageToEncrypted();
+await migrateDatabaseTextToEncrypted();
 await initWebPush();
 
 const AVATAR_COLORS = [
@@ -8866,7 +8871,7 @@ async function startServer() {
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
       smtpUser: cfg.smtp_user || '',
-      hasSmtpPassword: Boolean((cfg.smtp_pass || process.env.SMTP_PASS || '').trim()),
+      hasSmtpPassword: Boolean((decryptText(cfg.smtp_pass || '') || process.env.SMTP_PASS || '').trim()),
       smtpFrom: cfg.smtp_from || '',
       smtpSecure: cfg.smtp_secure === 'true',
       emailEnabled: cfg.email_enabled !== undefined ? cfg.email_enabled === 'true' : Boolean(process.env.SMTP_HOST?.trim()),
@@ -8915,7 +8920,7 @@ async function startServer() {
       if (body.clearSmtpPass) {
         await setAppConfigValue('smtp_pass', '');
       } else if (typeof body.smtpPass === 'string' && body.smtpPass.length > 0) {
-        await setAppConfigValue('smtp_pass', body.smtpPass);
+        await setAppConfigValue('smtp_pass', encryptText(body.smtpPass));
       }
       if (typeof body.smtpFrom === 'string') await setAppConfigValue('smtp_from', body.smtpFrom.trim());
       if (typeof body.smtpSecure === 'boolean') await setAppConfigValue('smtp_secure', body.smtpSecure ? 'true' : 'false');
@@ -8953,7 +8958,7 @@ async function startServer() {
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
         smtpUser: cfg.smtp_user || '',
-        hasSmtpPassword: Boolean((cfg.smtp_pass || process.env.SMTP_PASS || '').trim()),
+        hasSmtpPassword: Boolean((decryptText(cfg.smtp_pass || '') || process.env.SMTP_PASS || '').trim()),
         smtpFrom: cfg.smtp_from || '',
         smtpSecure: cfg.smtp_secure === 'true',
         emailEnabled: cfg.email_enabled !== undefined ? cfg.email_enabled === 'true' : Boolean(process.env.SMTP_HOST?.trim()),

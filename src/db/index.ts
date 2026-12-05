@@ -1,11 +1,17 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import Database from 'better-sqlite3';
-import {eq, lt, or} from 'drizzle-orm';
+import {eq, lt, or, sql} from 'drizzle-orm';
 import {drizzle as drizzleSqlite} from 'drizzle-orm/better-sqlite3';
 import {drizzle as drizzlePg, type NodePgDatabase} from 'drizzle-orm/node-postgres';
 import fs from 'fs';
 import path from 'path';
 import {Pool, type PoolConfig} from 'pg';
+import {
+  configureEncryptionMasterSecret,
+  encryptText,
+  isEncryptedTextEnvelope,
+} from '../../server/crypto.ts';
 import {resolveDbDriver, type DbDriver} from './driver.ts';
 import * as schema from './schema.ts';
 import * as pgSchema from './schema.pg.ts';
@@ -907,12 +913,421 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
   `);
 }
 
+async function initAtRestEncryptionKey(): Promise<void> {
+  const envKey = process.env.ENCRYPTION_KEY?.trim();
+  if (envKey) {
+    configureEncryptionMasterSecret(envKey);
+    return;
+  }
+
+  let secret = '';
+  if (activeDbDriver === 'postgres') {
+    const res = await pgPoolInstance!.query<{value: string}>(
+      "SELECT value FROM app_config WHERE key = 'system_encryption_key' LIMIT 1",
+    );
+    secret = res.rows[0]?.value?.trim() || '';
+    if (!secret) {
+      const candidate = crypto.randomBytes(32).toString('hex');
+      await pgPoolInstance!.query(
+        "INSERT INTO app_config (key, value) VALUES ('system_encryption_key', $1) ON CONFLICT (key) DO NOTHING",
+        [candidate],
+      );
+      const recheck = await pgPoolInstance!.query<{value: string}>(
+        "SELECT value FROM app_config WHERE key = 'system_encryption_key' LIMIT 1",
+      );
+      secret = recheck.rows[0]?.value?.trim() || candidate;
+    }
+  } else {
+    const row = sqliteInstance!
+      .prepare("SELECT value FROM app_config WHERE key = 'system_encryption_key' LIMIT 1")
+      .get() as {value: string} | undefined;
+    secret = row?.value?.trim() || '';
+    if (!secret) {
+      const candidate = crypto.randomBytes(32).toString('hex');
+      sqliteInstance!
+        .prepare(
+          "INSERT INTO app_config (key, value) VALUES ('system_encryption_key', ?) ON CONFLICT(key) DO NOTHING",
+        )
+        .run(candidate);
+      const recheck = sqliteInstance!
+        .prepare("SELECT value FROM app_config WHERE key = 'system_encryption_key' LIMIT 1")
+        .get() as {value: string} | undefined;
+      secret = recheck?.value?.trim() || candidate;
+    }
+  }
+
+  configureEncryptionMasterSecret(secret);
+  invalidateAppConfigCache();
+}
+
 export async function initDatabase(): Promise<void> {
   if (activeDbDriver === 'postgres') {
     await initPostgresSchema(pgPoolInstance!);
   } else {
     initSqliteSchema(sqliteInstance!);
   }
+  await initAtRestEncryptionKey();
+}
+
+function unencryptedRawSql(col: unknown) {
+  return sql`${col} IS NOT NULL AND ${col} != '' AND ${col} NOT LIKE 'enc:v1:%'`;
+}
+
+/**
+ * Encrypts any pre-existing plaintext rows in the database (SQLite or PostgreSQL)
+ * so upgrades preserve legacy records transparently. Runs once per database.
+ */
+export async function migrateDatabaseTextToEncrypted(): Promise<number> {
+  const cfg = await getAppConfigMap();
+  if (cfg.at_rest_encryption_v1 === 'done') {
+    return 0;
+  }
+
+  let migratedRows = 0;
+  const BATCH_SIZE = 500;
+  const UNAVAILABLE = '[Encrypted text unavailable]';
+
+  const keepValid = <T extends string | null | undefined>(val: T): T => {
+    if (val === UNAVAILABLE) return val;
+    return val;
+  };
+
+  await runTransaction(async (tx) => {
+    // 1. Departments
+    while (true) {
+      const rows = await tx
+        .select()
+        .from(schema.departments)
+        .where(
+          or(
+            unencryptedRawSql(schema.departments.description),
+            unencryptedRawSql(schema.departments.rules),
+            unencryptedRawSql(schema.departments.companyEmail),
+            unencryptedRawSql(schema.departments.companyPhone),
+            unencryptedRawSql(schema.departments.registrationNumber),
+            unencryptedRawSql(schema.departments.officeLocation),
+            unencryptedRawSql(schema.departments.servicesOffered),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.departments)
+          .set({
+            description: keepValid(row.description),
+            rules: keepValid(row.rules),
+            companyEmail: keepValid(row.companyEmail),
+            companyPhone: keepValid(row.companyPhone),
+            registrationNumber: keepValid(row.registrationNumber),
+            officeLocation: keepValid(row.officeLocation),
+            servicesOffered: keepValid(row.servicesOffered),
+          })
+          .where(eq(schema.departments.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 2. Users (location)
+    while (true) {
+      const rows = await tx
+        .select({id: schema.users.id, location: schema.users.location})
+        .from(schema.users)
+        .where(unencryptedRawSql(schema.users.location))
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        if (row.location === UNAVAILABLE) continue;
+        await tx
+          .update(schema.users)
+          .set({location: row.location})
+          .where(eq(schema.users.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 3. Messages
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.messages.id,
+          content: schema.messages.content,
+          attachmentName: schema.messages.attachmentName,
+        })
+        .from(schema.messages)
+        .where(
+          or(
+            unencryptedRawSql(schema.messages.content),
+            unencryptedRawSql(schema.messages.attachmentName),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.messages)
+          .set({
+            content: keepValid(row.content),
+            attachmentName: keepValid(row.attachmentName),
+          })
+          .where(eq(schema.messages.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 4. Media assets
+    while (true) {
+      const rows = await tx
+        .select({id: schema.mediaAssets.id, originalName: schema.mediaAssets.originalName})
+        .from(schema.mediaAssets)
+        .where(unencryptedRawSql(schema.mediaAssets.originalName))
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        if (row.originalName === UNAVAILABLE) continue;
+        await tx
+          .update(schema.mediaAssets)
+          .set({originalName: row.originalName})
+          .where(eq(schema.mediaAssets.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 5. Push subscriptions
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.pushSubscriptions.id,
+          p256dh: schema.pushSubscriptions.p256dh,
+          auth: schema.pushSubscriptions.auth,
+        })
+        .from(schema.pushSubscriptions)
+        .where(
+          or(
+            unencryptedRawSql(schema.pushSubscriptions.p256dh),
+            unencryptedRawSql(schema.pushSubscriptions.auth),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.pushSubscriptions)
+          .set({
+            p256dh: keepValid(row.p256dh),
+            auth: keepValid(row.auth),
+          })
+          .where(eq(schema.pushSubscriptions.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 6. Email logs
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.emailLogs.id,
+          subject: schema.emailLogs.subject,
+          bodyPreview: schema.emailLogs.bodyPreview,
+        })
+        .from(schema.emailLogs)
+        .where(
+          or(
+            unencryptedRawSql(schema.emailLogs.subject),
+            unencryptedRawSql(schema.emailLogs.bodyPreview),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.emailLogs)
+          .set({
+            subject: keepValid(row.subject),
+            bodyPreview: keepValid(row.bodyPreview),
+          })
+          .where(eq(schema.emailLogs.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 7. Phone change requests
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.phoneChangeRequests.id,
+          reason: schema.phoneChangeRequests.reason,
+          reviewNote: schema.phoneChangeRequests.reviewNote,
+        })
+        .from(schema.phoneChangeRequests)
+        .where(
+          or(
+            unencryptedRawSql(schema.phoneChangeRequests.reason),
+            unencryptedRawSql(schema.phoneChangeRequests.reviewNote),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.phoneChangeRequests)
+          .set({
+            reason: keepValid(row.reason),
+            reviewNote: keepValid(row.reviewNote),
+          })
+          .where(eq(schema.phoneChangeRequests.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 8. Centre events
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.centreEvents.id,
+          title: schema.centreEvents.title,
+          summary: schema.centreEvents.summary,
+          location: schema.centreEvents.location,
+          requirements: schema.centreEvents.requirements,
+        })
+        .from(schema.centreEvents)
+        .where(
+          or(
+            unencryptedRawSql(schema.centreEvents.title),
+            unencryptedRawSql(schema.centreEvents.summary),
+            unencryptedRawSql(schema.centreEvents.location),
+            unencryptedRawSql(schema.centreEvents.requirements),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.centreEvents)
+          .set({
+            title: keepValid(row.title),
+            summary: keepValid(row.summary),
+            location: keepValid(row.location),
+            requirements: keepValid(row.requirements),
+          })
+          .where(eq(schema.centreEvents.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 9. Inquiry tickets
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.inquiryTickets.id,
+          escalationNote: schema.inquiryTickets.escalationNote,
+          internalNotes: schema.inquiryTickets.internalNotes,
+        })
+        .from(schema.inquiryTickets)
+        .where(
+          or(
+            unencryptedRawSql(schema.inquiryTickets.escalationNote),
+            unencryptedRawSql(schema.inquiryTickets.internalNotes),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.inquiryTickets)
+          .set({
+            escalationNote: keepValid(row.escalationNote),
+            internalNotes: keepValid(row.internalNotes),
+          })
+          .where(eq(schema.inquiryTickets.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 10. Department tasks
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.departmentTasks.id,
+          title: schema.departmentTasks.title,
+          description: schema.departmentTasks.description,
+        })
+        .from(schema.departmentTasks)
+        .where(
+          or(
+            unencryptedRawSql(schema.departmentTasks.title),
+            unencryptedRawSql(schema.departmentTasks.description),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.departmentTasks)
+          .set({
+            title: keepValid(row.title),
+            description: keepValid(row.description),
+          })
+          .where(eq(schema.departmentTasks.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 11. Face verifications
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.faceVerifications.id,
+          summary: schema.faceVerifications.summary,
+          reviewNote: schema.faceVerifications.reviewNote,
+        })
+        .from(schema.faceVerifications)
+        .where(
+          or(
+            unencryptedRawSql(schema.faceVerifications.summary),
+            unencryptedRawSql(schema.faceVerifications.reviewNote),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.faceVerifications)
+          .set({
+            summary: keepValid(row.summary),
+            reviewNote: keepValid(row.reviewNote),
+          })
+          .where(eq(schema.faceVerifications.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 12. Sensitive app_config secrets
+    for (const secretKey of ['smtp_pass', 'vapid_private_key'] as const) {
+      const val = cfg[secretKey];
+      if (val && !isEncryptedTextEnvelope(val)) {
+        await tx
+          .insert(schema.appConfig)
+          .values({key: secretKey, value: encryptText(val)})
+          .onConflictDoUpdate({
+            target: schema.appConfig.key,
+            set: {value: encryptText(val)},
+          });
+        migratedRows += 1;
+      }
+    }
+
+    await tx
+      .insert(schema.appConfig)
+      .values({key: 'at_rest_encryption_v1', value: 'done'})
+      .onConflictDoUpdate({
+        target: schema.appConfig.key,
+        set: {value: 'done'},
+      });
+  });
+
+  invalidateAppConfigCache();
+  return migratedRows;
 }
 
 export async function pingDatabase(): Promise<void> {
@@ -960,6 +1375,7 @@ export async function getAppConfigMap(): Promise<Record<string, string>> {
   const rows = await db.select().from(schema.appConfig);
   const map: Record<string, string> = {};
   for (const r of rows) {
+    if (r.key === 'system_encryption_key') continue;
     map[r.key] = r.value;
   }
   cachedConfigMap = map;
@@ -974,7 +1390,7 @@ export async function setAppConfigValue(key: string, value: string): Promise<voi
       target: schema.appConfig.key,
       set: {value},
     });
-  if (cachedConfigMap) {
+  if (cachedConfigMap && key !== 'system_encryption_key') {
     cachedConfigMap[key] = value;
   }
 }

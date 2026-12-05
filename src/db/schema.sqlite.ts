@@ -1,4 +1,19 @@
-import {integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
+import {customType, integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
+import {decryptText, encryptText} from '../../server/crypto.ts';
+
+const encryptedText = customType<{data: string; driverData: string}>({
+  dataType() {
+    return 'text';
+  },
+  toDriver(value) {
+    if (value === null || value === undefined) return value as unknown as string;
+    return encryptText(value);
+  },
+  fromDriver(value) {
+    if (typeof value !== 'string') return value as unknown as string;
+    return decryptText(value);
+  },
+});
 
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
 export type AttachmentKind = 'image' | 'video' | 'audio' | 'document';
@@ -46,16 +61,16 @@ export const departments = sqliteTable('departments', {
   slug: text('slug').notNull().unique(),
   name: text('name').notNull(),
   shortCode: text('short_code').notNull(),
-  description: text('description').notNull(),
-  rules: text('rules').notNull().default(''),
-  companyEmail: text('company_email'),
-  companyPhone: text('company_phone'),
-  registrationNumber: text('registration_number'),
-  officeLocation: text('office_location'),
+  description: encryptedText('description').notNull(),
+  rules: encryptedText('rules').notNull().default(''),
+  companyEmail: encryptedText('company_email'),
+  companyPhone: encryptedText('company_phone'),
+  registrationNumber: encryptedText('registration_number'),
+  officeLocation: encryptedText('office_location'),
   counterNumber: text('counter_number').notNull().default(''),
   floorWing: text('floor_wing').notNull().default(''),
   serviceHours: text('service_hours').notNull().default(''),
-  servicesOffered: text('services_offered').notNull().default(''),
+  servicesOffered: encryptedText('services_offered').notNull().default(''),
   logoUrl: text('logo_url'),
   iconName: text('icon_name').notNull().default('building'),
   accentColor: text('accent_color').notNull().default('#059669'),
@@ -74,7 +89,7 @@ export const users = sqliteTable('users', {
   email: text('email').notNull().unique(),
   phone: text('phone').notNull().default(''),
   nationalId: text('national_id').notNull().default(''),
-  location: text('location').notNull().default(''),
+  location: encryptedText('location').notNull().default(''),
   recoveryEmail: text('recovery_email').notNull().default(''),
   passwordHash: text('password_hash').notNull(),
   passcodeHash: text('passcode_hash'),
@@ -116,9 +131,9 @@ export const messages = sqliteTable(
     }),
     replyToMessageId: integer('reply_to_message_id'),
     sendAsDepartment: integer('send_as_department', {mode: 'boolean'}).notNull().default(false),
-    content: text('content').notNull().default(''),
+    content: encryptedText('content').notNull().default(''),
     attachmentUrl: text('attachment_url'),
-    attachmentName: text('attachment_name'),
+    attachmentName: encryptedText('attachment_name'),
     attachmentType: text('attachment_type').$type<AttachmentKind>(),
     attachmentSize: integer('attachment_size'),
     clientTempId: text('client_temp_id'),
@@ -155,7 +170,7 @@ export const mediaAssets = sqliteTable('media_assets', {
   }),
   mediaKind: text('media_kind').$type<AttachmentKind>().notNull(),
   storageFilename: text('storage_filename').notNull(),
-  originalName: text('original_name').notNull(),
+  originalName: encryptedText('original_name').notNull(),
   mimeType: text('mime_type').notNull(),
   sizeBytes: integer('size_bytes').notNull(),
   createdAt: text('created_at').notNull(),
@@ -189,16 +204,16 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
     .notNull()
     .references(() => users.id, {onDelete: 'cascade'}),
   endpoint: text('endpoint').notNull().unique(),
-  p256dh: text('p256dh').notNull(),
-  auth: text('auth').notNull(),
+  p256dh: encryptedText('p256dh').notNull(),
+  auth: encryptedText('auth').notNull(),
   createdAt: text('created_at').notNull(),
 });
 
 export const emailLogs = sqliteTable('email_logs', {
   id: integer('id').primaryKey({autoIncrement: true}),
   recipientEmail: text('recipient_email').notNull(),
-  subject: text('subject').notNull(),
-  bodyPreview: text('body_preview').notNull(),
+  subject: encryptedText('subject').notNull(),
+  bodyPreview: encryptedText('body_preview').notNull(),
   status: text('status').notNull(),
   previewUrl: text('preview_url'),
   createdAt: text('created_at').notNull(),
@@ -265,12 +280,12 @@ export const phoneChangeRequests = sqliteTable('phone_change_requests', {
     .references(() => users.id, {onDelete: 'cascade'}),
   currentPhone: text('current_phone').notNull(),
   newPhone: text('new_phone').notNull(),
-  reason: text('reason').notNull().default(''),
+  reason: encryptedText('reason').notNull().default(''),
   status: text('status').$type<PhoneChangeStatus>().notNull().default('pending'),
   reviewedById: integer('reviewed_by_id').references(() => users.id, {
     onDelete: 'set null',
   }),
-  reviewNote: text('review_note').notNull().default(''),
+  reviewNote: encryptedText('review_note').notNull().default(''),
   faceVerificationId: integer('face_verification_id'),
   createdAt: text('created_at').notNull(),
   reviewedAt: text('reviewed_at'),
@@ -298,15 +313,15 @@ export const roomMembers = sqliteTable(
 
 export const centreEvents = sqliteTable('centre_events', {
   id: integer('id').primaryKey({autoIncrement: true}),
-  title: text('title').notNull(),
-  summary: text('summary').notNull().default(''),
+  title: encryptedText('title').notNull(),
+  summary: encryptedText('summary').notNull().default(''),
   category: text('category').$type<EventCategory>().notNull().default('Service Clinic'),
-  location: text('location').notNull().default(''),
+  location: encryptedText('location').notNull().default(''),
   eventDate: text('event_date').notNull(),
   startTime: text('start_time').notNull().default(''),
   endTime: text('end_time').notNull().default(''),
   isAllDay: integer('is_all_day', {mode: 'boolean'}).notNull().default(false),
-  requirements: text('requirements').notNull().default(''),
+  requirements: encryptedText('requirements').notNull().default(''),
   coverImageUrl: text('cover_image_url'),
   accentColor: text('accent_color').notNull().default('#DC2626'),
   capacity: integer('capacity'),
@@ -363,8 +378,8 @@ export const inquiryTickets = sqliteTable(
     escalatedToChannelId: integer('escalated_to_channel_id').references(() => departments.id, {
       onDelete: 'set null',
     }),
-    escalationNote: text('escalation_note').notNull().default(''),
-    internalNotes: text('internal_notes').notNull().default(''),
+    escalationNote: encryptedText('escalation_note').notNull().default(''),
+    internalNotes: encryptedText('internal_notes').notNull().default(''),
     updatedById: integer('updated_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -388,8 +403,8 @@ export const departmentTasks = sqliteTable('department_tasks', {
   citizenId: integer('citizen_id').references(() => users.id, {
     onDelete: 'set null',
   }),
-  title: text('title').notNull(),
-  description: text('description').notNull().default(''),
+  title: encryptedText('title').notNull(),
+  description: encryptedText('description').notNull().default(''),
   priority: text('priority').$type<DepartmentTaskPriority>().notNull().default('normal'),
   status: text('status').$type<DepartmentTaskStatus>().notNull().default('todo'),
   assigneeId: integer('assignee_id').references(() => users.id, {
@@ -419,13 +434,13 @@ export const faceVerifications = sqliteTable('face_verifications', {
   snapshotUrl: text('snapshot_url'),
   status: text('status').$type<FaceVerificationStatus>().notNull().default('pending'),
   confidence: integer('confidence'),
-  summary: text('summary').notNull().default(''),
+  summary: encryptedText('summary').notNull().default(''),
   method: text('method').$type<FaceVerificationMethod>().notNull().default('manual_review'),
   reviewedById: integer('reviewed_by_id').references(() => users.id, {
     onDelete: 'set null',
   }),
   reviewedAt: text('reviewed_at'),
-  reviewNote: text('review_note').notNull().default(''),
+  reviewNote: encryptedText('review_note').notNull().default(''),
   createdAt: text('created_at').notNull(),
   completedAt: text('completed_at'),
 });

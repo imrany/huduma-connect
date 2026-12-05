@@ -4,6 +4,16 @@ import fsPromises from 'fs/promises';
 import path from 'path';
 import {Readable} from 'stream';
 import type {ReadableStream as WebReadableStream} from 'stream/web';
+import {
+  DEFAULT_FILE_CHUNK_SIZE,
+  FILE_HEADER_BYTES,
+  decryptStorageBuffer,
+  decryptStorageChunk,
+  encryptStorageBuffer,
+  getEncryptedChunkDiskSpan,
+  isEncryptedFileMagic,
+  parseEncryptedFileHeader,
+} from './crypto.ts';
 
 export type StorageCategory = 'uploads' | 'logos' | 'avatars' | 'faces';
 export type StorageDriver = 'local' | 's3';
@@ -195,16 +205,24 @@ export async function putStoredFile(
   category: StorageCategory,
   filename: string,
   data: Buffer,
-  contentType = 'application/octet-stream',
+  _contentType = 'application/octet-stream',
 ): Promise<void> {
+  const encryptedPayload = encryptStorageBuffer(data, DEFAULT_FILE_CHUNK_SIZE);
+
   if (s3Config) {
     const key = buildS3Key(category, filename);
     if (!key) throw new Error('Invalid storage filename');
-    const signed = buildS3Request(s3Config, 'PUT', key, data, contentType);
+    const signed = buildS3Request(
+      s3Config,
+      'PUT',
+      key,
+      encryptedPayload,
+      'application/octet-stream',
+    );
     const resp = await fetch(signed.url, {
       method: 'PUT',
       headers: signed.headers,
-      body: new Uint8Array(data),
+      body: new Uint8Array(encryptedPayload),
       signal: AbortSignal.timeout(30_000),
     });
     if (!resp.ok) {
@@ -217,7 +235,7 @@ export async function putStoredFile(
   const resolvedPath = resolveLocalPath(category, filename);
   if (!resolvedPath) throw new Error('Invalid storage path');
   await fsPromises.mkdir(path.dirname(resolvedPath), {recursive: true});
-  await fsPromises.writeFile(resolvedPath, data);
+  await fsPromises.writeFile(resolvedPath, encryptedPayload);
 }
 
 export async function deleteStoredFile(
@@ -271,7 +289,7 @@ export async function readStoredFileBuffer(
         return null;
       }
       const arr = await resp.arrayBuffer();
-      return Buffer.from(arr);
+      return decryptStorageBuffer(Buffer.from(arr));
     } catch {
       return null;
     }
@@ -280,10 +298,98 @@ export async function readStoredFileBuffer(
   const resolvedPath = resolveLocalPath(category, rawFilename);
   if (!resolvedPath) return null;
   try {
-    return await fsPromises.readFile(resolvedPath);
+    const raw = await fsPromises.readFile(resolvedPath);
+    return decryptStorageBuffer(raw);
   } catch {
     return null;
   }
+}
+
+function parseSingleByteRange(
+  rangeHeader: string | undefined,
+  totalLength: number,
+): {kind: 'none'} | {kind: 'unsatisfiable'} | {kind: 'range'; start: number; end: number} {
+  if (!rangeHeader || !rangeHeader.trim()) return {kind: 'none'};
+  const trimmed = rangeHeader.trim();
+  if (!trimmed.toLowerCase().startsWith('bytes=')) return {kind: 'none'};
+  const spec = trimmed.slice(6).split(',')[0]?.trim() || '';
+  const dashIdx = spec.indexOf('-');
+  if (dashIdx === -1) return {kind: 'unsatisfiable'};
+
+  const startStr = spec.slice(0, dashIdx).trim();
+  const endStr = spec.slice(dashIdx + 1).trim();
+
+  if (totalLength <= 0) return {kind: 'unsatisfiable'};
+
+  if (startStr === '') {
+    const suffixLen = Number(endStr);
+    if (!Number.isInteger(suffixLen) || suffixLen <= 0) return {kind: 'unsatisfiable'};
+    const start = Math.max(0, totalLength - suffixLen);
+    return {kind: 'range', start, end: totalLength - 1};
+  }
+
+  const start = Number(startStr);
+  if (!Number.isInteger(start) || start < 0 || start >= totalLength) {
+    return {kind: 'unsatisfiable'};
+  }
+  const end = endStr === '' ? totalLength - 1 : Number(endStr);
+  if (!Number.isInteger(end) || end < start) return {kind: 'unsatisfiable'};
+  return {kind: 'range', start, end: Math.min(end, totalLength - 1)};
+}
+
+function applyResponseHeaders(
+  res: Response,
+  rawFilename: string,
+  options?: {
+    contentType?: string;
+    cacheControl?: string;
+    securityHeaders?: Record<string, string>;
+  },
+  fallbackContentType?: string | null,
+): void {
+  if (options?.securityHeaders) {
+    for (const [k, v] of Object.entries(options.securityHeaders)) {
+      res.setHeader(k, v);
+    }
+  }
+  if (options?.cacheControl) {
+    res.setHeader('Cache-Control', options.cacheControl);
+  }
+  const resolvedType =
+    options?.contentType ||
+    (fallbackContentType && fallbackContentType !== 'application/octet-stream'
+      ? fallbackContentType
+      : undefined);
+  if (resolvedType) {
+    res.type(resolvedType);
+  } else {
+    const ext = path.extname(rawFilename);
+    if (ext) res.type(ext);
+  }
+}
+
+async function writeChunkWithBackpressure(res: Response, chunk: Buffer): Promise<boolean> {
+  if (res.destroyed || res.writableEnded) return false;
+  const ok = res.write(chunk);
+  if (ok) return true;
+  return await new Promise<boolean>((resolve) => {
+    const cleanup = () => {
+      res.off('drain', onDrain);
+      res.off('close', onClose);
+      res.off('error', onClose);
+    };
+    const onDrain = () => {
+      cleanup();
+      resolve(true);
+    };
+    const onClose = () => {
+      cleanup();
+      resolve(false);
+    };
+    res.once('drain', onDrain);
+    res.once('close', onClose);
+    res.once('error', onClose);
+  });
 }
 
 export async function sendStoredFile(
@@ -311,62 +417,276 @@ export async function sendStoredFile(
         return false;
       }
 
-      if (options?.securityHeaders) {
-        for (const [k, v] of Object.entries(options.securityHeaders)) {
-          res.setHeader(k, v);
-        }
-      }
-      if (options?.cacheControl) {
-        res.setHeader('Cache-Control', options.cacheControl);
-      }
-      const upstreamType = options?.contentType || resp.headers.get('content-type');
-      if (upstreamType) {
-        res.type(upstreamType);
-      }
-      const contentLength = resp.headers.get('content-length');
-      if (contentLength) {
-        res.setHeader('Content-Length', contentLength);
-      }
-      const etag = resp.headers.get('etag');
-      if (etag) {
-        res.setHeader('ETag', etag);
+      const nodeStream = Readable.fromWeb(resp.body as unknown as WebReadableStream);
+      const iterator = nodeStream[Symbol.asyncIterator]();
+      let pending = Buffer.alloc(0);
+
+      while (pending.length < FILE_HEADER_BYTES) {
+        const next = await iterator.next();
+        if (next.done) break;
+        const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+        pending = pending.length === 0 ? piece : Buffer.concat([pending, piece]);
       }
 
-      const nodeStream = Readable.fromWeb(resp.body as unknown as WebReadableStream);
-      nodeStream.on('error', () => {
-        if (!res.headersSent) {
-          res.status(502).end();
-        } else {
-          res.destroy();
+      if (!isEncryptedFileMagic(pending)) {
+        applyResponseHeaders(res, rawFilename, options, resp.headers.get('content-type'));
+        const contentLength = resp.headers.get('content-length');
+        if (contentLength) res.setHeader('Content-Length', contentLength);
+        if (pending.length > 0 && !(await writeChunkWithBackpressure(res, pending))) {
+          nodeStream.destroy();
+          return true;
         }
-      });
-      nodeStream.pipe(res);
+        while (true) {
+          const next = await iterator.next();
+          if (next.done) break;
+          const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+          if (!(await writeChunkWithBackpressure(res, piece))) {
+            nodeStream.destroy();
+            return true;
+          }
+        }
+        res.end();
+        return true;
+      }
+
+      const header = parseEncryptedFileHeader(pending);
+      pending = pending.subarray(FILE_HEADER_BYTES);
+      const rangeParsed = parseSingleByteRange(res.req?.headers.range, header.plaintextLength);
+
+      if (rangeParsed.kind === 'unsatisfiable') {
+        nodeStream.destroy();
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${header.plaintextLength}`);
+        res.end();
+        return true;
+      }
+
+      applyResponseHeaders(res, rawFilename, options, resp.headers.get('content-type'));
+      res.setHeader('Accept-Ranges', 'bytes');
+
+      const startByte = rangeParsed.kind === 'range' ? rangeParsed.start : 0;
+      const endByte =
+        rangeParsed.kind === 'range' ? rangeParsed.end : Math.max(0, header.plaintextLength - 1);
+
+      if (rangeParsed.kind === 'range') {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${startByte}-${endByte}/${header.plaintextLength}`);
+        res.setHeader('Content-Length', String(endByte - startByte + 1));
+      } else {
+        res.status(200);
+        res.setHeader('Content-Length', String(header.plaintextLength));
+      }
+
+      if (header.plaintextLength === 0) {
+        nodeStream.destroy();
+        res.end();
+        return true;
+      }
+
+      let plainOffset = 0;
+      for (let i = 0; i < header.numChunks; i++) {
+        const span = getEncryptedChunkDiskSpan(header, i);
+        while (pending.length < span.frameLen) {
+          const next = await iterator.next();
+          if (next.done) {
+            throw new Error('Encrypted S3 stream ended prematurely');
+          }
+          const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+          pending = pending.length === 0 ? piece : Buffer.concat([pending, piece]);
+        }
+
+        const frame = pending.subarray(0, span.frameLen);
+        pending = pending.subarray(span.frameLen);
+        const decrypted = decryptStorageChunk(frame, header.rawHeader, i);
+
+        const chunkStart = plainOffset;
+        const chunkEnd = plainOffset + decrypted.length - 1;
+        plainOffset += decrypted.length;
+
+        if (chunkEnd >= startByte && chunkStart <= endByte) {
+          const s = Math.max(0, startByte - chunkStart);
+          const e = Math.min(decrypted.length, endByte - chunkStart + 1);
+          if (!(await writeChunkWithBackpressure(res, decrypted.subarray(s, e)))) {
+            nodeStream.destroy();
+            return true;
+          }
+        }
+        if (chunkEnd >= endByte && rangeParsed.kind === 'range') {
+          nodeStream.destroy();
+          res.end();
+          return true;
+        }
+      }
+
+      res.end();
       return true;
     } catch {
-      return false;
+      if (!res.headersSent) return false;
+      res.destroy();
+      return true;
     }
   }
 
   const resolvedPath = resolveLocalPath(category, rawFilename);
   if (!resolvedPath) return false;
+
+  let st;
   try {
-    const st = await fsPromises.stat(resolvedPath);
+    st = await fsPromises.stat(resolvedPath);
     if (!st.isFile()) return false;
   } catch {
     return false;
   }
 
-  if (options?.securityHeaders) {
-    for (const [k, v] of Object.entries(options.securityHeaders)) {
-      res.setHeader(k, v);
+  if (st.size < FILE_HEADER_BYTES) {
+    applyResponseHeaders(res, rawFilename, options);
+    res.sendFile(resolvedPath);
+    return true;
+  }
+
+  let fh: fsPromises.FileHandle | null = null;
+  try {
+    fh = await fsPromises.open(resolvedPath, 'r');
+    const headerBuf = Buffer.allocUnsafe(FILE_HEADER_BYTES);
+    const {bytesRead} = await fh.read(headerBuf, 0, FILE_HEADER_BYTES, 0);
+    if (bytesRead < FILE_HEADER_BYTES || !isEncryptedFileMagic(headerBuf)) {
+      await fh.close();
+      fh = null;
+      applyResponseHeaders(res, rawFilename, options);
+      res.sendFile(resolvedPath);
+      return true;
+    }
+
+    const header = parseEncryptedFileHeader(headerBuf);
+    if (st.size !== header.expectedEncryptedSize) {
+      throw new Error('Encrypted file integrity length mismatch');
+    }
+
+    const rangeParsed = parseSingleByteRange(res.req?.headers.range, header.plaintextLength);
+    if (rangeParsed.kind === 'unsatisfiable') {
+      res.status(416);
+      res.setHeader('Content-Range', `bytes */${header.plaintextLength}`);
+      res.end();
+      return true;
+    }
+
+    applyResponseHeaders(res, rawFilename, options);
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const startByte = rangeParsed.kind === 'range' ? rangeParsed.start : 0;
+    const endByte =
+      rangeParsed.kind === 'range' ? rangeParsed.end : Math.max(0, header.plaintextLength - 1);
+
+    if (rangeParsed.kind === 'range') {
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${startByte}-${endByte}/${header.plaintextLength}`);
+      res.setHeader('Content-Length', String(endByte - startByte + 1));
+    } else {
+      res.status(200);
+      res.setHeader('Content-Length', String(header.plaintextLength));
+    }
+
+    if (header.plaintextLength === 0) {
+      res.end();
+      return true;
+    }
+
+    const firstChunk = Math.floor(startByte / header.chunkSize);
+    const lastChunk = Math.floor(endByte / header.chunkSize);
+    const reusableFrameBuf = Buffer.allocUnsafe(header.chunkSize + 28);
+
+    for (let i = firstChunk; i <= lastChunk; i++) {
+      if (res.destroyed || res.writableEnded) {
+        return true;
+      }
+      const span = getEncryptedChunkDiskSpan(header, i);
+      let readTotal = 0;
+      while (readTotal < span.frameLen) {
+        const resRead = await fh.read(
+          reusableFrameBuf,
+          readTotal,
+          span.frameLen - readTotal,
+          span.diskOffset + readTotal,
+        );
+        if (resRead.bytesRead <= 0) {
+          throw new Error('Unexpected EOF reading encrypted file chunk');
+        }
+        readTotal += resRead.bytesRead;
+      }
+
+      const plainChunk = decryptStorageChunk(
+        reusableFrameBuf.subarray(0, span.frameLen),
+        header.rawHeader,
+        i,
+      );
+      const chunkStart = i * header.chunkSize;
+      const sliceStart = i === firstChunk ? startByte - chunkStart : 0;
+      const sliceEnd = i === lastChunk ? endByte - chunkStart + 1 : plainChunk.length;
+      const outSlice =
+        sliceStart === 0 && sliceEnd === plainChunk.length
+          ? plainChunk
+          : plainChunk.subarray(sliceStart, sliceEnd);
+
+      if (!(await writeChunkWithBackpressure(res, outSlice))) {
+        return true;
+      }
+    }
+
+    res.end();
+    return true;
+  } catch {
+    if (!res.headersSent) return false;
+    res.destroy();
+    return true;
+  } finally {
+    if (fh) {
+      await fh.close().catch(() => {});
     }
   }
-  if (options?.cacheControl) {
-    res.setHeader('Cache-Control', options.cacheControl);
+}
+
+/**
+ * Encrypts any pre-existing unencrypted files in local storage directories (`uploads`, `logos`, `avatars`, `faces`).
+ * Skips files that already start with `HED1`. Runs atomically via a temp file + rename.
+ */
+export async function migrateLocalStorageToEncrypted(): Promise<number> {
+  if (activeStorageDriver !== 'local') return 0;
+  const dirs = [uploadsDir, logosDir, avatarsDir, facesDir];
+  let migrated = 0;
+
+  for (const dir of dirs) {
+    let entries;
+    try {
+      entries = await fsPromises.readdir(dir, {withFileTypes: true});
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (!entry.isFile() || entry.name.endsWith('.tmp')) continue;
+      const fullPath = path.resolve(dir, entry.name);
+      if (!fullPath.startsWith(dir + path.sep)) continue;
+
+      let fh: fsPromises.FileHandle | null = null;
+      try {
+        fh = await fsPromises.open(fullPath, 'r');
+        const magic = Buffer.allocUnsafe(4);
+        const {bytesRead} = await fh.read(magic, 0, 4, 0);
+        await fh.close();
+        fh = null;
+        if (bytesRead >= 4 && isEncryptedFileMagic(magic)) {
+          continue;
+        }
+        const plain = await fsPromises.readFile(fullPath);
+        const encrypted = encryptStorageBuffer(plain, DEFAULT_FILE_CHUNK_SIZE);
+        const tmpPath = `${fullPath}.${crypto.randomUUID()}.tmp`;
+        await fsPromises.writeFile(tmpPath, encrypted);
+        await fsPromises.rename(tmpPath, fullPath);
+        migrated += 1;
+      } catch {
+        if (fh) await fh.close().catch(() => {});
+      }
+    }
   }
-  if (options?.contentType) {
-    res.type(options.contentType);
-  }
-  res.sendFile(resolvedPath);
-  return true;
+  return migrated;
 }
