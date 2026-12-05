@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Lock,
   MapPin,
   QrCode,
   Save,
@@ -51,6 +52,7 @@ import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
+import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
 
 export const DepartmentSettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -119,7 +121,14 @@ export const DepartmentSettingsPage: React.FC = () => {
     queryFn: () => api.getDepartmentManagers(selectedSlug),
   });
 
+  const {data: bootstrap} = useQuery({
+    queryKey: ['bootstrap-status'],
+    queryFn: () => api.getBootstrapStatus(),
+    retry: 1,
+  });
+
   const dept = deptDetail?.department;
+  const centerLocation = bootstrap?.branding?.centerLocation?.trim() || '';
   const managers = managersData?.managers || [];
   const activeManagerCount = managers.filter((m) => !m.isBlocked).length;
 
@@ -164,7 +173,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setDescription(dept.description || '');
     setCounterNumber(dept.counterNumber || '');
     setFloorWing(dept.floorWing || '');
-    setOfficeLocation(dept.officeLocation || '');
+    setOfficeLocation(centerLocation || dept.officeLocation || '');
     setServiceHours(dept.serviceHours || '');
     setServicesOffered(dept.servicesOffered || '');
     setCompanyEmail(dept.companyEmail || '');
@@ -172,7 +181,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setAccentColor(dept.accentColor || '#DC2626');
     setLogoFile(null);
     setLogoPreview(dept.logoUrl || null);
-  }, [dept]);
+  }, [dept, centerLocation]);
 
   useEffect(() => {
     setLookupResult(null);
@@ -221,7 +230,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       form.append('description', description);
       form.append('counterNumber', counterNumber);
       form.append('floorWing', floorWing);
-      form.append('officeLocation', officeLocation);
+      form.append('officeLocation', centerLocation || officeLocation);
       form.append('serviceHours', serviceHours);
       form.append('servicesOffered', servicesOffered);
       form.append('companyEmail', companyEmail);
@@ -611,18 +620,40 @@ export const DepartmentSettingsPage: React.FC = () => {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      Huduma Centre Branch / Physical Location
-                    </label>
-                    <Input
-                      type="text"
-                      required
-                      value={officeLocation}
-                      onChange={(e) => setOfficeLocation(e.target.value)}
-                      placeholder="e.g. Huduma Centre GPO, Nairobi"
-                    />
-                  </div>
+                  {centerLocation ? (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                        <label htmlFor="dept-settings-office-location">
+                          Huduma Centre Branch / Physical Location
+                        </label>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                          <Lock className="h-3 w-3" aria-hidden />
+                          <span>Auto-filled</span>
+                        </span>
+                      </div>
+                      <input
+                        id="dept-settings-office-location"
+                        type="text"
+                        required
+                        readOnly
+                        value={centerLocation}
+                        className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                        Huduma Centre Branch / Physical Location
+                      </label>
+                      <Input
+                        type="text"
+                        required
+                        value={officeLocation}
+                        onChange={(e) => setOfficeLocation(e.target.value)}
+                        placeholder="e.g. Huduma Centre GPO, Nairobi"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
@@ -653,7 +684,14 @@ export const DepartmentSettingsPage: React.FC = () => {
                       type="text"
                       required
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        const prevDerived = deriveDepartmentShortCode(name);
+                        if (!shortCode.trim() || shortCode === prevDerived) {
+                          setShortCode(deriveDepartmentShortCode(nextName));
+                        }
+                        setName(nextName);
+                      }}
                     />
                   </div>
 
@@ -667,7 +705,14 @@ export const DepartmentSettingsPage: React.FC = () => {
                         required
                         maxLength={6}
                         value={shortCode}
-                        onChange={(e) => setShortCode(e.target.value.toUpperCase())}
+                        onChange={(e) =>
+                          setShortCode(
+                            e.target.value
+                              .toUpperCase()
+                              .replace(/[^A-Z0-9-]/g, '')
+                              .slice(0, 6),
+                          )
+                        }
                       />
                     </div>
                     <div>

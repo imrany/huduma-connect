@@ -115,6 +115,7 @@ import {
   type ManagerPermissions,
 } from '../lib/permissions.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
+import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
 import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const ADMIN_TABS = [
@@ -645,6 +646,8 @@ export const AdminDashboardPage: React.FC = () => {
   // Users
   const staffFormRef = useRef<HTMLFormElement | null>(null);
   const staffNameInputRef = useRef<HTMLInputElement | null>(null);
+  const staffLocationTouchedRef = useRef(false);
+  const deptCodeTouchedRef = useRef(false);
   const handledSearchParamRef = useRef<string | null>(null);
   const [showStaffForm, setShowStaffForm] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF);
@@ -957,6 +960,14 @@ export const AdminDashboardPage: React.FC = () => {
     if (!showDeptForm && eligibleExistingUsers.length === 0) {
       setDeptManagerMode('new');
     }
+    const configuredLocation = data?.branding?.centerLocation?.trim() || '';
+    if (configuredLocation) {
+      setDeptForm((prev) =>
+        prev.officeLocation === configuredLocation
+          ? prev
+          : {...prev, officeLocation: configuredLocation},
+      );
+    }
     setShowDeptForm(true);
     window.setTimeout(() => {
       deptFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
@@ -965,12 +976,41 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const openStaffFormPanel = () => {
+    const configuredLocation = data?.branding?.centerLocation?.trim() || '';
+    staffLocationTouchedRef.current = false;
+    if (configuredLocation) {
+      setStaffForm((prev) =>
+        prev.location.trim() ? prev : {...prev, location: configuredLocation},
+      );
+    }
     setShowStaffForm(true);
     window.setTimeout(() => {
       staffFormRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
       staffNameInputRef.current?.focus({preventScroll: true});
     }, 60);
   };
+
+  useEffect(() => {
+    const configuredLocation = data?.branding?.centerLocation?.trim() || '';
+    if (configuredLocation) {
+      setDeptForm((prev) =>
+        prev.officeLocation === configuredLocation
+          ? prev
+          : {...prev, officeLocation: configuredLocation},
+      );
+      if (showStaffForm && !staffLocationTouchedRef.current) {
+        setStaffForm((prev) =>
+          prev.location.trim() ? prev : {...prev, location: configuredLocation},
+        );
+      }
+    }
+    if (showDeptForm && !deptCodeTouchedRef.current && deptForm.name.trim() && !deptForm.shortCode.trim()) {
+      const derived = deriveDepartmentShortCode(deptForm.name);
+      if (derived) {
+        setDeptForm((prev) => (prev.shortCode.trim() ? prev : {...prev, shortCode: derived}));
+      }
+    }
+  }, [data?.branding?.centerLocation, showStaffForm, showDeptForm, deptForm.name, deptForm.shortCode]);
 
   useEffect(() => {
     if (isAuthLoading || !user || !hasMonitorAccess) return;
@@ -1164,6 +1204,7 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const resetDeptFormDraft = () => {
+    deptCodeTouchedRef.current = false;
     setDeptForm(EMPTY_DEPT);
     setDeptCreateStepRaw('1');
     setDeptLogo(null);
@@ -1274,7 +1315,9 @@ export const AdminDashboardPage: React.FC = () => {
 
     if (deptCreateStep === 1) {
       const cleanName = deptForm.name.trim();
-      const cleanCode = deptForm.shortCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6);
+      const cleanCode =
+        deptForm.shortCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6) ||
+        deriveDepartmentShortCode(cleanName);
       const cleanDesc = deptForm.description.trim();
       if (!cleanName || !cleanCode || !cleanDesc) {
         failStep('Department name, short code, and description are required.');
@@ -1321,7 +1364,9 @@ export const AdminDashboardPage: React.FC = () => {
     };
 
     const cleanName = deptForm.name.trim();
-    const cleanCode = deptForm.shortCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6);
+    const cleanCode =
+      deptForm.shortCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6) ||
+      deriveDepartmentShortCode(cleanName);
     const cleanDesc = deptForm.description.trim();
     if (!cleanName || !cleanCode || !cleanDesc) {
       fail('Department name, short code, and description are required.', 1);
@@ -1399,7 +1444,7 @@ export const AdminDashboardPage: React.FC = () => {
       form.append('companyPhone', phone);
       form.append(
         'officeLocation',
-        deptForm.officeLocation.trim() || data?.branding?.centerLocation || '',
+        data?.branding?.centerLocation?.trim() || deptForm.officeLocation.trim() || '',
       );
       form.append('counterNumber', deptForm.counterNumber.trim());
       form.append('floorWing', deptForm.floorWing.trim());
@@ -1492,6 +1537,12 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
+    const configuredLocation = data?.branding?.centerLocation?.trim() || '';
+    const resolvedStaffLocation =
+      staffForm.role !== 'citizen' && configuredLocation
+        ? configuredLocation
+        : staffForm.location.trim() || configuredLocation;
+
     await runAction(
       'create-user',
       async () => {
@@ -1500,14 +1551,15 @@ export const AdminDashboardPage: React.FC = () => {
           email: staffForm.email.trim(),
           phone,
           nationalId: staffForm.nationalId.trim(),
-          location: staffForm.location.trim(),
+          location: resolvedStaffLocation,
           password: staffForm.password,
           passcode: cleanPasscode || undefined,
           role: staffForm.role,
           departmentId: staffForm.role === 'department' ? Number(staffForm.departmentId) : null,
           permissions: staffForm.role === 'manager' ? staffForm.permissions : undefined,
         });
-        setStaffForm(EMPTY_STAFF);
+        staffLocationTouchedRef.current = false;
+        setStaffForm({...EMPTY_STAFF, location: configuredLocation});
         setShowStaffForm(false);
         await refreshAll();
         return 'Account created. Sign-in details are recorded in the email log.';
@@ -1528,7 +1580,7 @@ export const AdminDashboardPage: React.FC = () => {
       email: target.email,
       phone: target.phone || '',
       nationalId: target.nationalId || '',
-      location: target.location || '',
+      location: target.location || data?.branding?.centerLocation?.trim() || '',
       avatarColor: target.avatarColor,
       avatarUrl: target.avatarUrl ?? null,
       role: target.role,
@@ -2615,26 +2667,43 @@ export const AdminDashboardPage: React.FC = () => {
                                     required
                                     placeholder="e.g. Kenya Revenue Authority"
                                     value={deptForm.name}
-                                    onChange={(e) => editDept({name: e.target.value})}
+                                    onChange={(e) => {
+                                      const nextName = e.target.value;
+                                      const patch: Partial<typeof EMPTY_DEPT> = {name: nextName};
+                                      if (!deptCodeTouchedRef.current || !deptForm.shortCode.trim()) {
+                                        patch.shortCode = deriveDepartmentShortCode(nextName);
+                                      }
+                                      editDept(patch);
+                                    }}
                                     className={FIELD}
                                   />
                                 </Field>
 
                                 <div className="grid grid-cols-3 gap-2">
-                                  <Field label="Short code *" className="col-span-2">
+                                  <Field
+                                    label={
+                                      deptForm.shortCode &&
+                                      deptForm.shortCode === deriveDepartmentShortCode(deptForm.name)
+                                        ? 'Short code * (Auto)'
+                                        : 'Short code *'
+                                    }
+                                    className="col-span-2"
+                                  >
                                     <Input
                                       required
                                       maxLength={6}
                                       placeholder="KRA"
                                       value={deptForm.shortCode}
-                                      onChange={(e) =>
-                                        editDept({
-                                          shortCode: e.target.value
-                                            .toUpperCase()
-                                            .replace(/[^A-Z0-9-]/g, '')
-                                            .slice(0, 6),
-                                        })
-                                      }
+                                      onChange={(e) => {
+                                        const nextCode = e.target.value
+                                          .toUpperCase()
+                                          .replace(/[^A-Z0-9-]/g, '')
+                                          .slice(0, 6);
+                                        deptCodeTouchedRef.current =
+                                          Boolean(nextCode) &&
+                                          nextCode !== deriveDepartmentShortCode(deptForm.name);
+                                        editDept({shortCode: nextCode});
+                                      }}
                                       className={FIELD}
                                     />
                                   </Field>
@@ -2754,7 +2823,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       id="admin-dept-office-location"
                                       type="text"
                                       readOnly
-                                      value={deptForm.officeLocation || data.branding.centerLocation}
+                                      value={data.branding.centerLocation}
                                       className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
                                     />
                                   </div>
@@ -3521,9 +3590,36 @@ export const AdminDashboardPage: React.FC = () => {
                         <Field label="National ID">
                           <Input required placeholder="e.g. 34567890" value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className={FIELD} />
                         </Field>
-                        <Field label="County / branch location (optional)" className="sm:col-span-2">
-                          <Input placeholder="e.g. Nairobi, Mombasa, Nakuru" value={staffForm.location} onChange={(e) => editStaff({location: e.target.value})} className={FIELD} />
-                        </Field>
+                        {staffForm.role !== 'citizen' && data?.branding?.centerLocation ? (
+                          <div className="sm:col-span-2">
+                            <div className="mb-1 flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                              <label htmlFor="admin-staff-branch-location">Branch location</label>
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                <Lock className="h-3 w-3" aria-hidden />
+                                <span>Auto-filled</span>
+                              </span>
+                            </div>
+                            <input
+                              id="admin-staff-branch-location"
+                              type="text"
+                              readOnly
+                              value={data.branding.centerLocation}
+                              className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+                            />
+                          </div>
+                        ) : (
+                          <Field label="County / branch location (optional)" className="sm:col-span-2">
+                            <Input
+                              placeholder="e.g. Nairobi, Mombasa, Nakuru"
+                              value={staffForm.location}
+                              onChange={(e) => {
+                                staffLocationTouchedRef.current = true;
+                                editStaff({location: e.target.value});
+                              }}
+                              className={FIELD}
+                            />
+                          </Field>
+                        )}
                         <Field label="Password">
                           <Input type="password" required autoComplete="new-password" value={staffForm.password} onChange={(e) => editStaff({password: e.target.value})} className={FIELD} />
                         </Field>

@@ -773,6 +773,27 @@ export const LoginPage: React.FC = () => {
     toast.error(msg, {title: fallbackTitle});
   };
 
+  const openFaceCaptureAfterCheck = async (
+    purpose: 'login' | 'unlock' | 'recovery',
+    rawIdentifier: string,
+  ) => {
+    const trimmed = rawIdentifier.trim();
+    if (!trimmed) {
+      fail('Enter your email, phone number, or National ID first.');
+      return;
+    }
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      await api.checkFaceEligibility({identifier: trimmed, purpose});
+      setFaceModalPurpose(purpose);
+    } catch (err) {
+      applyAuthFailure(err, trimmed, 'Face verification unavailable');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
@@ -783,11 +804,7 @@ export const LoginPage: React.FC = () => {
     }
 
     if (loginMethod === 'face') {
-      if (!clientIdentifier.trim()) {
-        fail('Enter your email, phone number, or National ID first.');
-        return;
-      }
-      setFaceModalPurpose('login');
+      await openFaceCaptureAfterCheck('login', clientIdentifier);
       return;
     }
 
@@ -1010,11 +1027,7 @@ export const LoginPage: React.FC = () => {
 
     if (recoveryMethod === 'face') {
       if (recoveryStep === 1) {
-        if (!faceRecoveryIdentifier.trim()) {
-          fail('Enter your email, phone number, or National ID first.');
-          return;
-        }
-        setFaceModalPurpose('recovery');
+        await openFaceCaptureAfterCheck('recovery', faceRecoveryIdentifier);
         return;
       }
       await resetPassword();
@@ -1912,17 +1925,11 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={submitting || faceBusy || !unlockIdentifier.trim() || !isOnline}
-                      onClick={() => {
-                        if (!unlockIdentifier.trim()) {
-                          fail('Enter your email, phone number, or National ID first.');
-                          return;
-                        }
-                        setFaceModalPurpose('unlock');
-                      }}
+                      onClick={() => void openFaceCaptureAfterCheck('unlock', unlockIdentifier)}
                       className={`${primaryBtn} w-full py-3`}
                     >
                       <ScanFace className="h-4 w-4" />
-                      <span>Verify face &amp; unlock account</span>
+                      <span>{submitting ? 'Checking account…' : 'Verify face & unlock account'}</span>
                     </button>
                   ) : (
                     <>
@@ -2042,7 +2049,7 @@ export const LoginPage: React.FC = () => {
                             className={`${primaryBtn} w-full`}
                           >
                             <ScanFace className="h-4 w-4" />
-                            <span>Scan face to verify identity</span>
+                            <span>{submitting ? 'Checking account…' : 'Scan face to verify identity'}</span>
                           </button>
                         </motion.div>
                       )}
@@ -2230,7 +2237,7 @@ export const LoginPage: React.FC = () => {
                     {loginMethod === 'face' ? (
                       <>
                         <ScanFace className="h-4 w-4" />
-                        <span>Verify face &amp; sign in</span>
+                        <span>{submitting ? 'Checking account…' : 'Verify face & sign in'}</span>
                       </>
                     ) : (
                       <>

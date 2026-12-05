@@ -728,6 +728,15 @@ export const api = {
       },
     ),
 
+  checkFaceEligibility: (body: {
+    identifier: string;
+    purpose?: 'login' | 'unlock' | 'recovery';
+  }) =>
+    apiFetch<{eligible: boolean}>('/api/auth/face-check', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   loginWithFace: (body: {
     identifier: string;
     imageDataUrl: string;

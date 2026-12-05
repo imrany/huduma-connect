@@ -423,6 +423,13 @@ export const AdminEventsPage: React.FC = () => {
     void navigate({to: '/admin/events', search: {}, replace: true});
   }, [isAuthLoading, canManageEvents, search.create, navigate]);
 
+  useEffect(() => {
+    if (!showEventForm || editingEvent) return;
+    const defaultLocation = data?.branding?.centerLocation || data?.branding?.centerName || '';
+    if (!defaultLocation) return;
+    setEventForm((prev) => (prev.location.trim() ? prev : {...prev, location: defaultLocation}));
+  }, [showEventForm, editingEvent, data?.branding?.centerLocation, data?.branding?.centerName]);
+
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageEvents) return;

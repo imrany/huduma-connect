@@ -117,6 +117,7 @@ import {
 } from './src/db/index.ts';
 import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
+import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
 import {
   centreEvents,
   departmentTasks,
@@ -1134,6 +1135,7 @@ async function startServer() {
       '/api/auth/login',
       '/api/auth/login-passcode',
       '/api/auth/login-face',
+      '/api/auth/face-check',
       '/api/auth/verify-device',
       '/api/auth/verify-device/email-code',
       '/api/auth/unlock',
@@ -2012,7 +2014,12 @@ async function startServer() {
 
         const branding = await getBrandingPayload();
         const deptName = (body.departmentName || '').trim();
-        const shortCode = (body.shortCode || '').trim().toUpperCase().slice(0, 6);
+        const shortCode =
+          (body.shortCode || '')
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9-]/g, '')
+            .slice(0, 6) || deriveDepartmentShortCode(deptName);
         const description = (body.description || '').trim();
         const companyEmail = (body.companyEmail || '').trim().toLowerCase();
         const rawCompanyPhone = (body.companyPhone || '').trim();
@@ -2628,6 +2635,82 @@ async function startServer() {
       });
     } catch (err) {
       res.status(500).json({error: err instanceof Error ? err.message : 'Passcode login failed'});
+    }
+  });
+
+  // Pre-check whether an email, phone number, or National ID has face verification enabled
+  app.post('/api/auth/face-check', async (req: Request, res: Response) => {
+    try {
+      const {identifier, purpose} = (req.body || {}) as {
+        identifier?: string;
+        purpose?: 'login' | 'unlock' | 'recovery';
+      };
+      const checkPurpose: 'login' | 'unlock' | 'recovery' =
+        purpose === 'unlock' || purpose === 'recovery' ? purpose : 'login';
+
+      if (!await getFaceAuthEnabled()) {
+        res.status(403).json({
+          error:
+            checkPurpose === 'unlock'
+              ? 'Face verification unlocking is currently disabled by the centre administrator.'
+              : checkPurpose === 'recovery'
+                ? 'Face account recovery is currently disabled by the centre administrator.'
+                : 'Face verification login is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+
+      const rawIdentifier = (identifier || '').trim();
+      if (!rawIdentifier) {
+        res.status(400).json({
+          error: 'Enter your email, phone number, or National ID first.',
+        });
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow) {
+        res.status(404).json({
+          error: 'No account matches that email, phone number, or National ID.',
+        });
+        return;
+      }
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+      if (!userRow.faceReferenceUrl) {
+        res.status(400).json({
+          error:
+            checkPurpose === 'unlock'
+              ? 'Face verification is not enabled on this account. Use a backup recovery code or contact Admin.'
+              : checkPurpose === 'recovery'
+                ? 'Face verification is not enabled on this account. Use email recovery or a backup recovery code.'
+                : 'Face verification is not enabled on this account. Sign in with password or passcode and enroll your face in Settings first.',
+        });
+        return;
+      }
+      if (checkPurpose === 'login') {
+        if (isUserAccountLocked(userRow)) {
+          await sendAccountLockedResponse(res, userRow);
+          return;
+        }
+        if (!await isDepartmentApprovedForUser(userRow)) {
+          res.status(403).json({
+            error:
+              'Your department desk registration is pending approval by the centre administrator or manager.',
+          });
+          return;
+        }
+      }
+
+      res.json({eligible: true});
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to check face verification status.',
+      });
     }
   });
 
@@ -5353,7 +5436,11 @@ async function startServer() {
           updates.companyPhone = null;
         }
       }
-      if (typeof body.officeLocation === 'string') {
+      const centerBranding = await getBrandingPayload();
+      const configuredCenterLoc = centerBranding.centerLocation.trim();
+      if (configuredCenterLoc) {
+        updates.officeLocation = configuredCenterLoc;
+      } else if (typeof body.officeLocation === 'string') {
         updates.officeLocation = body.officeLocation.trim().slice(0, 120) || null;
       }
       if (typeof body.counterNumber === 'string') {
@@ -9114,11 +9201,12 @@ async function startServer() {
         };
 
         const cleanName = (body.name || '').trim().slice(0, 120);
-        const cleanCode = (body.shortCode || '')
-          .trim()
-          .toUpperCase()
-          .replace(/[^A-Z0-9-]/g, '')
-          .slice(0, 6);
+        const cleanCode =
+          (body.shortCode || '')
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9-]/g, '')
+            .slice(0, 6) || deriveDepartmentShortCode(cleanName);
         const cleanDesc = (body.description || '').trim().slice(0, 600);
         const cleanRules = (body.rules || '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
         if (!cleanName || !cleanCode || !cleanDesc) {
@@ -9264,7 +9352,7 @@ async function startServer() {
 
         const branding = await getBrandingPayload();
         const resolvedOfficeLocation =
-          (body.officeLocation || '').trim().slice(0, 160) || branding.centerLocation || null;
+          branding.centerLocation.trim() || (body.officeLocation || '').trim().slice(0, 160) || null;
         const resolvedServiceHours =
           (body.serviceHours || '').trim().slice(0, 120) || branding.serviceHours || '';
         const logoUrl = req.file ? `/api/logos/${encodeURIComponent(req.file.filename)}` : null;
@@ -9661,6 +9749,9 @@ async function startServer() {
           return;
         }
 
+        const branding = await getBrandingPayload();
+        const resolvedUserLocation =
+          cleanLocation || (validRole !== 'citizen' ? branding.centerLocation.trim() : '');
         const serializedPermissions =
           validRole === 'manager' ? serializePermissions(permissions) : '{}';
         const passwordHash = await hashPassword(password);
@@ -9673,7 +9764,7 @@ async function startServer() {
             recoveryEmail: cleanEmail,
             phone: cleanPhone,
             nationalId: cleanNationalId,
-            location: cleanLocation,
+            location: resolvedUserLocation,
             passwordHash,
             passcodeHash,
             role: validRole,
@@ -9687,7 +9778,6 @@ async function startServer() {
           })
           .returning())[0];
 
-        const branding = await getBrandingPayload();
         const roleDescription =
           validRole === 'admin'
             ? 'administrator'

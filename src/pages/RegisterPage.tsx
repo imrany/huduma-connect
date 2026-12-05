@@ -38,6 +38,7 @@ import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
+import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
@@ -55,16 +56,26 @@ type Vis = ReturnType<typeof usePasswordVisibility>;
 
 const Field: React.FC<{
   label: string;
+  labelAside?: React.ReactNode;
   hint?: string;
   className?: string;
   children: (id: string) => React.ReactNode;
-}> = ({label, hint, className, children}) => {
+}> = ({label, labelAside, hint, className, children}) => {
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-        {label}
-      </label>
+      {labelAside ? (
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label htmlFor={id} className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+            {label}
+          </label>
+          {labelAside}
+        </div>
+      ) : (
+        <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
+          {label}
+        </label>
+      )}
       {children(id)}
       {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
     </div>
@@ -346,6 +357,7 @@ export const RegisterPage: React.FC = () => {
   const setUseDifferentAccount = (v: boolean) => setUseDifferentAccountRaw(v ? '1' : '');
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const autoPulledUserIdRef = useRef<number | null>(null);
+  const deptCodeTouchedRef = useRef(false);
   const lastPulledContactRef = useRef<{email: string; phone: string}>({email: '', phone: ''});
   const authSettledRef = useRef(!isAuthLoading);
   const prevSignedInUserIdRef = useRef<number | null>(user?.id ?? null);
@@ -457,6 +469,12 @@ export const RegisterPage: React.FC = () => {
     if (effectiveCenterLocation) setOfficeLocation(effectiveCenterLocation);
   }, [effectiveCenterLocation]);
 
+  useEffect(() => {
+    if (!deptName.trim() || deptCode.trim() || deptCodeTouchedRef.current) return;
+    const derived = deriveDepartmentShortCode(deptName);
+    if (derived) setDeptCode(derived);
+  }, [deptName, deptCode]);
+
   // When a user signs in or switches accounts after auth hydration settles, activate their signed-in account automatically
   useEffect(() => {
     if (isAuthLoading) return;
@@ -544,6 +562,7 @@ export const RegisterPage: React.FC = () => {
     setFaceCaptureDataUrl(null);
     setFaceModalOpen(false);
     autoPulledUserIdRef.current = null;
+    deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
   };
@@ -1900,12 +1919,58 @@ export const RegisterPage: React.FC = () => {
                       )}
 
                       <Field label="Department / company name">
-                        {(id) => <input id={id} type="text" required value={deptName} onChange={(e) => setDeptName(e.target.value)} placeholder="e.g. Kenya Revenue Authority" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            value={deptName}
+                            onChange={(e) => {
+                              const nextName = e.target.value;
+                              setDeptName(nextName);
+                              if (!deptCodeTouchedRef.current || !deptCode.trim()) {
+                                setDeptCode(deriveDepartmentShortCode(nextName));
+                              }
+                            }}
+                            placeholder="e.g. Kenya Revenue Authority"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
 
                       <div className="grid grid-cols-3 gap-2">
-                        <Field label="Short code" className="col-span-2">
-                          {(id) => <input id={id} type="text" required maxLength={6} value={deptCode} onChange={(e) => setDeptCode(e.target.value.toUpperCase())} placeholder="KRA" className={inputCls} />}
+                        <Field
+                          label="Short code"
+                          labelAside={
+                            deptCode && deptCode === deriveDepartmentShortCode(deptName) ? (
+                              <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                Auto-created
+                              </span>
+                            ) : undefined
+                          }
+                          className="col-span-2"
+                        >
+                          {(id) => (
+                            <input
+                              id={id}
+                              type="text"
+                              required
+                              maxLength={6}
+                              value={deptCode}
+                              onChange={(e) => {
+                                const nextCode = e.target.value
+                                  .toUpperCase()
+                                  .replace(/[^A-Z0-9-]/g, '')
+                                  .slice(0, 6);
+                                deptCodeTouchedRef.current =
+                                  Boolean(nextCode) &&
+                                  nextCode !== deriveDepartmentShortCode(deptName);
+                                setDeptCode(nextCode);
+                              }}
+                              placeholder="KRA"
+                              className={inputCls}
+                            />
+                          )}
                         </Field>
                         <Field label="Accent">
                           {(id) => <input id={id} type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900" />}
@@ -2008,7 +2073,7 @@ export const RegisterPage: React.FC = () => {
                           type="text"
                           required
                           readOnly
-                          value={officeLocation || effectiveCenterLocation}
+                          value={effectiveCenterLocation || officeLocation}
                           placeholder="Active Huduma Centre location"
                           className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3.5 py-2.5 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
                         />
