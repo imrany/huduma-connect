@@ -23,6 +23,7 @@ export interface CachedChannel {
   roomType?: 'general' | 'department' | 'custom';
   isApproved?: boolean;
   isBlocked?: boolean;
+  requiresFaceVerification?: boolean;
   messageCount: number;
   openInquiries: number;
   clientCount?: number;

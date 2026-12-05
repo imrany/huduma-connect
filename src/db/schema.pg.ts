@@ -64,6 +64,7 @@ export const departments = pgTable('departments', {
   isPublic: boolean('is_public').notNull().default(true),
   isApproved: boolean('is_approved').notNull().default(true),
   isBlocked: boolean('is_blocked').notNull().default(false),
+  requiresFaceVerification: boolean('requires_face_verification').notNull().default(false),
   createdAt: text('created_at').notNull(),
 });
 

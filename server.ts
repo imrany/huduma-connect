@@ -1445,7 +1445,10 @@ async function startServer() {
       departmentSignupMode: signupPolicy.mode,
       departmentSignupRestricted: signupPolicy.mode === 'restricted',
       branding: await getBrandingPayload(),
-      departments: deptRows,
+      departments: deptRows.map((d) => ({
+        ...d,
+        requiresFaceVerification: Boolean(d.requiresFaceVerification),
+      })),
       publicChatrooms,
       capabilities: {
         emailSupported: await isEmailConfigured(),
@@ -2367,6 +2370,10 @@ async function startServer() {
                 accentColor,
                 isGeneral: false,
                 isApproved: false,
+                requiresFaceVerification:
+                  req.body?.requiresFaceVerification === true ||
+                  req.body?.requiresFaceVerification === 'true' ||
+                  req.body?.requiresFaceVerification === '1',
                 createdAt: now,
               })
               .returning())[0];
@@ -4925,6 +4932,7 @@ async function startServer() {
         accentColor: dept.accentColor,
         isPublic: Boolean(dept.isPublic),
         isBlocked: Boolean(dept.isBlocked),
+        requiresFaceVerification: Boolean(dept.requiresFaceVerification),
       },
       joinedCount,
       isJoined,
@@ -5106,6 +5114,7 @@ async function startServer() {
         roomType,
         isPublic,
         isBlocked: Boolean(dept.isBlocked),
+        requiresFaceVerification: Boolean(dept.requiresFaceVerification),
         messageCount,
         openInquiries,
         clientCount,
@@ -5128,6 +5137,7 @@ async function startServer() {
               roomType: 'department' as const,
               isPublic: Boolean(d.isPublic),
               isBlocked: false,
+              requiresFaceVerification: Boolean(d.requiresFaceVerification),
               isJoined: joinedDeptIds.has(d.id),
             }))
         : [];
@@ -5345,7 +5355,12 @@ async function startServer() {
         return;
       }
 
-      res.json({department: dept});
+      res.json({
+        department: {
+          ...dept,
+          requiresFaceVerification: Boolean(dept.requiresFaceVerification),
+        },
+      });
     },
   );
 
@@ -5398,6 +5413,7 @@ async function startServer() {
         serviceHours?: string;
         servicesOffered?: string;
         accentColor?: string;
+        requiresFaceVerification?: boolean | string;
       };
 
       const updates: Partial<typeof departments.$inferInsert> = {};
@@ -5456,6 +5472,14 @@ async function startServer() {
       if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
         updates.accentColor = body.accentColor;
       }
+      if (body.requiresFaceVerification !== undefined) {
+        const rawReq = body.requiresFaceVerification;
+        if (rawReq === true || rawReq === 'true' || rawReq === '1') {
+          updates.requiresFaceVerification = true;
+        } else if (rawReq === false || rawReq === 'false' || rawReq === '0' || rawReq === '') {
+          updates.requiresFaceVerification = false;
+        }
+      }
       if (req.file) {
         updates.logoUrl = `/api/logos/${encodeURIComponent(req.file.filename)}`;
       }
@@ -5466,7 +5490,12 @@ async function startServer() {
       }
 
       const updated = (await db.select().from(departments).where(eq(departments.id, dept.id)))[0]!;
-      res.json({department: updated});
+      res.json({
+        department: {
+          ...updated,
+          requiresFaceVerification: Boolean(updated.requiresFaceVerification),
+        },
+      });
     },
   );
 
@@ -5750,7 +5779,7 @@ async function startServer() {
         return;
       }
 
-      const [citizenUsers, faceRows] = await Promise.all([
+      const [citizenUsers, faceRows, verifiedAccountRows] = await Promise.all([
         db
           .select({
             id: users.id,
@@ -5777,8 +5806,22 @@ async function startServer() {
             ),
           )
           .orderBy(desc(faceVerifications.id)),
+        db
+          .select({
+            userId: faceVerifications.userId,
+            verifiedAt: sql<string>`max(coalesce(${faceVerifications.completedAt}, ${faceVerifications.reviewedAt}, ${faceVerifications.createdAt}))`,
+          })
+          .from(faceVerifications)
+          .where(
+            and(
+              inArray(faceVerifications.userId, citizenIds),
+              eq(faceVerifications.status, 'verified'),
+            ),
+          )
+          .groupBy(faceVerifications.userId),
       ]);
       const profileMap = new Map(citizenUsers.map((u) => [u.id, u]));
+      const verifiedAccountMap = new Map(verifiedAccountRows.map((r) => [r.userId, r.verifiedAt]));
 
       const staffIds = Array.from(
         new Set(
@@ -5836,6 +5879,8 @@ async function startServer() {
           citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
           citizenFaceReferenceUrl: profile?.faceReferenceUrl || null,
           citizenFaceCapturedAt: profile?.faceCapturedAt || null,
+          citizenHasVerifiedFaceCheck: verifiedAccountMap.has(item.citizenId),
+          citizenLatestVerifiedFaceAt: verifiedAccountMap.get(item.citizenId) || null,
           citizenBlocked: Boolean(profile?.isBlocked),
           priority,
           priorityOrder: ticket?.priorityOrder ?? 0,
@@ -6165,7 +6210,13 @@ async function startServer() {
       ]);
 
       res.json({
-        channel: {...dept, roomType, isPublic: Boolean(dept.isPublic)},
+        channel: {
+          ...dept,
+          roomType,
+          isPublic: Boolean(dept.isPublic),
+          isBlocked: Boolean(dept.isBlocked),
+          requiresFaceVerification: Boolean(dept.requiresFaceVerification),
+        },
         messages: hydratedMessages,
         pinnedMessages: beforeId === null ? hydratedPinned : undefined,
         pagination: {
@@ -6335,6 +6386,40 @@ async function startServer() {
             error: 'Department officers can only post in their own department room or accessible centre chatrooms.',
           });
           return;
+        }
+
+        if (
+          !dept.isGeneral &&
+          roomType === 'department' &&
+          user.role === 'citizen' &&
+          Boolean(dept.requiresFaceVerification)
+        ) {
+          const citizenDeptChecks = await db
+            .select({
+              id: faceVerifications.id,
+              status: faceVerifications.status,
+            })
+            .from(faceVerifications)
+            .where(
+              and(
+                eq(faceVerifications.channelId, dept.id),
+                eq(faceVerifications.userId, user.id),
+              ),
+            )
+            .orderBy(desc(faceVerifications.id))
+            .limit(10);
+          const fvMode = await getFaceVerificationMode();
+          const hasVerifiedCheck = citizenDeptChecks.some((r) => r.status === 'verified');
+          const hasManualSubmission =
+            fvMode === 'manual' && citizenDeptChecks[0]?.status === 'review_required';
+          if (!hasVerifiedCheck && !hasManualSubmission) {
+            cleanupUploadedFiles();
+            res.status(403).json({
+              error: `${dept.name} requires face verification before messaging this desk.`,
+              requiresFaceVerification: true,
+            });
+            return;
+          }
         }
 
         const limitMb = await getMessageMediaLimitMb();
@@ -7716,15 +7801,41 @@ async function startServer() {
           : [];
       const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));
 
-      const citizen = (await db
-        .select({faceReferenceUrl: users.faceReferenceUrl, faceCapturedAt: users.faceCapturedAt})
-        .from(users)
-        .where(eq(users.id, citizenId)))[0];
+      const [citizen, latestVerifiedAccountRow] = await Promise.all([
+        db
+          .select({faceReferenceUrl: users.faceReferenceUrl, faceCapturedAt: users.faceCapturedAt})
+          .from(users)
+          .where(eq(users.id, citizenId))
+          .then((r) => r[0]),
+        db
+          .select({
+            completedAt: faceVerifications.completedAt,
+            reviewedAt: faceVerifications.reviewedAt,
+            createdAt: faceVerifications.createdAt,
+          })
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.userId, citizenId),
+              eq(faceVerifications.status, 'verified'),
+            ),
+          )
+          .orderBy(desc(faceVerifications.id))
+          .limit(1)
+          .then((r) => r[0]),
+      ]);
 
       res.json({
+        departmentRequiresFaceVerification: Boolean(dept.requiresFaceVerification),
         citizenHasFaceReference: Boolean(citizen?.faceReferenceUrl),
         citizenFaceReferenceUrl: citizen?.faceReferenceUrl || null,
         citizenFaceCapturedAt: citizen?.faceCapturedAt || null,
+        citizenHasVerifiedFaceCheck: Boolean(latestVerifiedAccountRow),
+        citizenLatestVerifiedFaceAt: latestVerifiedAccountRow
+          ? (latestVerifiedAccountRow.completedAt ||
+              latestVerifiedAccountRow.reviewedAt ||
+              latestVerifiedAccountRow.createdAt)
+          : null,
         verifications: rows.map((r) => ({
           ...r,
           requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
@@ -7832,9 +7943,10 @@ async function startServer() {
         return;
       }
 
-      const {imageDataUrl, verificationId, source} = req.body as {
+      const {imageDataUrl, verificationId, enrollIfMissing, source} = req.body as {
         imageDataUrl?: string;
         verificationId?: number;
+        enrollIfMissing?: boolean;
         source?: 'camera' | 'upload';
       };
 
@@ -7859,25 +7971,81 @@ async function startServer() {
       }
 
       const mode = await getFaceVerificationMode();
+      const now = new Date().toISOString();
+      const shouldEnrollOnSubmit = Boolean(
+        enrollIfMissing && isSelfCitizen && !citizen.faceReferenceUrl,
+      );
+
       let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
-      try {
-        assessment = await verifyLiveFaceAgainstReference({
-          referenceUrl: citizen.faceReferenceUrl,
-          liveBuffer: saved.buffer,
-          liveMimeType: saved.mimeType,
-          mode,
-          preAnalyzedLive: saved.analyzed,
-        });
-      } catch (err) {
-        await deleteFaceFile(saved.url);
-        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 502;
-        res.status(statusCode).json({
-          error: err instanceof Error ? err.message : 'Automated face verification failed.',
-        });
-        return;
+      let enrolledUserRow: typeof users.$inferSelect | null = null;
+
+      if (shouldEnrollOnSubmit) {
+        const liveFace = saved.analyzed.face;
+        const suspectedSpoof = Boolean(
+          liveFace &&
+            ((liveFace.real > 0 && liveFace.real < 0.18) ||
+              (liveFace.real > 0 &&
+                liveFace.real < 0.28 &&
+                liveFace.live > 0 &&
+                liveFace.live < 0.45)),
+        );
+
+        if (mode === 'auto' && suspectedSpoof) {
+          assessment = {
+            status: 'mismatch',
+            confidence: 0,
+            method: 'local_biometric',
+            summary:
+              'Live capture failed liveness verification and appears to be a screen or printed photo. Please capture a live camera portrait.',
+          };
+        } else {
+          const ext = path.extname(saved.filename) || '.jpg';
+          const refFilename = `face-ref-${crypto.randomUUID()}${ext}`;
+          await putStoredFile('faces', refFilename, saved.buffer, saved.mimeType);
+          const refUrl = `/api/faces/${encodeURIComponent(refFilename)}`;
+
+          enrolledUserRow =
+            (await db
+              .update(users)
+              .set({faceReferenceUrl: refUrl, faceCapturedAt: now})
+              .where(eq(users.id, citizen.id))
+              .returning())[0] || null;
+          invalidateAuthUserCache(citizen.id);
+
+          assessment =
+            mode === 'manual'
+              ? {
+                  status: 'review_required',
+                  confidence: null,
+                  method: 'manual_review',
+                  summary: `Face ID saved to your account. Live capture queued for ${dept.name} confirmation.`,
+                }
+              : {
+                  status: 'verified',
+                  confidence: 100,
+                  method: 'local_biometric',
+                  summary: `Face ID set up on your account and verified for ${dept.name}.`,
+                };
+        }
+      } else {
+        try {
+          assessment = await verifyLiveFaceAgainstReference({
+            referenceUrl: citizen.faceReferenceUrl,
+            liveBuffer: saved.buffer,
+            liveMimeType: saved.mimeType,
+            mode,
+            preAnalyzedLive: saved.analyzed,
+          });
+        } catch (err) {
+          await deleteFaceFile(saved.url);
+          const statusCode = err instanceof FaceVerificationError ? err.statusCode : 502;
+          res.status(statusCode).json({
+            error: err instanceof Error ? err.message : 'Automated face verification failed.',
+          });
+          return;
+        }
       }
 
-      const now = new Date().toISOString();
       const isAutoVerified = mode === 'auto' && assessment.status === 'verified';
       let targetVerification: typeof faceVerifications.$inferSelect | undefined;
       if (verificationId && Number.isFinite(Number(verificationId))) {
@@ -7920,7 +8088,11 @@ async function startServer() {
             summary: assessment.summary,
             reviewedById: null,
             reviewedAt: isAutoVerified ? now : null,
-            reviewNote: isAutoVerified ? 'Automatically verified via face match' : '',
+            reviewNote: isAutoVerified
+              ? enrolledUserRow
+                ? 'Enrolled face ID and verified for desk'
+                : 'Automatically verified via face match'
+              : '',
             completedAt: isAutoVerified ? now : null,
           })
           .where(eq(faceVerifications.id, targetVerification.id))
@@ -7940,7 +8112,11 @@ async function startServer() {
             summary: assessment.summary,
             reviewedById: null,
             reviewedAt: isAutoVerified ? now : null,
-            reviewNote: isAutoVerified ? 'Automatically verified via face match' : '',
+            reviewNote: isAutoVerified
+              ? enrolledUserRow
+                ? 'Enrolled face ID and verified for desk'
+                : 'Automatically verified via face match'
+              : '',
             completedAt: isAutoVerified ? now : null,
             createdAt: now,
           })
@@ -7953,7 +8129,11 @@ async function startServer() {
         verificationId: savedRow.id,
       });
 
-      res.status(201).json({verification: savedRow, mode});
+      res.status(201).json({
+        verification: savedRow,
+        mode,
+        ...(enrolledUserRow ? {user: await serializeUser(enrolledUserRow)} : {}),
+      });
     },
   );
 
@@ -8282,6 +8462,7 @@ async function startServer() {
             isPublic: Boolean(d.isPublic),
             isApproved: Boolean(d.isApproved),
             isBlocked: Boolean(d.isBlocked),
+            requiresFaceVerification: Boolean(d.requiresFaceVerification),
             messageCount: ds?.messageCount || 0,
             clientCount: ds?.clientIds.size || 0,
             openInquiries: ds?.openClients.size || 0,
@@ -8900,6 +9081,7 @@ async function startServer() {
           serviceHours?: string;
           servicesOffered?: string;
           accentColor?: string;
+          requiresFaceVerification?: boolean | string;
           managerMode?: string;
           managerUserId?: string;
           managerIdentifier?: string;
@@ -9091,6 +9273,10 @@ async function startServer() {
               isGeneral: false,
               isApproved: true,
               isBlocked: false,
+              requiresFaceVerification:
+                body.requiresFaceVerification === true ||
+                body.requiresFaceVerification === 'true' ||
+                body.requiresFaceVerification === '1',
               createdAt: now,
             })
             .returning())[0];
@@ -9314,15 +9500,31 @@ async function startServer() {
         return;
       }
 
-      const nextBlocked = Boolean(req.body?.isBlocked);
+      const deptUpdates: Partial<typeof departments.$inferInsert> = {};
+      if (typeof req.body?.isBlocked === 'boolean') {
+        deptUpdates.isBlocked = req.body.isBlocked;
+      }
+      if (typeof req.body?.requiresFaceVerification === 'boolean') {
+        deptUpdates.requiresFaceVerification = req.body.requiresFaceVerification;
+      }
+      if (Object.keys(deptUpdates).length === 0) {
+        res.status(400).json({error: 'Specify a valid department setting update.'});
+        return;
+      }
+
       const updated = (await db
         .update(departments)
-        .set({isBlocked: nextBlocked})
+        .set(deptUpdates)
         .where(eq(departments.id, deptId))
         .returning())[0];
 
       broadcastDepartmentUpdated(deptId);
-      res.json({department: updated});
+      res.json({
+        department: {
+          ...updated,
+          requiresFaceVerification: Boolean(updated.requiresFaceVerification),
+        },
+      });
     },
   );
 

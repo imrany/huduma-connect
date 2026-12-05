@@ -188,6 +188,8 @@ export interface InquirySummary {
   citizenHasFaceReference?: boolean;
   citizenFaceReferenceUrl?: string | null;
   citizenFaceCapturedAt?: string | null;
+  citizenHasVerifiedFaceCheck?: boolean;
+  citizenLatestVerifiedFaceAt?: string | null;
   lastMessage: string;
   lastMessageAt: string;
   messageCount: number;
@@ -994,6 +996,7 @@ export const api = {
         accentColor: string;
         isPublic?: boolean;
         isBlocked?: boolean;
+        requiresFaceVerification?: boolean;
       };
       joinedCount: number;
       isJoined: boolean;
@@ -1100,9 +1103,12 @@ export const api = {
 
   getInquiryFaceVerifications: (slug: string, citizenId: number) =>
     apiFetch<{
+      departmentRequiresFaceVerification?: boolean;
       citizenHasFaceReference: boolean;
       citizenFaceReferenceUrl: string | null;
       citizenFaceCapturedAt: string | null;
+      citizenHasVerifiedFaceCheck?: boolean;
+      citizenLatestVerifiedFaceAt?: string | null;
       verifications: FaceVerificationItem[];
     }>(`/api/channels/${slug}/inquiries/${citizenId}/face-verifications`),
 
@@ -1118,9 +1124,18 @@ export const api = {
   submitInquiryFaceVerification: (
     slug: string,
     citizenId: number,
-    body: {imageDataUrl: string; verificationId?: number},
+    body: {
+      imageDataUrl: string;
+      verificationId?: number;
+      enrollIfMissing?: boolean;
+      source?: 'camera' | 'upload';
+    },
   ) =>
-    apiFetch<{verification: FaceVerificationItem; mode?: FaceVerificationMode}>(
+    apiFetch<{
+      verification: FaceVerificationItem;
+      mode?: FaceVerificationMode;
+      user?: UserProfile;
+    }>(
       `/api/channels/${slug}/inquiries/${citizenId}/face-verification/submit`,
       {
         method: 'POST',
@@ -1427,6 +1442,15 @@ export const api = {
     apiFetch<{department: CachedChannel}>(`/api/admin/departments/${deptId}`, {
       method: 'PATCH',
       body: JSON.stringify({isBlocked}),
+    }),
+
+  updateDepartmentVerificationRequirement: (
+    deptId: number,
+    requiresFaceVerification: boolean,
+  ) =>
+    apiFetch<{department: CachedChannel}>(`/api/admin/departments/${deptId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({requiresFaceVerification}),
     }),
 
   approveDepartment: (deptId: number) =>

@@ -195,6 +195,7 @@ function initSqliteSchema(sqlite: Database.Database): void {
       is_public INTEGER NOT NULL DEFAULT 1,
       is_approved INTEGER NOT NULL DEFAULT 1,
       is_blocked INTEGER NOT NULL DEFAULT 0,
+      requires_face_verification INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -500,6 +501,12 @@ function initSqliteSchema(sqlite: Database.Database): void {
   );
   ensureSqliteColumn(sqlite, 'departments', 'is_approved', 'INTEGER NOT NULL DEFAULT 1');
   ensureSqliteColumn(sqlite, 'departments', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(
+    sqlite,
+    'departments',
+    'requires_face_verification',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
 
   sqlite.exec(`
     UPDATE departments SET room_type = 'general' WHERE is_general = 1 AND room_type != 'general';
@@ -636,6 +643,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       is_public BOOLEAN NOT NULL DEFAULT TRUE,
       is_approved BOOLEAN NOT NULL DEFAULT TRUE,
       is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+      requires_face_verification BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TEXT NOT NULL
     );
 
@@ -925,6 +933,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS requires_face_verification BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_restore_role TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS face_reference_url TEXT;

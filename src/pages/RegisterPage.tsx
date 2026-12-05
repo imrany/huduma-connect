@@ -15,6 +15,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  ScanFace,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -2198,6 +2199,28 @@ export const RegisterPage: React.FC = () => {
                               <dt className="text-neutral-500 dark:text-neutral-400">Recovery email</dt>
                               <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
                                 {activeDeptAccount.recoveryEmail || activeDeptAccount.email}
+                              </dd>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <dt className="text-neutral-500 dark:text-neutral-400">Face verification</dt>
+                              <dd className="mt-0.5 flex items-center gap-1.5 font-medium text-neutral-900 dark:text-neutral-100">
+                                <ScanFace
+                                  className={`h-3.5 w-3.5 shrink-0 ${
+                                    activeDeptAccount.hasFaceReference
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-neutral-400'
+                                  }`}
+                                  aria-hidden
+                                />
+                                <span>
+                                  {activeDeptAccount.hasFaceReference
+                                    ? `Face ID already set up${
+                                        activeDeptAccount.faceCapturedAt
+                                          ? ` (${new Date(activeDeptAccount.faceCapturedAt).toLocaleDateString()})`
+                                          : ''
+                                      }`
+                                    : 'Not set up yet — optional in Settings later'}
+                                </span>
                               </dd>
                             </div>
                           </dl>

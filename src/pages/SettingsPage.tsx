@@ -1216,7 +1216,9 @@ export const SettingsPage: React.FC = () => {
                         <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
                           {attachedPhoneFaceVerification
                             ? `${attachedPhoneFaceVerification.status === 'verified' ? 'Matched' : 'Captured'} · ${attachedPhoneFaceVerification.summary}`
-                            : 'Attach a quick live camera check so administrators can verify your identity faster.'}
+                            : user.hasFaceReference
+                              ? 'Your Face ID is already set up — attach a quick live check so administrators can verify faster.'
+                              : 'Set up your Face ID first if you want to attach live biometric proof.'}
                         </p>
                       </div>
                       <Button
@@ -1224,10 +1226,16 @@ export const SettingsPage: React.FC = () => {
                         variant="outline"
                         size="sm"
                         disabled={!isOnline}
-                        onClick={() => setFaceModalMode('phone_change')}
+                        onClick={() =>
+                          setFaceModalMode(user.hasFaceReference ? 'phone_change' : 'enroll')
+                        }
                       >
                         <Camera className="h-3.5 w-3.5" />
-                        {attachedPhoneFaceVerification ? 'Retake live check' : 'Run face check'}
+                        {attachedPhoneFaceVerification
+                          ? 'Retake live check'
+                          : user.hasFaceReference
+                            ? 'Run face check'
+                            : 'Set up face ID'}
                       </Button>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">

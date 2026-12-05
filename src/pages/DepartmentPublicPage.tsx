@@ -16,6 +16,7 @@ import {
   Pencil,
   Phone,
   QrCode,
+  ScanFace,
   ScrollText,
   ShieldCheck,
   Trash2,
@@ -595,6 +596,24 @@ export const DepartmentPublicPage: React.FC = () => {
                           </p>
                         </div>
                       </div>
+
+                      {dept.requiresFaceVerification && (
+                        <div className="flex items-start gap-2.5 border-t border-neutral-200/80 pt-3 dark:border-neutral-800">
+                          <ScanFace
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            style={{color: deptAccent}}
+                            aria-hidden
+                          />
+                          <div>
+                            <div className="font-semibold text-black dark:text-white">
+                              Live face verification required
+                            </div>
+                            <p className="mt-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              Citizens complete a quick live face check before messaging {dept.name}. Accounts that already set up face ID verify right away; new users can enroll and verify in one step.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

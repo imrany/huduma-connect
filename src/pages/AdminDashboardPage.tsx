@@ -203,6 +203,7 @@ const EMPTY_DEPT = {
   servicesOffered: '',
   rules: '',
   accentColor: '#059669',
+  requiresFaceVerification: false,
 };
 
 const EMPTY_DEPT_MANAGER_NEW = {
@@ -1455,6 +1456,10 @@ export const AdminDashboardPage: React.FC = () => {
       form.append('servicesOffered', deptForm.servicesOffered.trim());
       form.append('rules', deptForm.rules.trim());
       form.append('accentColor', deptForm.accentColor);
+      form.append(
+        'requiresFaceVerification',
+        deptForm.requiresFaceVerification ? 'true' : 'false',
+      );
       form.append('managerMode', deptManagerMode);
 
       if (deptManagerMode === 'existing') {
@@ -2879,6 +2884,26 @@ export const AdminDashboardPage: React.FC = () => {
                                     className={FIELD}
                                   />
                                 </Field>
+
+                                <label className="sm:col-span-2 flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
+                                  <input
+                                    type="checkbox"
+                                    checked={deptForm.requiresFaceVerification}
+                                    onChange={(e) =>
+                                      editDept({requiresFaceVerification: e.target.checked})
+                                    }
+                                    className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-red-600 focus:ring-red-600 dark:border-neutral-700"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                                      <ScanFace className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                                      <span>Require citizen face verification before messaging</span>
+                                    </div>
+                                    <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                                      Citizens verify against their account face ID (or enroll and verify on the spot if not set up yet).
+                                    </p>
+                                  </div>
+                                </label>
                               </div>
 
                               {deptFormError && (
@@ -3342,6 +3367,12 @@ export const AdminDashboardPage: React.FC = () => {
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="text-sm font-semibold">{d.name}</span>
                                     <StatusText blocked={d.isBlocked} />
+                                    {d.requiresFaceVerification && (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                        <ScanFace className="h-3 w-3" aria-hidden />
+                                        <span>Face ID required</span>
+                                      </span>
+                                    )}
                                   </div>
                                   <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
                                     {[
@@ -5352,6 +5383,29 @@ export const AdminDashboardPage: React.FC = () => {
                             to: '/department-settings',
                             search: {dept: d.slug},
                           }),
+                      },
+                      {
+                        id: 'desk-face-req',
+                        label: d.requiresFaceVerification
+                          ? 'Disable required face check'
+                          : 'Require citizen face check',
+                        icon: <ScanFace />,
+                        disabled: busy,
+                        onSelect: () =>
+                          void runAction(
+                            `dept-${d.id}`,
+                            async () => {
+                              await api.updateDepartmentVerificationRequirement(
+                                d.id,
+                                !d.requiresFaceVerification,
+                              );
+                              await refreshAll();
+                              return d.requiresFaceVerification
+                                ? `${d.name} no longer requires citizen face verification before messaging.`
+                                : `${d.name} now requires citizen face verification before messaging.`;
+                            },
+                            'Failed to update face verification requirement',
+                          ),
                       },
                       {
                         id: 'desk-block',

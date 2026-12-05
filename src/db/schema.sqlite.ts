@@ -83,6 +83,7 @@ export const departments = sqliteTable('departments', {
   isPublic: integer('is_public', {mode: 'boolean'}).notNull().default(true),
   isApproved: integer('is_approved', {mode: 'boolean'}).notNull().default(true),
   isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
+  requiresFaceVerification: integer('requires_face_verification', {mode: 'boolean'}).notNull().default(false),
   createdAt: text('created_at').notNull(),
 });
 

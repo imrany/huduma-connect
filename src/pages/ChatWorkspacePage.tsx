@@ -1240,6 +1240,7 @@ export const ChatWorkspacePage: React.FC = () => {
     maxMessageMediaMb,
     maxMessageMediaBytes,
     faceVerificationMode,
+    refreshUser,
     logout,
     sendTyping,
     stopTyping,
@@ -1686,21 +1687,48 @@ export const ChatWorkspacePage: React.FC = () => {
       ? user.id
       : null;
 
-  const {data: inquiryFaceData} = useQuery({
+  const {data: inquiryFaceData, isLoading: loadingInquiryFaceData} = useQuery({
     queryKey: ['face-verifications', activeChannel?.slug, faceCitizenTargetId],
     enabled: Boolean(activeChannel && isDepartmentRoom && isOnline && faceCitizenTargetId),
     queryFn: async () => {
       if (!activeChannel || !faceCitizenTargetId) {
         return {
+          departmentRequiresFaceVerification: false,
           citizenHasFaceReference: false,
           citizenFaceReferenceUrl: null,
           citizenFaceCapturedAt: null,
+          citizenHasVerifiedFaceCheck: false,
+          citizenLatestVerifiedFaceAt: null,
           verifications: [],
         };
       }
       return api.getInquiryFaceVerifications(activeChannel.slug, faceCitizenTargetId);
     },
   });
+
+  const citizenHasFaceSetup = Boolean(
+    user?.hasFaceReference || inquiryFaceData?.citizenHasFaceReference,
+  );
+  const deptRequiresFace = Boolean(
+    isDepartmentRoom &&
+      (activeChannel?.requiresFaceVerification ||
+        inquiryFaceData?.departmentRequiresFaceVerification),
+  );
+  const citizenLatestFaceCheck = inquiryFaceData?.verifications?.[0] || null;
+  const citizenHasVerifiedForDept = Boolean(
+    (inquiryFaceData?.verifications || []).some((v) => v.status === 'verified'),
+  );
+  const citizenHasManualSubmissionForDept = Boolean(
+    faceVerificationMode === 'manual' && citizenLatestFaceCheck?.status === 'review_required',
+  );
+  const citizenBlockedByDeptFaceReq = Boolean(
+    isDepartmentRoom &&
+      user?.role === 'citizen' &&
+      deptRequiresFace &&
+      !loadingInquiryFaceData &&
+      !citizenHasVerifiedForDept &&
+      !citizenHasManualSubmissionForDept,
+  );
 
   const inquiries = inquiriesData?.inquiries || [];
   const deskOfficers = officersData?.officers || [];
@@ -3171,15 +3199,22 @@ export const ChatWorkspacePage: React.FC = () => {
       const pendingCheck = (inquiryFaceData?.verifications || []).find(
         (v) => v.status === 'pending',
       );
+      const hasExistingSetup = Boolean(
+        user.hasFaceReference || inquiryFaceData?.citizenHasFaceReference,
+      );
       const res = await api.submitInquiryFaceVerification(activeChannel.slug, user.id, {
         imageDataUrl,
         verificationId: pendingCheck?.id,
+        enrollIfMissing: !hasExistingSetup,
       });
       setCitizenFaceModalOpen(false);
       await Promise.all([
+        refreshUser(),
         queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['my-face-verifications']}),
         queryClient.invalidateQueries({queryKey: ['inquiries']}),
         queryClient.invalidateQueries({queryKey: ['messages']}),
+        queryClient.invalidateQueries({queryKey: ['channels']}),
       ]);
       if (res.verification.status === 'verified') {
         toast.success(res.verification.summary || 'Identity matched and verified.');
@@ -4742,13 +4777,18 @@ export const ChatWorkspacePage: React.FC = () => {
 
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Face Verification
                 </span>
                 <span className="text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
                   · {faceVerificationMode === 'manual' ? 'Manual' : 'Auto'}
                 </span>
+                {deptRequiresFace && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    · Required
+                  </span>
+                )}
               </div>
               {!isReadOnlyManager && (
                 <button
@@ -4768,12 +4808,45 @@ export const ChatWorkspacePage: React.FC = () => {
                 inquiryFaceData?.citizenFaceReferenceUrl ||
                 selectedInquiry.citizenFaceReferenceUrl ||
                 null;
+              const hasAccountFace = Boolean(
+                enrolledUrl ||
+                  inquiryFaceData?.citizenHasFaceReference ||
+                  selectedInquiry.citizenHasFaceReference,
+              );
+              const capturedAt =
+                inquiryFaceData?.citizenFaceCapturedAt ||
+                selectedInquiry.citizenFaceCapturedAt ||
+                null;
+              const accountVerifiedBefore = Boolean(
+                inquiryFaceData?.citizenHasVerifiedFaceCheck ||
+                  selectedInquiry.citizenHasVerifiedFaceCheck,
+              );
               const latestCheck =
                 inquiryFaceData?.verifications?.[0] ||
                 selectedInquiry.latestFaceVerification ||
                 null;
               return (
                 <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
+                    <span
+                      className={`font-semibold ${
+                        hasAccountFace
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-neutral-600 dark:text-neutral-400'
+                      }`}
+                    >
+                      {hasAccountFace ? 'Account Face ID active' : 'No Face ID on account'}
+                    </span>
+                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                      {hasAccountFace
+                        ? capturedAt
+                          ? `Set up ${new Date(capturedAt).toLocaleDateString()}`
+                          : 'Enrolled'
+                        : accountVerifiedBefore
+                          ? 'Prior verified check'
+                          : 'Auto-enrolls on check'}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
                       {enrolledUrl ? (
@@ -5592,15 +5665,52 @@ export const ChatWorkspacePage: React.FC = () => {
                 user.role === 'citizen' &&
                 activeChannel &&
                 (() => {
-                  const latestCitizenFace = inquiryFaceData?.verifications?.[0];
-                  if (!latestCitizenFace) return null;
-                  const isPending = latestCitizenFace.status === 'pending';
-                  const isVerified = latestCitizenFace.status === 'verified';
-                  const isMismatch = latestCitizenFace.status === 'mismatch';
+                  const latestCitizenFace = citizenLatestFaceCheck;
+                  if (!latestCitizenFace && !deptRequiresFace) return null;
+                  const isPending = latestCitizenFace?.status === 'pending';
+                  const isVerified =
+                    latestCitizenFace?.status === 'verified' ||
+                    (citizenHasVerifiedForDept && !isPending);
+                  const isMismatch = latestCitizenFace?.status === 'mismatch';
+                  const isReviewRequired = latestCitizenFace?.status === 'review_required';
+                  const needsRequiredCheck =
+                    deptRequiresFace && !isVerified && !citizenHasManualSubmissionForDept;
+                  const showActionBtn = Boolean(
+                    isPending ||
+                      isMismatch ||
+                      needsRequiredCheck ||
+                      (isReviewRequired && faceVerificationMode === 'auto'),
+                  );
+
+                  let headline = '';
+                  let detailText = '';
+                  if (isPending) {
+                    headline = `${activeChannel.name} requested a live face check`;
+                    detailText = citizenHasFaceSetup
+                      ? 'Your Face ID is already set up — run a quick live match.'
+                      : 'Complete a live portrait to set up Face ID and verify.';
+                  } else if (isMismatch) {
+                    headline = 'Live capture did not match';
+                    detailText = latestCitizenFace?.summary || '';
+                  } else if (isReviewRequired) {
+                    headline = 'Live face capture queued for desk review';
+                    detailText = latestCitizenFace?.summary || '';
+                  } else if (isVerified) {
+                    headline = `Identity verified for ${activeChannel.name}`;
+                    detailText = citizenHasFaceSetup
+                      ? `Account Face ID active${latestCitizenFace?.summary ? ` · ${latestCitizenFace.summary}` : ''}`
+                      : latestCitizenFace?.summary || '';
+                  } else if (needsRequiredCheck) {
+                    headline = `${activeChannel.name} requires face verification`;
+                    detailText = citizenHasFaceSetup
+                      ? 'Face ID already set up on your account — verify live to unlock messaging.'
+                      : 'Set up and verify your Face ID in one quick capture to start messaging.';
+                  }
+
                   return (
                     <div
                       className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
-                        isPending
+                        isPending || needsRequiredCheck || isMismatch
                           ? 'border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-100'
                           : isVerified
                             ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100'
@@ -5608,32 +5718,23 @@ export const ChatWorkspacePage: React.FC = () => {
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <ScanFace className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                        <ScanFace
+                          className={`h-4 w-4 shrink-0 ${
+                            isVerified
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        />
                         <div className="min-w-0">
-                          <span className="font-semibold">
-                            {isPending
-                              ? `${activeChannel.name} requested a live face check`
-                              : isVerified
-                                ? latestCitizenFace.method !== 'manual_review' &&
-                                  latestCitizenFace.method !== 'device_capture' &&
-                                  !latestCitizenFace.reviewedById
-                                  ? 'Identity auto-verified for this inquiry'
-                                  : 'Identity verified for this inquiry'
-                                : isMismatch
-                                  ? 'Live capture did not match'
-                                  : 'Live face capture queued for desk review'}
-                          </span>
-                          {latestCitizenFace.summary && (
+                          <span className="font-semibold">{headline}</span>
+                          {detailText && (
                             <span className="ml-1.5 text-neutral-600 dark:text-neutral-300">
-                              · {latestCitizenFace.summary}
+                              · {detailText}
                             </span>
                           )}
                         </div>
                       </div>
-                      {(isPending ||
-                        isMismatch ||
-                        (latestCitizenFace.status === 'review_required' &&
-                          faceVerificationMode === 'auto')) && (
+                      {showActionBtn && (
                         <Button
                           type="button"
                           size="sm"
@@ -5642,7 +5743,13 @@ export const ChatWorkspacePage: React.FC = () => {
                           className="h-7 shrink-0 px-2.5 text-[11px]"
                         >
                           <Camera className="h-3.5 w-3.5" />
-                          <span>{isPending ? 'Verify face now' : 'Retry face capture'}</span>
+                          <span>
+                            {!citizenHasFaceSetup
+                              ? 'Set up & verify face'
+                              : isPending || needsRequiredCheck
+                                ? 'Verify face now'
+                                : 'Retry face capture'}
+                          </span>
                         </Button>
                       )}
                     </div>
@@ -6726,6 +6833,48 @@ export const ChatWorkspacePage: React.FC = () => {
                       <Lock className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
                       <span>This room is blocked by the centre administrator. New messages are disabled.</span>
                     </div>
+                  ) : isDepartmentRoom &&
+                    user.role === 'citizen' &&
+                    deptRequiresFace &&
+                    loadingInquiryFaceData &&
+                    isOnline ? (
+                    <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+                      <span>Checking face verification requirement for {activeChannel.name}…</span>
+                    </div>
+                  ) : citizenBlockedByDeptFaceReq ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-100">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <ScanFace
+                          className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400"
+                          aria-hidden
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold">
+                            {citizenHasFaceSetup
+                              ? `Verify with your enrolled Face ID to message ${activeChannel.name}`
+                              : `Set up & verify your Face ID to message ${activeChannel.name}`}
+                          </div>
+                          <div className="mt-0.5 text-neutral-700 dark:text-neutral-300">
+                            {citizenHasFaceSetup
+                              ? 'Your account already has a Face ID set up — complete a quick live match to start messaging.'
+                              : 'Capture a quick live portrait to save your account Face ID and unlock messaging in one step.'}
+                          </div>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!isOnline || citizenFaceBusy}
+                        onClick={() => setCitizenFaceModalOpen(true)}
+                        className="shrink-0"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>
+                          {citizenHasFaceSetup ? 'Verify face now' : 'Set up & verify face'}
+                        </span>
+                      </Button>
+                    </div>
                   ) : (
                     <>
                       {sendError && (
@@ -7533,9 +7682,15 @@ export const ChatWorkspacePage: React.FC = () => {
                   <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600 dark:text-neutral-400">
                     {dept.description}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
                     {dept.counterNumber && <span>Counter {dept.counterNumber.replace(/^counter\s+/i, '')}</span>}
                     {dept.officeLocation && <span>{dept.officeLocation}</span>}
+                    {dept.requiresFaceVerification && (
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                        <ScanFace className="h-3 w-3" aria-hidden />
+                        <span>Face ID required</span>
+                      </span>
+                    )}
                     <Link
                       to="/departments/$slug"
                       params={{slug: dept.slug}}
@@ -8149,14 +8304,20 @@ export const ChatWorkspacePage: React.FC = () => {
       <FaceCaptureModal
         open={citizenFaceModalOpen}
         onOpenChange={setCitizenFaceModalOpen}
-        title="Verify identity for this desk"
-        description={
-          faceVerificationMode === 'manual'
-            ? 'Capture a clear, forward-facing portrait for desk officer visual confirmation.'
-            : 'Capture a clear, forward-facing portrait for instant automated identity verification.'
+        title={
+          citizenHasFaceSetup
+            ? `Verify with your Face ID for ${activeChannel?.name || 'this desk'}`
+            : `Set up & verify Face ID for ${activeChannel?.name || 'this desk'}`
         }
-        confirmLabel="Submit live check"
-        busyLabel="Verifying…"
+        description={
+          !citizenHasFaceSetup
+            ? `You have not set up a Face ID yet. Capturing now saves your private account reference and verifies you for ${activeChannel?.name || 'this desk'}.`
+            : faceVerificationMode === 'manual'
+              ? 'Your account already has a Face ID set up. Capture a live portrait for desk officer visual confirmation.'
+              : 'Your account already has a Face ID set up. Capture a live portrait for instant automated match verification.'
+        }
+        confirmLabel={!citizenHasFaceSetup ? 'Set up & verify' : 'Verify face now'}
+        busyLabel={!citizenHasFaceSetup ? 'Setting up & verifying…' : 'Verifying…'}
         busy={citizenFaceBusy}
         onCapture={handleSubmitCitizenFaceCheck}
       />

@@ -12,6 +12,7 @@ import {
   MapPin,
   QrCode,
   Save,
+  ScanFace,
   ScrollText,
   Search,
   Trash2,
@@ -143,6 +144,7 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [companyEmail, setCompanyEmail] = useState('');
   const [companyPhone, setCompanyPhone] = useState('');
   const [accentColor, setAccentColor] = useState('#DC2626');
+  const [requiresFaceVerification, setRequiresFaceVerification] = useState(false);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
@@ -179,6 +181,7 @@ export const DepartmentSettingsPage: React.FC = () => {
     setCompanyEmail(dept.companyEmail || '');
     setCompanyPhone(dept.companyPhone || '');
     setAccentColor(dept.accentColor || '#DC2626');
+    setRequiresFaceVerification(Boolean(dept.requiresFaceVerification));
     setLogoFile(null);
     setLogoPreview(dept.logoUrl || null);
   }, [dept, centerLocation]);
@@ -236,6 +239,7 @@ export const DepartmentSettingsPage: React.FC = () => {
       form.append('companyEmail', companyEmail);
       form.append('companyPhone', normalizedPhone);
       form.append('accentColor', deskAccent);
+      form.append('requiresFaceVerification', requiresFaceVerification ? 'true' : 'false');
       if (logoFile) {
         form.append('logo', logoFile);
       }
@@ -804,6 +808,24 @@ export const DepartmentSettingsPage: React.FC = () => {
                       toast.warning(msg);
                     }}
                   />
+
+                  <label className="sm:col-span-2 flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 transition hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900/60 dark:hover:border-neutral-700">
+                    <input
+                      type="checkbox"
+                      checked={requiresFaceVerification}
+                      onChange={(e) => setRequiresFaceVerification(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-red-600 focus:ring-red-600 dark:border-neutral-700"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-black dark:text-white">
+                        <ScanFace className="h-4 w-4 shrink-0" style={{color: deskAccent}} />
+                        <span>Require citizen face verification before messaging</span>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        Citizens who already set up a face ID complete a quick live match before sending messages here. Citizens without one yet can set up and verify their face directly inside this chat.
+                      </p>
+                    </div>
+                  </label>
                 </div>
 
                 <div className="mt-6 flex justify-end border-t border-neutral-100 pt-5 dark:border-neutral-800">
