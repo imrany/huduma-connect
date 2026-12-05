@@ -486,6 +486,89 @@ export function broadcastPhoneChangeUpdated(userId: number) {
   }
 }
 
+export async function broadcastInquiryTriage(params: {
+  channelId: number;
+  citizenId: number;
+  priority?: string;
+  queueLane?: string;
+  ticketStatus?: string;
+  assignedOfficerId?: number | null;
+}) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(params.channelId, false);
+  const staffPayload = JSON.stringify({
+    type: 'inquiry:triage',
+    channelId: params.channelId,
+    citizenId: params.citizenId,
+    priority: params.priority,
+    queueLane: params.queueLane,
+    ticketStatus: params.ticketStatus,
+    assignedOfficerId: params.assignedOfficerId ?? null,
+  });
+  const citizenPayload = JSON.stringify({
+    type: 'inquiry:triage',
+    channelId: params.channelId,
+    citizenId: params.citizenId,
+    priority: params.priority,
+    queueLane: params.queueLane,
+    ticketStatus: params.ticketStatus,
+  });
+
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (!canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+      continue;
+    }
+    safeWsSend(c.ws, c.user.role === 'citizen' ? citizenPayload : staffPayload);
+  }
+}
+
+export function broadcastTaskUpdated(departmentId: number, taskId?: number) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'task:updated',
+    departmentId,
+    ...(typeof taskId === 'number' ? {taskId} : {}),
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      c.user.role === 'admin' ||
+      c.user.role === 'manager' ||
+      (c.user.role === 'department' && c.user.departmentId === departmentId)
+    ) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
+export function broadcastFaceVerificationUpdated(params: {
+  userId: number;
+  channelId?: number | null;
+  verificationId?: number;
+}) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'face-verification:updated',
+    userId: params.userId,
+    channelId: params.channelId ?? null,
+    ...(typeof params.verificationId === 'number' ? {verificationId: params.verificationId} : {}),
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      c.user.id === params.userId ||
+      c.user.role === 'admin' ||
+      c.user.role === 'manager' ||
+      (typeof params.channelId === 'number' &&
+        c.user.role === 'department' &&
+        c.user.departmentId === params.channelId)
+    ) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export function disconnectUserSockets(userId: number, reason = 'Account blocked') {
   for (const c of Array.from(clients)) {
     if (c.user.id === userId) {

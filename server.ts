@@ -58,16 +58,28 @@ import {
   sendStoredFile,
 } from './server/storage.ts';
 import {
+  deleteFaceFile,
+  FaceVerificationError,
+  inferFaceMimeFromFilename,
+  isAutomatedFaceVerificationConfigured,
+  storeFaceSnapshotDataUrl,
+  verifyLiveFaceAgainstReference,
+  type FaceVerificationMode,
+} from './server/faceVerification.ts';
+import {
   attachWebSocketServer,
   broadcastConfigUpdated,
   broadcastDepartmentUpdated,
   broadcastEventUpdated,
+  broadcastFaceVerificationUpdated,
   broadcastInquiryStatus,
+  broadcastInquiryTriage,
   broadcastMessageDeleted,
   broadcastMessageUpdated,
   broadcastNewMessage,
   broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
+  broadcastTaskUpdated,
   canUserReceiveChannelMessage,
   closeWebSocketServer,
   disconnectDepartmentSockets,
@@ -92,9 +104,12 @@ import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
 import {
   centreEvents,
+  departmentTasks,
   departments,
   emailLogs,
   eventRsvps,
+  faceVerifications,
+  inquiryTickets,
   mediaAssets,
   messages,
   passwordResetTokens,
@@ -106,8 +121,15 @@ import {
   userDepartments,
   users,
   type AttachmentKind,
+  type DepartmentTaskPriority,
+  type DepartmentTaskStatus,
   type EventCategory,
+  type FaceVerificationPurpose,
+  type FaceVerificationStatus,
+  type InquiryPriority,
+  type InquiryQueueLane,
   type RoomType,
+  type TicketStatus,
   type UserRole,
 } from './src/db/schema.ts';
 
@@ -229,6 +251,7 @@ function createSingleStoredUpload(
     storage: multer.memoryStorage(),
     limits: {
       fileSize: 5 * 1024 * 1024,
+      fieldSize: 4 * 1024 * 1024,
     },
     fileFilter: (_req, file, cb) => {
       const ext = path.extname(file.originalname || '').toLowerCase();
@@ -321,6 +344,25 @@ async function deleteOldLogoFile(logoUrl?: string | null): Promise<boolean> {
   return await deleteStoredFile('logos', safeName);
 }
 
+async function cleanupUserFaceFiles(userId: number, faceReferenceUrl?: string | null) {
+  if (faceReferenceUrl) {
+    await deleteFaceFile(faceReferenceUrl);
+  }
+  try {
+    const checks = (await db
+      .select({snapshotUrl: faceVerifications.snapshotUrl})
+      .from(faceVerifications)
+      .where(eq(faceVerifications.userId, userId)));
+    for (const c of checks) {
+      if (c.snapshotUrl) {
+        await deleteFaceFile(c.snapshotUrl);
+      }
+    }
+  } catch {
+    // ignore face cleanup failures during user teardown
+  }
+}
+
 function inferAttachmentKind(mimetype: string, originalname: string): AttachmentKind {
   const mime = mimetype.toLowerCase();
   const ext = path.extname(originalname).toLowerCase();
@@ -350,6 +392,9 @@ async function serializeUser(row: typeof users.$inferSelect) {
     email: row.email,
     recoveryEmail: row.recoveryEmail || '',
     hasPasscode: Boolean(row.passcodeHash),
+    hasFaceReference: Boolean(row.faceReferenceUrl),
+    faceReferenceUrl: row.faceReferenceUrl || null,
+    faceCapturedAt: row.faceCapturedAt || null,
     phone: row.phone,
     nationalId: row.nationalId,
     location: row.location,
@@ -691,6 +736,11 @@ async function getThemePayload(): Promise<{mode: 'light' | 'dark' | 'system'; fo
   };
 }
 
+async function getFaceVerificationMode(): Promise<FaceVerificationMode> {
+  const cfg = await getAppConfigMap();
+  return (cfg.face_verification_mode || '').trim() === 'manual' ? 'manual' : 'auto';
+}
+
 async function getDepartmentSignupPolicy(): Promise<{mode: DepartmentSignupMode; code: string}> {
   const cfg = await getAppConfigMap();
   const rawMode = (cfg.department_signup_mode || 'open').trim();
@@ -856,7 +906,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({limit: '2mb'}));
+  app.use(express.json({limit: '4mb'}));
 
   const getRateLimitKey = (req: Request): string => {
     const authReq = req as AuthenticatedRequest;
@@ -963,6 +1013,108 @@ async function startServer() {
     }
   });
 
+  // Private authenticated serving of enrolled face references & live verification captures
+  app.get('/api/faces/:filename', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const viewer = req.user!;
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename || filename === '.' || filename === '..') {
+      res.status(404).json({error: 'Face image not found'});
+      return;
+    }
+
+    const faceUrl = `/api/faces/${encodeURIComponent(filename)}`;
+    const matchedUser = (await db
+      .select({id: users.id, departmentId: users.departmentId})
+      .from(users)
+      .where(eq(users.faceReferenceUrl, faceUrl)))[0];
+    const matchedVerification = (await db
+      .select({userId: faceVerifications.userId, channelId: faceVerifications.channelId})
+      .from(faceVerifications)
+      .where(eq(faceVerifications.snapshotUrl, faceUrl)))[0];
+
+    const ownerId = matchedUser?.id ?? matchedVerification?.userId ?? null;
+    if (!ownerId) {
+      res.status(404).json({error: 'Face image not found'});
+      return;
+    }
+
+    let allowed =
+      viewer.id === ownerId ||
+      viewer.role === 'admin' ||
+      viewer.role === 'manager';
+
+    if (!allowed && viewer.role === 'department' && viewer.departmentId) {
+      if (
+        matchedVerification?.channelId === viewer.departmentId ||
+        matchedUser?.departmentId === viewer.departmentId
+      ) {
+        allowed = true;
+      } else {
+        const [hasThread, hasJoined, hasTicket, hasDeptCheck] = await Promise.all([
+          db
+            .select({id: messages.id})
+            .from(messages)
+            .where(and(eq(messages.channelId, viewer.departmentId), eq(messages.citizenId, ownerId)))
+            .limit(1),
+          db
+            .select({id: userDepartments.id})
+            .from(userDepartments)
+            .where(
+              and(
+                eq(userDepartments.departmentId, viewer.departmentId),
+                eq(userDepartments.userId, ownerId),
+              ),
+            )
+            .limit(1),
+          db
+            .select({id: inquiryTickets.id})
+            .from(inquiryTickets)
+            .where(
+              and(
+                eq(inquiryTickets.channelId, viewer.departmentId),
+                eq(inquiryTickets.citizenId, ownerId),
+              ),
+            )
+            .limit(1),
+          db
+            .select({id: faceVerifications.id})
+            .from(faceVerifications)
+            .where(
+              and(
+                eq(faceVerifications.channelId, viewer.departmentId),
+                eq(faceVerifications.userId, ownerId),
+              ),
+            )
+            .limit(1),
+        ]);
+        if (
+          hasThread.length > 0 ||
+          hasJoined.length > 0 ||
+          hasTicket.length > 0 ||
+          hasDeptCheck.length > 0
+        ) {
+          allowed = true;
+        }
+      }
+    }
+
+    if (!allowed) {
+      res.status(403).json({error: 'You do not have permission to view this identity image.'});
+      return;
+    }
+
+    const served = await sendStoredFile(res, 'faces', filename, {
+      cacheControl: 'private, no-store',
+      contentType: inferFaceMimeFromFilename(filename),
+      securityHeaders: {
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+    if (!served) {
+      res.status(404).json({error: 'Face image not found'});
+    }
+  });
+
   // Bootstrap status & live centre branding
   app.get('/api/auth/bootstrap-status', async (_req, res) => {
     const adminRow = (await db
@@ -1042,6 +1194,8 @@ async function startServer() {
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),
         maxMessageMediaMb: await getMessageMediaLimitMb(),
+        faceVerificationMode: await getFaceVerificationMode(),
+        faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       },
       theme: await getThemePayload(),
       stats: {
@@ -1139,7 +1293,7 @@ async function startServer() {
           cleanupUploadedLogo();
           res.status(400).json({
             error:
-              'Administrator full name, email, valid recovery email, phone number, ID number, and password are required.',
+              'Administrator full name, email, valid recovery email, phone number, National ID, and password are required.',
           });
           return;
         }
@@ -1263,20 +1417,31 @@ async function startServer() {
     },
   );
 
-  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode)
+  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode & Face Reference)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
+    let savedFaceUrl: string | null = null;
     try {
-      const {name, email, phone, nationalId, location, password, passcode, acceptedTerms} =
-        req.body as {
-          name?: string;
-          email?: string;
-          phone?: string;
-          nationalId?: string;
-          location?: string;
-          password?: string;
-          passcode?: string;
-          acceptedTerms?: boolean;
-        };
+      const {
+        name,
+        email,
+        phone,
+        nationalId,
+        location,
+        password,
+        passcode,
+        acceptedTerms,
+        faceCaptureDataUrl,
+      } = req.body as {
+        name?: string;
+        email?: string;
+        phone?: string;
+        nationalId?: string;
+        location?: string;
+        password?: string;
+        passcode?: string;
+        acceptedTerms?: boolean;
+        faceCaptureDataUrl?: string;
+      };
 
       if (!isAcceptedTerms(acceptedTerms)) {
         res.status(400).json({error: 'You must accept the Terms & Conditions to sign up.'});
@@ -1300,7 +1465,7 @@ async function startServer() {
       ) {
         res.status(400).json({
           error:
-            'Full name, email, phone number, National ID/Passport, location, and password are required.',
+            'Full name, email, phone number, National ID, location, and password are required.',
         });
         return;
       }
@@ -1331,9 +1496,23 @@ async function startServer() {
         return;
       }
 
+      const now = new Date().toISOString();
+      let faceCapturedAt: string | null = null;
+      if (typeof faceCaptureDataUrl === 'string' && faceCaptureDataUrl.trim()) {
+        try {
+          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl);
+          savedFaceUrl = saved.url;
+          faceCapturedAt = now;
+        } catch (faceErr) {
+          res.status(400).json({
+            error: faceErr instanceof Error ? faceErr.message : 'Invalid face reference snapshot.',
+          });
+          return;
+        }
+      }
+
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
-      const now = new Date().toISOString();
       const inserted = (await db
         .insert(users)
         .values({
@@ -1344,6 +1523,8 @@ async function startServer() {
           location: cleanLocation,
           passwordHash,
           passcodeHash,
+          faceReferenceUrl: savedFaceUrl,
+          faceCapturedAt,
           role: 'citizen',
           departmentId: null,
           avatarColor: pickAvatarColor(cleanEmail),
@@ -1353,6 +1534,7 @@ async function startServer() {
         })
         .returning())[0];
 
+      savedFaceUrl = null; // committed
       const token = await createAccessToken(inserted.id);
       setSessionCookie(res, token);
       const branding = await getBrandingPayload();
@@ -1372,6 +1554,9 @@ async function startServer() {
         recoveryCodes: citizenRecoveryCodes,
       });
     } catch (err) {
+      if (savedFaceUrl) {
+        await deleteFaceFile(savedFaceUrl);
+      }
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Registration failed',
       });
@@ -1517,6 +1702,7 @@ async function startServer() {
           passcode?: string;
           signupCode?: string;
           acceptedTerms?: boolean | string;
+          faceCaptureDataUrl?: string;
         };
 
         const signupPolicy = await getDepartmentSignupPolicy();
@@ -1630,6 +1816,7 @@ async function startServer() {
           nationalId: string;
           passwordHash: string;
           passcodeHash: string | null;
+          faceReferenceUrl: string | null;
         } | null = null;
 
         const {token: currentReqToken} = extractRequestToken(req);
@@ -1718,7 +1905,7 @@ async function startServer() {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(400).json({
                 error:
-                  'Sign in or enter your existing email, phone, or ID number and password or passcode.',
+                  'Sign in or enter your existing email, phone, or National ID and password or passcode.',
               });
               return;
             }
@@ -1802,7 +1989,7 @@ async function startServer() {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({
               error:
-                'Officer full name, login email, valid recovery email, phone, ID number, and password are required.',
+                'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
             });
             return;
           }
@@ -1844,6 +2031,21 @@ async function startServer() {
             return;
           }
 
+          let officerFaceRefUrl: string | null = null;
+          if (typeof body.faceCaptureDataUrl === 'string' && body.faceCaptureDataUrl.trim()) {
+            try {
+              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl);
+              officerFaceRefUrl = savedFace.url;
+            } catch (faceErr) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(400).json({
+                error:
+                  faceErr instanceof Error ? faceErr.message : 'Invalid officer face reference snapshot.',
+              });
+              return;
+            }
+          }
+
           newOfficerValues = {
             name: officerName,
             email: officerEmail,
@@ -1852,72 +2054,87 @@ async function startServer() {
             nationalId: officerNationalId,
             passwordHash: await hashPassword(password),
             passcodeHash: cleanOfficerPasscode ? await hashPassword(cleanOfficerPasscode) : null,
+            faceReferenceUrl: officerFaceRefUrl,
           };
         }
 
         const now = new Date().toISOString();
 
-        const {createdDept, attachedOfficer} = await runTransaction(async (tx) => {
-          const insertedDept = (await tx
-            .insert(departments)
-            .values({
-              slug: baseSlug,
-              name: deptName,
-              shortCode,
-              description,
-              companyEmail,
-              companyPhone,
-              registrationNumber: null,
-              officeLocation,
-              counterNumber,
-              floorWing,
-              serviceHours,
-              servicesOffered,
-              logoUrl: uploadedLogoUrl,
-              iconName: 'building',
-              accentColor,
-              isGeneral: false,
-              isApproved: false,
-              createdAt: now,
-            })
-            .returning())[0];
-
-          let officerRow: typeof users.$inferSelect;
-          if (existingUserRow) {
-            officerRow = (await tx
-              .update(users)
-              .set({
-                role: 'department',
-                departmentId: insertedDept.id,
-                pendingRestoreRole: existingUserRow.role,
-                avatarColor: accentColor,
-              })
-              .where(eq(users.id, existingUserRow.id))
-              .returning())[0];
-          } else {
-            officerRow = (await tx
-              .insert(users)
+        let createdDept: typeof departments.$inferSelect;
+        let attachedOfficer: typeof users.$inferSelect;
+        try {
+          const txRes = await runTransaction(async (tx) => {
+            const insertedDept = (await tx
+              .insert(departments)
               .values({
-                name: newOfficerValues!.name,
-                email: newOfficerValues!.email,
-                recoveryEmail: newOfficerValues!.recoveryEmail,
-                phone: newOfficerValues!.phone,
-                nationalId: newOfficerValues!.nationalId,
-                location: officeLocation,
-                passwordHash: newOfficerValues!.passwordHash,
-                passcodeHash: newOfficerValues!.passcodeHash,
-                role: 'department',
-                departmentId: insertedDept.id,
-                avatarColor: accentColor,
-                emailNotifications: true,
-                pushNotifications: true,
+                slug: baseSlug,
+                name: deptName,
+                shortCode,
+                description,
+                companyEmail,
+                companyPhone,
+                registrationNumber: null,
+                officeLocation,
+                counterNumber,
+                floorWing,
+                serviceHours,
+                servicesOffered,
+                logoUrl: uploadedLogoUrl,
+                iconName: 'building',
+                accentColor,
+                isGeneral: false,
+                isApproved: false,
                 createdAt: now,
               })
               .returning())[0];
-          }
 
-          return {createdDept: insertedDept, attachedOfficer: officerRow};
-        });
+            let officerRow: typeof users.$inferSelect;
+            if (existingUserRow) {
+              officerRow = (await tx
+                .update(users)
+                .set({
+                  role: 'department',
+                  departmentId: insertedDept.id,
+                  pendingRestoreRole: existingUserRow.role,
+                  avatarColor: accentColor,
+                })
+                .where(eq(users.id, existingUserRow.id))
+                .returning())[0];
+            } else {
+              officerRow = (await tx
+                .insert(users)
+                .values({
+                  name: newOfficerValues!.name,
+                  email: newOfficerValues!.email,
+                  recoveryEmail: newOfficerValues!.recoveryEmail,
+                  phone: newOfficerValues!.phone,
+                  nationalId: newOfficerValues!.nationalId,
+                  location: officeLocation,
+                  passwordHash: newOfficerValues!.passwordHash,
+                  passcodeHash: newOfficerValues!.passcodeHash,
+                  faceReferenceUrl: newOfficerValues!.faceReferenceUrl,
+                  faceCapturedAt: newOfficerValues!.faceReferenceUrl ? now : null,
+                  role: 'department',
+                  departmentId: insertedDept.id,
+                  avatarColor: accentColor,
+                  emailNotifications: true,
+                  pushNotifications: true,
+                  createdAt: now,
+                })
+                .returning())[0];
+            }
+
+            return {createdDept: insertedDept, attachedOfficer: officerRow};
+          });
+          createdDept = txRes.createdDept;
+          attachedOfficer = txRes.attachedOfficer;
+        } catch (txErr) {
+          deleteOldLogoFile(uploadedLogoUrl);
+          if (newOfficerValues?.faceReferenceUrl) {
+            await deleteFaceFile(newOfficerValues.faceReferenceUrl);
+          }
+          throw txErr;
+        }
 
         const generatedRecoveryCodes = existingUserRow
           ? undefined
@@ -2480,6 +2697,170 @@ async function startServer() {
     res.json({user: await serializeUser(updated)});
   });
 
+  // Enroll or replace face reference snapshot for identity verifications across the system
+  app.post('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {imageDataUrl} = req.body as {imageDataUrl?: string};
+    let savedFaceUrl: string | null = null;
+    try {
+      const saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+      savedFaceUrl = saved.url;
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid face capture snapshot.',
+      });
+      return;
+    }
+
+    const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!existing) {
+      await deleteFaceFile(savedFaceUrl);
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const updated = (await db
+      .update(users)
+      .set({faceReferenceUrl: savedFaceUrl, faceCapturedAt: now})
+      .where(eq(users.id, user.id))
+      .returning())[0];
+
+    invalidateAuthUserCache(user.id);
+    if (existing.faceReferenceUrl && existing.faceReferenceUrl !== savedFaceUrl) {
+      await deleteFaceFile(existing.faceReferenceUrl);
+    }
+
+    res.json({user: await serializeUser(updated)});
+  });
+
+  // Remove face reference snapshot (requires current password confirmation)
+  app.delete('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {currentPassword} = (req.body || {}) as {currentPassword?: string};
+    if (!currentPassword) {
+      res.status(400).json({error: 'Enter your current password to remove your enrolled face reference.'});
+      return;
+    }
+    const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!existing) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+    const valid = await verifyPassword(currentPassword, existing.passwordHash);
+    if (!valid) {
+      res.status(401).json({error: 'Current password is incorrect.'});
+      return;
+    }
+
+    if (existing.faceReferenceUrl) {
+      await deleteFaceFile(existing.faceReferenceUrl);
+    }
+    const updated = (await db
+      .update(users)
+      .set({faceReferenceUrl: null, faceCapturedAt: null})
+      .where(eq(users.id, user.id))
+      .returning())[0];
+    invalidateAuthUserCache(user.id);
+    res.json({user: await serializeUser(updated)});
+  });
+
+  // List recent face verifications for the authenticated account
+  app.get('/api/auth/face-verifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const rows = (await db
+      .select()
+      .from(faceVerifications)
+      .where(eq(faceVerifications.userId, req.user!.id))
+      .orderBy(desc(faceVerifications.id))
+      .limit(20));
+
+    res.json({verifications: rows});
+  });
+
+  // Submit a live face verification check (self-check, phone change proof, etc.)
+  app.post('/api/auth/verify-face', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {imageDataUrl, purpose} = req.body as {
+      imageDataUrl?: string;
+      purpose?: string;
+    };
+
+    const allowedPurposes: ReadonlyArray<FaceVerificationPurpose> = [
+      'self_check',
+      'phone_change',
+      'passcode_setup',
+      'inquiry_check',
+    ];
+    const resolvedPurpose: FaceVerificationPurpose = allowedPurposes.includes(
+      purpose as FaceVerificationPurpose,
+    )
+      ? (purpose as FaceVerificationPurpose)
+      : 'self_check';
+
+    let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+    try {
+      saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid live face capture snapshot.',
+      });
+      return;
+    }
+
+    const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!row) {
+      await deleteFaceFile(saved.url);
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    const mode = await getFaceVerificationMode();
+    let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+    try {
+      assessment = await verifyLiveFaceAgainstReference({
+        referenceUrl: row.faceReferenceUrl,
+        liveBuffer: saved.buffer,
+        liveMimeType: saved.mimeType,
+        mode,
+      });
+    } catch (err) {
+      await deleteFaceFile(saved.url);
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 502;
+      res.status(statusCode).json({
+        error: err instanceof Error ? err.message : 'Automated face verification failed.',
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const isAutoVerified = mode === 'auto' && assessment.status === 'verified';
+    const inserted = (await db
+      .insert(faceVerifications)
+      .values({
+        userId: user.id,
+        purpose: resolvedPurpose,
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: isAutoVerified ? now : null,
+        reviewNote: isAutoVerified ? 'Automatically verified via face match' : '',
+        completedAt: isAutoVerified ? now : null,
+        createdAt: now,
+      })
+      .returning())[0];
+
+    broadcastFaceVerificationUpdated({
+      userId: user.id,
+      verificationId: inserted.id,
+    });
+
+    res.status(201).json({verification: inserted, mode});
+  });
+
   // Security & Account Recovery Status (authenticated)
   app.get('/api/auth/security', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
@@ -2718,7 +3099,7 @@ async function startServer() {
         const cleanNextId = nationalId.trim().slice(0, 40);
         if (existingNationalId && cleanNextId !== existingNationalId) {
           res.status(403).json({
-            error: 'National ID or staff number is locked once set and cannot be changed.',
+            error: 'National ID is locked once set and cannot be changed.',
           });
           return;
         }
@@ -2784,7 +3165,11 @@ async function startServer() {
         return;
       }
 
-      const {newPhone, reason} = req.body as {newPhone?: string; reason?: string};
+      const {newPhone, reason, faceVerificationId} = req.body as {
+        newPhone?: string;
+        reason?: string;
+        faceVerificationId?: number | null;
+      };
       const phoneCheck = validateKenyanPhone(newPhone || '');
       if (!phoneCheck.valid) {
         res.status(400).json({error: phoneCheck.error || 'Enter a valid Kenyan phone number.'});
@@ -2834,6 +3219,24 @@ async function startServer() {
         return;
       }
 
+      let resolvedFaceVerificationId: number | null = null;
+      if (faceVerificationId !== undefined && faceVerificationId !== null) {
+        const parsedFvId = Number(faceVerificationId);
+        if (!Number.isFinite(parsedFvId)) {
+          res.status(400).json({error: 'Invalid face verification attachment ID.'});
+          return;
+        }
+        const fvRow = (await db
+          .select()
+          .from(faceVerifications)
+          .where(and(eq(faceVerifications.id, parsedFvId), eq(faceVerifications.userId, user.id))))[0];
+        if (!fvRow) {
+          res.status(400).json({error: 'Attached face verification was not found on your account.'});
+          return;
+        }
+        resolvedFaceVerificationId = fvRow.id;
+      }
+
       const now = new Date().toISOString();
       const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
       const created = (await db
@@ -2843,6 +3246,7 @@ async function startServer() {
           currentPhone: user.phone || '',
           newPhone: phoneCheck.normalized,
           reason: cleanReason,
+          faceVerificationId: resolvedFaceVerificationId,
           status: 'pending',
           createdAt: now,
         })
@@ -3771,32 +4175,107 @@ async function startServer() {
         }
       }
 
+      // Include any tickets transferred or created directly before a message exists
+      const ticketRows = (await db
+        .select()
+        .from(inquiryTickets)
+        .where(eq(inquiryTickets.channelId, dept.id)));
+      const ticketMap = new Map(ticketRows.map((t) => [t.citizenId, t]));
+
+      for (const tk of ticketRows) {
+        if (!citizenMap.has(tk.citizenId)) {
+          citizenMap.set(tk.citizenId, {
+            citizenId: tk.citizenId,
+            lastMessage: tk.escalationNote || 'Transferred service inquiry',
+            lastMessageAt: tk.updatedAt || tk.createdAt,
+            messageCount: 0,
+            status: tk.status === 'resolved' ? 'resolved' : 'open',
+          });
+        }
+      }
+
       const citizenIds = Array.from(citizenMap.keys());
       if (citizenIds.length === 0) {
         res.json({inquiries: []});
         return;
       }
 
-      const citizenUsers = (await db
-        .select({
-          id: users.id,
-          name: users.name,
-          email: users.email,
-          phone: users.phone,
-          nationalId: users.nationalId,
-          location: users.location,
-          avatarColor: users.avatarColor,
-          avatarUrl: users.avatarUrl,
-          isBlocked: users.isBlocked,
-        })
-        .from(users)
-        .where(inArray(users.id, citizenIds)));
+      const [citizenUsers, faceRows] = await Promise.all([
+        db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            phone: users.phone,
+            nationalId: users.nationalId,
+            location: users.location,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            faceReferenceUrl: users.faceReferenceUrl,
+            faceCapturedAt: users.faceCapturedAt,
+            isBlocked: users.isBlocked,
+          })
+          .from(users)
+          .where(inArray(users.id, citizenIds)),
+        db
+          .select()
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.channelId, dept.id),
+              inArray(faceVerifications.userId, citizenIds),
+            ),
+          )
+          .orderBy(desc(faceVerifications.id)),
+      ]);
       const profileMap = new Map(citizenUsers.map((u) => [u.id, u]));
+
+      const staffIds = Array.from(
+        new Set(
+          [
+            ...ticketRows.map((t) => t.assignedOfficerId).filter((id): id is number => Boolean(id)),
+            ...faceRows.map((f) => f.requestedById).filter((id): id is number => Boolean(id)),
+            ...faceRows.map((f) => f.reviewedById).filter((id): id is number => Boolean(id)),
+          ],
+        ),
+      );
+      const staffUsers =
+        staffIds.length > 0
+          ? await db
+              .select({id: users.id, name: users.name})
+              .from(users)
+              .where(inArray(users.id, staffIds))
+          : [];
+      const staffNameMap = new Map(staffUsers.map((s) => [s.id, s.name]));
+
+      const latestFaceMap = new Map<number, typeof faceVerifications.$inferSelect>();
+      for (const fv of faceRows) {
+        if (!latestFaceMap.has(fv.userId)) {
+          latestFaceMap.set(fv.userId, fv);
+        }
+      }
+
+      const priorityRank: Record<InquiryPriority, number> = {
+        urgent: 4,
+        high: 3,
+        normal: 2,
+        low: 1,
+      };
 
       const inquiries = Array.from(citizenMap.values()).map((item) => {
         const profile = profileMap.get(item.citizenId);
+        const ticket = ticketMap.get(item.citizenId);
+        const latestFv = latestFaceMap.get(item.citizenId);
+        const effectiveStatus: 'open' | 'resolved' =
+          ticket?.status === 'resolved' || item.status === 'resolved' ? 'resolved' : 'open';
+        const priority: InquiryPriority = ticket?.priority ?? 'normal';
+        const queueLane: InquiryQueueLane = ticket?.queueLane ?? 'intake';
+        const ticketStatus: TicketStatus =
+          ticket?.status ?? (effectiveStatus === 'resolved' ? 'resolved' : 'open');
+
         return {
           ...item,
+          status: effectiveStatus,
           citizenName: profile?.name || 'Citizen',
           citizenEmail: profile?.email || '',
           citizenPhone: profile?.phone || '',
@@ -3804,8 +4283,43 @@ async function startServer() {
           citizenLocation: profile?.location || '',
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
+          citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
+          citizenFaceReferenceUrl: profile?.faceReferenceUrl || null,
+          citizenFaceCapturedAt: profile?.faceCapturedAt || null,
           citizenBlocked: Boolean(profile?.isBlocked),
+          priority,
+          priorityOrder: ticket?.priorityOrder ?? 0,
+          queueLane,
+          ticketStatus,
+          assignedOfficerId: ticket?.assignedOfficerId ?? null,
+          assignedOfficerName: ticket?.assignedOfficerId
+            ? staffNameMap.get(ticket.assignedOfficerId) || null
+            : null,
+          internalNotes: ticket?.internalNotes || '',
+          escalatedToChannelId: ticket?.escalatedToChannelId ?? null,
+          escalationNote: ticket?.escalationNote || '',
+          ticketUpdatedAt: ticket?.updatedAt || null,
+          latestFaceVerification: latestFv
+            ? {
+                ...latestFv,
+                requestedByName: latestFv.requestedById
+                  ? staffNameMap.get(latestFv.requestedById) || null
+                  : null,
+                reviewedByName: latestFv.reviewedById
+                  ? staffNameMap.get(latestFv.reviewedById) || null
+                  : null,
+              }
+            : null,
         };
+      });
+
+      inquiries.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+        const pDiff = (priorityRank[b.priority] || 2) - (priorityRank[a.priority] || 2);
+        if (pDiff !== 0) return pDiff;
+        const orderDiff = (b.priorityOrder || 0) - (a.priorityOrder || 0);
+        if (orderDiff !== 0) return orderDiff;
+        return new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime();
       });
 
       res.json({inquiries});
@@ -5193,6 +5707,34 @@ async function startServer() {
         .set({status})
         .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId))));
 
+      const now = new Date().toISOString();
+      const existingTicket = (await db
+        .select()
+        .from(inquiryTickets)
+        .where(and(eq(inquiryTickets.channelId, dept.id), eq(inquiryTickets.citizenId, citizenId))))[0];
+      if (existingTicket) {
+        (await db
+          .update(inquiryTickets)
+          .set({
+            status: status === 'resolved' ? 'resolved' : 'open',
+            resolvedAt: status === 'resolved' ? now : null,
+            updatedAt: now,
+          })
+          .where(eq(inquiryTickets.id, existingTicket.id)));
+      } else {
+        (await db.insert(inquiryTickets).values({
+          channelId: dept.id,
+          citizenId,
+          priority: 'normal',
+          priorityOrder: 0,
+          queueLane: 'intake',
+          status: status === 'resolved' ? 'resolved' : 'open',
+          resolvedAt: status === 'resolved' ? now : null,
+          createdAt: now,
+          updatedAt: now,
+        }));
+      }
+
       await broadcastInquiryStatus({
         channelId: dept.id,
         citizenId,
@@ -5212,6 +5754,1028 @@ async function startServer() {
       }
 
       res.json({ok: true, status});
+    },
+  );
+
+  // Officers eligible for inquiry assignment & task delegation inside a department desk
+  app.get(
+    '/api/channels/:slug/officers',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const canView =
+        user.role === 'admin' ||
+        user.role === 'manager' ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canView) {
+        res.status(403).json({error: 'Only desk officers or centre managers can list desk officers.'});
+        return;
+      }
+
+      const officers = (await db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          departmentId: users.departmentId,
+          avatarColor: users.avatarColor,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(users)
+        .where(
+          and(
+            eq(users.isBlocked, false),
+            or(
+              and(eq(users.role, 'department'), eq(users.departmentId, dept.id)),
+              eq(users.role, 'admin'),
+              eq(users.role, 'manager'),
+            ),
+          ),
+        ));
+
+      officers.sort((a, b) => {
+        const aOwn = a.departmentId === dept.id ? 0 : 1;
+        const bOwn = b.departmentId === dept.id ? 0 : 1;
+        if (aOwn !== bOwn) return aOwn - bOwn;
+        return a.name.localeCompare(b.name);
+      });
+
+      res.json({officers});
+    },
+  );
+
+  // Triage an inquiry: assign officer, change priority / bump up/down, move queue lane, save officer notes, or transfer chat to another desk
+  app.patch(
+    '/api/channels/:slug/inquiries/:citizenId/triage',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid or unapproved department inquiry parameters'});
+        return;
+      }
+
+      const canTriage =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canTriage) {
+        res.status(403).json({error: 'Only assigned desk officers or authorized centre managers can manage inquiry queues.'});
+        return;
+      }
+
+      const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
+      if (!citizen) {
+        res.status(404).json({error: 'Citizen account not found'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        assignedOfficerId?: number | null;
+        claimForSelf?: boolean;
+        priority?: InquiryPriority;
+        moveDirection?: 'up' | 'down';
+        queueLane?: InquiryQueueLane;
+        ticketStatus?: TicketStatus;
+        internalNotes?: string;
+        transferToChannelSlug?: string;
+        transferNote?: string;
+      };
+
+      const validPriorities: ReadonlyArray<InquiryPriority> = ['urgent', 'high', 'normal', 'low'];
+      const validLanes: ReadonlyArray<InquiryQueueLane> = [
+        'intake',
+        'triage',
+        'processing',
+        'ready_collection',
+        'escalated',
+      ];
+      const validStatuses: ReadonlyArray<TicketStatus> = [
+        'open',
+        'in_progress',
+        'waiting_citizen',
+        'escalated',
+        'resolved',
+      ];
+
+      const now = new Date().toISOString();
+      let ticket = (await db
+        .select()
+        .from(inquiryTickets)
+        .where(and(eq(inquiryTickets.channelId, dept.id), eq(inquiryTickets.citizenId, citizenId))))[0];
+
+      if (!ticket) {
+        ticket = (await db
+          .insert(inquiryTickets)
+          .values({
+            channelId: dept.id,
+            citizenId,
+            priority: 'normal',
+            priorityOrder: 0,
+            queueLane: 'intake',
+            status: 'open',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning())[0];
+      }
+
+      const updates: Partial<typeof inquiryTickets.$inferInsert> = {
+        updatedAt: now,
+      };
+
+      if (body.claimForSelf) {
+        updates.assignedOfficerId = user.id;
+        updates.assignedAt = now;
+        if (ticket.status === 'open') {
+          updates.status = 'in_progress';
+        }
+      } else if (body.assignedOfficerId !== undefined) {
+        if (body.assignedOfficerId === null) {
+          updates.assignedOfficerId = null;
+          updates.assignedAt = null;
+        } else {
+          const targetOfficerId = Number(body.assignedOfficerId);
+          const officer = (await db.select().from(users).where(eq(users.id, targetOfficerId)))[0];
+          if (
+            !officer ||
+            officer.isBlocked ||
+            (officer.role !== 'admin' &&
+              officer.role !== 'manager' &&
+              !(officer.role === 'department' && officer.departmentId === dept.id))
+          ) {
+            res.status(400).json({error: 'Selected assignee must be an active officer in this desk or a centre manager.'});
+            return;
+          }
+          updates.assignedOfficerId = officer.id;
+          updates.assignedAt = now;
+          if (ticket.status === 'open') {
+            updates.status = 'in_progress';
+          }
+        }
+      }
+
+      let nextPriority: InquiryPriority = ticket.priority;
+      if (body.priority && validPriorities.includes(body.priority)) {
+        nextPriority = body.priority;
+        updates.priority = body.priority;
+      }
+
+      if (body.moveDirection === 'up' || body.moveDirection === 'down') {
+        const siblings = (await db
+          .select({priorityOrder: inquiryTickets.priorityOrder})
+          .from(inquiryTickets)
+          .where(
+            and(
+              eq(inquiryTickets.channelId, dept.id),
+              eq(inquiryTickets.priority, nextPriority),
+              sql`${inquiryTickets.citizenId} != ${citizenId}`,
+            ),
+          ));
+        if (body.moveDirection === 'up') {
+          const maxOrder = siblings.reduce((m, s) => Math.max(m, s.priorityOrder), ticket.priorityOrder);
+          updates.priorityOrder = maxOrder + 1;
+        } else {
+          const minOrder = siblings.reduce((m, s) => Math.min(m, s.priorityOrder), ticket.priorityOrder);
+          updates.priorityOrder = minOrder - 1;
+        }
+      }
+
+      if (body.queueLane && validLanes.includes(body.queueLane)) {
+        updates.queueLane = body.queueLane;
+      }
+
+      if (body.ticketStatus && validStatuses.includes(body.ticketStatus)) {
+        updates.status = body.ticketStatus;
+        updates.resolvedAt = body.ticketStatus === 'resolved' ? now : null;
+        const msgStatus = body.ticketStatus === 'resolved' ? 'resolved' : 'open';
+        (await db
+          .update(messages)
+          .set({status: msgStatus})
+          .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId))));
+        await broadcastInquiryStatus({
+          channelId: dept.id,
+          citizenId,
+          status: msgStatus,
+        });
+      }
+
+      if (typeof body.internalNotes === 'string') {
+        updates.internalNotes = body.internalNotes.trim().slice(0, 2000);
+      }
+
+      let transferredToDepartment: typeof departments.$inferSelect | null = null;
+      if (typeof body.transferToChannelSlug === 'string' && body.transferToChannelSlug.trim()) {
+        const targetDept = await getDepartmentBySlug(body.transferToChannelSlug.trim());
+        if (
+          !targetDept ||
+          targetDept.id === dept.id ||
+          targetDept.isGeneral ||
+          getDeptRoomType(targetDept) !== 'department' ||
+          !targetDept.isApproved ||
+          targetDept.isBlocked
+        ) {
+          res.status(400).json({error: 'Select another active, approved service desk to transfer this chat.'});
+          return;
+        }
+
+        const cleanTransferNote =
+          typeof body.transferNote === 'string' && body.transferNote.trim()
+            ? body.transferNote.trim().slice(0, 400)
+            : 'Escalated / transferred for specialist desk handling.';
+
+        updates.queueLane = 'escalated';
+        updates.status = 'escalated';
+        updates.escalatedToChannelId = targetDept.id;
+        updates.escalationNote = cleanTransferNote;
+
+        await db
+          .insert(userDepartments)
+          .values({
+            userId: citizenId,
+            departmentId: targetDept.id,
+            createdAt: now,
+          })
+          .onConflictDoNothing();
+
+        const targetTicket = (await db
+          .select()
+          .from(inquiryTickets)
+          .where(and(eq(inquiryTickets.channelId, targetDept.id), eq(inquiryTickets.citizenId, citizenId))))[0];
+        if (targetTicket) {
+          (await db
+            .update(inquiryTickets)
+            .set({
+              priority: nextPriority,
+              queueLane: 'intake',
+              status: 'open',
+              escalationNote: `Transferred from ${dept.name} (${dept.shortCode}): ${cleanTransferNote}`,
+              updatedAt: now,
+            })
+            .where(eq(inquiryTickets.id, targetTicket.id)));
+        } else {
+          (await db.insert(inquiryTickets).values({
+            channelId: targetDept.id,
+            citizenId,
+            priority: nextPriority,
+            priorityOrder: 1,
+            queueLane: 'intake',
+            status: 'open',
+            escalationNote: `Transferred from ${dept.name} (${dept.shortCode}): ${cleanTransferNote}`,
+            createdAt: now,
+            updatedAt: now,
+          }));
+        }
+
+        const [sourceNotice] = await db
+          .insert(messages)
+          .values({
+            channelId: dept.id,
+            senderId: user.id,
+            citizenId,
+            sendAsDepartment: user.role === 'department',
+            content: `Transferred inquiry to ${targetDept.name} (${targetDept.shortCode}). Reason: ${cleanTransferNote}`,
+            status: 'open',
+            createdAt: now,
+          })
+          .returning();
+
+        const [targetNotice] = await db
+          .insert(messages)
+          .values({
+            channelId: targetDept.id,
+            senderId: user.id,
+            citizenId,
+            sendAsDepartment: false,
+            content: `Incoming inquiry transferred from ${dept.name} (${dept.shortCode}) by ${user.name}. Reason: ${cleanTransferNote}`,
+            status: 'open',
+            createdAt: now,
+          })
+          .returning();
+
+        const [hydratedSource] = await hydrateMessages([sourceNotice], dept.slug);
+        const [hydratedTarget] = await hydrateMessages([targetNotice], targetDept.slug);
+        if (hydratedSource) await broadcastNewMessage(hydratedSource, false);
+        if (hydratedTarget) await broadcastNewMessage(hydratedTarget, false);
+
+        await broadcastInquiryTriage({
+          channelId: targetDept.id,
+          citizenId,
+          priority: nextPriority,
+          queueLane: 'intake',
+          ticketStatus: 'open',
+          assignedOfficerId: null,
+        });
+
+        transferredToDepartment = targetDept;
+      }
+
+      const updatedTicket = (await db
+        .update(inquiryTickets)
+        .set(updates)
+        .where(eq(inquiryTickets.id, ticket.id))
+        .returning())[0];
+
+      await broadcastInquiryTriage({
+        channelId: dept.id,
+        citizenId,
+        priority: updatedTicket.priority,
+        queueLane: updatedTicket.queueLane,
+        ticketStatus: updatedTicket.status,
+        assignedOfficerId: updatedTicket.assignedOfficerId,
+      });
+
+      res.json({
+        ticket: updatedTicket,
+        transferredTo: transferredToDepartment
+          ? {id: transferredToDepartment.id, slug: transferredToDepartment.slug, name: transferredToDepartment.name}
+          : null,
+      });
+    },
+  );
+
+  // Inquiry face verification: list checks for a citizen thread
+  app.get(
+    '/api/channels/:slug/inquiries/:citizenId/face-verifications',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid department inquiry parameters'});
+        return;
+      }
+
+      const isSelfCitizen = user.role === 'citizen' && user.id === citizenId;
+      const isStaff =
+        user.role === 'admin' ||
+        user.role === 'manager' ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!isSelfCitizen && !isStaff) {
+        res.status(403).json({error: 'Access denied'});
+        return;
+      }
+
+      const rows = (await db
+        .select()
+        .from(faceVerifications)
+        .where(and(eq(faceVerifications.channelId, dept.id), eq(faceVerifications.userId, citizenId)))
+        .orderBy(desc(faceVerifications.id))
+        .limit(15));
+
+      const staffIds = Array.from(
+        new Set(
+          rows
+            .flatMap((r) => [r.requestedById, r.reviewedById])
+            .filter((id): id is number => typeof id === 'number'),
+        ),
+      );
+      const staffRows =
+        staffIds.length > 0
+          ? await db.select({id: users.id, name: users.name}).from(users).where(inArray(users.id, staffIds))
+          : [];
+      const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));
+
+      const citizen = (await db
+        .select({faceReferenceUrl: users.faceReferenceUrl, faceCapturedAt: users.faceCapturedAt})
+        .from(users)
+        .where(eq(users.id, citizenId)))[0];
+
+      res.json({
+        citizenHasFaceReference: Boolean(citizen?.faceReferenceUrl),
+        citizenFaceReferenceUrl: citizen?.faceReferenceUrl || null,
+        citizenFaceCapturedAt: citizen?.faceCapturedAt || null,
+        verifications: rows.map((r) => ({
+          ...r,
+          requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
+          reviewedByName: r.reviewedById ? staffMap.get(r.reviewedById) || null : null,
+        })),
+      });
+    },
+  );
+
+  // Officer/Manager: request a live face verification capture from a citizen inside a desk inquiry
+  app.post(
+    '/api/channels/:slug/inquiries/:citizenId/face-verification/request',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid department inquiry parameters'});
+        return;
+      }
+
+      const canRequest =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canRequest) {
+        res.status(403).json({error: 'Only desk officers or authorized centre managers can request face verification.'});
+        return;
+      }
+
+      const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
+      if (!citizen) {
+        res.status(404).json({error: 'Citizen account not found'});
+        return;
+      }
+
+      const cleanNote =
+        typeof req.body?.note === 'string' && req.body.note.trim()
+          ? req.body.note.trim().slice(0, 240)
+          : 'Desk officer requested a live face check to verify account ownership for this inquiry.';
+      const now = new Date().toISOString();
+
+      const inserted = (await db
+        .insert(faceVerifications)
+        .values({
+          userId: citizenId,
+          purpose: 'inquiry_check',
+          channelId: dept.id,
+          requestedById: user.id,
+          snapshotUrl: null,
+          status: 'pending',
+          confidence: null,
+          method: 'device_capture',
+          summary: cleanNote,
+          createdAt: now,
+        })
+        .returning())[0];
+
+      broadcastFaceVerificationUpdated({
+        userId: citizenId,
+        channelId: dept.id,
+        verificationId: inserted.id,
+      });
+
+      if (!citizen.isBlocked) {
+        void sendPushToUsers([citizen.id], {
+          title: `${dept.name}: Identity Face Check Requested`,
+          body: cleanNote,
+          url: `/channels/${dept.slug}`,
+          channelSlug: dept.slug,
+        });
+      }
+
+      res.status(201).json({
+        verification: {
+          ...inserted,
+          requestedByName: user.name,
+          reviewedByName: null,
+        },
+      });
+    },
+  );
+
+  // Citizen (or counter operator): submit a live camera capture for an inquiry face verification check
+  app.post(
+    '/api/channels/:slug/inquiries/:citizenId/face-verification/submit',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(citizenId)) {
+        res.status(400).json({error: 'Invalid department inquiry parameters'});
+        return;
+      }
+
+      const isSelfCitizen = user.role === 'citizen' && user.id === citizenId;
+      const isStaff =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!isSelfCitizen && !isStaff) {
+        res.status(403).json({error: 'You do not have permission to submit verification for this inquiry.'});
+        return;
+      }
+
+      const {imageDataUrl, verificationId} = req.body as {
+        imageDataUrl?: string;
+        verificationId?: number;
+      };
+
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Invalid live face capture snapshot.',
+        });
+        return;
+      }
+
+      const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
+      if (!citizen) {
+        await deleteFaceFile(saved.url);
+        res.status(404).json({error: 'Citizen account not found'});
+        return;
+      }
+
+      const mode = await getFaceVerificationMode();
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: citizen.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode,
+        });
+      } catch (err) {
+        await deleteFaceFile(saved.url);
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 502;
+        res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Automated face verification failed.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const isAutoVerified = mode === 'auto' && assessment.status === 'verified';
+      let targetVerification: typeof faceVerifications.$inferSelect | undefined;
+      if (verificationId && Number.isFinite(Number(verificationId))) {
+        targetVerification = (await db
+          .select()
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.id, Number(verificationId)),
+              eq(faceVerifications.channelId, dept.id),
+              eq(faceVerifications.userId, citizenId),
+            ),
+          ))[0];
+      } else {
+        targetVerification = (await db
+          .select()
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.channelId, dept.id),
+              eq(faceVerifications.userId, citizenId),
+              eq(faceVerifications.status, 'pending'),
+            ),
+          )
+          .orderBy(desc(faceVerifications.id)))[0];
+      }
+
+      let savedRow: typeof faceVerifications.$inferSelect;
+      if (targetVerification) {
+        if (targetVerification.snapshotUrl) {
+          await deleteFaceFile(targetVerification.snapshotUrl);
+        }
+        savedRow = (await db
+          .update(faceVerifications)
+          .set({
+            snapshotUrl: saved.url,
+            status: assessment.status,
+            confidence: assessment.confidence,
+            method: assessment.method,
+            summary: assessment.summary,
+            reviewedById: null,
+            reviewedAt: isAutoVerified ? now : null,
+            reviewNote: isAutoVerified ? 'Automatically verified via face match' : '',
+            completedAt: isAutoVerified ? now : null,
+          })
+          .where(eq(faceVerifications.id, targetVerification.id))
+          .returning())[0];
+      } else {
+        savedRow = (await db
+          .insert(faceVerifications)
+          .values({
+            userId: citizenId,
+            purpose: 'inquiry_check',
+            channelId: dept.id,
+            requestedById: isStaff ? user.id : null,
+            snapshotUrl: saved.url,
+            status: assessment.status,
+            confidence: assessment.confidence,
+            method: assessment.method,
+            summary: assessment.summary,
+            reviewedById: null,
+            reviewedAt: isAutoVerified ? now : null,
+            reviewNote: isAutoVerified ? 'Automatically verified via face match' : '',
+            completedAt: isAutoVerified ? now : null,
+            createdAt: now,
+          })
+          .returning())[0];
+      }
+
+      broadcastFaceVerificationUpdated({
+        userId: citizenId,
+        channelId: dept.id,
+        verificationId: savedRow.id,
+      });
+
+      res.status(201).json({verification: savedRow, mode});
+    },
+  );
+
+  // Officer/Manager: confirm or flag a citizen's submitted inquiry face check
+  app.patch(
+    '/api/channels/:slug/inquiries/:citizenId/face-verification/:verificationId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      const verificationId = Number(req.params.verificationId);
+      if (
+        !dept ||
+        dept.isGeneral ||
+        getDeptRoomType(dept) === 'custom' ||
+        !dept.isApproved ||
+        !Number.isFinite(citizenId) ||
+        !Number.isFinite(verificationId)
+      ) {
+        res.status(400).json({error: 'Invalid verification review parameters'});
+        return;
+      }
+
+      const canReview =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canReview) {
+        res.status(403).json({error: 'Only desk officers or authorized centre managers can review face verifications.'});
+        return;
+      }
+
+      const row = (await db
+        .select()
+        .from(faceVerifications)
+        .where(
+          and(
+            eq(faceVerifications.id, verificationId),
+            eq(faceVerifications.channelId, dept.id),
+            eq(faceVerifications.userId, citizenId),
+          ),
+        ))[0];
+      if (!row) {
+        res.status(404).json({error: 'Face verification check not found'});
+        return;
+      }
+
+      const nextStatus: FaceVerificationStatus =
+        req.body?.status === 'verified'
+          ? 'verified'
+          : req.body?.status === 'mismatch'
+            ? 'mismatch'
+            : req.body?.status === 'declined'
+              ? 'declined'
+              : 'review_required';
+      const reviewNote =
+        typeof req.body?.reviewNote === 'string' ? req.body.reviewNote.trim().slice(0, 240) : '';
+      const now = new Date().toISOString();
+
+      const updated = (await db
+        .update(faceVerifications)
+        .set({
+          status: nextStatus,
+          reviewedById: user.id,
+          reviewedAt: now,
+          reviewNote: reviewNote || row.reviewNote,
+          summary:
+            nextStatus === 'verified'
+              ? `Confirmed by ${user.name}${reviewNote ? `: ${reviewNote}` : '.'}`
+              : nextStatus === 'mismatch'
+                ? `Flagged as mismatch by ${user.name}${reviewNote ? `: ${reviewNote}` : '.'}`
+                : row.summary,
+        })
+        .where(eq(faceVerifications.id, row.id))
+        .returning())[0];
+
+      broadcastFaceVerificationUpdated({
+        userId: citizenId,
+        channelId: dept.id,
+        verificationId: updated.id,
+      });
+
+      res.json({
+        verification: {
+          ...updated,
+          reviewedByName: user.name,
+        },
+      });
+    },
+  );
+
+  // Department Tasks (strictly staff-only; officers assign and track work among themselves)
+  app.get(
+    '/api/channels/:slug/tasks',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const canAccess =
+        user.role === 'admin' ||
+        user.role === 'manager' ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canAccess) {
+        res.status(403).json({error: 'Only desk officers and centre managers can access department tasks.'});
+        return;
+      }
+
+      const rows = (await db
+        .select()
+        .from(departmentTasks)
+        .where(eq(departmentTasks.departmentId, dept.id))
+        .orderBy(desc(departmentTasks.id)));
+
+      const userIds = Array.from(
+        new Set(
+          rows
+            .flatMap((t) => [t.createdById, t.assigneeId, t.citizenId])
+            .filter((id): id is number => typeof id === 'number'),
+        ),
+      );
+      const userRows =
+        userIds.length > 0
+          ? await db
+              .select({
+                id: users.id,
+                name: users.name,
+                avatarColor: users.avatarColor,
+                avatarUrl: users.avatarUrl,
+              })
+              .from(users)
+              .where(inArray(users.id, userIds))
+          : [];
+      const uMap = new Map(userRows.map((u) => [u.id, u]));
+
+      const priorityRank: Record<DepartmentTaskPriority, number> = {
+        urgent: 4,
+        high: 3,
+        normal: 2,
+        low: 1,
+      };
+      const statusRank: Record<DepartmentTaskStatus, number> = {
+        in_progress: 0,
+        blocked: 1,
+        todo: 2,
+        done: 3,
+      };
+
+      const tasks = rows
+        .map((t) => ({
+          ...t,
+          createdByName: uMap.get(t.createdById)?.name || 'Officer',
+          assigneeName: t.assigneeId ? uMap.get(t.assigneeId)?.name || null : null,
+          assigneeAvatarColor: t.assigneeId ? uMap.get(t.assigneeId)?.avatarColor || null : null,
+          assigneeAvatarUrl: t.assigneeId ? uMap.get(t.assigneeId)?.avatarUrl || null : null,
+          citizenName: t.citizenId ? uMap.get(t.citizenId)?.name || null : null,
+        }))
+        .sort((a, b) => {
+          const sDiff = statusRank[a.status] - statusRank[b.status];
+          if (sDiff !== 0) return sDiff;
+          const pDiff = priorityRank[b.priority] - priorityRank[a.priority];
+          if (pDiff !== 0) return pDiff;
+          return b.id - a.id;
+        });
+
+      res.json({tasks});
+    },
+  );
+
+  app.post(
+    '/api/channels/:slug/tasks',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const canCreate =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canCreate) {
+        res.status(403).json({error: 'Only desk officers or authorized centre managers can create tasks.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        title?: string;
+        description?: string;
+        priority?: DepartmentTaskPriority;
+        status?: DepartmentTaskStatus;
+        assigneeId?: number | null;
+        citizenId?: number | null;
+        dueDate?: string | null;
+      };
+
+      const title = (body.title || '').trim().slice(0, 140);
+      if (!title) {
+        res.status(400).json({error: 'Task title is required.'});
+        return;
+      }
+
+      const validPriorities: ReadonlyArray<DepartmentTaskPriority> = ['urgent', 'high', 'normal', 'low'];
+      const validStatuses: ReadonlyArray<DepartmentTaskStatus> = ['todo', 'in_progress', 'blocked', 'done'];
+      const priority: DepartmentTaskPriority =
+        body.priority && validPriorities.includes(body.priority) ? body.priority : 'normal';
+      const status: DepartmentTaskStatus =
+        body.status && validStatuses.includes(body.status) ? body.status : 'todo';
+
+      let resolvedAssigneeId: number | null = null;
+      if (body.assigneeId !== undefined && body.assigneeId !== null) {
+        const officer = (await db.select().from(users).where(eq(users.id, Number(body.assigneeId))))[0];
+        if (
+          !officer ||
+          officer.isBlocked ||
+          (officer.role !== 'admin' &&
+            officer.role !== 'manager' &&
+            !(officer.role === 'department' && officer.departmentId === dept.id))
+        ) {
+          res.status(400).json({error: 'Assignee must be an active desk officer or centre manager.'});
+          return;
+        }
+        resolvedAssigneeId = officer.id;
+      }
+
+      let resolvedCitizenId: number | null = null;
+      if (body.citizenId !== undefined && body.citizenId !== null) {
+        const cit = (await db.select({id: users.id}).from(users).where(eq(users.id, Number(body.citizenId))))[0];
+        if (!cit) {
+          res.status(400).json({error: 'Linked citizen account not found.'});
+          return;
+        }
+        resolvedCitizenId = cit.id;
+      }
+
+      const now = new Date().toISOString();
+      const created = (await db
+        .insert(departmentTasks)
+        .values({
+          departmentId: dept.id,
+          channelId: dept.id,
+          citizenId: resolvedCitizenId,
+          createdById: user.id,
+          assigneeId: resolvedAssigneeId,
+          title,
+          description: typeof body.description === 'string' ? body.description.trim().slice(0, 1000) : '',
+          priority,
+          status,
+          dueDate: typeof body.dueDate === 'string' && body.dueDate.trim() ? body.dueDate.trim().slice(0, 40) : null,
+          completedAt: status === 'done' ? now : null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning())[0];
+
+      broadcastTaskUpdated(dept.id, created.id);
+      res.status(201).json({task: created});
+    },
+  );
+
+  app.patch(
+    '/api/channels/:slug/tasks/:taskId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const taskId = Number(req.params.taskId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(taskId)) {
+        res.status(400).json({error: 'Invalid department task parameters'});
+        return;
+      }
+      const canModify =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canModify) {
+        res.status(403).json({error: 'Only desk officers or authorized centre managers can update tasks.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(departmentTasks)
+        .where(and(eq(departmentTasks.id, taskId), eq(departmentTasks.departmentId, dept.id))))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Task not found'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        title?: string;
+        description?: string;
+        priority?: DepartmentTaskPriority;
+        status?: DepartmentTaskStatus;
+        assigneeId?: number | null;
+        citizenId?: number | null;
+        dueDate?: string | null;
+      };
+
+      const validPriorities: ReadonlyArray<DepartmentTaskPriority> = ['urgent', 'high', 'normal', 'low'];
+      const validStatuses: ReadonlyArray<DepartmentTaskStatus> = ['todo', 'in_progress', 'blocked', 'done'];
+      const updates: Partial<typeof departmentTasks.$inferInsert> = {
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (typeof body.title === 'string') {
+        const cleanTitle = body.title.trim().slice(0, 140);
+        if (!cleanTitle) {
+          res.status(400).json({error: 'Task title cannot be empty.'});
+          return;
+        }
+        updates.title = cleanTitle;
+      }
+      if (typeof body.description === 'string') {
+        updates.description = body.description.trim().slice(0, 1000);
+      }
+      if (body.priority && validPriorities.includes(body.priority)) {
+        updates.priority = body.priority;
+      }
+      if (body.status && validStatuses.includes(body.status)) {
+        updates.status = body.status;
+        updates.completedAt = body.status === 'done' ? new Date().toISOString() : null;
+      }
+      if (body.assigneeId !== undefined) {
+        if (body.assigneeId === null) {
+          updates.assigneeId = null;
+        } else {
+          const officer = (await db.select().from(users).where(eq(users.id, Number(body.assigneeId))))[0];
+          if (
+            !officer ||
+            officer.isBlocked ||
+            (officer.role !== 'admin' &&
+              officer.role !== 'manager' &&
+              !(officer.role === 'department' && officer.departmentId === dept.id))
+          ) {
+            res.status(400).json({error: 'Assignee must be an active desk officer or centre manager.'});
+            return;
+          }
+          updates.assigneeId = officer.id;
+        }
+      }
+      if (body.citizenId !== undefined) {
+        updates.citizenId = body.citizenId === null ? null : Number(body.citizenId);
+      }
+      if (body.dueDate !== undefined) {
+        updates.dueDate =
+          typeof body.dueDate === 'string' && body.dueDate.trim() ? body.dueDate.trim().slice(0, 40) : null;
+      }
+
+      const updated = (await db
+        .update(departmentTasks)
+        .set(updates)
+        .where(eq(departmentTasks.id, existing.id))
+        .returning())[0];
+
+      broadcastTaskUpdated(dept.id, updated.id);
+      res.json({task: updated});
+    },
+  );
+
+  app.delete(
+    '/api/channels/:slug/tasks/:taskId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const taskId = Number(req.params.taskId);
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved || !Number.isFinite(taskId)) {
+        res.status(400).json({error: 'Invalid department task parameters'});
+        return;
+      }
+      const canModify =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canParticipateInChat') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canModify) {
+        res.status(403).json({error: 'Only desk officers or authorized centre managers can delete tasks.'});
+        return;
+      }
+
+      const existing = (await db
+        .select({id: departmentTasks.id})
+        .from(departmentTasks)
+        .where(and(eq(departmentTasks.id, taskId), eq(departmentTasks.departmentId, dept.id))))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Task not found'});
+        return;
+      }
+
+      (await db.delete(departmentTasks).where(eq(departmentTasks.id, existing.id)));
+      broadcastTaskUpdated(dept.id, existing.id);
+      res.json({ok: true});
     },
   );
 
@@ -5337,6 +6901,7 @@ async function startServer() {
           permissions: users.permissions,
           avatarColor: users.avatarColor,
           avatarUrl: users.avatarUrl,
+          faceReferenceUrl: users.faceReferenceUrl,
           emailNotifications: users.emailNotifications,
           pushNotifications: users.pushNotifications,
           isBlocked: users.isBlocked,
@@ -5552,9 +7117,23 @@ async function startServer() {
         .orderBy(desc(phoneChangeRequests.id))
         .limit(100));
 
+      const fvIds = Array.from(
+        new Set(
+          rawPhoneRequests
+            .map((r) => r.faceVerificationId)
+            .filter((id): id is number => typeof id === 'number'),
+        ),
+      );
+      const fvRows =
+        fvIds.length > 0
+          ? await db.select().from(faceVerifications).where(inArray(faceVerifications.id, fvIds))
+          : [];
+      const fvMap = new Map(fvRows.map((f) => [f.id, f]));
+
       const enrichedPhoneRequests = rawPhoneRequests.map((r) => {
         const requester = userMap.get(r.userId);
         const reviewer = r.reviewedById ? userMap.get(r.reviewedById) : null;
+        const fv = r.faceVerificationId ? fvMap.get(r.faceVerificationId) : null;
         return {
           ...r,
           userName: requester?.name || 'Citizen',
@@ -5562,6 +7141,12 @@ async function startServer() {
           userNationalId: requester?.nationalId || '',
           userAvatarColor: requester?.avatarColor || '#059669',
           userAvatarUrl: requester?.avatarUrl || null,
+          userHasFaceReference: Boolean(requester?.faceReferenceUrl),
+          userFaceReferenceUrl: requester?.faceReferenceUrl || null,
+          faceVerificationStatus: fv?.status || null,
+          faceVerificationConfidence: fv?.confidence ?? null,
+          faceVerificationSnapshotUrl: fv?.snapshotUrl || null,
+          faceVerificationSummary: fv?.summary || null,
           reviewerName: reviewer?.name || null,
         };
       });
@@ -6423,6 +8008,7 @@ async function startServer() {
             html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
           });
           deleteOldAvatarFile(officer.avatarUrl);
+          await cleanupUserFaceFiles(officer.id, officer.faceReferenceUrl);
           (await db.delete(users).where(eq(users.id, officer.id)));
         }
       }
@@ -6565,8 +8151,8 @@ async function startServer() {
           return;
         }
 
-        if (!cleanName || !cleanEmail.includes('@') || !password) {
-          res.status(400).json({error: 'Valid name, email, and strong password are required.'});
+        if (!cleanName || !cleanEmail.includes('@') || !cleanNationalId || !password) {
+          res.status(400).json({error: 'Valid name, email, National ID, and strong password are required.'});
           return;
         }
 
@@ -6927,6 +8513,7 @@ async function startServer() {
       await revokeAllUserSessions(targetId);
       disconnectUserSockets(targetId, 'Account removed by administrator');
       deleteOldAvatarFile(target.avatarUrl);
+      await cleanupUserFaceFiles(targetId, target.faceReferenceUrl);
       (await db.delete(users).where(eq(users.id, targetId)));
       res.json({ok: true});
     },
@@ -7231,6 +8818,13 @@ async function startServer() {
         await unlinkMediaForMessage(m.id);
       }
 
+      const faceSnapshotsToDelete = (await db
+        .select({snapshotUrl: faceVerifications.snapshotUrl})
+        .from(faceVerifications)
+        .where(eq(faceVerifications.userId, user.id)))
+        .map((f) => f.snapshotUrl)
+        .filter((u): u is string => Boolean(u));
+
       await runTransaction(async (tx) => {
         if (user.role === 'admin' && resolvedTarget) {
           (await tx.update(users)
@@ -7250,6 +8844,12 @@ async function startServer() {
       clearSessionCookie(res);
       disconnectUserSockets(user.id, 'Account deleted');
       deleteOldAvatarFile(row.avatarUrl);
+      if (row.faceReferenceUrl) {
+        await deleteFaceFile(row.faceReferenceUrl);
+      }
+      for (const snapUrl of faceSnapshotsToDelete) {
+        await deleteFaceFile(snapUrl);
+      }
       if (user.departmentId) {
         broadcastDepartmentUpdated(user.departmentId);
       }
@@ -7257,10 +8857,11 @@ async function startServer() {
     },
   );
 
-  // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme)
+  // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme, face verification)
   app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), async (_req: AuthenticatedRequest, res: Response) => {
     const cfg = await getAppConfigMap();
     const theme = await getThemePayload();
+    const faceVerificationMode = await getFaceVerificationMode();
     res.json({
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
@@ -7273,6 +8874,8 @@ async function startServer() {
       vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
       themeMode: theme.mode,
       themeForced: theme.forced,
+      faceVerificationMode,
+      faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
     });
@@ -7296,6 +8899,7 @@ async function startServer() {
         vapidSubject?: string;
         themeMode?: string;
         themeForced?: boolean;
+        faceVerificationMode?: string;
       };
 
       if (typeof body.smtpPort === 'string' && body.smtpPort.trim()) {
@@ -7329,6 +8933,12 @@ async function startServer() {
         await setAppConfigValue('theme_mode', body.themeMode);
       }
       if (typeof body.themeForced === 'boolean') await setAppConfigValue('theme_forced', body.themeForced ? 'true' : 'false');
+      if (
+        typeof body.faceVerificationMode === 'string' &&
+        (body.faceVerificationMode === 'auto' || body.faceVerificationMode === 'manual')
+      ) {
+        await setAppConfigValue('face_verification_mode', body.faceVerificationMode);
+      }
 
       resetNotificationTransporter();
       if (await isWebPushConfigured()) {
@@ -7338,6 +8948,7 @@ async function startServer() {
 
       const cfg = await getAppConfigMap();
       const theme = await getThemePayload();
+      const faceVerificationMode = await getFaceVerificationMode();
       res.json({
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
@@ -7350,6 +8961,8 @@ async function startServer() {
         vapidSubject: cfg.vapid_subject || process.env.VAPID_SUBJECT || '',
         themeMode: theme.mode,
         themeForced: theme.forced,
+        faceVerificationMode,
+        faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),
       });

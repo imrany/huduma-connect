@@ -121,6 +121,9 @@ export interface AuthUser {
   isPrimaryAdmin: boolean;
   avatarColor: string;
   avatarUrl: string | null;
+  faceReferenceUrl: string | null;
+  faceCapturedAt: string | null;
+  hasFaceReference: boolean;
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked: boolean;
@@ -582,6 +585,9 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     isPrimaryAdmin: primaryAdminId !== null && row.id === primaryAdminId,
     avatarColor: row.avatarColor,
     avatarUrl: row.avatarUrl || null,
+    faceReferenceUrl: row.faceReferenceUrl || null,
+    faceCapturedAt: row.faceCapturedAt || null,
+    hasFaceReference: Boolean(row.faceReferenceUrl),
     emailNotifications: Boolean(row.emailNotifications),
     pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),

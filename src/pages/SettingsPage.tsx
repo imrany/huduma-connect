@@ -5,6 +5,7 @@ import {
   Bell,
   Camera,
   Check,
+  CheckCircle2,
   Copy,
   Database,
   Download,
@@ -18,6 +19,7 @@ import {
   Moon,
   Palette,
   RefreshCw,
+  ScanFace,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -28,6 +30,8 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -47,6 +51,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
   maskValue,
+  type FaceVerificationItem,
   type LookupUserCandidate,
   type ThemeMode,
 } from '../lib/api.ts';
@@ -221,6 +226,7 @@ export const SettingsPage: React.FC = () => {
     webpushSupported,
     themeMode,
     themeForced,
+    faceVerificationMode,
     userThemePreference,
     setUserThemePreference,
     syncOutbox,
@@ -295,11 +301,25 @@ export const SettingsPage: React.FC = () => {
   const [requestedPhoneReason, setRequestedPhoneReason] = useState('');
   const [requestedPhoneError, setRequestedPhoneError] = useState<string | null>(null);
   const [submittingPhoneRequest, setSubmittingPhoneRequest] = useState(false);
+  const [attachedPhoneFaceVerification, setAttachedPhoneFaceVerification] =
+    useState<FaceVerificationItem | null>(null);
+
+  // Face verification reference & checks
+  const [faceModalMode, setFaceModalMode] = useState<'enroll' | 'self_check' | 'phone_change' | null>(null);
+  const [faceBusy, setFaceBusy] = useState(false);
+  const [showRemoveFaceConfirm, setShowRemoveFaceConfirm] = useState(false);
+  const [removeFacePassword, setRemoveFacePassword] = useState('');
 
   const phoneRequestsQuery = useQuery({
     queryKey: ['phone-change-requests', user?.id],
     enabled: Boolean(user && user.role === 'citizen'),
     queryFn: () => api.getMyPhoneChangeRequests(),
+  });
+
+  const myFaceVerificationsQuery = useQuery({
+    queryKey: ['my-face-verifications', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyFaceVerifications(),
   });
 
   useEffect(() => {
@@ -469,9 +489,11 @@ export const SettingsPage: React.FC = () => {
       await api.requestPhoneChange({
         newPhone: check.normalized,
         reason: requestedPhoneReason.trim(),
+        faceVerificationId: attachedPhoneFaceVerification?.id ?? null,
       });
       setRequestedNewPhone('');
       setRequestedPhoneReason('');
+      setAttachedPhoneFaceVerification(null);
       setShowPhoneRequestForm(false);
       await queryClient.invalidateQueries({queryKey: ['phone-change-requests', user.id]});
       await queryClient.invalidateQueries({queryKey: ['admin-overview']});
@@ -969,7 +991,7 @@ export const SettingsPage: React.FC = () => {
                   }
                 </Field>
                 <Field
-                  label="National ID or staff number"
+                  label="National ID"
                   hint={isNationalIdLocked ? 'Locked after setup — cannot be changed.' : undefined}
                   labelAside={
                     nationalId ? (
@@ -1166,6 +1188,29 @@ export const SettingsPage: React.FC = () => {
                         />
                       )}
                     </Field>
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 dark:border-neutral-800 dark:bg-neutral-950">
+                      <div className="min-w-0 text-xs">
+                        <div className="flex items-center gap-1.5 font-semibold text-neutral-900 dark:text-white">
+                          <ScanFace className="h-3.5 w-3.5 text-red-600" />
+                          <span>Live face verification proof (optional)</span>
+                        </div>
+                        <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                          {attachedPhoneFaceVerification
+                            ? `${attachedPhoneFaceVerification.status === 'verified' ? 'Matched' : 'Captured'} · ${attachedPhoneFaceVerification.summary}`
+                            : 'Attach a quick live camera check so administrators can verify your identity faster.'}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!isOnline}
+                        onClick={() => setFaceModalMode('phone_change')}
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        {attachedPhoneFaceVerification ? 'Retake live check' : 'Run face check'}
+                      </Button>
+                    </div>
                     <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
                       <Button
                         type="button"
@@ -1175,6 +1220,7 @@ export const SettingsPage: React.FC = () => {
                         onClick={() => {
                           setShowPhoneRequestForm(false);
                           setRequestedPhoneError(null);
+                          setAttachedPhoneFaceVerification(null);
                         }}
                       >
                         Cancel
@@ -1444,6 +1490,133 @@ export const SettingsPage: React.FC = () => {
                   </Button>
                 </div>
               </form>
+            </div>
+
+            <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  <ScanFace className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                  Face verification reference
+                </h3>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-neutral-500 dark:text-neutral-400">
+                    {faceVerificationMode === 'manual' ? 'Manual review' : 'Automated check'}
+                  </span>
+                  <span aria-hidden className="text-neutral-300 dark:text-neutral-700">·</span>
+                  <span
+                    className={`font-medium ${
+                      user.hasFaceReference
+                        ? 'text-green-700 dark:text-green-400'
+                        : 'text-neutral-500 dark:text-neutral-400'
+                    }`}
+                  >
+                    {user.hasFaceReference ? 'Enrolled' : 'Not enrolled'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  {user.faceReferenceUrl ? (
+                    <MediaImage
+                      src={user.faceReferenceUrl}
+                      alt="Enrolled face verification portrait"
+                      wrapperClassName="h-14 w-14 shrink-0 rounded-lg border border-neutral-300 dark:border-neutral-700"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-400 dark:border-neutral-700 dark:bg-neutral-950">
+                      <Camera className="h-5 w-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-neutral-900 dark:text-white">
+                      {user.hasFaceReference
+                        ? 'Private face reference active'
+                        : 'Enroll a private face reference'}
+                    </p>
+                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      {user.faceCapturedAt
+                        ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · Used when desk officers or phone change reviews verify identity.`
+                        : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={faceBusy || !isOnline}
+                    onClick={() => setFaceModalMode('enroll')}
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
+                  </Button>
+                  {user.hasFaceReference && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={faceBusy || !isOnline}
+                      onClick={() => setFaceModalMode('self_check')}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Test match
+                    </Button>
+                  )}
+                  {user.hasFaceReference && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={faceBusy || !isOnline}
+                      onClick={() => {
+                        setRemoveFacePassword('');
+                        setShowRemoveFaceConfirm(true);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {(myFaceVerificationsQuery.data?.verifications || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                    Recent verification checks
+                  </div>
+                  <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white text-xs dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                    {(myFaceVerificationsQuery.data?.verifications || []).slice(0, 4).map((fv) => (
+                      <li key={fv.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <span className="font-semibold capitalize text-neutral-900 dark:text-white">
+                            {fv.purpose.replace(/_/g, ' ')}
+                          </span>
+                          <span className="mx-1.5 text-neutral-300 dark:text-neutral-700">·</span>
+                          <span className="text-neutral-600 dark:text-neutral-400">
+                            {fv.summary}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-semibold uppercase tracking-wide tabular-nums ${
+                            fv.status === 'verified'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : fv.status === 'mismatch' || fv.status === 'declined'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {fv.status.replace(/_/g, ' ')}
+                          {typeof fv.confidence === 'number' ? ` (${fv.confidence}%)` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </Section>
 
@@ -1758,6 +1931,121 @@ export const SettingsPage: React.FC = () => {
               <Trash2 className="h-3.5 w-3.5" />
               <span>{deleting ? 'Deleting…' : 'Delete my account'}</span>
             </button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <FaceCaptureModal
+        open={faceModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setFaceModalMode(null);
+        }}
+        busy={faceBusy}
+        title={
+          faceModalMode === 'enroll'
+            ? user.hasFaceReference
+              ? 'Update face reference photo'
+              : 'Enroll face reference photo'
+            : faceModalMode === 'phone_change'
+              ? 'Live identity check for phone change'
+              : 'Run live face verification check'
+        }
+        description={
+          faceModalMode === 'enroll'
+            ? 'This private portrait stays linked to your account for identity verification at desks and account reviews.'
+            : 'Capture a live camera frame to compare against your enrolled face reference.'
+        }
+        confirmLabel={
+          faceModalMode === 'enroll' ? 'Save face reference' : 'Verify live capture'
+        }
+        busyLabel={faceModalMode === 'enroll' ? 'Saving…' : 'Verifying…'}
+        onCapture={async (dataUrl) => {
+          setFaceBusy(true);
+          try {
+            if (faceModalMode === 'enroll') {
+              await api.uploadFaceReference(dataUrl);
+              await refreshUser();
+              toast.success('Face reference saved securely to your account.');
+            } else {
+              const res = await api.verifyLiveFace({
+                imageDataUrl: dataUrl,
+                purpose: faceModalMode === 'phone_change' ? 'phone_change' : 'self_check',
+              });
+              if (faceModalMode === 'phone_change') {
+                setAttachedPhoneFaceVerification(res.verification);
+              }
+              await queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+              if (res.verification.status === 'verified') {
+                toast.success(res.verification.summary);
+              } else if (res.verification.status === 'mismatch') {
+                toast.error(res.verification.summary);
+              } else {
+                toast.info(res.verification.summary);
+              }
+            }
+          } finally {
+            setFaceBusy(false);
+          }
+        }}
+      />
+
+      <Dialog
+        open={showRemoveFaceConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowRemoveFaceConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => setShowRemoveFaceConfirm(false)}>
+          <DialogTitle>Remove enrolled face reference?</DialogTitle>
+          <DialogDescription>
+            Enter your current password to remove your enrolled portrait photo from Huduma Hub.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!removeFacePassword) return;
+            setFaceBusy(true);
+            try {
+              await api.deleteFaceReference(removeFacePassword);
+              await refreshUser();
+              setShowRemoveFaceConfirm(false);
+              setRemoveFacePassword('');
+              toast.success('Face reference removed.');
+            } catch (err) {
+              toast.error(failMessage(err, 'Could not remove face reference.'));
+            } finally {
+              setFaceBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <Field label="Current password">
+              {(p) => (
+                <PasswordInput
+                  {...p}
+                  required
+                  autoComplete="current-password"
+                  value={removeFacePassword}
+                  onChange={(e) => setRemoveFacePassword(e.target.value)}
+                />
+              )}
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={faceBusy}
+              onClick={() => setShowRemoveFaceConfirm(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" variant="destructive" disabled={faceBusy || !removeFacePassword}>
+              {faceBusy ? 'Removing…' : 'Remove photo'}
+            </Button>
           </DialogFooter>
         </form>
       </Dialog>

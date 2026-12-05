@@ -47,6 +47,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  ScanFace,
   Search,
   Settings,
   ShieldCheck,
@@ -93,6 +94,7 @@ import {
   type AdminConfig,
   type AdminOverviewData,
   type DepartmentSignupMode,
+  type FaceVerificationMode,
   type LookupUserCandidate,
   type PhoneChangeRequestItem,
   type ThemeMode,
@@ -1388,6 +1390,10 @@ export const AdminDashboardPage: React.FC = () => {
       toast.warning('Choose a department for this officer account.');
       return;
     }
+    if (!staffForm.nationalId.trim()) {
+      toast.warning('National ID is required.');
+      return;
+    }
     const strength = evaluatePasswordStrength(staffForm.password);
     if (!strength.valid) {
       toast.warning(strength.error || 'Please choose a strong password.', {title: 'Weak password'});
@@ -1754,7 +1760,8 @@ export const AdminDashboardPage: React.FC = () => {
         configDraft.webpushEnabled !== undefined ||
         configDraft.vapidSubject !== undefined ||
         configDraft.themeMode !== undefined ||
-        configDraft.themeForced !== undefined),
+        configDraft.themeForced !== undefined ||
+        configDraft.faceVerificationMode !== undefined),
   );
 
   const editConfig = (
@@ -1782,6 +1789,7 @@ export const AdminDashboardPage: React.FC = () => {
           vapidSubject: configForm.vapidSubject,
           themeMode: configForm.themeMode,
           themeForced: configForm.themeForced,
+          faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
@@ -2651,7 +2659,7 @@ export const AdminDashboardPage: React.FC = () => {
                                         </dd>
                                       </div>
                                       <div>
-                                        <dt className="text-neutral-500 dark:text-neutral-400">Staff / National ID</dt>
+                                        <dt className="text-neutral-500 dark:text-neutral-400">National ID</dt>
                                         <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
                                           {deptManagerCandidate.nationalId || 'Not set'}
                                         </dd>
@@ -2817,10 +2825,10 @@ export const AdminDashboardPage: React.FC = () => {
                                       className={FIELD}
                                     />
                                   </Field>
-                                  <Field label="Officer National / Staff ID *">
+                                  <Field label="Officer National ID *">
                                     <Input
                                       required
-                                      placeholder="Staff or ID number"
+                                      placeholder="e.g. 34567890"
                                       value={deptManagerNew.nationalId}
                                       onChange={(e) => {
                                         setDeptFormError(null);
@@ -3096,6 +3104,52 @@ export const AdminDashboardPage: React.FC = () => {
                                     Reason: {reqItem.reason}
                                   </p>
                                 )}
+                                {(reqItem.faceVerificationSnapshotUrl || reqItem.userFaceReferenceUrl) && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900">
+                                    {reqItem.userFaceReferenceUrl && (
+                                      <div className="flex items-center gap-1.5">
+                                        <MediaImage
+                                          src={reqItem.userFaceReferenceUrl}
+                                          alt="Enrolled account face"
+                                          wrapperClassName="h-9 w-9 rounded border border-neutral-300 dark:border-neutral-700"
+                                          className="h-full w-full object-cover"
+                                        />
+                                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                          Enrolled
+                                        </span>
+                                      </div>
+                                    )}
+                                    {reqItem.faceVerificationSnapshotUrl && (
+                                      <div className="flex items-center gap-1.5">
+                                        <MediaImage
+                                          src={reqItem.faceVerificationSnapshotUrl}
+                                          alt="Live face check"
+                                          wrapperClassName="h-9 w-9 rounded border border-neutral-300 dark:border-neutral-700"
+                                          className="h-full w-full object-cover"
+                                        />
+                                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                          Live check
+                                        </span>
+                                      </div>
+                                    )}
+                                    {reqItem.faceVerificationStatus && (
+                                      <span
+                                        className={`text-[11px] font-semibold uppercase tracking-wide ${
+                                          reqItem.faceVerificationStatus === 'verified'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : reqItem.faceVerificationStatus === 'mismatch'
+                                              ? 'text-red-700 dark:text-red-400'
+                                              : 'text-amber-700 dark:text-amber-400'
+                                        }`}
+                                      >
+                                        {reqItem.faceVerificationStatus.replace(/_/g, ' ')}
+                                        {typeof reqItem.faceVerificationConfidence === 'number'
+                                          ? ` · ${reqItem.faceVerificationConfidence}%`
+                                          : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                                 <p className="text-neutral-500 dark:text-neutral-400">
                                   {reqItem.userEmail
                                     ? `${revealed ? reqItem.userEmail : maskValue(reqItem.userEmail, 'email')} · `
@@ -3183,8 +3237,8 @@ export const AdminDashboardPage: React.FC = () => {
                         <Field label="Phone (optional)">
                           <Input type="tel" placeholder="+254 7XX XXX XXX" value={staffForm.phone} onChange={(e) => editStaff({phone: e.target.value})} className={FIELD} />
                         </Field>
-                        <Field label="ID / staff number (optional)">
-                          <Input value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className={FIELD} />
+                        <Field label="National ID">
+                          <Input required placeholder="e.g. 34567890" value={staffForm.nationalId} onChange={(e) => editStaff({nationalId: e.target.value})} className={FIELD} />
                         </Field>
                         <Field label="County / branch location (optional)" className="sm:col-span-2">
                           <Input placeholder="e.g. Nairobi, Mombasa, Nakuru" value={staffForm.location} onChange={(e) => editStaff({location: e.target.value})} className={FIELD} />
@@ -4389,6 +4443,87 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </Section>
 
+                    {/* 4. Face Verification Mode */}
+                    <Section
+                      title="Face verification mode"
+                      description="Choose whether live face checks are verified automatically in real time or queued for manual officer and admin review."
+                      actions={
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            (configForm.faceVerificationMode ?? 'auto') === 'auto'
+                              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
+                          <ScanFace className="h-3 w-3" aria-hidden />
+                          <span>
+                            {(configForm.faceVerificationMode ?? 'auto') === 'auto'
+                              ? 'Automated'
+                              : 'Manual review'}
+                          </span>
+                        </span>
+                      }
+                    >
+                      <div className="space-y-3 pt-5">
+                        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Face verification mode">
+                          {(
+                            [
+                              {
+                                value: 'auto',
+                                label: 'Automated (Recommended)',
+                                detail:
+                                  'Instantly compares live captures against enrolled face references with confidence scoring.',
+                              },
+                              {
+                                value: 'manual',
+                                label: 'Manual review',
+                                detail:
+                                  'Records live captures and queues every verification check for desk officer or admin visual confirmation.',
+                              },
+                            ] as ReadonlyArray<{value: FaceVerificationMode; label: string; detail: string}>
+                          ).map((opt) => {
+                            const active = (configForm.faceVerificationMode ?? 'auto') === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => editConfig({faceVerificationMode: opt.value})}
+                                className={`rounded-lg border p-3.5 text-left transition ${FOCUS_RING} ${
+                                  active
+                                    ? 'border-black bg-neutral-50 dark:border-white dark:bg-neutral-900'
+                                    : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-black dark:text-white">
+                                    {opt.label}
+                                  </span>
+                                  {active && (
+                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  )}
+                                </div>
+                                <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                                  {opt.detail}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {(configForm.faceVerificationMode ?? 'auto') === 'auto' &&
+                          configForm.faceVerificationAutoSupported === false && (
+                            <p className="flex items-start gap-2 border-l-2 border-amber-400 pl-3 text-xs text-amber-800 dark:border-amber-600 dark:text-amber-300">
+                              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Configure <code className="font-mono">GEMINI_API_KEY</code> in Settings &gt; Secrets to run automated biometric checks, or switch to Manual review above.
+                              </span>
+                            </p>
+                          )}
+                      </div>
+                    </Section>
+
                     <div className="flex flex-wrap items-center justify-end gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                       {configDirty && (
                         <>
@@ -4478,7 +4613,7 @@ export const AdminDashboardPage: React.FC = () => {
                         className={FIELD}
                       />
                     </Field>
-                    <Field label="ID / staff number">
+                    <Field label="National ID">
                       <Input
                         value={editUserDraft.nationalId}
                         onChange={(e) => patchDraft({nationalId: e.target.value})}

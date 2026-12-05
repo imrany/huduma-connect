@@ -4,6 +4,7 @@ import {
   api,
   getAuthToken,
   setAuthToken,
+  type FaceVerificationMode,
   type ThemeMode,
   type UserProfile,
   type UserRole,
@@ -39,6 +40,8 @@ interface HudumaContextValue {
   webpushSupported: boolean;
   maxMessageMediaMb: number;
   maxMessageMediaBytes: number;
+  faceVerificationMode: FaceVerificationMode;
+  faceVerificationAutoSupported: boolean;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -107,6 +110,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       ? Math.round(rawMaxMediaMb)
       : 5;
   const maxMessageMediaBytes = maxMessageMediaMb * 1024 * 1024;
+  const faceVerificationMode: FaceVerificationMode =
+    bootstrap?.capabilities?.faceVerificationMode === 'manual' ? 'manual' : 'auto';
+  const faceVerificationAutoSupported = Boolean(
+    bootstrap?.capabilities?.faceVerificationAutoSupported,
+  );
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
   const themeForced = Boolean(bootstrap?.theme?.forced);
 
@@ -517,6 +525,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 .then((res) => setUser(res.user))
                 .catch(() => {});
             }
+          } else if (payload.type === 'inquiry:triage') {
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+            void queryClient.invalidateQueries({queryKey: ['messages']});
+          } else if (payload.type === 'task:updated') {
+            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
+          } else if (payload.type === 'face-verification:updated') {
+            void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+            void queryClient.invalidateQueries({queryKey: ['my-face-verifications']});
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           }
         } catch {
           // ignore invalid frame
@@ -609,6 +627,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         webpushSupported,
         maxMessageMediaMb,
         maxMessageMediaBytes,
+        faceVerificationMode,
+        faceVerificationAutoSupported,
         themeMode,
         themeForced,
         userThemePreference,

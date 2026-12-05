@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Camera,
   Check,
   Copy,
   Download,
@@ -13,13 +14,17 @@ import {
   Lock,
   Plus,
   QrCode,
+  RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   UserCheck,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -281,6 +286,8 @@ export const RegisterPage: React.FC = () => {
   const citizenPasscodeVis = usePasswordVisibility();
   const [officerPasscode, setOfficerPasscode] = useState('');
   const officerPasscodeVis = usePasswordVisibility();
+  const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(null);
+  const [faceModalOpen, setFaceModalOpen] = useState(false);
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
@@ -534,6 +541,8 @@ export const RegisterPage: React.FC = () => {
     setVerifiedExistingAccount(null);
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
+    setFaceCaptureDataUrl(null);
+    setFaceModalOpen(false);
     autoPulledUserIdRef.current = null;
     lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
@@ -620,6 +629,7 @@ export const RegisterPage: React.FC = () => {
         password,
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
+        faceCaptureDataUrl: faceCaptureDataUrl || undefined,
       });
       fireCelebrationConfetti();
       clearSavedInputs();
@@ -956,6 +966,7 @@ export const RegisterPage: React.FC = () => {
         form.append('nationalId', nationalId);
         form.append('password', password);
         if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
+        if (faceCaptureDataUrl) form.append('faceCaptureDataUrl', faceCaptureDataUrl);
       }
       form.append('acceptedTerms', 'true');
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
@@ -1493,7 +1504,7 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                       </Field>
-                      <Field label="National ID / passport number">
+                      <Field label="National ID">
                         {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                       </Field>
                       <Field label="County / residence">
@@ -1539,6 +1550,60 @@ export const RegisterPage: React.FC = () => {
                           <PasswordInput id={id} vis={citizenPasscodeVis} value={citizenPasscode} onChange={setCitizenPasscode} required={false} minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" placeholder="e.g. 2580" />
                         )}
                       </Field>
+
+                      <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            {faceCaptureDataUrl ? (
+                              <img
+                                src={faceCaptureDataUrl}
+                                alt="Captured face reference"
+                                className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover dark:border-neutral-700"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-400">
+                                <Camera className="h-5 w-5" />
+                              </div>
+                            )}
+                            <div>
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
+                                <ShieldCheck className="h-3.5 w-3.5 text-red-600" />
+                                <span>Face verification photo (optional)</span>
+                              </div>
+                              <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                {faceCaptureDataUrl
+                                  ? 'Reference photo captured · Used to verify your identity during desk inquiries and phone number changes.'
+                                  : 'Capture a quick camera portrait now so officers and account checks can verify your identity faster later.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setFaceModalOpen(true)}
+                              className={outlineBtn}
+                            >
+                              {faceCaptureDataUrl ? (
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              ) : (
+                                <Camera className="h-3.5 w-3.5" />
+                              )}
+                              <span>{faceCaptureDataUrl ? 'Retake' : 'Capture face'}</span>
+                            </button>
+                            {faceCaptureDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setFaceCaptureDataUrl(null)}
+                                aria-label="Remove captured face photo"
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
                     <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
@@ -1628,7 +1693,7 @@ export const RegisterPage: React.FC = () => {
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-neutral-500 dark:text-neutral-400">Staff / National ID</dt>
+                            <dt className="text-neutral-500 dark:text-neutral-400">National ID</dt>
                             <dd className="mt-0.5 truncate font-medium text-neutral-900 dark:text-neutral-100">
                               {activeDeptAccount.nationalId || 'Not set'}
                             </dd>
@@ -2059,7 +2124,7 @@ export const RegisterPage: React.FC = () => {
                               </dd>
                             </div>
                             <div>
-                              <dt className="text-neutral-500 dark:text-neutral-400">Staff / National ID</dt>
+                              <dt className="text-neutral-500 dark:text-neutral-400">National ID</dt>
                               <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
                                 {activeDeptAccount.nationalId || 'Not set'}
                               </dd>
@@ -2201,8 +2266,8 @@ export const RegisterPage: React.FC = () => {
                         <Field label="Officer phone number">
                           {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                         </Field>
-                        <Field label="Officer staff / national ID">
-                          {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="Staff or ID number" className={inputCls} />}
+                        <Field label="Officer National ID">
+                          {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                         </Field>
                         <Field label="Recovery email (optional)" className="sm:col-span-2">
                           {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
@@ -2217,6 +2282,59 @@ export const RegisterPage: React.FC = () => {
                             <PasswordInput id={id} vis={officerPasscodeVis} value={officerPasscode} onChange={setOfficerPasscode} required={false} minLength={4} maxLength={12} mono noun="passcode" autoComplete="off" placeholder="e.g. 2580" />
                           )}
                         </Field>
+
+                        <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              {faceCaptureDataUrl ? (
+                                <img
+                                  src={faceCaptureDataUrl}
+                                  alt="Officer captured face reference"
+                                  className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover dark:border-neutral-700"
+                                />
+                              ) : (
+                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-400">
+                                  <Camera className="h-5 w-5" />
+                                </div>
+                              )}
+                              <div>
+                                <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
+                                  <ShieldCheck className="h-3.5 w-3.5 text-red-600" />
+                                  <span>Officer face reference (optional)</span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                  {faceCaptureDataUrl
+                                    ? 'Officer reference photo captured · Stored privately on this account.'
+                                    : 'Optional camera capture for staff identity checks and recovery.'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setFaceModalOpen(true)}
+                                className={outlineBtn}
+                              >
+                                {faceCaptureDataUrl ? (
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Camera className="h-3.5 w-3.5" />
+                                )}
+                                <span>{faceCaptureDataUrl ? 'Retake' : 'Capture face'}</span>
+                              </button>
+                              {faceCaptureDataUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setFaceCaptureDataUrl(null)}
+                                  aria-label="Remove captured officer face photo"
+                                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -2239,6 +2357,17 @@ export const RegisterPage: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
+
+      <FaceCaptureModal
+        open={faceModalOpen}
+        onOpenChange={setFaceModalOpen}
+        title="Capture optional face reference"
+        description="This private portrait is linked to your account for verification during desk inquiries and sensitive updates."
+        confirmLabel="Use this photo"
+        onCapture={(dataUrl) => {
+          setFaceCaptureDataUrl(dataUrl);
+        }}
+      />
     </div>
   );
 };

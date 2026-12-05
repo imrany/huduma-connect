@@ -11,6 +11,35 @@ export type EventCategory =
   | 'Mobile Desk'
   | 'Announcement';
 export type PhoneChangeStatus = 'pending' | 'approved' | 'rejected';
+export type InquiryPriority = 'low' | 'normal' | 'high' | 'urgent';
+export type InquiryQueueLane =
+  | 'intake'
+  | 'triage'
+  | 'processing'
+  | 'ready_collection'
+  | 'escalated';
+export type TicketStatus =
+  | 'open'
+  | 'in_progress'
+  | 'waiting_citizen'
+  | 'escalated'
+  | 'resolved';
+export type DepartmentTaskPriority = 'low' | 'normal' | 'high' | 'urgent';
+export type DepartmentTaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+export type FaceVerificationPurpose =
+  | 'self_check'
+  | 'inquiry_check'
+  | 'inquiry_verification'
+  | 'phone_change'
+  | 'passcode_setup'
+  | 'account_recovery';
+export type FaceVerificationStatus =
+  | 'pending'
+  | 'verified'
+  | 'mismatch'
+  | 'review_required'
+  | 'declined';
+export type FaceVerificationMethod = 'gemini_vision' | 'manual_review' | 'device_capture';
 
 export const departments = sqliteTable('departments', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -57,6 +86,8 @@ export const users = sqliteTable('users', {
   permissions: text('permissions').notNull().default('{}'),
   avatarColor: text('avatar_color').notNull().default('#059669'),
   avatarUrl: text('avatar_url'),
+  faceReferenceUrl: text('face_reference_url'),
+  faceCapturedAt: text('face_captured_at'),
   emailNotifications: integer('email_notifications', {mode: 'boolean'})
     .notNull()
     .default(true),
@@ -240,6 +271,7 @@ export const phoneChangeRequests = sqliteTable('phone_change_requests', {
     onDelete: 'set null',
   }),
   reviewNote: text('review_note').notNull().default(''),
+  faceVerificationId: integer('face_verification_id'),
   createdAt: text('created_at').notNull(),
   reviewedAt: text('reviewed_at'),
 });
@@ -306,3 +338,94 @@ export const eventRsvps = sqliteTable(
     uniqueIndex('event_rsvps_unique_idx').on(table.eventId, table.userId),
   ],
 );
+
+export const inquiryTickets = sqliteTable(
+  'inquiry_tickets',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    channelId: integer('channel_id')
+      .notNull()
+      .references(() => departments.id, {onDelete: 'cascade'}),
+    citizenId: integer('citizen_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    status: text('status').$type<TicketStatus>().notNull().default('open'),
+    priority: text('priority').$type<InquiryPriority>().notNull().default('normal'),
+    queueLane: text('queue_lane').$type<InquiryQueueLane>().notNull().default('intake'),
+    priorityOrder: integer('priority_order').notNull().default(0),
+    assignedOfficerId: integer('assigned_officer_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    assignedById: integer('assigned_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    assignedAt: text('assigned_at'),
+    escalatedToChannelId: integer('escalated_to_channel_id').references(() => departments.id, {
+      onDelete: 'set null',
+    }),
+    escalationNote: text('escalation_note').notNull().default(''),
+    internalNotes: text('internal_notes').notNull().default(''),
+    updatedById: integer('updated_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    resolvedAt: text('resolved_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('inquiry_tickets_channel_citizen_idx').on(table.channelId, table.citizenId),
+  ],
+);
+
+export const departmentTasks = sqliteTable('department_tasks', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  departmentId: integer('department_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  channelId: integer('channel_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  citizenId: integer('citizen_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  priority: text('priority').$type<DepartmentTaskPriority>().notNull().default('normal'),
+  status: text('status').$type<DepartmentTaskStatus>().notNull().default('todo'),
+  assigneeId: integer('assignee_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdById: integer('created_by_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  dueDate: text('due_date'),
+  completedAt: text('completed_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const faceVerifications = sqliteTable('face_verifications', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  channelId: integer('channel_id').references(() => departments.id, {
+    onDelete: 'set null',
+  }),
+  requestedById: integer('requested_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  purpose: text('purpose').$type<FaceVerificationPurpose>().notNull().default('self_check'),
+  snapshotUrl: text('snapshot_url'),
+  status: text('status').$type<FaceVerificationStatus>().notNull().default('pending'),
+  confidence: integer('confidence'),
+  summary: text('summary').notNull().default(''),
+  method: text('method').$type<FaceVerificationMethod>().notNull().default('manual_review'),
+  reviewedById: integer('reviewed_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  reviewedAt: text('reviewed_at'),
+  reviewNote: text('review_note').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  completedAt: text('completed_at'),
+});

@@ -1,18 +1,23 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useParams} from '@tanstack/react-router';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRightLeft,
+  ArrowUp,
   AtSign,
   Bell,
   BookOpen,
   Building2,
   CalendarCheck2,
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Clock,
   Copy,
   CornerUpLeft,
@@ -44,14 +49,17 @@ import {
   QrCode,
   Reply,
   RotateCcw,
+  ScanFace,
   Search,
   Send,
   Settings,
   Shield,
+  ShieldCheck,
   Smile,
   Square,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -60,7 +68,9 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 import {CentreEventsModal} from '../components/CentreEventsModal.tsx';
 import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
+import {DepartmentTasksPanel} from '../components/DepartmentTasksPanel.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
+import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
@@ -76,7 +86,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {Input} from '../components/ui/input.tsx';
+import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
@@ -87,6 +97,10 @@ import {
   type CentreEvent,
   type ChatParticipant,
   type DepartmentMentionTarget,
+  type FaceVerificationStatus,
+  type InquiryPriority,
+  type InquiryQueueLane,
+  type TicketStatus,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
@@ -155,6 +169,44 @@ function roleLabel(role: string): string {
   if (role === 'department') return 'Dept Officer';
   return 'Citizen';
 }
+
+const PRIORITY_LABELS: Record<InquiryPriority, string> = {
+  urgent: 'Urgent',
+  high: 'High',
+  normal: 'Normal',
+  low: 'Low',
+};
+
+const PRIORITY_TEXT_CLASS: Record<InquiryPriority, string> = {
+  urgent: 'text-red-600 dark:text-red-400',
+  high: 'text-amber-700 dark:text-amber-400',
+  normal: 'text-neutral-600 dark:text-neutral-400',
+  low: 'text-neutral-400 dark:text-neutral-500',
+};
+
+const QUEUE_LANE_LABELS: Record<InquiryQueueLane, string> = {
+  intake: 'Intake',
+  triage: 'Triage',
+  processing: 'Processing',
+  ready_collection: 'Ready for pickup',
+  escalated: 'Escalated',
+};
+
+const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  open: 'Open',
+  in_progress: 'In progress',
+  waiting_citizen: 'Waiting on citizen',
+  escalated: 'Escalated',
+  resolved: 'Resolved',
+};
+
+const FACE_STATUS_LABELS: Record<FaceVerificationStatus, string> = {
+  pending: 'Requested',
+  verified: 'Matched',
+  review_required: 'Needs review',
+  mismatch: 'Mismatch',
+  declined: 'Declined',
+};
 
 /** Short role tag shown next to a sender's name; citizens get none, as in Discord's default role. */
 function roleBadge(role: string): string | null {
@@ -1191,6 +1243,7 @@ export const ChatWorkspacePage: React.FC = () => {
     webpushSupported,
     maxMessageMediaMb,
     maxMessageMediaBytes,
+    faceVerificationMode,
     logout,
     sendTyping,
     stopTyping,
@@ -1209,6 +1262,22 @@ export const ChatWorkspacePage: React.FC = () => {
   const [revealClientContact, setRevealClientContact] = useState(false);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [clientAssignFilter, setClientAssignFilter] = useState<
+    'all' | 'mine' | 'unassigned' | 'priority'
+  >('all');
+  const [clientLaneFilter, setClientLaneFilter] = useState<'all' | InquiryQueueLane>('all');
+  const [triageBusy, setTriageBusy] = useState(false);
+  const [internalNotesDraft, setInternalNotesDraft] = useState('');
+  const [savingInternalNotes, setSavingInternalNotes] = useState(false);
+  const [tasksPanelOpen, setTasksPanelOpen] = useState(false);
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferTargetSlug, setTransferTargetSlug] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [citizenFaceModalOpen, setCitizenFaceModalOpen] = useState(false);
+  const [citizenFaceBusy, setCitizenFaceBusy] = useState(false);
+  const [requestingFaceCheck, setRequestingFaceCheck] = useState(false);
+  const [reviewingFaceId, setReviewingFaceId] = useState<number | null>(null);
   const [showDiscoverDepts, setShowDiscoverDepts] = useState(false);
   const [discoverQuery, setDiscoverQuery] = useState('');
   const [togglingDeptSlug, setTogglingDeptSlug] = useState<string | null>(null);
@@ -1505,6 +1574,9 @@ export const ChatWorkspacePage: React.FC = () => {
     setClientListSearch('');
     setMobileDrawerOpen(false);
     setMobileSearchOpen(false);
+    setTransferModalOpen(false);
+    setCitizenFaceModalOpen(false);
+    setTasksPanelOpen(false);
   }, [routeSlug]);
 
   // Never leave the microphone running after the page closes.
@@ -1605,12 +1677,73 @@ export const ChatWorkspacePage: React.FC = () => {
     },
   });
 
+  const {data: officersData} = useQuery({
+    queryKey: ['channel-officers', activeChannel?.slug],
+    enabled: Boolean(canManageInquiries && activeChannel && isOnline),
+    queryFn: async () => {
+      if (!activeChannel) return {officers: []};
+      return api.getChannelOfficers(activeChannel.slug);
+    },
+  });
+
+  const {data: deptTasksData} = useQuery({
+    queryKey: ['department-tasks', activeChannel?.slug],
+    enabled: Boolean(canManageInquiries && activeChannel && isOnline),
+    queryFn: async () => {
+      if (!activeChannel) return {tasks: []};
+      return api.getDepartmentTasks(activeChannel.slug);
+    },
+  });
+
+  const faceCitizenTargetId = canManageInquiries
+    ? selectedCitizenId
+    : isDepartmentRoom && user?.role === 'citizen'
+      ? user.id
+      : null;
+
+  const {data: inquiryFaceData} = useQuery({
+    queryKey: ['face-verifications', activeChannel?.slug, faceCitizenTargetId],
+    enabled: Boolean(activeChannel && isDepartmentRoom && isOnline && faceCitizenTargetId),
+    queryFn: async () => {
+      if (!activeChannel || !faceCitizenTargetId) {
+        return {
+          citizenHasFaceReference: false,
+          citizenFaceReferenceUrl: null,
+          citizenFaceCapturedAt: null,
+          verifications: [],
+        };
+      }
+      return api.getInquiryFaceVerifications(activeChannel.slug, faceCitizenTargetId);
+    },
+  });
+
   const inquiries = inquiriesData?.inquiries || [];
+  const deskOfficers = officersData?.officers || [];
+  const openTasksCount = useMemo(
+    () => (deptTasksData?.tasks || []).filter((t) => t.status !== 'done').length,
+    [deptTasksData?.tasks],
+  );
 
   const filteredInquiries = useMemo(() => {
     const q = clientListSearch.trim().toLowerCase();
     return inquiries.filter((inq) => {
       if (clientStatusFilter !== 'all' && inq.status !== clientStatusFilter) {
+        return false;
+      }
+      if (clientAssignFilter === 'mine' && inq.assignedOfficerId !== user?.id) {
+        return false;
+      }
+      if (clientAssignFilter === 'unassigned' && inq.assignedOfficerId) {
+        return false;
+      }
+      if (
+        clientAssignFilter === 'priority' &&
+        inq.priority !== 'urgent' &&
+        inq.priority !== 'high'
+      ) {
+        return false;
+      }
+      if (clientLaneFilter !== 'all' && (inq.queueLane || 'intake') !== clientLaneFilter) {
         return false;
       }
       if (!q) return true;
@@ -1620,9 +1753,17 @@ export const ChatWorkspacePage: React.FC = () => {
         inq.citizenNationalId,
         inq.citizenEmail,
         inq.lastMessage,
+        inq.assignedOfficerName || '',
       ].some((value) => value?.toLowerCase().includes(q));
     });
-  }, [inquiries, clientListSearch, clientStatusFilter]);
+  }, [
+    inquiries,
+    clientListSearch,
+    clientStatusFilter,
+    clientAssignFilter,
+    clientLaneFilter,
+    user?.id,
+  ]);
 
   const {data: participantsData} = useQuery({
     queryKey: ['participants', activeChannel?.slug, selectedCitizenId, user?.id],
@@ -2933,6 +3074,150 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
+  const handleTriageInquiry = async (
+    payload: Parameters<typeof api.triageInquiry>[2],
+    successToast?: string,
+  ) => {
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    setTriageBusy(true);
+    try {
+      await api.triageInquiry(activeChannel.slug, selectedCitizenId, payload);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+      ]);
+      if (successToast) toast.success(successToast);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update inquiry triage');
+    } finally {
+      setTriageBusy(false);
+    }
+  };
+
+  const handleSaveInternalNotes = async () => {
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    setSavingInternalNotes(true);
+    try {
+      await api.triageInquiry(activeChannel.slug, selectedCitizenId, {
+        internalNotes: internalNotesDraft,
+      });
+      await queryClient.invalidateQueries({queryKey: ['inquiries']});
+      toast.success('Internal handoff notes saved.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to save internal notes');
+    } finally {
+      setSavingInternalNotes(false);
+    }
+  };
+
+  const handleTransferInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChannel || !selectedCitizenId || !transferTargetSlug || isReadOnlyManager || !isOnline) {
+      return;
+    }
+    setTransferBusy(true);
+    try {
+      const res = await api.triageInquiry(activeChannel.slug, selectedCitizenId, {
+        transferToChannelSlug: transferTargetSlug,
+        transferNote: transferNote.trim(),
+      });
+      setTransferModalOpen(false);
+      setTransferNote('');
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+        queryClient.invalidateQueries({queryKey: ['channels']}),
+      ]);
+      toast.success(
+        `Client inquiry transferred to ${res.transferredTo?.name || 'the destination desk'}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to transfer client inquiry');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const handleRequestFaceCheck = async () => {
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    setRequestingFaceCheck(true);
+    try {
+      await api.requestInquiryFaceVerification(activeChannel.slug, selectedCitizenId);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+      ]);
+      toast.success('Live face verification check requested from citizen.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to request face verification');
+    } finally {
+      setRequestingFaceCheck(false);
+    }
+  };
+
+  const handleSubmitCitizenFaceCheck = async (imageDataUrl: string) => {
+    if (!activeChannel || !user || !isOnline) return;
+    setCitizenFaceBusy(true);
+    try {
+      const pendingCheck = (inquiryFaceData?.verifications || []).find(
+        (v) => v.status === 'pending',
+      );
+      const res = await api.submitInquiryFaceVerification(activeChannel.slug, user.id, {
+        imageDataUrl,
+        verificationId: pendingCheck?.id,
+      });
+      setCitizenFaceModalOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+      ]);
+      if (res.verification.status === 'verified') {
+        toast.success(res.verification.summary || 'Identity matched and verified.');
+      } else if (res.verification.status === 'mismatch') {
+        toast.error(
+          res.verification.summary || 'Live capture did not match enrolled portrait.',
+        );
+      } else {
+        toast.info(
+          res.verification.summary || 'Live capture sent to desk officers for confirmation.',
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to submit face verification');
+      throw err;
+    } finally {
+      setCitizenFaceBusy(false);
+    }
+  };
+
+  const handleReviewFaceCheck = async (
+    verificationId: number,
+    status: FaceVerificationStatus,
+  ) => {
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    setReviewingFaceId(verificationId);
+    try {
+      await api.reviewInquiryFaceVerification(
+        activeChannel.slug,
+        selectedCitizenId,
+        verificationId,
+        {status},
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['messages']}),
+      ]);
+      toast.success(status === 'verified' ? 'Face verification confirmed.' : 'Flagged as mismatch.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to review face verification');
+    } finally {
+      setReviewingFaceId(null);
+    }
+  };
+
   const handleToggleDepartmentMembership = async (dept: AvailableDepartment) => {
     if (!isOnline) return;
     if (dept.isJoined) {
@@ -3028,6 +3313,23 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const selectedInquiry = inquiries.find((i) => i.citizenId === selectedCitizenId);
+
+  useEffect(() => {
+    setInternalNotesDraft(selectedInquiry?.internalNotes || '');
+  }, [selectedInquiry?.citizenId, selectedInquiry?.internalNotes]);
+
+  const transferDestinations = useMemo(
+    () =>
+      channels.filter(
+        (c) =>
+          !c.isGeneral &&
+          c.roomType !== 'custom' &&
+          !c.isBlocked &&
+          activeChannel &&
+          c.id !== activeChannel.id,
+      ),
+    [channels, activeChannel],
+  );
 
   const discoverTerm = discoverQuery.trim().toLowerCase();
   const discoverResults = availableDepartments.filter(
@@ -3363,6 +3665,47 @@ export const ChatWorkspacePage: React.FC = () => {
           ))}
         </div>
 
+        <div className="mb-1.5 flex flex-wrap items-center gap-1 px-1">
+          {(
+            [
+              {id: 'all', label: 'Queue'},
+              {id: 'mine', label: 'Mine'},
+              {id: 'unassigned', label: 'Unassigned'},
+              {id: 'priority', label: 'Urgent/High'},
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={clientAssignFilter === tab.id}
+              onClick={() => setClientAssignFilter(tab.id)}
+              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${FOCUS_RING} ${
+                clientAssignFilter === tab.id
+                  ? 'bg-red-600 text-white'
+                  : 'bg-neutral-200/70 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mb-2 px-1">
+          <select
+            aria-label="Filter queue lane"
+            value={clientLaneFilter}
+            onChange={(e) => setClientLaneFilter(e.target.value as 'all' | InquiryQueueLane)}
+            className="w-full rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-700 focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+          >
+            <option value="all">All queue stages</option>
+            {(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map((lane) => (
+              <option key={lane} value={lane}>
+                Stage: {QUEUE_LANE_LABELS[lane]}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {channelRow(
           'all-convos',
           selectedCitizenId === null,
@@ -3389,6 +3732,11 @@ export const ChatWorkspacePage: React.FC = () => {
               const isSelected = selectedCitizenId === inq.citizenId;
               const typing = typingCitizenIds.has(inq.citizenId);
               const resolved = inq.status === 'resolved';
+              const inqPriority = inq.priority || 'normal';
+              const inqLane = inq.queueLane || 'intake';
+              const assigneeShort = inq.assignedOfficerName
+                ? inq.assignedOfficerName.split(' ')[0]
+                : 'Unassigned';
               return (
                 <li key={inq.citizenId}>
                   <button
@@ -3464,6 +3812,23 @@ export const ChatWorkspacePage: React.FC = () => {
                             }`}
                           />
                         )}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                        {inqPriority !== 'normal' && (
+                          <>
+                            <span className={`font-bold ${PRIORITY_TEXT_CLASS[inqPriority]}`}>
+                              {PRIORITY_LABELS[inqPriority]}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
+                        {inqLane !== 'intake' && (
+                          <>
+                            <span>{QUEUE_LANE_LABELS[inqLane]}</span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
+                        <span className="truncate">{assigneeShort}</span>
                       </div>
                     </div>
                   </button>
@@ -4186,10 +4551,12 @@ export const ChatWorkspacePage: React.FC = () => {
   const sidePanel = (
     <aside
       aria-label={selectedInquiry ? 'Client profile' : 'Members'}
-      className="hidden w-60 shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex"
+      className={`hidden shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex ${
+        selectedInquiry ? 'w-72' : 'w-60'
+      }`}
     >
       {selectedInquiry ? (
-        <div className="p-4">
+        <div className="space-y-3 p-4">
           <div className="flex flex-col items-center text-center">
             <UserAvatar
               name={selectedInquiry.citizenName}
@@ -4201,15 +4568,13 @@ export const ChatWorkspacePage: React.FC = () => {
             <h2 className="mt-2.5 font-display text-base font-bold text-black dark:text-white">
               {selectedInquiry.citizenName}
             </h2>
-            <span
-              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                selectedInquiry.status === 'resolved'
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-              }`}
-            >
-              {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}
-            </span>
+            <p className="mt-1 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+              <span>{selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}</span>
+              <span aria-hidden="true"> · </span>
+              <span className={PRIORITY_TEXT_CLASS[selectedInquiry.priority || 'normal']}>
+                {PRIORITY_LABELS[selectedInquiry.priority || 'normal']} priority
+              </span>
+            </p>
             {selectedInquiry.citizenBlocked && (
               <span className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
                 Blocked user
@@ -4217,7 +4582,339 @@ export const ChatWorkspacePage: React.FC = () => {
             )}
           </div>
 
-          <div className="mt-4 rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                Queue &amp; Routing
+              </span>
+              {!isReadOnlyManager && selectedInquiry.assignedOfficerId !== user.id && (
+                <button
+                  type="button"
+                  disabled={triageBusy || !isOnline}
+                  onClick={() =>
+                    void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                >
+                  <UserCheck className="h-3 w-3" />
+                  <span>Claim</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  Assigned Officer
+                </label>
+                <Select
+                  disabled={isReadOnlyManager || triageBusy || !isOnline}
+                  value={selectedInquiry.assignedOfficerId ? String(selectedInquiry.assignedOfficerId) : ''}
+                  onChange={(e) =>
+                    void handleTriageInquiry(
+                      {assignedOfficerId: e.target.value ? Number(e.target.value) : null},
+                      'Officer assignment updated.',
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Unassigned</option>
+                  {deskOfficers.map((off) => (
+                    <option key={off.id} value={String(off.id)}>
+                      {off.name} ({roleLabel(off.role)})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  Priority &amp; Queue Order
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <Select
+                    disabled={isReadOnlyManager || triageBusy || !isOnline}
+                    value={selectedInquiry.priority || 'normal'}
+                    onChange={(e) =>
+                      void handleTriageInquiry(
+                        {priority: e.target.value as InquiryPriority},
+                        'Priority updated.',
+                      )
+                    }
+                    className="flex-1 px-2.5 py-1.5 text-xs"
+                  >
+                    {(Object.keys(PRIORITY_LABELS) as InquiryPriority[]).map((p) => (
+                      <option key={p} value={p}>
+                        {PRIORITY_LABELS[p]}
+                      </option>
+                    ))}
+                  </Select>
+                  {!isReadOnlyManager && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={triageBusy || !isOnline}
+                        onClick={() =>
+                          void handleTriageInquiry({moveDirection: 'up'}, 'Moved up in queue.')
+                        }
+                        title="Move client higher in queue"
+                        aria-label="Move client higher in queue"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={triageBusy || !isOnline}
+                        onClick={() =>
+                          void handleTriageInquiry({moveDirection: 'down'}, 'Moved down in queue.')
+                        }
+                        title="Move client lower in queue"
+                        aria-label="Move client lower in queue"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Stage
+                  </label>
+                  <Select
+                    disabled={isReadOnlyManager || triageBusy || !isOnline}
+                    value={selectedInquiry.queueLane || 'intake'}
+                    onChange={(e) =>
+                      void handleTriageInquiry(
+                        {queueLane: e.target.value as InquiryQueueLane},
+                        'Queue stage updated.',
+                      )
+                    }
+                    className="px-2 py-1.5 text-xs"
+                  >
+                    {(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map((lane) => (
+                      <option key={lane} value={lane}>
+                        {QUEUE_LANE_LABELS[lane]}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Ticket State
+                  </label>
+                  <Select
+                    disabled={isReadOnlyManager || triageBusy || !isOnline}
+                    value={selectedInquiry.ticketStatus || selectedInquiry.status}
+                    onChange={(e) =>
+                      void handleTriageInquiry(
+                        {ticketStatus: e.target.value as TicketStatus},
+                        'Ticket status updated.',
+                      )
+                    }
+                    className="px-2 py-1.5 text-xs"
+                  >
+                    {(Object.keys(TICKET_STATUS_LABELS) as TicketStatus[]).map((st) => (
+                      <option key={st} value={st}>
+                        {TICKET_STATUS_LABELS[st]}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              {!isReadOnlyManager && transferDestinations.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!isOnline || triageBusy}
+                  onClick={() => {
+                    setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                    setTransferModalOpen(true);
+                  }}
+                  className="w-full"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <span>Transfer to another desk</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  Face Verification
+                </span>
+                <span className="text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
+                  · {faceVerificationMode === 'manual' ? 'Manual' : 'Auto'}
+                </span>
+              </div>
+              {!isReadOnlyManager && (
+                <button
+                  type="button"
+                  disabled={requestingFaceCheck || !isOnline}
+                  onClick={() => void handleRequestFaceCheck()}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                >
+                  <ScanFace className="h-3 w-3" />
+                  <span>{requestingFaceCheck ? 'Sending…' : 'Request check'}</span>
+                </button>
+              )}
+            </div>
+
+            {(() => {
+              const enrolledUrl =
+                inquiryFaceData?.citizenFaceReferenceUrl ||
+                selectedInquiry.citizenFaceReferenceUrl ||
+                null;
+              const latestCheck =
+                inquiryFaceData?.verifications?.[0] ||
+                selectedInquiry.latestFaceVerification ||
+                null;
+              return (
+                <div className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                      {enrolledUrl ? (
+                        <MediaImage
+                          src={enrolledUrl}
+                          alt="Enrolled portrait"
+                          wrapperClassName="mx-auto h-16 w-full rounded"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
+                          No sign-up face
+                        </div>
+                      )}
+                      <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                        Enrolled
+                      </span>
+                    </div>
+
+                    <div className="rounded-md border border-neutral-200 bg-neutral-50 p-1.5 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                      {latestCheck?.snapshotUrl ? (
+                        <MediaImage
+                          src={latestCheck.snapshotUrl}
+                          alt="Live verification capture"
+                          wrapperClassName="mx-auto h-16 w-full rounded"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
+                          {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
+                        </div>
+                      )}
+                      <span className="mt-1 block text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                        Live check
+                      </span>
+                    </div>
+                  </div>
+
+                  {latestCheck && (
+                    <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
+                      <div className="flex items-center justify-between gap-2 font-semibold">
+                        <span
+                          className={
+                            latestCheck.status === 'verified'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : latestCheck.status === 'mismatch'
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                          }
+                        >
+                          {latestCheck.status === 'verified' &&
+                          latestCheck.method === 'gemini_vision' &&
+                          !latestCheck.reviewedById
+                            ? 'Auto-verified'
+                            : FACE_STATUS_LABELS[latestCheck.status]}
+                        </span>
+                        {latestCheck.confidence !== null && (
+                          <span className="font-mono text-[10px] text-neutral-500 tabular-nums">
+                            {latestCheck.confidence}% match
+                          </span>
+                        )}
+                      </div>
+                      {latestCheck.summary && (
+                        <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                          {latestCheck.summary}
+                        </p>
+                      )}
+                      {!isReadOnlyManager &&
+                        latestCheck.snapshotUrl &&
+                        latestCheck.status !== 'pending' && (
+                          <div className="mt-2 flex gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={latestCheck.status === 'verified' ? 'outline' : 'primary'}
+                              disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                              onClick={() => void handleReviewFaceCheck(latestCheck.id, 'verified')}
+                              className="h-7 flex-1 px-2 text-[11px]"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              <span>Confirm</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={reviewingFaceId === latestCheck.id || !isOnline}
+                              onClick={() => void handleReviewFaceCheck(latestCheck.id, 'mismatch')}
+                              className="h-7 flex-1 px-2 text-[11px]"
+                            >
+                              <span>Mismatch</span>
+                            </Button>
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                Internal Officer Notes
+              </span>
+              <span className="text-[10px] text-neutral-400">Staff only</span>
+            </div>
+            <Textarea
+              rows={3}
+              disabled={isReadOnlyManager || savingInternalNotes}
+              value={internalNotesDraft}
+              onChange={(e) => setInternalNotesDraft(e.target.value)}
+              placeholder="Private handoff notes for desk officers…"
+              className="px-2.5 py-1.5 text-xs"
+            />
+            {!isReadOnlyManager && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  savingInternalNotes ||
+                  !isOnline ||
+                  internalNotesDraft === (selectedInquiry.internalNotes || '')
+                }
+                onClick={() => void handleSaveInternalNotes()}
+                className="mt-2 w-full"
+              >
+                {savingInternalNotes ? 'Saving…' : 'Save handoff notes'}
+              </Button>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
             <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
               <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                 Identity &amp; Contact
@@ -4296,7 +4993,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   ? {backgroundColor: deptAccent, borderColor: deptAccent}
                   : undefined
               }
-              className="mt-3 w-full"
+              className="w-full"
               onClick={() =>
                 void handleUpdateInquiryStatus(
                   selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
@@ -4664,33 +5361,71 @@ export const ChatWorkspacePage: React.FC = () => {
               )}
 
               {hasOpenThreadControls && !isReadOnlyManager && selectedInquiry && (
-                <Button
-                  size="sm"
-                  variant={selectedInquiry.status === 'resolved' ? 'outline' : 'primary'}
-                  style={
-                    selectedInquiry.status !== 'resolved' && deptAccent
-                      ? {backgroundColor: deptAccent, borderColor: deptAccent}
-                      : undefined
-                  }
-                  className="hidden md:inline-flex"
-                  onClick={() =>
-                    void handleUpdateInquiryStatus(
-                      selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
-                    )
-                  }
-                >
-                  {selectedInquiry.status === 'resolved' ? (
-                    <>
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Reopen</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Mark resolved</span>
-                    </>
+                <>
+                  {transferDestinations.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!isOnline}
+                      onClick={() => {
+                        setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                        setTransferModalOpen(true);
+                      }}
+                      className="hidden lg:inline-flex"
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                      <span>Transfer</span>
+                    </Button>
                   )}
-                </Button>
+                  <Button
+                    size="sm"
+                    variant={selectedInquiry.status === 'resolved' ? 'outline' : 'primary'}
+                    style={
+                      selectedInquiry.status !== 'resolved' && deptAccent
+                        ? {backgroundColor: deptAccent, borderColor: deptAccent}
+                        : undefined
+                    }
+                    className="hidden md:inline-flex"
+                    onClick={() =>
+                      void handleUpdateInquiryStatus(
+                        selectedInquiry.status === 'resolved' ? 'open' : 'resolved',
+                      )
+                    }
+                  >
+                    {selectedInquiry.status === 'resolved' ? (
+                      <>
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Reopen</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Mark resolved</span>
+                      </>
+                    )}
+                  </Button>
+                </>
+              )}
+
+              {canManageInquiries && activeChannel && (
+                <button
+                  type="button"
+                  onClick={() => setTasksPanelOpen(true)}
+                  aria-label="Department tasks"
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
+                    tasksPanelOpen
+                      ? 'bg-neutral-200 text-black dark:bg-neutral-800 dark:text-white'
+                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ClipboardList className="h-4 w-4" />
+                  <span className="hidden md:inline">Tasks</span>
+                  {openTasksCount > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-red-600 tabular-nums dark:text-red-400">
+                      {openTasksCount}
+                    </span>
+                  )}
+                </button>
               )}
 
               <div className="relative hidden sm:block">
@@ -4906,6 +5641,67 @@ export const ChatWorkspacePage: React.FC = () => {
                   </div>
                 );
               })()}
+
+              {/* Citizen live face verification prompt inside 1:1 department chat */}
+              {isDepartmentRoom &&
+                user.role === 'citizen' &&
+                activeChannel &&
+                (() => {
+                  const latestCitizenFace = inquiryFaceData?.verifications?.[0];
+                  if (!latestCitizenFace) return null;
+                  const isPending = latestCitizenFace.status === 'pending';
+                  const isVerified = latestCitizenFace.status === 'verified';
+                  const isMismatch = latestCitizenFace.status === 'mismatch';
+                  return (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+                        isPending
+                          ? 'border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-100'
+                          : isVerified
+                            ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100'
+                            : 'border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200'
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <ScanFace className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                        <div className="min-w-0">
+                          <span className="font-semibold">
+                            {isPending
+                              ? `${activeChannel.name} requested a live face check`
+                              : isVerified
+                                ? latestCitizenFace.method === 'gemini_vision' &&
+                                  !latestCitizenFace.reviewedById
+                                  ? 'Identity auto-verified for this inquiry'
+                                  : 'Identity verified for this inquiry'
+                                : isMismatch
+                                  ? 'Live capture did not match'
+                                  : 'Live face capture queued for desk review'}
+                          </span>
+                          {latestCitizenFace.summary && (
+                            <span className="ml-1.5 text-neutral-600 dark:text-neutral-300">
+                              · {latestCitizenFace.summary}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {(isPending ||
+                        isMismatch ||
+                        (latestCitizenFace.status === 'review_required' &&
+                          faceVerificationMode === 'auto')) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!isOnline || citizenFaceBusy}
+                          onClick={() => setCitizenFaceModalOpen(true)}
+                          className="h-7 shrink-0 px-2.5 text-[11px]"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>{isPending ? 'Verify face now' : 'Retry face capture'}</span>
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })()}
 
               {/* Pinned messages strip (admin-pinned messages in #general, custom chatrooms, or threads) */}
               {pinnedMessages.length > 0 && (() => {
@@ -7403,6 +8199,99 @@ export const ChatWorkspacePage: React.FC = () => {
         isOnline={isOnline}
         currentUserId={user.id}
       />
+
+      {canManageInquiries && activeChannel && (
+        <DepartmentTasksPanel
+          open={tasksPanelOpen}
+          onOpenChange={setTasksPanelOpen}
+          channelSlug={activeChannel.slug}
+          channelName={activeChannel.name}
+          currentUser={user}
+          activeCitizenId={selectedInquiry?.citizenId ?? null}
+          activeCitizenName={selectedInquiry?.citizenName ?? null}
+        />
+      )}
+
+      <FaceCaptureModal
+        open={citizenFaceModalOpen}
+        onOpenChange={setCitizenFaceModalOpen}
+        title="Verify identity for this desk"
+        description={
+          faceVerificationMode === 'manual'
+            ? 'Capture a clear, forward-facing portrait for desk officer visual confirmation.'
+            : 'Capture a clear, forward-facing portrait for instant automated identity verification.'
+        }
+        confirmLabel="Submit live check"
+        busyLabel="Verifying…"
+        busy={citizenFaceBusy}
+        onCapture={handleSubmitCitizenFaceCheck}
+      />
+
+      <Dialog
+        open={transferModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !transferBusy) setTransferModalOpen(false);
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        <DialogHeader onClose={() => !transferBusy && setTransferModalOpen(false)}>
+          <DialogTitle>Transfer client inquiry</DialogTitle>
+          <DialogDescription>
+            Move {selectedInquiry?.citizenName || 'this citizen'}’s inquiry to another Huduma
+            service desk with handoff context.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void handleTransferInquiry(e)}>
+          <DialogBody className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Destination service desk
+              </label>
+              <Select
+                required
+                value={transferTargetSlug}
+                onChange={(e) => setTransferTargetSlug(e.target.value)}
+              >
+                {transferDestinations.map((dest) => (
+                  <option key={dest.id} value={dest.slug}>
+                    {dest.name} ({dest.shortCode})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Handoff note for receiving officers (optional)
+              </label>
+              <Textarea
+                rows={3}
+                value={transferNote}
+                onChange={(e) => setTransferNote(e.target.value)}
+                placeholder="Reason for transfer, documents checked, or next step required…"
+              />
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={transferBusy}
+              onClick={() => setTransferModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={transferBusy || !transferTargetSlug || !isOnline}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>{transferBusy ? 'Transferring…' : 'Transfer client'}</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
     </div>
   );
 };

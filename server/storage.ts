@@ -5,7 +5,7 @@ import path from 'path';
 import {Readable} from 'stream';
 import type {ReadableStream as WebReadableStream} from 'stream/web';
 
-export type StorageCategory = 'uploads' | 'logos' | 'avatars';
+export type StorageCategory = 'uploads' | 'logos' | 'avatars' | 'faces';
 export type StorageDriver = 'local' | 's3';
 
 interface S3Config {
@@ -25,6 +25,7 @@ export const uploadsDir = process.env.UPLOADS_DIR?.trim()
   : path.resolve(dataDir, 'uploads');
 export const logosDir = path.resolve(uploadsDir, 'logos');
 export const avatarsDir = path.resolve(uploadsDir, 'avatars');
+export const facesDir = path.resolve(uploadsDir, 'faces');
 
 function resolveS3Config(): S3Config | null {
   const bucket = process.env.S3_BUCKET?.trim() || '';
@@ -69,6 +70,7 @@ export const activeStorageDriver: StorageDriver = s3Config ? 's3' : 'local';
 function getLocalCategoryDir(category: StorageCategory): string {
   if (category === 'logos') return logosDir;
   if (category === 'avatars') return avatarsDir;
+  if (category === 'faces') return facesDir;
   return uploadsDir;
 }
 
@@ -185,6 +187,7 @@ export async function initStorage(): Promise<void> {
     await fsPromises.mkdir(uploadsDir, {recursive: true});
     await fsPromises.mkdir(logosDir, {recursive: true});
     await fsPromises.mkdir(avatarsDir, {recursive: true});
+    await fsPromises.mkdir(facesDir, {recursive: true});
   }
 }
 
@@ -246,6 +249,40 @@ export async function deleteStoredFile(
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return false;
     return false;
+  }
+}
+
+export async function readStoredFileBuffer(
+  category: StorageCategory,
+  rawFilename: string,
+): Promise<Buffer | null> {
+  if (s3Config) {
+    const key = buildS3Key(category, rawFilename);
+    if (!key) return null;
+    try {
+      const signed = buildS3Request(s3Config, 'GET', key);
+      const resp = await fetch(signed.url, {
+        method: 'GET',
+        headers: signed.headers,
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!resp.ok) {
+        void resp.body?.cancel();
+        return null;
+      }
+      const arr = await resp.arrayBuffer();
+      return Buffer.from(arr);
+    } catch {
+      return null;
+    }
+  }
+
+  const resolvedPath = resolveLocalPath(category, rawFilename);
+  if (!resolvedPath) return null;
+  try {
+    return await fsPromises.readFile(resolvedPath);
+  } catch {
+    return null;
   }
 }
 

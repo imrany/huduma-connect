@@ -32,6 +32,9 @@ export interface UserProfile {
   email: string;
   recoveryEmail?: string;
   hasPasscode?: boolean;
+  hasFaceReference?: boolean;
+  faceReferenceUrl?: string | null;
+  faceCapturedAt?: string | null;
   phone: string;
   nationalId: string;
   location: string;
@@ -75,6 +78,8 @@ export interface BootstrapStatus {
     emailSupported: boolean;
     webpushSupported: boolean;
     maxMessageMediaMb?: number;
+    faceVerificationMode?: FaceVerificationMode;
+    faceVerificationAutoSupported?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -110,6 +115,81 @@ export function maskValue(
   return `${raw.slice(0, 2)}${'•'.repeat(Math.max(4, raw.length - 4))}${raw.slice(-2)}`;
 }
 
+export type InquiryPriority = 'urgent' | 'high' | 'normal' | 'low';
+export type InquiryQueueLane =
+  | 'intake'
+  | 'triage'
+  | 'processing'
+  | 'ready_collection'
+  | 'escalated';
+export type TicketStatus = 'open' | 'in_progress' | 'waiting_citizen' | 'escalated' | 'resolved';
+
+export type DepartmentTaskPriority = 'urgent' | 'high' | 'normal' | 'low';
+export type DepartmentTaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+
+export type FaceVerificationPurpose =
+  | 'self_check'
+  | 'phone_change'
+  | 'inquiry_check'
+  | 'passcode_setup';
+export type FaceVerificationStatus =
+  | 'pending'
+  | 'verified'
+  | 'mismatch'
+  | 'review_required'
+  | 'declined';
+export type FaceVerificationMode = 'auto' | 'manual';
+export type FaceVerificationMethod = 'gemini_vision' | 'manual_review' | 'device_capture';
+
+export interface FaceVerificationItem {
+  id: number;
+  userId: number;
+  purpose: FaceVerificationPurpose;
+  channelId: number | null;
+  requestedById: number | null;
+  requestedByName?: string | null;
+  snapshotUrl: string | null;
+  status: FaceVerificationStatus;
+  confidence: number | null;
+  method: FaceVerificationMethod;
+  summary: string;
+  reviewedById: number | null;
+  reviewedByName?: string | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  createdAt: string;
+}
+
+export interface DepartmentOfficerItem {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  departmentId: number | null;
+  avatarColor: string;
+  avatarUrl: string | null;
+}
+
+export interface DepartmentTaskItem {
+  id: number;
+  departmentId: number;
+  citizenId: number | null;
+  citizenName?: string | null;
+  createdById: number;
+  createdByName?: string;
+  assigneeId: number | null;
+  assigneeName?: string | null;
+  assigneeAvatarColor?: string | null;
+  assigneeAvatarUrl?: string | null;
+  title: string;
+  description: string;
+  priority: DepartmentTaskPriority;
+  status: DepartmentTaskStatus;
+  dueDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface InquirySummary {
   citizenId: number;
   citizenName: string;
@@ -119,11 +199,25 @@ export interface InquirySummary {
   citizenLocation: string;
   avatarColor: string;
   avatarUrl?: string | null;
+  citizenHasFaceReference?: boolean;
+  citizenFaceReferenceUrl?: string | null;
+  citizenFaceCapturedAt?: string | null;
   lastMessage: string;
   lastMessageAt: string;
   messageCount: number;
   status: 'open' | 'resolved';
   citizenBlocked?: boolean;
+  priority?: InquiryPriority;
+  priorityOrder?: number;
+  queueLane?: InquiryQueueLane;
+  ticketStatus?: TicketStatus;
+  assignedOfficerId?: number | null;
+  assignedOfficerName?: string | null;
+  internalNotes?: string;
+  escalatedToChannelId?: number | null;
+  escalationNote?: string;
+  ticketUpdatedAt?: string | null;
+  latestFaceVerification?: FaceVerificationItem | null;
 }
 
 export interface PhoneChangeRequestItem {
@@ -132,6 +226,7 @@ export interface PhoneChangeRequestItem {
   currentPhone: string;
   newPhone: string;
   reason: string;
+  faceVerificationId?: number | null;
   status: 'pending' | 'approved' | 'rejected';
   reviewedById: number | null;
   reviewNote: string;
@@ -142,6 +237,12 @@ export interface PhoneChangeRequestItem {
   userNationalId?: string;
   userAvatarColor?: string;
   userAvatarUrl?: string | null;
+  userHasFaceReference?: boolean;
+  userFaceReferenceUrl?: string | null;
+  faceVerificationStatus?: FaceVerificationStatus | null;
+  faceVerificationConfidence?: number | null;
+  faceVerificationSnapshotUrl?: string | null;
+  faceVerificationSummary?: string | null;
   reviewerName?: string | null;
 }
 
@@ -324,6 +425,8 @@ export type AdminConfig = {
   vapidSubject: string;
   themeMode: ThemeMode;
   themeForced: boolean;
+  faceVerificationMode?: FaceVerificationMode;
+  faceVerificationAutoSupported?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
 };
@@ -398,6 +501,7 @@ export const api = {
     password: string;
     passcode?: string;
     acceptedTerms: boolean;
+    faceCaptureDataUrl?: string;
   }) =>
     apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
@@ -495,6 +599,27 @@ export const api = {
       method: 'DELETE',
     }),
 
+  uploadFaceReference: (imageDataUrl: string) =>
+    apiFetch<{user: UserProfile}>('/api/auth/face-reference', {
+      method: 'POST',
+      body: JSON.stringify({imageDataUrl}),
+    }),
+
+  deleteFaceReference: (currentPassword: string) =>
+    apiFetch<{user: UserProfile}>('/api/auth/face-reference', {
+      method: 'DELETE',
+      body: JSON.stringify({currentPassword}),
+    }),
+
+  getMyFaceVerifications: () =>
+    apiFetch<{verifications: FaceVerificationItem[]}>('/api/auth/face-verifications'),
+
+  verifyLiveFace: (body: {imageDataUrl: string; purpose?: FaceVerificationPurpose}) =>
+    apiFetch<{verification: FaceVerificationItem; mode?: FaceVerificationMode}>('/api/auth/verify-face', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   getSecurityStatus: () =>
     apiFetch<{recoveryEmail: string; remainingRecoveryCodes: number; hasPasscode: boolean}>(
       '/api/auth/security',
@@ -544,7 +669,11 @@ export const api = {
   getMyPhoneChangeRequests: () =>
     apiFetch<{requests: PhoneChangeRequestItem[]}>('/api/auth/phone-change-requests'),
 
-  requestPhoneChange: (body: {newPhone: string; reason?: string}) =>
+  requestPhoneChange: (body: {
+    newPhone: string;
+    reason?: string;
+    faceVerificationId?: number | null;
+  }) =>
     apiFetch<{request: PhoneChangeRequestItem}>('/api/auth/phone-change-request', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -652,6 +781,119 @@ export const api = {
 
   getInquiries: (slug: string) =>
     apiFetch<{inquiries: InquirySummary[]}>(`/api/channels/${slug}/inquiries`),
+
+  getChannelOfficers: (slug: string) =>
+    apiFetch<{officers: DepartmentOfficerItem[]}>(`/api/channels/${slug}/officers`),
+
+  triageInquiry: (
+    slug: string,
+    citizenId: number,
+    body: {
+      assignedOfficerId?: number | null;
+      claimForSelf?: boolean;
+      priority?: InquiryPriority;
+      moveDirection?: 'up' | 'down';
+      queueLane?: InquiryQueueLane;
+      ticketStatus?: TicketStatus;
+      internalNotes?: string;
+      transferToChannelSlug?: string;
+      transferNote?: string;
+    },
+  ) =>
+    apiFetch<{
+      ticket: unknown;
+      transferredTo: {id: number; slug: string; name: string} | null;
+    }>(`/api/channels/${slug}/inquiries/${citizenId}/triage`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  getInquiryFaceVerifications: (slug: string, citizenId: number) =>
+    apiFetch<{
+      citizenHasFaceReference: boolean;
+      citizenFaceReferenceUrl: string | null;
+      citizenFaceCapturedAt: string | null;
+      verifications: FaceVerificationItem[];
+    }>(`/api/channels/${slug}/inquiries/${citizenId}/face-verifications`),
+
+  requestInquiryFaceVerification: (slug: string, citizenId: number, note?: string) =>
+    apiFetch<{verification: FaceVerificationItem}>(
+      `/api/channels/${slug}/inquiries/${citizenId}/face-verification/request`,
+      {
+        method: 'POST',
+        body: JSON.stringify({note}),
+      },
+    ),
+
+  submitInquiryFaceVerification: (
+    slug: string,
+    citizenId: number,
+    body: {imageDataUrl: string; verificationId?: number},
+  ) =>
+    apiFetch<{verification: FaceVerificationItem; mode?: FaceVerificationMode}>(
+      `/api/channels/${slug}/inquiries/${citizenId}/face-verification/submit`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  reviewInquiryFaceVerification: (
+    slug: string,
+    citizenId: number,
+    verificationId: number,
+    body: {status: FaceVerificationStatus; reviewNote?: string},
+  ) =>
+    apiFetch<{verification: FaceVerificationItem}>(
+      `/api/channels/${slug}/inquiries/${citizenId}/face-verification/${verificationId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  getDepartmentTasks: (slug: string) =>
+    apiFetch<{tasks: DepartmentTaskItem[]}>(`/api/channels/${slug}/tasks`),
+
+  createDepartmentTask: (
+    slug: string,
+    body: {
+      title: string;
+      description?: string;
+      priority?: DepartmentTaskPriority;
+      status?: DepartmentTaskStatus;
+      assigneeId?: number | null;
+      citizenId?: number | null;
+      dueDate?: string | null;
+    },
+  ) =>
+    apiFetch<{task: DepartmentTaskItem}>(`/api/channels/${slug}/tasks`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateDepartmentTask: (
+    slug: string,
+    taskId: number,
+    body: {
+      title?: string;
+      description?: string;
+      priority?: DepartmentTaskPriority;
+      status?: DepartmentTaskStatus;
+      assigneeId?: number | null;
+      citizenId?: number | null;
+      dueDate?: string | null;
+    },
+  ) =>
+    apiFetch<{task: DepartmentTaskItem}>(`/api/channels/${slug}/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteDepartmentTask: (slug: string, taskId: number) =>
+    apiFetch<{ok: boolean}>(`/api/channels/${slug}/tasks/${taskId}`, {
+      method: 'DELETE',
+    }),
 
   getChannelParticipants: (slug: string, citizenId?: number | null) => {
     const q = citizenId ? `?citizenId=${citizenId}` : '';

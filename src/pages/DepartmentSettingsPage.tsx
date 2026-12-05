@@ -1021,14 +1021,14 @@ export const DepartmentSettingsPage: React.FC = () => {
                         </div>
                         <div>
                           <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                            National ID / Staff Number
+                            National ID
                           </label>
                           <Input
                             type="text"
                             required
                             value={newMgrNationalId}
                             onChange={(e) => setNewMgrNationalId(e.target.value)}
-                            placeholder="Unique National ID or Staff No."
+                            placeholder="Unique National ID"
                           />
                         </div>
                         <div>

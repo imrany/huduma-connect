@@ -208,6 +208,8 @@ function initSqliteSchema(sqlite: Database.Database): void {
       permissions TEXT NOT NULL DEFAULT '{}',
       avatar_color TEXT NOT NULL DEFAULT '#059669',
       avatar_url TEXT,
+      face_reference_url TEXT,
+      face_captured_at TEXT,
       email_notifications INTEGER NOT NULL DEFAULT 1,
       push_notifications INTEGER NOT NULL DEFAULT 1,
       is_blocked INTEGER NOT NULL DEFAULT 0,
@@ -335,6 +337,7 @@ function initSqliteSchema(sqlite: Database.Database): void {
       status TEXT NOT NULL DEFAULT 'pending',
       reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       review_note TEXT NOT NULL DEFAULT '',
+      face_verification_id INTEGER,
       created_at TEXT NOT NULL,
       reviewed_at TEXT
     );
@@ -381,6 +384,64 @@ function initSqliteSchema(sqlite: Database.Database): void {
 
     CREATE UNIQUE INDEX IF NOT EXISTS event_rsvps_unique_idx
       ON event_rsvps(event_id, user_id);
+
+    CREATE TABLE IF NOT EXISTS inquiry_tickets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'open',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      queue_lane TEXT NOT NULL DEFAULT 'intake',
+      priority_order INTEGER NOT NULL DEFAULT 0,
+      assigned_officer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assigned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assigned_at TEXT,
+      escalated_to_channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      escalation_note TEXT NOT NULL DEFAULT '',
+      internal_notes TEXT NOT NULL DEFAULT '',
+      updated_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS inquiry_tickets_channel_citizen_idx
+      ON inquiry_tickets(channel_id, citizen_id);
+
+    CREATE TABLE IF NOT EXISTS department_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'todo',
+      assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      due_date TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS face_verifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      requested_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      purpose TEXT NOT NULL DEFAULT 'self_check',
+      snapshot_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      confidence INTEGER,
+      summary TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL DEFAULT 'manual_review',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
   `);
 
   ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
@@ -420,9 +481,12 @@ function initSqliteSchema(sqlite: Database.Database): void {
   ensureSqliteColumn(sqlite, 'users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'passcode_hash', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'avatar_url', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'face_reference_url', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'face_captured_at', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(sqlite, 'users', 'pending_restore_role', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
+  ensureSqliteColumn(sqlite, 'phone_change_requests', 'face_verification_id', 'INTEGER');
 
   ensureSqliteColumn(
     sqlite,
@@ -441,6 +505,9 @@ function initSqliteSchema(sqlite: Database.Database): void {
     'INTEGER REFERENCES users(id) ON DELETE SET NULL',
   );
   ensureSqliteColumn(sqlite, 'messages', 'edited_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'inquiry_tickets', 'resolved_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'face_verifications', 'reviewed_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'face_verifications', 'review_note', "TEXT NOT NULL DEFAULT ''");
 
   sqlite.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx
@@ -481,6 +548,12 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON event_rsvps(user_id);
     CREATE INDEX IF NOT EXISTS departments_room_flags_idx
       ON departments(room_type, is_blocked, is_public);
+    CREATE INDEX IF NOT EXISTS inquiry_tickets_dept_priority_idx
+      ON inquiry_tickets(channel_id, priority, assigned_officer_id);
+    CREATE INDEX IF NOT EXISTS department_tasks_dept_status_idx
+      ON department_tasks(department_id, status, assignee_id);
+    CREATE INDEX IF NOT EXISTS face_verifications_user_channel_idx
+      ON face_verifications(user_id, channel_id, id);
   `);
   sqlite.pragma('optimize');
 }
@@ -530,6 +603,8 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       permissions TEXT NOT NULL DEFAULT '{}',
       avatar_color TEXT NOT NULL DEFAULT '#059669',
       avatar_url TEXT,
+      face_reference_url TEXT,
+      face_captured_at TEXT,
       email_notifications BOOLEAN NOT NULL DEFAULT TRUE,
       push_notifications BOOLEAN NOT NULL DEFAULT TRUE,
       is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
@@ -657,6 +732,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       status TEXT NOT NULL DEFAULT 'pending',
       reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       review_note TEXT NOT NULL DEFAULT '',
+      face_verification_id INTEGER,
       created_at TEXT NOT NULL,
       reviewed_at TEXT
     );
@@ -704,6 +780,64 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     CREATE UNIQUE INDEX IF NOT EXISTS event_rsvps_unique_idx
       ON event_rsvps(event_id, user_id);
 
+    CREATE TABLE IF NOT EXISTS inquiry_tickets (
+      id SERIAL PRIMARY KEY,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'open',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      queue_lane TEXT NOT NULL DEFAULT 'intake',
+      priority_order INTEGER NOT NULL DEFAULT 0,
+      assigned_officer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assigned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      assigned_at TEXT,
+      escalated_to_channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      escalation_note TEXT NOT NULL DEFAULT '',
+      internal_notes TEXT NOT NULL DEFAULT '',
+      updated_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS inquiry_tickets_channel_citizen_idx
+      ON inquiry_tickets(channel_id, citizen_id);
+
+    CREATE TABLE IF NOT EXISTS department_tasks (
+      id SERIAL PRIMARY KEY,
+      department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      citizen_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'todo',
+      assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      due_date TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS face_verifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      channel_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      requested_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      purpose TEXT NOT NULL DEFAULT 'self_check',
+      snapshot_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      confidence INTEGER,
+      summary TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL DEFAULT 'manual_review',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS created_by_id INTEGER;
@@ -712,11 +846,17 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_restore_role TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS face_reference_url TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS face_captured_at TEXT;
+    ALTER TABLE phone_change_requests ADD COLUMN IF NOT EXISTS face_verification_id INTEGER;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_as_department BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at TEXT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TEXT;
+    ALTER TABLE inquiry_tickets ADD COLUMN IF NOT EXISTS resolved_at TEXT;
+    ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+    ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT '';
 
     UPDATE departments SET room_type = 'general' WHERE is_general = TRUE AND room_type != 'general';
 
@@ -758,6 +898,12 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON event_rsvps(user_id);
     CREATE INDEX IF NOT EXISTS departments_room_flags_idx
       ON departments(room_type, is_blocked, is_public);
+    CREATE INDEX IF NOT EXISTS inquiry_tickets_dept_priority_idx
+      ON inquiry_tickets(channel_id, priority, assigned_officer_id);
+    CREATE INDEX IF NOT EXISTS department_tasks_dept_status_idx
+      ON department_tasks(department_id, status, assignee_id);
+    CREATE INDEX IF NOT EXISTS face_verifications_user_channel_idx
+      ON face_verifications(user_id, channel_id, id);
   `);
 }
 

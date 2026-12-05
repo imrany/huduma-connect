@@ -1235,8 +1235,8 @@ export const LoginPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
                       </Field>
-                      <Field label="National ID / staff number">
-                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="ID or staff number" className={inputCls} />}
+                      <Field label="National ID">
+                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                       </Field>
                       <Field label="Recovery email (optional)" className="sm:col-span-2">
                         {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-admin@agency.go.ke" className={inputCls} />}

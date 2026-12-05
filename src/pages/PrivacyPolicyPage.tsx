@@ -67,7 +67,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             <p className="mt-2">
               When you register on {appTitle}, we collect the identity details required to route and
               verify public service inquiries: your full name, email address, phone number, National
-              ID or staff identifier, county or branch location, and encrypted authentication
+              ID, county or branch location, and encrypted authentication
               credentials. Department desks also provide official agency contact information and
               counter details.
             </p>
