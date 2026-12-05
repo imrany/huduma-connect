@@ -3,12 +3,19 @@ import fs from 'fs';
 import {createRequire} from 'module';
 import path from 'path';
 import sharp from 'sharp';
+import {
+  FACE_PATCH_SIZE,
+  RAD_TO_DEG,
+  evaluateFaceQuality,
+  type FaceQualityReport,
+} from '../src/lib/faceQuality.ts';
 import {deleteStoredFile, putStoredFile, readStoredFileBuffer} from './storage.ts';
 import type {FaceVerificationMethod, FaceVerificationStatus} from '../src/db/schema.ts';
 
 const MAX_FACE_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
 const LOCAL_VERIFY_TIMEOUT_MS = 15_000;
 const MAX_DETECT_DIMENSION = 640;
+const MIN_CAPTURE_DIMENSION = 160;
 
 export type FaceVerificationMode = 'auto' | 'manual';
 
@@ -63,13 +70,16 @@ function verifyImageMagicBytes(
 
 export function parseBase64ImageDataUrl(raw: unknown): ParsedDataUrlImage {
   if (typeof raw !== 'string' || !raw.trim()) {
-    throw new Error('Face snapshot image data is required.');
+    throw new FaceVerificationError('Face snapshot image data is required.', 400);
   }
   const match = raw
     .trim()
     .match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!match) {
-    throw new Error('Face snapshot must be a valid JPEG, PNG, or WEBP camera capture.');
+    throw new FaceVerificationError(
+      'Face snapshot must be a valid JPEG, PNG, or WEBP camera capture.',
+      400,
+    );
   }
   const rawMime = match[1].toLowerCase();
   const mimeType: ParsedDataUrlImage['mimeType'] =
@@ -84,13 +94,19 @@ export function parseBase64ImageDataUrl(raw: unknown): ParsedDataUrlImage {
   const base64Body = match[2].replace(/\s+/g, '');
   const buffer = Buffer.from(base64Body, 'base64');
   if (buffer.length < 256) {
-    throw new Error('Captured face image is empty or corrupted. Retake the photo.');
+    throw new FaceVerificationError(
+      'Captured face image is empty or corrupted. Retake the photo.',
+      400,
+    );
   }
   if (buffer.length > MAX_FACE_IMAGE_BYTES) {
-    throw new Error('Face snapshot exceeds 2 MB size limit.');
+    throw new FaceVerificationError('Face snapshot exceeds 2 MB size limit.', 400);
   }
   if (!verifyImageMagicBytes(buffer, mimeType)) {
-    throw new Error('Face image signature does not match the declared image format.');
+    throw new FaceVerificationError(
+      'Face image signature does not match the declared image format.',
+      400,
+    );
   }
   return {buffer, mimeType, ext};
 }
@@ -116,13 +132,66 @@ export function inferFaceMimeFromFilename(filename: string): string {
   return 'image/jpeg';
 }
 
-export async function storeFaceSnapshotDataUrl(dataUrl: unknown): Promise<{
+export interface AnalyzedFaceFeature {
+  embedding: number[];
+  boxScore: number;
+  faceScore: number;
+  boxRaw: [number, number, number, number];
+  poseDeg: {yaw: number; pitch: number; roll: number};
+  real: number;
+  live: number;
+}
+
+export interface AnalyzedFaceImage {
+  quality: FaceQualityReport;
+  face: AnalyzedFaceFeature | null;
+}
+
+export async function validateAndAnalyzeFaceBuffer(
+  buffer: Buffer,
+  source: 'camera' | 'upload' = 'camera',
+): Promise<AnalyzedFaceImage> {
+  try {
+    return await withTimeout(analyzeFaceBuffer(buffer, source), LOCAL_VERIFY_TIMEOUT_MS);
+  } catch (err) {
+    if (err instanceof FaceVerificationError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : '';
+    if (/timeout/i.test(msg)) {
+      throw new FaceVerificationError(
+        'Face quality analysis timed out. Please retry in even lighting.',
+        504,
+      );
+    }
+    throw new FaceVerificationError(
+      'Could not inspect this portrait image. Please capture or upload a clear JPEG, PNG, or WEBP photo.',
+      400,
+    );
+  }
+}
+
+export async function storeFaceSnapshotDataUrl(
+  dataUrl: unknown,
+  options?: {source?: 'camera' | 'upload'},
+): Promise<{
   filename: string;
   url: string;
   buffer: Buffer;
   mimeType: ParsedDataUrlImage['mimeType'];
+  analyzed: AnalyzedFaceImage;
 }> {
   const parsed = parseBase64ImageDataUrl(dataUrl);
+  const source = options?.source === 'upload' ? 'upload' : 'camera';
+  const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, source);
+  if (!analyzed.quality.ok) {
+    throw new FaceVerificationError(
+      analyzed.quality.primaryIssue ||
+        'Face capture does not meet position, pose, or clarity requirements.',
+      400,
+    );
+  }
+
   const filename = `face-${crypto.randomUUID()}${parsed.ext}`;
   await putStoredFile('faces', filename, parsed.buffer, parsed.mimeType);
   return {
@@ -130,6 +199,7 @@ export async function storeFaceSnapshotDataUrl(dataUrl: unknown): Promise<{
     url: `/api/faces/${encodeURIComponent(filename)}`,
     buffer: parsed.buffer,
     mimeType: parsed.mimeType,
+    analyzed,
   };
 }
 
@@ -148,8 +218,17 @@ export interface FaceMatchAssessment {
 
 interface HumanFaceEntry {
   box: [number, number, number, number];
+  boxRaw?: [number, number, number, number];
   boxScore: number;
   faceScore: number;
+  meshRaw?: unknown[];
+  rotation?: {
+    angle?: {
+      roll?: number;
+      yaw?: number;
+      pitch?: number;
+    };
+  } | null;
   real?: number;
   live?: number;
   embedding?: number[];
@@ -352,48 +431,77 @@ function enqueueInference<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-interface AnalyzedFaceImage {
-  tooDark: boolean;
-  tooBright: boolean;
-  tooFlat: boolean;
-  face: {
-    embedding: number[];
-    boxScore: number;
-    faceScore: number;
-    real: number;
-    live: number;
-  } | null;
-}
-
-async function analyzeFaceBuffer(buffer: Buffer): Promise<AnalyzedFaceImage> {
-  const pipeline = sharp(buffer)
+async function analyzeFaceBuffer(
+  buffer: Buffer,
+  source: 'camera' | 'upload' = 'camera',
+): Promise<AnalyzedFaceImage> {
+  // Orient image according to EXIF once and decode raw RGB pixels cleanly
+  const oriented = await sharp(buffer)
     .rotate()
+    .removeAlpha()
+    .toColorspace('srgb')
+    .raw()
+    .toBuffer({resolveWithObject: true});
+  const srcWidth = oriented.info.width || 0;
+  const srcHeight = oriented.info.height || 0;
+  const srcChannels = (oriented.info.channels || 3) as 1 | 2 | 3 | 4;
+  const orientedRawOpt = {raw: {width: srcWidth, height: srcHeight, channels: srcChannels}};
+
+  if (srcWidth < MIN_CAPTURE_DIMENSION || srcHeight < MIN_CAPTURE_DIMENSION) {
+    throw new FaceVerificationError(
+      'Portrait resolution is too small. Please capture or upload a clearer photo.',
+      400,
+    );
+  }
+
+  // Fast pre-check full-frame grayscale patch before invoking WASM detection
+  const fullGray = await sharp(oriented.data, orientedRawOpt)
+    .resize(FACE_PATCH_SIZE, FACE_PATCH_SIZE, {fit: 'fill'})
+    .grayscale()
+    .raw()
+    .toBuffer();
+
+  const preCheck = evaluateFaceQuality({
+    source,
+    faceCount: 1,
+    primaryFace: {
+      boxRaw: [0.25, 0.2, 0.5, 0.55],
+      boxScore: 1,
+      faceScore: 1,
+      yawDeg: 0,
+      pitchDeg: 0,
+      rollDeg: 0,
+      hasMesh: true,
+    },
+    grayPatch: new Uint8Array(fullGray.buffer, fullGray.byteOffset, fullGray.byteLength),
+    strictness: 'server',
+  });
+
+  if (
+    preCheck.issueCode === 'too_dark' ||
+    preCheck.issueCode === 'too_bright' ||
+    preCheck.issueCode === 'low_contrast'
+  ) {
+    return {
+      quality: {
+        ...preCheck,
+        faceCount: 0,
+        boxRaw: null,
+        poseDeg: null,
+      },
+      face: null,
+    };
+  }
+
+  const {data, info} = await sharp(oriented.data, orientedRawOpt)
     .resize({
       width: MAX_DETECT_DIMENSION,
       height: MAX_DETECT_DIMENSION,
       fit: 'inside',
       withoutEnlargement: true,
     })
-    .removeAlpha();
-
-  const [stats, {data, info}] = await Promise.all([
-    pipeline.clone().stats(),
-    pipeline.raw().toBuffer({resolveWithObject: true}),
-  ]);
-
-  const rgbChannels = stats.channels.slice(0, 3);
-  const meanLuma =
-    rgbChannels.reduce((acc, ch) => acc + ch.mean, 0) / Math.max(1, rgbChannels.length);
-  const meanStdDev =
-    rgbChannels.reduce((acc, ch) => acc + ch.stdev, 0) / Math.max(1, rgbChannels.length);
-
-  const tooDark = meanLuma < 16;
-  const tooBright = meanLuma > 248;
-  const tooFlat = meanStdDev < 7;
-
-  if (tooFlat || tooDark || tooBright) {
-    return {tooDark, tooBright, tooFlat, face: null};
-  }
+    .raw()
+    .toBuffer({resolveWithObject: true});
 
   const human = await ensureHumanLoaded();
   const result = await enqueueInference(async () => {
@@ -409,39 +517,96 @@ async function analyzeFaceBuffer(buffer: Buffer): Promise<AnalyzedFaceImage> {
     }
   });
 
-  const candidates = (result.face || []).filter((entry) => {
-    const [, , w, h] = entry.box || [0, 0, 0, 0];
-    return (
-      entry.boxScore >= 0.35 &&
-      entry.faceScore >= 0.5 &&
-      Math.min(w, h) >= 28 &&
-      Array.isArray(entry.embedding) &&
-      entry.embedding.length >= 64
-    );
+  const rawFaces = (result.face || []).filter((entry) => {
+    const box = entry.box || [0, 0, 0, 0];
+    return entry.boxScore >= 0.42 && Math.min(box[2] || 0, box[3] || 0) >= 24;
   });
 
-  if (candidates.length === 0) {
-    return {tooDark: false, tooBright: false, tooFlat: false, face: null};
-  }
-
-  candidates.sort((a, b) => {
-    const areaA = Math.max(1, (a.box[2] || 0) * (a.box[3] || 0)) * (a.boxScore || 0);
-    const areaB = Math.max(1, (b.box[2] || 0) * (b.box[3] || 0)) * (b.boxScore || 0);
+  rawFaces.sort((a, b) => {
+    const areaA = Math.max(1, (a.box[2] || 0) * (a.box[3] || 0));
+    const areaB = Math.max(1, (b.box[2] || 0) * (b.box[3] || 0));
     return areaB - areaA;
   });
 
-  const primary = candidates[0];
-  return {
-    tooDark: false,
-    tooBright: false,
-    tooFlat: false,
-    face: {
-      embedding: primary.embedding!,
+  const primary = rawFaces[0] ?? null;
+  if (!primary) {
+    const noFaceQuality = evaluateFaceQuality({
+      source,
+      faceCount: 0,
+      primaryFace: null,
+      grayPatch: new Uint8Array(fullGray.buffer, fullGray.byteOffset, fullGray.byteLength),
+      strictness: 'server',
+    });
+    return {quality: noFaceQuality, face: null};
+  }
+
+  const primaryArea = Math.max(1, (primary.box[2] || 0) * (primary.box[3] || 0));
+  const significantFaces = rawFaces.filter((f) => {
+    const area = Math.max(1, (f.box[2] || 0) * (f.box[3] || 0));
+    return area >= primaryArea * 0.25;
+  });
+
+  const boxRaw: [number, number, number, number] = primary.boxRaw
+    ? [primary.boxRaw[0], primary.boxRaw[1], primary.boxRaw[2], primary.boxRaw[3]]
+    : [
+        (primary.box[0] || 0) / Math.max(1, info.width),
+        (primary.box[1] || 0) / Math.max(1, info.height),
+        (primary.box[2] || 0) / Math.max(1, info.width),
+        (primary.box[3] || 0) / Math.max(1, info.height),
+      ];
+
+  const cropLeft = Math.max(0, Math.min(srcWidth - 16, Math.floor(boxRaw[0] * srcWidth)));
+  const cropTop = Math.max(0, Math.min(srcHeight - 16, Math.floor(boxRaw[1] * srcHeight)));
+  const cropWidth = Math.max(16, Math.min(srcWidth - cropLeft, Math.ceil(boxRaw[2] * srcWidth)));
+  const cropHeight = Math.max(16, Math.min(srcHeight - cropTop, Math.ceil(boxRaw[3] * srcHeight)));
+
+  const faceGray = await sharp(oriented.data, orientedRawOpt)
+    .extract({
+      left: cropLeft,
+      top: cropTop,
+      width: cropWidth,
+      height: cropHeight,
+    })
+    .resize(FACE_PATCH_SIZE, FACE_PATCH_SIZE, {fit: 'fill'})
+    .grayscale()
+    .raw()
+    .toBuffer();
+
+  const yawDeg = (primary.rotation?.angle?.yaw || 0) * RAD_TO_DEG;
+  const pitchDeg = (primary.rotation?.angle?.pitch || 0) * RAD_TO_DEG;
+  const rollDeg = (primary.rotation?.angle?.roll || 0) * RAD_TO_DEG;
+  const hasMesh = Array.isArray(primary.meshRaw) && primary.meshRaw.length >= 300;
+
+  const quality = evaluateFaceQuality({
+    source,
+    faceCount: significantFaces.length,
+    primaryFace: {
+      boxRaw,
       boxScore: primary.boxScore,
       faceScore: primary.faceScore,
-      real: typeof primary.real === 'number' ? primary.real : 1,
-      live: typeof primary.live === 'number' ? primary.live : 1,
+      yawDeg,
+      pitchDeg,
+      rollDeg,
+      hasMesh,
     },
+    grayPatch: new Uint8Array(faceGray.buffer, faceGray.byteOffset, faceGray.byteLength),
+    strictness: 'server',
+  });
+
+  const embeddingValid = Array.isArray(primary.embedding) && primary.embedding.length >= 64;
+  return {
+    quality,
+    face: embeddingValid
+      ? {
+          embedding: primary.embedding!,
+          boxScore: primary.boxScore,
+          faceScore: primary.faceScore,
+          boxRaw,
+          poseDeg: {yaw: yawDeg, pitch: pitchDeg, roll: rollDeg},
+          real: typeof primary.real === 'number' ? primary.real : 1,
+          live: typeof primary.live === 'number' ? primary.live : 1,
+        }
+      : null,
   };
 }
 
@@ -472,6 +637,7 @@ export async function verifyLiveFaceAgainstReference(params: {
   liveBuffer: Buffer;
   liveMimeType: string;
   mode?: FaceVerificationMode;
+  preAnalyzedLive?: AnalyzedFaceImage;
 }): Promise<FaceMatchAssessment> {
   const mode: FaceVerificationMode = params.mode === 'manual' ? 'manual' : 'auto';
 
@@ -511,7 +677,12 @@ export async function verifyLiveFaceAgainstReference(params: {
   let refAnalysis: AnalyzedFaceImage;
   try {
     [liveAnalysis, refAnalysis] = await withTimeout(
-      Promise.all([analyzeFaceBuffer(params.liveBuffer), analyzeFaceBuffer(refBuffer)]),
+      Promise.all([
+        params.preAnalyzedLive
+          ? Promise.resolve(params.preAnalyzedLive)
+          : analyzeFaceBuffer(params.liveBuffer, 'camera'),
+        analyzeFaceBuffer(refBuffer, 'camera'),
+      ]),
       LOCAL_VERIFY_TIMEOUT_MS,
     );
   } catch (err) {
@@ -531,32 +702,17 @@ export async function verifyLiveFaceAgainstReference(params: {
     );
   }
 
-  if (liveAnalysis.tooDark) {
-    return {
-      status: 'review_required',
-      confidence: 0,
-      method: 'local_biometric',
-      summary: 'Live capture was too dark to inspect clearly. Move to even lighting and retake.',
-    };
-  }
-  if (liveAnalysis.tooBright || liveAnalysis.tooFlat) {
+  if (!liveAnalysis.quality.ok || !liveAnalysis.face) {
     return {
       status: 'review_required',
       confidence: 0,
       method: 'local_biometric',
       summary:
-        'Live capture was blank or washed out. Ensure the camera is uncovered in even lighting and retake.',
-    };
-  }
-  if (!liveAnalysis.face) {
-    return {
-      status: 'review_required',
-      confidence: 0,
-      method: 'local_biometric',
-      summary:
+        liveAnalysis.quality.primaryIssue ||
         'No clear front-facing face detected in the live capture. Center your face and retake.',
     };
   }
+
   if (!refAnalysis.face) {
     return {
       status: 'review_required',
@@ -612,3 +768,4 @@ export async function verifyLiveFaceAgainstReference(params: {
     summary: `Live camera capture does not match the enrolled face reference (${confidence}% biometric similarity).`,
   };
 }
+

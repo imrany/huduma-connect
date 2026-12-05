@@ -1,3 +1,4 @@
+import type {FaceQualityReport} from './faceQuality.ts';
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
@@ -597,6 +598,12 @@ export const api = {
   deleteAvatar: () =>
     apiFetch<{user: UserProfile}>('/api/auth/avatar', {
       method: 'DELETE',
+    }),
+
+  checkFaceQuality: (body: {imageDataUrl: string; source?: 'camera' | 'upload'}) =>
+    apiFetch<{quality: FaceQualityReport}>('/api/auth/face-quality', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   uploadFaceReference: (imageDataUrl: string) =>

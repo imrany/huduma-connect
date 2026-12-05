@@ -64,7 +64,9 @@ import {
   FaceVerificationError,
   inferFaceMimeFromFilename,
   isAutomatedFaceVerificationConfigured,
+  parseBase64ImageDataUrl,
   storeFaceSnapshotDataUrl,
+  validateAndAnalyzeFaceBuffer,
   verifyLiveFaceAgainstReference,
   type FaceVerificationMode,
 } from './server/faceVerification.ts';
@@ -1018,6 +1020,82 @@ async function startServer() {
     }
   });
 
+  // Read-only serving of local client-side face detector & mesh models (whitelisted)
+  const ALLOWED_FACE_MODEL_FILES = new Map<string, {dir: string; mime: string}>([
+    [
+      'blazeface.json',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@vladmandic/human/models'),
+        mime: 'application/json; charset=utf-8',
+      },
+    ],
+    [
+      'blazeface.bin',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@vladmandic/human/models'),
+        mime: 'application/octet-stream',
+      },
+    ],
+    [
+      'facemesh.json',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@vladmandic/human/models'),
+        mime: 'application/json; charset=utf-8',
+      },
+    ],
+    [
+      'facemesh.bin',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@vladmandic/human/models'),
+        mime: 'application/octet-stream',
+      },
+    ],
+    [
+      'tfjs-backend-wasm.wasm',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@tensorflow/tfjs-backend-wasm/dist'),
+        mime: 'application/wasm',
+      },
+    ],
+    [
+      'tfjs-backend-wasm-simd.wasm',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@tensorflow/tfjs-backend-wasm/dist'),
+        mime: 'application/wasm',
+      },
+    ],
+    [
+      'tfjs-backend-wasm-threaded-simd.wasm',
+      {
+        dir: path.resolve(process.cwd(), 'node_modules/@tensorflow/tfjs-backend-wasm/dist'),
+        mime: 'application/wasm',
+      },
+    ],
+  ]);
+
+  app.get('/api/face-models/:filename', async (req: Request, res: Response) => {
+    const filename = path.basename(String(req.params.filename || ''));
+    const entry = ALLOWED_FACE_MODEL_FILES.get(filename);
+    if (!entry) {
+      res.status(404).json({error: 'Model asset not found'});
+      return;
+    }
+    const targetPath = path.resolve(entry.dir, filename);
+    if (!targetPath.startsWith(entry.dir + path.sep)) {
+      res.status(404).json({error: 'Model asset not found'});
+      return;
+    }
+    try {
+      const bytes = await fsPromises.readFile(targetPath);
+      res.setHeader('Content-Type', entry.mime);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(bytes);
+    } catch {
+      res.status(404).json({error: 'Model asset unavailable'});
+    }
+  });
+
   // Private authenticated serving of enrolled face references & live verification captures
   app.get('/api/faces/:filename', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const viewer = req.user!;
@@ -1505,11 +1583,12 @@ async function startServer() {
       let faceCapturedAt: string | null = null;
       if (typeof faceCaptureDataUrl === 'string' && faceCaptureDataUrl.trim()) {
         try {
-          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl);
+          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl, {source: 'upload'});
           savedFaceUrl = saved.url;
           faceCapturedAt = now;
         } catch (faceErr) {
-          res.status(400).json({
+          const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+          res.status(statusCode).json({
             error: faceErr instanceof Error ? faceErr.message : 'Invalid face reference snapshot.',
           });
           return;
@@ -2039,11 +2118,12 @@ async function startServer() {
           let officerFaceRefUrl: string | null = null;
           if (typeof body.faceCaptureDataUrl === 'string' && body.faceCaptureDataUrl.trim()) {
             try {
-              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl);
+              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl, {source: 'upload'});
               officerFaceRefUrl = savedFace.url;
             } catch (faceErr) {
               deleteOldLogoFile(uploadedLogoUrl);
-              res.status(400).json({
+              const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+              res.status(statusCode).json({
                 error:
                   faceErr instanceof Error ? faceErr.message : 'Invalid officer face reference snapshot.',
               });
@@ -2702,16 +2782,43 @@ async function startServer() {
     res.json({user: await serializeUser(updated)});
   });
 
+  // Pre-validate captured or uploaded portrait for pose, position, focus clarity, and lighting
+  app.post('/api/auth/face-quality', heavyActionLimiter, async (req: Request, res: Response) => {
+    const {imageDataUrl, source} = (req.body || {}) as {
+      imageDataUrl?: string;
+      source?: 'camera' | 'upload';
+    };
+    try {
+      const parsed = parseBase64ImageDataUrl(imageDataUrl);
+      const analyzed = await validateAndAnalyzeFaceBuffer(
+        parsed.buffer,
+        source === 'upload' ? 'upload' : 'camera',
+      );
+      res.json({quality: analyzed.quality});
+    } catch (err) {
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+      res.status(statusCode).json({
+        error: err instanceof Error ? err.message : 'Failed to inspect face image quality.',
+      });
+    }
+  });
+
   // Enroll or replace face reference snapshot for identity verifications across the system
   app.post('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const {imageDataUrl} = req.body as {imageDataUrl?: string};
+    const {imageDataUrl, source} = req.body as {
+      imageDataUrl?: string;
+      source?: 'camera' | 'upload';
+    };
     let savedFaceUrl: string | null = null;
     try {
-      const saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+      const saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+        source: source === 'upload' ? 'upload' : 'camera',
+      });
       savedFaceUrl = saved.url;
     } catch (err) {
-      res.status(400).json({
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+      res.status(statusCode).json({
         error: err instanceof Error ? err.message : 'Invalid face capture snapshot.',
       });
       return;
@@ -2785,9 +2892,10 @@ async function startServer() {
   // Submit a live face verification check (self-check, phone change proof, etc.)
   app.post('/api/auth/verify-face', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const {imageDataUrl, purpose} = req.body as {
+    const {imageDataUrl, purpose, source} = req.body as {
       imageDataUrl?: string;
       purpose?: string;
+      source?: 'camera' | 'upload';
     };
 
     const allowedPurposes: ReadonlyArray<FaceVerificationPurpose> = [
@@ -2804,9 +2912,12 @@ async function startServer() {
 
     let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
     try {
-      saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+      saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+        source: source === 'upload' ? 'upload' : 'camera',
+      });
     } catch (err) {
-      res.status(400).json({
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+      res.status(statusCode).json({
         error: err instanceof Error ? err.message : 'Invalid live face capture snapshot.',
       });
       return;
@@ -2827,6 +2938,7 @@ async function startServer() {
         liveBuffer: saved.buffer,
         liveMimeType: saved.mimeType,
         mode,
+        preAnalyzedLive: saved.analyzed,
       });
     } catch (err) {
       await deleteFaceFile(saved.url);
@@ -6266,16 +6378,20 @@ async function startServer() {
         return;
       }
 
-      const {imageDataUrl, verificationId} = req.body as {
+      const {imageDataUrl, verificationId, source} = req.body as {
         imageDataUrl?: string;
         verificationId?: number;
+        source?: 'camera' | 'upload';
       };
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl);
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: source === 'upload' ? 'upload' : 'camera',
+        });
       } catch (err) {
-        res.status(400).json({
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        res.status(statusCode).json({
           error: err instanceof Error ? err.message : 'Invalid live face capture snapshot.',
         });
         return;
@@ -6296,6 +6412,7 @@ async function startServer() {
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode,
+          preAnalyzedLive: saved.analyzed,
         });
       } catch (err) {
         await deleteFaceFile(saved.url);
