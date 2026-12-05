@@ -9,13 +9,18 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Lock,
   Mail,
   QrCode,
+  ScanFace,
   ShieldAlert,
+  ShieldCheck,
+  Smartphone,
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
@@ -23,7 +28,16 @@ import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {KENYA_HUDUMA_CENTRES} from '../data/hudumaCentres.ts';
-import {api, setAuthToken, type BootstrapStatus, type UserProfile} from '../lib/api.ts';
+import {
+  AccountLockedError,
+  api,
+  DeviceVerificationChallengeError,
+  setAuthToken,
+  type BootstrapStatus,
+  type DeviceChallengeMethod,
+  type DeviceChallengePayload,
+  type UserProfile,
+} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -31,8 +45,8 @@ import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
-type LoginMethod = 'password' | 'passcode' | 'forgot';
-type RecoveryMethod = 'email' | 'code';
+type LoginMethod = 'password' | 'passcode' | 'face' | 'forgot' | 'unlock';
+type RecoveryMethod = 'email' | 'code' | 'face';
 type SetupStep = 1 | 2 | 3;
 type RecoveryStep = 1 | 2 | 3;
 
@@ -180,7 +194,7 @@ export const LoginPage: React.FC = () => {
     pendingDept?: string;
     returnTo?: string;
   };
-  const {user, isOnline, emailSupported, signInWithSession} = useHuduma();
+  const {user, isOnline, emailSupported, faceAuthEnabled, signInWithSession} = useHuduma();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -213,6 +227,9 @@ export const LoginPage: React.FC = () => {
   const [codeStepRaw, setCodeStepRaw] = usePersistedInput('1', {
     storageKey: 'login-recoveryStep-code',
   });
+  const [faceStepRaw, setFaceStepRaw] = usePersistedInput('1', {
+    storageKey: 'login-recoveryStep-face',
+  });
   const [recoveryEmailSentRaw, setRecoveryEmailSentRaw] = usePersistedInput('', {
     storageKey: 'login-recoveryEmailSent',
   });
@@ -220,26 +237,47 @@ export const LoginPage: React.FC = () => {
     storageKey: 'login-acceptedTerms',
   });
 
-  const loginMethod: LoginMethod = (['password', 'passcode', 'forgot'] as const).includes(
-    loginMethodRaw as LoginMethod,
-  )
+  const normalizedLoginMethod: LoginMethod = (
+    ['password', 'passcode', 'face', 'forgot', 'unlock'] as const
+  ).includes(loginMethodRaw as LoginMethod)
     ? (loginMethodRaw as LoginMethod)
     : 'password';
+  const loginMethod: LoginMethod =
+    !faceAuthEnabled && normalizedLoginMethod === 'face' ? 'password' : normalizedLoginMethod;
   const recoveryMethod: RecoveryMethod =
-    emailSupported && recoveryMethodRaw === 'email' ? 'email' : 'code';
+    faceAuthEnabled && recoveryMethodRaw === 'face'
+      ? 'face'
+      : emailSupported && recoveryMethodRaw === 'email'
+        ? 'email'
+        : 'code';
   const setupStep: SetupStep = setupStepRaw === '2' ? 2 : setupStepRaw === '3' ? 3 : 1;
   const recoveryEmailSent = recoveryEmailSentRaw === '1';
   const acceptedTerms = acceptedTermsRaw === '1';
 
-  const setLoginMethod = (m: LoginMethod) => setLoginMethodRaw(m);
-  const setRecoveryMethod = (m: RecoveryMethod) =>
-    setRecoveryMethodRaw(!emailSupported && m === 'email' ? 'code' : m);
+  const setLoginMethod = (m: LoginMethod) =>
+    setLoginMethodRaw(!faceAuthEnabled && m === 'face' ? 'password' : m);
+  const setRecoveryMethod = (m: RecoveryMethod) => {
+    if (m === 'email' && !emailSupported) {
+      setRecoveryMethodRaw('code');
+      return;
+    }
+    if (m === 'face' && !faceAuthEnabled) {
+      setRecoveryMethodRaw('code');
+      return;
+    }
+    setRecoveryMethodRaw(m);
+  };
   const setSetupStep = (s: SetupStep) => setSetupStepRaw(String(s));
   const setRecoveryStep = (s: RecoveryStep) =>
-    (recoveryMethod === 'email' ? setEmailStepRaw : setCodeStepRaw)(String(s));
+    (recoveryMethod === 'email'
+      ? setEmailStepRaw
+      : recoveryMethod === 'face'
+        ? setFaceStepRaw
+        : setCodeStepRaw)(String(s));
   const resetRecoverySteps = () => {
     setEmailStepRaw('1');
     setCodeStepRaw('1');
+    setFaceStepRaw('1');
   };
   const setRecoveryEmailSent = (v: boolean) => setRecoveryEmailSentRaw(v ? '1' : '');
   const setAcceptedTerms = (v: boolean) => setAcceptedTermsRaw(v ? '1' : '');
@@ -291,28 +329,76 @@ export const LoginPage: React.FC = () => {
   const [confirmNewResetPassword, setConfirmNewResetPassword] = useState('');
   const confirmNewResetPasswordVis = usePasswordVisibility();
 
+  // Face auth, device linking challenge, & account lock states
+  const [faceModalPurpose, setFaceModalPurpose] = useState<
+    'login' | 'unlock' | 'device_challenge' | 'recovery' | null
+  >(null);
+  const [faceBusy, setFaceBusy] = useState(false);
+
+  const [deviceChallenge, setDeviceChallenge] = useState<DeviceChallengePayload | null>(null);
+  const [selectedChallengeMethod, setSelectedChallengeMethod] =
+    useState<DeviceChallengeMethod | null>(null);
+  const [challengePassword, setChallengePassword] = useState('');
+  const challengePasswordVis = usePasswordVisibility();
+  const [challengePasscode, setChallengePasscode] = useState('');
+  const challengePasscodeVis = usePasswordVisibility();
+  const [challengeRecoveryCode, setChallengeRecoveryCode] = useState('');
+  const [challengeEmailCode, setChallengeEmailCode] = useState('');
+  const [challengeEmailSent, setChallengeEmailSent] = useState(false);
+
+  const [lockedState, setLockedState] = useState<{
+    identifier: string;
+    canUnlockWithFace: boolean;
+    lockedUntil: string | null;
+    lockReason: string;
+  } | null>(null);
+  const [unlockIdentifier, setUnlockIdentifier] = useState('');
+  const [unlockMethod, setUnlockMethod] = useState<'face' | 'recovery_code'>('face');
+  const [unlockRecoveryCode, setUnlockRecoveryCode] = useState('');
+
+  const [faceRecoveryIdentifier, setFaceRecoveryIdentifier] = useState('');
+  const [faceRecoveryToken, setFaceRecoveryToken] = useState('');
+
   // Each method keeps its own step. The recovery code and new password are never
   // persisted, so a saved step is only honoured while the values it needs exist.
   const hasLoginEmail = /^\S+@\S+$/.test(email.trim());
+  const hasFaceVerified = Boolean(faceRecoveryToken && faceRecoveryIdentifier.trim());
   const hasResetCode =
     recoveryMethod === 'email'
       ? /^\d{6}$/.test(emailResetCode)
-      : Boolean(recoveryBackupCode.trim());
-  const savedStepRaw = recoveryMethod === 'email' ? emailStepRaw : codeStepRaw;
+      : recoveryMethod === 'face'
+        ? hasFaceVerified
+        : Boolean(recoveryBackupCode.trim());
+  const savedStepRaw =
+    recoveryMethod === 'email'
+      ? emailStepRaw
+      : recoveryMethod === 'face'
+        ? faceStepRaw
+        : codeStepRaw;
   const savedStep: RecoveryStep = savedStepRaw === '2' ? 2 : savedStepRaw === '3' ? 3 : 1;
-  const recoveryStep: RecoveryStep = !hasLoginEmail
-    ? 1
-    : savedStep === 3 && !hasResetCode
-      ? 2
-      : savedStep;
+  const recoveryStep: RecoveryStep =
+    recoveryMethod === 'face'
+      ? hasFaceVerified
+        ? 3
+        : 1
+      : !hasLoginEmail
+        ? 1
+        : savedStep === 3 && !hasResetCode
+          ? 2
+          : savedStep;
   /** Furthest step the progress bar can jump to, forwards or backwards. */
-  const reachableStep: RecoveryStep = !hasLoginEmail
-    ? 1
-    : hasResetCode
-      ? 3
-      : recoveryMethod === 'code' || recoveryEmailSent
-        ? 2
-        : 1;
+  const reachableStep: RecoveryStep =
+    recoveryMethod === 'face'
+      ? hasFaceVerified
+        ? 3
+        : 1
+      : !hasLoginEmail
+        ? 1
+        : hasResetCode
+          ? 3
+          : recoveryMethod === 'code' || recoveryEmailSent
+            ? 2
+            : 1;
 
   // Guard setup step so reloading on a cleared or partial session never strands users on Step 2/3.
   const step1Ready = Boolean(
@@ -418,6 +504,10 @@ export const LoginPage: React.FC = () => {
     ].forEach((set) => set(''));
     setSetupStepRaw('1');
     resetRecoverySteps();
+    setUnlockIdentifier('');
+    setUnlockRecoveryCode('');
+    setFaceRecoveryIdentifier('');
+    setFaceRecoveryToken('');
   };
 
   const handleFilePreview = (file: File | undefined) => {
@@ -617,13 +707,90 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const finishSignIn = async (token: string, loggedUser: UserProfile) => {
+    let targetSlug = 'general';
+    if (searchParams?.join && searchParams?.returnTo !== 'register-department') {
+      if (loggedUser.role === 'citizen') {
+        try {
+          setAuthToken(token);
+          await api.joinDepartment(searchParams.join);
+          targetSlug = searchParams.join;
+        } catch {
+          targetSlug = 'general';
+        }
+      } else if (loggedUser.role === 'admin' || loggedUser.role === 'manager') {
+        targetSlug = searchParams.join;
+      }
+    }
+
+    setDeviceChallenge(null);
+    setSelectedChallengeMethod(null);
+    setLockedState(null);
+    clearSavedInputs();
+    signInWithSession(token, loggedUser);
+    if (searchParams?.returnTo === 'register-department') {
+      void navigate({
+        to: '/register',
+        search: {
+          mode: 'department',
+          ...(searchParams.join ? {join: searchParams.join} : {}),
+        },
+      });
+      return;
+    }
+    void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
+  };
+
+  const applyAuthFailure = (err: unknown, identifierHint: string, fallbackTitle: string) => {
+    if (err instanceof DeviceVerificationChallengeError) {
+      setDeviceChallenge(err.challenge);
+      setSelectedChallengeMethod(err.challenge.availableMethods[0] ?? 'recovery_code');
+      setChallengePassword('');
+      setChallengePasscode('');
+      setChallengeRecoveryCode('');
+      setChallengeEmailCode('');
+      setChallengeEmailSent(false);
+      setNotice(null);
+      setError(err.message);
+      return;
+    }
+    if (err instanceof AccountLockedError) {
+      const nextUnlockId = identifierHint.trim();
+      setLockedState({
+        identifier: nextUnlockId,
+        canUnlockWithFace: err.canUnlockWithFace,
+        lockedUntil: err.lockedUntil,
+        lockReason: err.lockReason,
+      });
+      if (nextUnlockId) setUnlockIdentifier(nextUnlockId);
+      setUnlockMethod(faceAuthEnabled && err.canUnlockWithFace ? 'face' : 'recovery_code');
+      setError(err.message);
+      toast.warning(err.message, {title: 'Account Locked'});
+      return;
+    }
+    const msg = err instanceof Error ? err.message : fallbackTitle;
+    setError(msg);
+    toast.error(msg, {title: fallbackTitle});
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     resetFeedback();
+    setLockedState(null);
     if (!acceptedTerms) {
       fail('Accept the Terms & Conditions and Privacy Policy to sign in.', 'Terms required');
       return;
     }
+
+    if (loginMethod === 'face') {
+      if (!clientIdentifier.trim()) {
+        fail('Enter your email, phone number, or National ID first.');
+        return;
+      }
+      setFaceModalPurpose('login');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res =
@@ -635,38 +802,109 @@ export const LoginPage: React.FC = () => {
             })
           : await api.login({email, password, acceptedTerms: true});
 
-      let targetSlug = 'general';
-      if (searchParams?.join && searchParams?.returnTo !== 'register-department') {
-        if (res.user.role === 'citizen') {
-          try {
-            setAuthToken(res.token);
-            await api.joinDepartment(searchParams.join);
-            targetSlug = searchParams.join;
-          } catch {
-            targetSlug = 'general';
-          }
-        } else if (res.user.role === 'admin' || res.user.role === 'manager') {
-          targetSlug = searchParams.join;
-        }
-      }
-
-      clearSavedInputs();
-      signInWithSession(res.token, res.user);
-      if (searchParams?.returnTo === 'register-department') {
-        void navigate({
-          to: '/register',
-          search: {
-            mode: 'department',
-            ...(searchParams.join ? {join: searchParams.join} : {}),
-          },
-        });
-        return;
-      }
-      void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
+      await finishSignIn(res.token, res.user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign in failed';
+      applyAuthFailure(err, loginMethod === 'passcode' ? clientIdentifier : email, 'Sign in failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeviceChallengeSubmit = async (
+    overrideMethod?: DeviceChallengeMethod,
+    imageDataUrl?: string,
+  ) => {
+    if (!deviceChallenge) return;
+    const activeMethod =
+      overrideMethod ?? selectedChallengeMethod ?? deviceChallenge.availableMethods[0];
+    if (!activeMethod) return;
+
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.verifyDeviceChallenge({
+        challengeToken: deviceChallenge.challengeToken,
+        method: activeMethod,
+        ...(imageDataUrl ? {imageDataUrl} : {}),
+        ...(activeMethod === 'password' ? {password: challengePassword} : {}),
+        ...(activeMethod === 'passcode' ? {passcode: challengePasscode} : {}),
+        ...(activeMethod === 'recovery_code' ? {recoveryCode: challengeRecoveryCode} : {}),
+        ...(activeMethod === 'email_code' ? {emailCode: challengeEmailCode} : {}),
+      });
+      if (res.revokedOtherDevice) {
+        toast.info('Previous device session signed out. This device is now linked.', {
+          title: 'Device Linked',
+        });
+      }
+      await finishSignIn(res.token, res.user);
+    } catch (err) {
+      if (err instanceof AccountLockedError) {
+        setDeviceChallenge(null);
+      }
+      applyAuthFailure(
+        err,
+        loginMethod === 'passcode' || loginMethod === 'face' ? clientIdentifier : email,
+        'Device verification failed',
+      );
+      if (!imageDataUrl) {
+        throw err;
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSendChallengeEmailCode = async () => {
+    if (!deviceChallenge || submitting) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.sendDeviceVerificationEmailCode(deviceChallenge.challengeToken);
+      setChallengeEmailSent(true);
+      setNotice(res.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send device verification code.';
       setError(msg);
-      toast.error(msg, {title: 'Sign in failed'});
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openUnlockView = (identifierHint?: string, canUseFace?: boolean) => {
+    const cleanHint = (identifierHint ?? lockedState?.identifier ?? clientIdentifier ?? email).trim();
+    if (cleanHint) setUnlockIdentifier(cleanHint);
+    const allowFace = Boolean(faceAuthEnabled && (canUseFace ?? lockedState?.canUnlockWithFace ?? true));
+    setUnlockMethod(allowFace ? 'face' : 'recovery_code');
+    setUnlockRecoveryCode('');
+    setDeviceChallenge(null);
+    setLoginMethod('unlock');
+    setError(null);
+  };
+
+  const handleUnlockWithRecoveryCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    resetFeedback();
+    if (!unlockIdentifier.trim() || !unlockRecoveryCode.trim()) {
+      fail('Enter your account identifier and one of your backup recovery codes.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.unlockAccount({
+        identifier: unlockIdentifier,
+        method: 'recovery_code',
+        recoveryCode: unlockRecoveryCode,
+      });
+      setLockedState(null);
+      setUnlockRecoveryCode('');
+      setLoginMethod('password');
+      setNotice(res.message);
+      toast.success(res.message, {title: 'Account Unlocked'});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not unlock account.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -734,11 +972,17 @@ export const LoginPage: React.FC = () => {
               resetCode: emailResetCode,
               newPassword: newResetPassword,
             })
-          : await api.resetPasswordWithRecoveryCode({
-              email,
-              recoveryCode: recoveryBackupCode,
-              newPassword: newResetPassword,
-            });
+          : recoveryMethod === 'face'
+            ? await api.resetPasswordWithFace({
+                identifier: faceRecoveryIdentifier.trim() || email,
+                resetToken: faceRecoveryToken,
+                newPassword: newResetPassword,
+              })
+            : await api.resetPasswordWithRecoveryCode({
+                email,
+                recoveryCode: recoveryBackupCode,
+                newPassword: newResetPassword,
+              });
       setNotice(res.message);
       setLoginMethod('password');
       resetRecoverySteps();
@@ -746,6 +990,8 @@ export const LoginPage: React.FC = () => {
       setConfirmPassword('');
       setEmailResetCode('');
       setRecoveryBackupCode('');
+      setFaceRecoveryToken('');
+      setFaceRecoveryIdentifier('');
       setNewResetPassword('');
       setConfirmNewResetPassword('');
       setRecoveryEmailSent(false);
@@ -761,6 +1007,19 @@ export const LoginPage: React.FC = () => {
   const handleRecoverySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+
+    if (recoveryMethod === 'face') {
+      if (recoveryStep === 1) {
+        if (!faceRecoveryIdentifier.trim()) {
+          fail('Enter your email, phone number, or National ID first.');
+          return;
+        }
+        setFaceModalPurpose('recovery');
+        return;
+      }
+      await resetPassword();
+      return;
+    }
 
     if (recoveryStep === 1) {
       // Don't send a second code just because someone stepped back to this screen.
@@ -789,6 +1048,8 @@ export const LoginPage: React.FC = () => {
     setEmailResetCode('');
     setRecoveryEmailSent(false);
     setRecoveryBackupCode('');
+    setFaceRecoveryToken('');
+    setFaceRecoveryIdentifier('');
     setNewResetPassword('');
     setConfirmNewResetPassword('');
     resetFeedback();
@@ -836,7 +1097,8 @@ export const LoginPage: React.FC = () => {
   };
 
   const isCompactLoginView = !isFirstRunSetup && !pendingRecoveryGate;
-  const isRecoveryView = isCompactLoginView && loginMethod === 'forgot';
+  const isRecoveryView = isCompactLoginView && loginMethod === 'forgot' && !deviceChallenge;
+  const isUnlockView = isCompactLoginView && loginMethod === 'unlock' && !deviceChallenge;
   const backCls =
     'mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white';
   const pageAnim = {
@@ -900,7 +1162,21 @@ export const LoginPage: React.FC = () => {
           isCompactLoginView ? 'max-w-lg' : 'max-w-2xl'
         }`}
       >
-        {isRecoveryView ? (
+        {deviceChallenge ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDeviceChallenge(null);
+              setSelectedChallengeMethod(null);
+              resetFeedback();
+            }}
+            disabled={submitting}
+            className={backCls}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to sign in</span>
+          </button>
+        ) : isRecoveryView || isUnlockView ? (
           <button type="button" onClick={leaveRecovery} disabled={submitting} className={backCls}>
             <ArrowLeft className="h-4 w-4" />
             <span>Back to sign in</span>
@@ -985,9 +1261,19 @@ export const LoginPage: React.FC = () => {
               key="error-banner"
               {...bannerReveal}
               role="alert"
-              className="mb-6 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
             >
-              {error}
+              <span>{error}</span>
+              {lockedState && loginMethod !== 'unlock' && (
+                <button
+                  type="button"
+                  onClick={() => openUnlockView()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Unlock account</span>
+                </button>
+              )}
             </motion.div>
           )}
           {notice && (
@@ -1285,22 +1571,291 @@ export const LoginPage: React.FC = () => {
                 )}
               </AnimatePresence>
             </motion.form>
+          ) : deviceChallenge ? (
+            <motion.div key="device-challenge" {...pageAnim} className="space-y-5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  <Smartphone className="h-3.5 w-3.5" />
+                  <span>Single-device protection</span>
+                </div>
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                  Verify &amp; link this device
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  {deviceChallenge.reason === 'active_other_device'
+                    ? 'Accounts can stay signed in on one device at a time. Verifying below signs out the previous device and links this one.'
+                    : 'Verify your identity once to trust this browser and complete sign-in.'}
+                </p>
+              </div>
+
+              <div className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-neutral-900 dark:text-white">This device</span>
+                  <span className="text-neutral-600 dark:text-neutral-300">
+                    {deviceChallenge.currentDevice.deviceName}
+                  </span>
+                </div>
+                {deviceChallenge.activeDevice && (
+                  <div className="flex items-start justify-between gap-2 border-t border-neutral-200 pt-2.5 dark:border-neutral-800">
+                    <span className="font-semibold text-amber-800 dark:text-amber-300">
+                      Currently signed in elsewhere
+                    </span>
+                    <span className="text-right text-neutral-600 dark:text-neutral-300">
+                      {deviceChallenge.activeDevice.deviceName}
+                      {deviceChallenge.activeDevice.ipAddress
+                        ? ` · ${deviceChallenge.activeDevice.ipAddress}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {deviceChallenge.availableMethods.map((method) => {
+                  const active = (selectedChallengeMethod ?? deviceChallenge.availableMethods[0]) === method;
+                  const label =
+                    method === 'face_confirm'
+                      ? 'Confirm switch'
+                      : method === 'face'
+                        ? 'Face verification'
+                        : method === 'password'
+                          ? 'Password'
+                          : method === 'passcode'
+                            ? 'Passcode'
+                            : method === 'email_code'
+                              ? 'Email code'
+                              : 'Recovery code';
+                  return (
+                    <button
+                      key={method}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        setSelectedChallengeMethod(method);
+                        resetFeedback();
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border-red-600 bg-red-600 text-white'
+                          : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const activeMethod =
+                  selectedChallengeMethod ?? deviceChallenge.availableMethods[0];
+                if (activeMethod === 'face_confirm') {
+                  return (
+                    <div className="space-y-4">
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                        Your live face verification just succeeded. Approve switching your active session to this device.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={submitting || !isOnline}
+                        onClick={() => void handleDeviceChallengeSubmit('face_confirm')}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>
+                          {submitting ? 'Linking device…' : 'Approve transfer & link this device'}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                }
+                if (activeMethod === 'face') {
+                  return (
+                    <div className="space-y-4">
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                        Capture a live portrait to confirm it’s you, disconnect the other device, and link this browser.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={submitting || faceBusy || !isOnline}
+                        onClick={() => setFaceModalPurpose('device_challenge')}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <ScanFace className="h-4 w-4" />
+                        <span>Verify face &amp; link device</span>
+                      </button>
+                    </div>
+                  );
+                }
+                if (activeMethod === 'password') {
+                  return (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleDeviceChallengeSubmit('password').catch(() => {});
+                      }}
+                      className="space-y-4"
+                    >
+                      <Field label="Account password">
+                        {(id) => (
+                          <PasswordInput
+                            id={id}
+                            vis={challengePasswordVis}
+                            value={challengePassword}
+                            onChange={setChallengePassword}
+                            placeholder="Confirm your password"
+                            autoComplete="current-password"
+                          />
+                        )}
+                      </Field>
+                      <button
+                        type="submit"
+                        disabled={submitting || !challengePassword || !isOnline}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <span>{submitting ? 'Verifying…' : 'Verify & link device'}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </form>
+                  );
+                }
+                if (activeMethod === 'passcode') {
+                  return (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleDeviceChallengeSubmit('passcode').catch(() => {});
+                      }}
+                      className="space-y-4"
+                    >
+                      <Field label="Quick-login passcode">
+                        {(id) => (
+                          <PasswordInput
+                            id={id}
+                            vis={challengePasscodeVis}
+                            value={challengePasscode}
+                            onChange={setChallengePasscode}
+                            minLength={4}
+                            maxLength={12}
+                            mono
+                            noun="passcode"
+                            placeholder="4–12 character passcode"
+                            autoComplete="off"
+                          />
+                        )}
+                      </Field>
+                      <button
+                        type="submit"
+                        disabled={submitting || !challengePasscode || !isOnline}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <span>{submitting ? 'Verifying…' : 'Verify & link device'}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </form>
+                  );
+                }
+                if (activeMethod === 'email_code') {
+                  return (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleDeviceChallengeSubmit('email_code').catch(() => {});
+                      }}
+                      className="space-y-4"
+                    >
+                      <Field
+                        label="6-digit email verification code"
+                        labelAside={
+                          <button
+                            type="button"
+                            onClick={() => void handleSendChallengeEmailCode()}
+                            disabled={submitting || !isOnline}
+                            className="text-xs font-medium text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                          >
+                            {challengeEmailSent ? 'Resend code' : 'Send code to email'}
+                          </button>
+                        }
+                      >
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            required
+                            value={challengeEmailCode}
+                            onChange={(e) => setChallengeEmailCode(e.target.value.replace(/\D/g, ''))}
+                            placeholder="6-digit code"
+                            className={`${inputCls} font-mono tracking-widest`}
+                          />
+                        )}
+                      </Field>
+                      <button
+                        type="submit"
+                        disabled={submitting || challengeEmailCode.length !== 6 || !isOnline}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <span>{submitting ? 'Verifying…' : 'Verify code & link device'}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </form>
+                  );
+                }
+                return (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleDeviceChallengeSubmit('recovery_code').catch(() => {});
+                    }}
+                    className="space-y-4"
+                  >
+                    <Field label="Single-use backup recovery code">
+                      {(id) => (
+                        <input
+                          id={id}
+                          type="text"
+                          required
+                          autoComplete="off"
+                          value={challengeRecoveryCode}
+                          onChange={(e) => setChallengeRecoveryCode(e.target.value.toUpperCase())}
+                          placeholder="HC-XXXX-XXXX"
+                          className={`${inputCls} font-mono tracking-wider`}
+                        />
+                      )}
+                    </Field>
+                    <button
+                      type="submit"
+                      disabled={submitting || !challengeRecoveryCode.trim() || !isOnline}
+                      className={`${primaryBtn} w-full py-3`}
+                    >
+                      <span>{submitting ? 'Verifying…' : 'Verify code & link device'}</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </form>
+                );
+              })()}
+            </motion.div>
           ) : (
             <motion.div key="login" {...pageAnim} className="space-y-6">
               <div>
                 <h1 className="font-display text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
-                  {loginMethod === 'forgot' ? 'Account recovery' : 'Sign in'}
+                  {loginMethod === 'forgot'
+                    ? 'Account recovery'
+                    : loginMethod === 'unlock'
+                      ? 'Unlock account'
+                      : 'Sign in'}
                 </h1>
                 <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
                   {loginMethod === 'forgot'
-                    ? emailSupported
-                      ? 'Reset your password with your recovery email or a backup recovery code.'
-                      : 'Reset your password with one of your single-use backup recovery codes.'
-                    : 'Access your citizen portal, department desk, or administrator console.'}
+                    ? 'Reset your password using your enrolled face verification, recovery email, or backup recovery code.'
+                    : loginMethod === 'unlock'
+                      ? 'Restore access after a security lock using live face verification or a single-use backup recovery code.'
+                      : 'Access your citizen portal, department desk, or administrator console.'}
                 </p>
               </div>
 
-              {loginMethod !== 'forgot' && (
+              {loginMethod !== 'forgot' && loginMethod !== 'unlock' && (
                 <SegmentedTabs
                   layoutId="login-method-pill"
                   pillClass="bg-red-600"
@@ -1310,15 +1865,95 @@ export const LoginPage: React.FC = () => {
                     resetFeedback();
                   }}
                   options={[
-                    {value: 'password', label: 'Email & password'},
+                    {value: 'password', label: 'Password'},
                     {value: 'passcode', label: 'Passcode', icon: <KeyRound className="h-3.5 w-3.5" />},
+                    ...(faceAuthEnabled
+                      ? [{value: 'face', label: 'Face', icon: <ScanFace className="h-3.5 w-3.5" />}]
+                      : []),
                   ]}
                 />
               )}
 
-              {loginMethod === 'forgot' ? (
+              {loginMethod === 'unlock' ? (
+                <form onSubmit={(e) => void handleUnlockWithRecoveryCode(e)} className="space-y-5">
+                  {faceAuthEnabled && (
+                    <SegmentedTabs
+                      layoutId="unlock-method-pill"
+                      pillClass="bg-neutral-900 dark:bg-neutral-700"
+                      value={unlockMethod}
+                      disabled={submitting}
+                      onChange={(v) => {
+                        setUnlockMethod(v as 'face' | 'recovery_code');
+                        setError(null);
+                      }}
+                      options={[
+                        {value: 'face', label: 'Face verification', icon: <ScanFace className="h-3.5 w-3.5" />},
+                        {value: 'recovery_code', label: 'Recovery code', icon: <KeyRound className="h-3.5 w-3.5" />},
+                      ]}
+                    />
+                  )}
+
+                  <Field label="Email, phone number, or National ID">
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={unlockIdentifier}
+                        onChange={(e) => setUnlockIdentifier(e.target.value)}
+                        placeholder="name@example.com, +254712345678, or ID"
+                        className={inputCls}
+                      />
+                    )}
+                  </Field>
+
+                  {unlockMethod === 'face' && faceAuthEnabled ? (
+                    <button
+                      type="button"
+                      disabled={submitting || faceBusy || !unlockIdentifier.trim() || !isOnline}
+                      onClick={() => {
+                        if (!unlockIdentifier.trim()) {
+                          fail('Enter your email, phone number, or National ID first.');
+                          return;
+                        }
+                        setFaceModalPurpose('unlock');
+                      }}
+                      className={`${primaryBtn} w-full py-3`}
+                    >
+                      <ScanFace className="h-4 w-4" />
+                      <span>Verify face &amp; unlock account</span>
+                    </button>
+                  ) : (
+                    <>
+                      <Field label="Single-use backup recovery code">
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            autoComplete="off"
+                            value={unlockRecoveryCode}
+                            onChange={(e) => setUnlockRecoveryCode(e.target.value.toUpperCase())}
+                            placeholder="HC-XXXX-XXXX"
+                            className={`${inputCls} font-mono tracking-wider`}
+                          />
+                        )}
+                      </Field>
+                      <button
+                        type="submit"
+                        disabled={submitting || !unlockIdentifier.trim() || !unlockRecoveryCode.trim() || !isOnline}
+                        className={`${primaryBtn} w-full py-3`}
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>{submitting ? 'Unlocking…' : 'Verify code & unlock account'}</span>
+                      </button>
+                    </>
+                  )}
+                </form>
+              ) : loginMethod === 'forgot' ? (
                 <div className="space-y-5">
-                  {emailSupported ? (
+                  {emailSupported || faceAuthEnabled ? (
                     <SegmentedTabs
                       layoutId="recovery-method-pill"
                       pillClass="bg-neutral-900 dark:bg-neutral-700"
@@ -1329,8 +1964,13 @@ export const LoginPage: React.FC = () => {
                         resetFeedback();
                       }}
                       options={[
-                        {value: 'email', label: 'Recovery email', icon: <Mail className="h-3.5 w-3.5" />},
+                        ...(emailSupported
+                          ? [{value: 'email', label: 'Recovery email', icon: <Mail className="h-3.5 w-3.5" />}]
+                          : []),
                         {value: 'code', label: 'Recovery code', icon: <KeyRound className="h-3.5 w-3.5" />},
+                        ...(faceAuthEnabled
+                          ? [{value: 'face', label: 'Face verify', icon: <ScanFace className="h-3.5 w-3.5" />}]
+                          : []),
                       ]}
                     />
                   ) : (
@@ -1340,42 +1980,74 @@ export const LoginPage: React.FC = () => {
                     </div>
                   )}
 
-                  <nav aria-label="Recovery progress">
-                    <ol className="grid grid-cols-3 gap-2">
-                      {RECOVERY_STEPS.map(({step, label}) => (
-                        <li key={step}>
-                          <button
-                            type="button"
-                            disabled={step === recoveryStep || step > reachableStep || submitting}
-                            onClick={() => goToRecoveryStep(step)}
-                            aria-current={step === recoveryStep ? 'step' : undefined}
-                            className="group w-full text-left enabled:cursor-pointer disabled:cursor-default"
-                          >
-                            <span
-                              className={`block h-1.5 rounded-full transition-colors ${
-                                step === recoveryStep
-                                  ? 'bg-red-600'
-                                  : step < recoveryStep || step <= reachableStep
-                                    ? 'bg-red-200 group-enabled:group-hover:bg-red-300 dark:bg-red-900 dark:group-enabled:group-hover:bg-red-800'
-                                    : 'bg-neutral-200 dark:bg-neutral-800'
-                              }`}
-                            />
-                            <span
-                              className={`mt-1.5 block text-xs font-medium ${
-                                step === recoveryStep ? 'text-neutral-900 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'
-                              }`}
+                  {recoveryMethod !== 'face' && (
+                    <nav aria-label="Recovery progress">
+                      <ol className="grid grid-cols-3 gap-2">
+                        {RECOVERY_STEPS.map(({step, label}) => (
+                          <li key={step}>
+                            <button
+                              type="button"
+                              disabled={step === recoveryStep || step > reachableStep || submitting}
+                              onClick={() => goToRecoveryStep(step)}
+                              aria-current={step === recoveryStep ? 'step' : undefined}
+                              className="group w-full text-left enabled:cursor-pointer disabled:cursor-default"
                             >
-                              {step}. {label}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </nav>
+                              <span
+                                className={`block h-1.5 rounded-full transition-colors ${
+                                  step === recoveryStep
+                                    ? 'bg-red-600'
+                                    : step < recoveryStep || step <= reachableStep
+                                      ? 'bg-red-200 group-enabled:group-hover:bg-red-300 dark:bg-red-900 dark:group-enabled:group-hover:bg-red-800'
+                                      : 'bg-neutral-200 dark:bg-neutral-800'
+                                }`}
+                              />
+                              <span
+                                className={`mt-1.5 block text-xs font-medium ${
+                                  step === recoveryStep ? 'text-neutral-900 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'
+                                }`}
+                              >
+                                {step}. {label}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    </nav>
+                  )}
 
                   <form onSubmit={(e) => void handleRecoverySubmit(e)}>
                     <AnimatePresence key={recoveryMethod} mode="wait" initial={false}>
-                      {recoveryStep === 1 && (
+                      {recoveryStep === 1 && recoveryMethod === 'face' && (
+                        <motion.div key="recovery-face-step-1" {...stepAnim} className="space-y-4">
+                          <Field label="Email, phone number, or National ID">
+                            {(id) => (
+                              <input
+                                id={id}
+                                type="text"
+                                required
+                                autoComplete="username"
+                                value={faceRecoveryIdentifier}
+                                onChange={(e) => {
+                                  setFaceRecoveryIdentifier(e.target.value);
+                                  setFaceRecoveryToken('');
+                                }}
+                                placeholder="name@example.com, +254712345678, or ID"
+                                className={inputCls}
+                              />
+                            )}
+                          </Field>
+                          <button
+                            type="submit"
+                            disabled={submitting || faceBusy || !faceRecoveryIdentifier.trim() || !isOnline}
+                            className={`${primaryBtn} w-full`}
+                          >
+                            <ScanFace className="h-4 w-4" />
+                            <span>Scan face to verify identity</span>
+                          </button>
+                        </motion.div>
+                      )}
+
+                      {recoveryStep === 1 && recoveryMethod !== 'face' && (
                         <motion.div key="recovery-step-1" {...stepAnim} className="space-y-4">
                           <Field label="Account login email">
                             {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => handleRecoveryEmailChange(e.target.value)} placeholder="your@email.com" className={inputCls} />}
@@ -1410,7 +2082,7 @@ export const LoginPage: React.FC = () => {
                         </motion.div>
                       )}
 
-                      {recoveryStep === 2 && (
+                      {recoveryStep === 2 && recoveryMethod !== 'face' && (
                         <motion.div key="recovery-step-2" {...stepAnim} className="space-y-4">
                           <p className="text-sm text-neutral-600 dark:text-neutral-400">
                             {recoveryMethod === 'email'
@@ -1456,11 +2128,26 @@ export const LoginPage: React.FC = () => {
                         <motion.div key="recovery-step-3" {...stepAnim} className="space-y-4">
                           <p className="text-sm text-neutral-600 dark:text-neutral-400">
                             Choose a new password for{' '}
-                            <span className="font-semibold text-neutral-900 dark:text-white">{email}</span>.
+                            <span className="font-semibold text-neutral-900 dark:text-white">
+                              {email || faceRecoveryIdentifier}
+                            </span>
+                            . Any security lock will also be cleared.
                           </p>
                           {resetPasswordFields}
                           <div className="flex items-center justify-between gap-3">
-                            <button type="button" onClick={() => goToRecoveryStep(2)} disabled={submitting} className={outlineBtn}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (recoveryMethod === 'face') {
+                                  setFaceRecoveryToken('');
+                                  setFaceStepRaw('1');
+                                } else {
+                                  goToRecoveryStep(2);
+                                }
+                              }}
+                              disabled={submitting}
+                              className={outlineBtn}
+                            >
                               <ArrowLeft className="h-4 w-4" />
                               <span>Back</span>
                             </button>
@@ -1476,7 +2163,27 @@ export const LoginPage: React.FC = () => {
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-5">
-                  {loginMethod === 'passcode' ? (
+                  {loginMethod === 'face' ? (
+                    <>
+                      <Field label="Email, phone number, or National ID">
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            autoComplete="username"
+                            value={clientIdentifier}
+                            onChange={(e) => setClientIdentifier(e.target.value)}
+                            placeholder="name@example.com, +254712345678, or ID"
+                            className={inputCls}
+                          />
+                        )}
+                      </Field>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                        Uses your enrolled face reference photo for live sign-in verification.
+                      </p>
+                    </>
+                  ) : loginMethod === 'passcode' ? (
                     <>
                       <Field label="Email, phone number, or National ID">
                         {(id) => <input id={id} type="text" required autoComplete="username" value={clientIdentifier} onChange={(e) => setClientIdentifier(e.target.value)} placeholder="name@example.com, +254712345678, or ID" className={inputCls} />}
@@ -1517,34 +2224,57 @@ export const LoginPage: React.FC = () => {
                     whileHover={{y: -1}}
                     whileTap={{scale: 0.98}}
                     transition={FAST_TRANSITION}
-                    disabled={submitting || !isOnline}
+                    disabled={submitting || faceBusy || !isOnline}
                     className={`${primaryBtn} w-full py-3`}
                   >
-                    <span>
-                      {submitting ? 'Signing in…' : loginMethod === 'passcode' ? 'Sign in with passcode' : 'Sign in'}
-                    </span>
-                    <ArrowRight className="h-4 w-4" />
-                  </motion.button>
-
-                  <div className="text-xs text-neutral-600 dark:text-neutral-400">
-                    New here?{' '}
-                    <Link
-                      to="/register"
-                      search={{mode: 'citizen', ...(searchParams?.join ? {join: searchParams.join} : {})}}
-                      className="font-semibold text-black hover:underline dark:text-white"
-                    >
-                      Register as a citizen
-                    </Link>
-                    {!deptSignupDisabled && (
+                    {loginMethod === 'face' ? (
                       <>
-                        {' '}
-                        or{' '}
-                        <Link to="/register" search={{mode: 'department'}} className="font-semibold text-black hover:underline dark:text-white">
-                          register a department
-                        </Link>
+                        <ScanFace className="h-4 w-4" />
+                        <span>Verify face &amp; sign in</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {submitting
+                            ? 'Signing in…'
+                            : loginMethod === 'passcode'
+                              ? 'Sign in with passcode'
+                              : 'Sign in'}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
                       </>
                     )}
-                    .
+                  </motion.button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                    <div>
+                      New here?{' '}
+                      <Link
+                        to="/register"
+                        search={{mode: 'citizen', ...(searchParams?.join ? {join: searchParams.join} : {})}}
+                        className="font-semibold text-black hover:underline dark:text-white"
+                      >
+                        Register as a citizen
+                      </Link>
+                      {!deptSignupDisabled && (
+                        <>
+                          {' '}
+                          or{' '}
+                          <Link to="/register" search={{mode: 'department'}} className="font-semibold text-black hover:underline dark:text-white">
+                            register a department
+                          </Link>
+                        </>
+                      )}
+                      .
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openUnlockView()}
+                      className="inline-flex items-center gap-1 font-medium text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+                    >
+                      <Lock className="h-3 w-3" />
+                      <span>Unlock account</span>
+                    </button>
                   </div>
                 </form>
               )}
@@ -1552,6 +2282,97 @@ export const LoginPage: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
+
+      <FaceCaptureModal
+        open={faceModalPurpose !== null}
+        onOpenChange={(open) => {
+          if (!open && !faceBusy) setFaceModalPurpose(null);
+        }}
+        busy={faceBusy}
+        title={
+          faceModalPurpose === 'login'
+            ? 'Live face verification sign-in'
+            : faceModalPurpose === 'unlock'
+              ? 'Verify face to unlock account'
+              : faceModalPurpose === 'recovery'
+                ? 'Verify face for account recovery'
+                : 'Verify face to link this device'
+        }
+        description={
+          faceModalPurpose === 'login'
+            ? 'Position your face clearly inside the frame to match against your enrolled portrait.'
+            : faceModalPurpose === 'unlock'
+              ? 'Complete live face verification to clear the security lock on your account.'
+              : faceModalPurpose === 'recovery'
+                ? 'Complete live face verification before setting a new password.'
+                : 'Confirm your identity to sign out the other active device and link this browser.'
+        }
+        confirmLabel={
+          faceModalPurpose === 'login'
+            ? 'Verify & sign in'
+            : faceModalPurpose === 'unlock'
+              ? 'Verify & unlock'
+              : faceModalPurpose === 'recovery'
+                ? 'Verify & continue'
+                : 'Verify & link device'
+        }
+        busyLabel="Verifying…"
+        onCapture={async (dataUrl) => {
+          setFaceBusy(true);
+          try {
+            if (faceModalPurpose === 'login') {
+              try {
+                const res = await api.loginWithFace({
+                  identifier: clientIdentifier,
+                  imageDataUrl: dataUrl,
+                  acceptedTerms: true,
+                });
+                await finishSignIn(res.token, res.user);
+              } catch (err) {
+                if (
+                  err instanceof DeviceVerificationChallengeError ||
+                  err instanceof AccountLockedError
+                ) {
+                  applyAuthFailure(err, clientIdentifier, 'Sign in blocked');
+                  return;
+                }
+                throw err;
+              }
+            } else if (faceModalPurpose === 'unlock') {
+              const res = await api.unlockAccount({
+                identifier: unlockIdentifier,
+                method: 'face',
+                imageDataUrl: dataUrl,
+              });
+              setLockedState(null);
+              setLoginMethod('password');
+              setNotice(res.message);
+              toast.success(res.message, {title: 'Account Unlocked'});
+            } else if (faceModalPurpose === 'recovery') {
+              const res = await api.requestFaceRecovery({
+                identifier: faceRecoveryIdentifier,
+                imageDataUrl: dataUrl,
+              });
+              setFaceRecoveryToken(res.resetToken);
+              setEmail(res.email);
+              setFaceStepRaw('3');
+              setNotice(res.message);
+              toast.success('Identity verified. Set your new password.');
+            } else if (faceModalPurpose === 'device_challenge') {
+              try {
+                await handleDeviceChallengeSubmit('face', dataUrl);
+              } catch (err) {
+                if (err instanceof AccountLockedError) {
+                  return;
+                }
+                throw err;
+              }
+            }
+          } finally {
+            setFaceBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };

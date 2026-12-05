@@ -37,6 +37,7 @@ export const recoveryCodes = active.recoveryCodes;
 export const passwordResetTokens = active.passwordResetTokens;
 export const userDepartments = active.userDepartments;
 export const userSessions = active.userSessions;
+export const userDevices = active.userDevices;
 export const phoneChangeRequests = active.phoneChangeRequests;
 export const roomMembers = active.roomMembers;
 export const centreEvents = active.centreEvents;

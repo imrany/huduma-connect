@@ -1,11 +1,12 @@
 import crypto from 'crypto';
-import {and, asc, eq, isNull} from 'drizzle-orm';
+import {and, asc, desc, eq, gt, isNull, ne} from 'drizzle-orm';
 import type {NextFunction, Request, Response} from 'express';
 import {db} from '../src/db/index.ts';
 import {
   appConfig,
   departments,
   recoveryCodes,
+  userDevices,
   userSessions,
   users,
   type UserRole,
@@ -127,11 +128,96 @@ export interface AuthUser {
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked: boolean;
+  isLocked?: boolean;
+  lockedUntil?: string | null;
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
   authToken?: string;
+  authTokenHash?: string;
+}
+
+export interface DeviceMetadata {
+  deviceId: string;
+  deviceName: string;
+  browser: string;
+  os: string;
+  ipAddress: string;
+}
+
+export type DeviceVerificationMethodUsed =
+  | 'initial_login'
+  | 'face_verification'
+  | 'recovery_code'
+  | 'email_code'
+  | 'credential_confirm';
+
+function parseBrowserAndOs(uaRaw: string | undefined): {
+  browser: string;
+  os: string;
+  deviceName: string;
+} {
+  const ua = (uaRaw || '').slice(0, 400);
+  let browser = 'Web browser';
+  if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/SamsungBrowser\//i.test(ua)) browser = 'Samsung Internet';
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+  let os = 'Unknown OS';
+  if (/iPhone|iPad|iPod/i.test(ua)) os = /iPad/i.test(ua) ? 'iPadOS' : 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Windows NT/i.test(ua)) os = 'Windows';
+  else if (/CrOS/i.test(ua)) os = 'ChromeOS';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  const deviceName = os === 'Unknown OS' ? browser : `${browser} on ${os}`;
+  return {browser, os, deviceName};
+}
+
+export function extractDeviceMetadata(req: Request, explicitDeviceId?: string): DeviceMetadata {
+  const headerId = req.headers['x-device-id'];
+  const rawHeaderId = Array.isArray(headerId) ? headerId[0] : headerId;
+  const candidate = (explicitDeviceId || rawHeaderId || '').trim();
+  const safeDeviceId = /^[a-zA-Z0-9_-]{8,100}$/.test(candidate)
+    ? candidate
+    : `fp-${crypto
+        .createHash('sha256')
+        .update(`${String(req.headers['user-agent'] || '')}:${req.ip || ''}`)
+        .digest('hex')
+        .slice(0, 24)}`;
+
+  const {browser, os, deviceName} = parseBrowserAndOs(
+    typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
+  );
+
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawIp =
+    (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() ||
+    req.ip ||
+    req.socket?.remoteAddress ||
+    '';
+  const ipAddress = rawIp.replace(/^::ffff:/, '').slice(0, 64);
+
+  return {
+    deviceId: safeDeviceId,
+    deviceName,
+    browser,
+    os,
+    ipAddress,
+  };
+}
+
+export function isUserAccountLocked(userRow: {
+  lockedUntil?: string | null;
+}): boolean {
+  if (!userRow.lockedUntil) return false;
+  const ts = Date.parse(userRow.lockedUntil);
+  return Number.isFinite(ts) && ts > Date.now();
 }
 
 export function hashPassword(password: string): Promise<string> {
@@ -175,42 +261,291 @@ interface TokenPayload {
   exp: number;
 }
 
-function hashSessionToken(token: string): string {
+export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+const sessionTouchMap = new Map<string, number>();
+
+async function touchSessionAndDevice(
+  tokenHash: string,
+  userId: number,
+  deviceId: string,
+): Promise<void> {
+  const nowMs = Date.now();
+  const prev = sessionTouchMap.get(tokenHash) || 0;
+  if (nowMs - prev < 60_000) return;
+  if (sessionTouchMap.size > AUTH_CACHE_MAX_ENTRIES) {
+    sessionTouchMap.clear();
+  }
+  sessionTouchMap.set(tokenHash, nowMs);
+  const nowIso = new Date(nowMs).toISOString();
+  try {
+    await db
+      .update(userSessions)
+      .set({lastActiveAt: nowIso})
+      .where(eq(userSessions.tokenHash, tokenHash));
+    if (deviceId) {
+      await db
+        .update(userDevices)
+        .set({lastSeenAt: nowIso})
+        .where(
+          and(
+            eq(userDevices.userId, userId),
+            eq(userDevices.deviceId, deviceId),
+            isNull(userDevices.revokedAt),
+          ),
+        );
+    }
+  } catch {
+    // ignore non-critical activity timestamp failures
+  }
 }
 
 export async function createAccessToken(
   userId: number,
   ttlSeconds = SESSION_TTL_SECONDS,
+  device?: DeviceMetadata,
 ): Promise<string> {
   const rawToken = `hs_${crypto.randomBytes(32).toString('base64url')}`;
+  const nowIso = new Date().toISOString();
   const nowSec = Math.floor(Date.now() / 1000);
   const expiresAt = nowSec + ttlSeconds;
   await db.insert(userSessions).values({
     tokenHash: hashSessionToken(rawToken),
     userId,
+    deviceId: device?.deviceId || '',
+    deviceName: device?.deviceName || 'Web browser',
+    browser: device?.browser || '',
+    os: device?.os || '',
+    ipAddress: device?.ipAddress || '',
+    lastActiveAt: nowIso,
+    revokedReason: '',
     expiresAt,
     revokedAt: null,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
   });
   return rawToken;
 }
 
-export async function revokeAccessToken(token: string): Promise<void> {
+export async function upsertUserDevice(params: {
+  userId: number;
+  device: DeviceMetadata;
+  verifiedVia: DeviceVerificationMethodUsed;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  const existing = (
+    await db
+      .select()
+      .from(userDevices)
+      .where(
+        and(
+          eq(userDevices.userId, params.userId),
+          eq(userDevices.deviceId, params.device.deviceId),
+        ),
+      )
+      .limit(1)
+  )[0];
+
+  if (existing) {
+    await db
+      .update(userDevices)
+      .set({
+        deviceName: params.device.deviceName,
+        browser: params.device.browser,
+        os: params.device.os,
+        ipAddress: params.device.ipAddress,
+        verifiedVia: params.verifiedVia,
+        lastSeenAt: now,
+        lastVerifiedAt: now,
+        revokedAt: null,
+      })
+      .where(eq(userDevices.id, existing.id));
+    return;
+  }
+
+  await db.insert(userDevices).values({
+    userId: params.userId,
+    deviceId: params.device.deviceId,
+    deviceName: params.device.deviceName,
+    browser: params.device.browser,
+    os: params.device.os,
+    ipAddress: params.device.ipAddress,
+    verifiedVia: params.verifiedVia,
+    firstSeenAt: now,
+    lastSeenAt: now,
+    lastVerifiedAt: now,
+    revokedAt: null,
+  });
+}
+
+export async function issueSingleDeviceSession(params: {
+  userId: number;
+  device: DeviceMetadata;
+  verifiedVia: DeviceVerificationMethodUsed;
+  ttlSeconds?: number;
+}): Promise<{token: string; tokenHash: string; revokedOtherDevice: boolean}> {
+  const nowIso = new Date().toISOString();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const existingActive = await db
+    .select({id: userSessions.id, deviceId: userSessions.deviceId})
+    .from(userSessions)
+    .where(
+      and(
+        eq(userSessions.userId, params.userId),
+        isNull(userSessions.revokedAt),
+        gt(userSessions.expiresAt, nowSec),
+      ),
+    );
+
+  const hadOtherDeviceSession = existingActive.some(
+    (s) => s.deviceId !== params.device.deviceId,
+  );
+
+  if (existingActive.length > 0) {
+    await db
+      .update(userSessions)
+      .set({
+        revokedAt: nowIso,
+        revokedReason: hadOtherDeviceSession ? 'switched_device' : 'replaced',
+      })
+      .where(
+        and(
+          eq(userSessions.userId, params.userId),
+          isNull(userSessions.revokedAt),
+        ),
+      );
+  }
+  invalidateAuthUserCache(params.userId);
+
+  await upsertUserDevice({
+    userId: params.userId,
+    device: params.device,
+    verifiedVia: params.verifiedVia,
+  });
+
+  const token = await createAccessToken(
+    params.userId,
+    params.ttlSeconds ?? SESSION_TTL_SECONDS,
+    params.device,
+  );
+  return {
+    token,
+    tokenHash: hashSessionToken(token),
+    revokedOtherDevice: hadOtherDeviceSession,
+  };
+}
+
+export async function evaluateSingleDeviceLogin(
+  userId: number,
+  device: DeviceMetadata,
+): Promise<{
+  allowedImmediately: boolean;
+  reason: 'active_other_device' | 'unrecognized_device' | null;
+  activeSessionDevice: {
+    deviceName: string;
+    browser: string;
+    os: string;
+    ipAddress: string;
+    lastActiveAt: string | null;
+    createdAt: string;
+  } | null;
+}> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const activeOtherSessions = await db
+    .select()
+    .from(userSessions)
+    .where(
+      and(
+        eq(userSessions.userId, userId),
+        isNull(userSessions.revokedAt),
+        gt(userSessions.expiresAt, nowSec),
+        ne(userSessions.deviceId, device.deviceId),
+      ),
+    )
+    .orderBy(desc(userSessions.id))
+    .limit(1);
+
+  if (activeOtherSessions.length > 0) {
+    const s = activeOtherSessions[0];
+    return {
+      allowedImmediately: false,
+      reason: 'active_other_device',
+      activeSessionDevice: {
+        deviceName: s.deviceName || 'Another device',
+        browser: s.browser || '',
+        os: s.os || '',
+        ipAddress: s.ipAddress || '',
+        lastActiveAt: s.lastActiveAt || null,
+        createdAt: s.createdAt,
+      },
+    };
+  }
+
+  const knownDevices = await db
+    .select()
+    .from(userDevices)
+    .where(and(eq(userDevices.userId, userId), isNull(userDevices.revokedAt)));
+
+  if (knownDevices.length === 0) {
+    return {
+      allowedImmediately: true,
+      reason: null,
+      activeSessionDevice: null,
+    };
+  }
+
+  const isKnownTrustedDevice = knownDevices.some((d) => d.deviceId === device.deviceId);
+  if (isKnownTrustedDevice) {
+    return {
+      allowedImmediately: true,
+      reason: null,
+      activeSessionDevice: null,
+    };
+  }
+
+  const latestOtherDevice = [...knownDevices].sort((a, b) =>
+    (b.lastSeenAt || '').localeCompare(a.lastSeenAt || ''),
+  )[0];
+
+  return {
+    allowedImmediately: false,
+    reason: 'unrecognized_device',
+    activeSessionDevice: latestOtherDevice
+      ? {
+          deviceName: latestOtherDevice.deviceName,
+          browser: latestOtherDevice.browser,
+          os: latestOtherDevice.os,
+          ipAddress: latestOtherDevice.ipAddress,
+          lastActiveAt: latestOtherDevice.lastSeenAt,
+          createdAt: latestOtherDevice.firstSeenAt,
+        }
+      : null,
+  };
+}
+
+export async function revokeAccessToken(
+  token: string,
+  reason = 'signed_out',
+): Promise<void> {
   if (!token || !token.startsWith('hs_')) return;
   const tokenHash = hashSessionToken(token);
   sessionCache.delete(tokenHash);
+  sessionTouchMap.delete(tokenHash);
   await db
     .update(userSessions)
-    .set({revokedAt: new Date().toISOString()})
+    .set({revokedAt: new Date().toISOString(), revokedReason: reason})
     .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)));
 }
 
-export async function revokeAllUserSessions(userId: number): Promise<void> {
+export async function revokeAllUserSessions(
+  userId: number,
+  reason = 'admin_revoked',
+): Promise<void> {
   invalidateAuthUserCache(userId);
   await db
     .update(userSessions)
-    .set({revokedAt: new Date().toISOString()})
+    .set({revokedAt: new Date().toISOString(), revokedReason: reason})
     .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
 }
 
@@ -245,6 +580,7 @@ export async function verifyAccessToken(token: string): Promise<TokenPayload | n
     const payload = {uid: row.userId, exp: Number(row.expiresAt)};
     trimCacheIfFull(sessionCache);
     sessionCache.set(tokenHash, {...payload, cachedUntil: nowMs + AUTH_CACHE_TTL_MS});
+    void touchSessionAndDevice(tokenHash, row.userId, row.deviceId);
     return payload;
   }
 
@@ -325,6 +661,86 @@ export function verifyDepartmentLinkToken(token: string): number | null {
       return null;
     }
     return parsed.uid;
+  } catch {
+    return null;
+  }
+}
+
+export interface DeviceChallengePayload {
+  purpose: 'device_verify';
+  uid: number;
+  deviceId: string;
+  reason: 'active_other_device' | 'unrecognized_device';
+  authMethod: 'password' | 'passcode' | 'face';
+  faceVerified: boolean;
+  exp: number;
+}
+
+export function createDeviceChallengeToken(
+  params: Omit<DeviceChallengePayload, 'purpose' | 'exp'>,
+  ttlSeconds = 600,
+): string {
+  const payload: DeviceChallengePayload = {
+    purpose: 'device_verify',
+    uid: params.uid,
+    deviceId: params.deviceId,
+    reason: params.reason,
+    authMethod: params.authMethod,
+    faceVerified: params.faceVerified,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`device_verify:${encoded}`)
+    .digest('base64url');
+  return `dvc_${encoded}.${sig}`;
+}
+
+export function verifyDeviceChallengeToken(token: string): DeviceChallengePayload | null {
+  if (!token || !token.startsWith('dvc_')) return null;
+  const raw = token.slice('dvc_'.length);
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`device_verify:${encoded}`)
+    .digest('base64url');
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8'),
+    ) as Partial<DeviceChallengePayload>;
+    if (
+      parsed.purpose !== 'device_verify' ||
+      typeof parsed.uid !== 'number' ||
+      typeof parsed.deviceId !== 'string' ||
+      !parsed.deviceId ||
+      (parsed.reason !== 'active_other_device' && parsed.reason !== 'unrecognized_device') ||
+      (parsed.authMethod !== 'password' &&
+        parsed.authMethod !== 'passcode' &&
+        parsed.authMethod !== 'face') ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return {
+      purpose: 'device_verify',
+      uid: parsed.uid,
+      deviceId: parsed.deviceId,
+      reason: parsed.reason,
+      authMethod: parsed.authMethod,
+      faceVerified: Boolean(parsed.faceVerified),
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
@@ -591,6 +1007,8 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     emailNotifications: Boolean(row.emailNotifications),
     pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),
+    isLocked: isUserAccountLocked(row),
+    lockedUntil: row.lockedUntil || null,
   };
   trimCacheIfFull(userCache);
   userCache.set(userId, {user: authUser, cachedUntil: nowMs + AUTH_CACHE_TTL_MS});
@@ -657,6 +1075,14 @@ export async function requireAuth(
       res.status(403).json({error: 'Your account has been blocked by the centre administrator.'});
       return;
     }
+    if (user.isLocked) {
+      if (source === 'cookie') clearSessionCookie(res);
+      res.status(423).json({
+        error: 'Your account has been locked. Verify your identity to unlock access.',
+        accountLocked: true,
+      });
+      return;
+    }
     if (!(await isDepartmentApprovedForUser(user))) {
       if (source === 'cookie') clearSessionCookie(res);
       res.status(403).json({
@@ -667,6 +1093,7 @@ export async function requireAuth(
     }
     req.user = user;
     req.authToken = token;
+    req.authTokenHash = token.startsWith('hs_') ? hashSessionToken(token) : undefined;
     next();
   } catch (err) {
     next(err);

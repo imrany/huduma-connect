@@ -219,6 +219,9 @@ function initSqliteSchema(sqlite: Database.Database): void {
       email_notifications INTEGER NOT NULL DEFAULT 1,
       push_notifications INTEGER NOT NULL DEFAULT 1,
       is_blocked INTEGER NOT NULL DEFAULT 0,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      lock_reason TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -329,10 +332,35 @@ function initSqliteSchema(sqlite: Database.Database): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       token_hash TEXT NOT NULL UNIQUE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL DEFAULT '',
+      device_name TEXT NOT NULL DEFAULT 'Web browser',
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      last_active_at TEXT,
+      revoked_reason TEXT NOT NULL DEFAULT '',
       expires_at INTEGER NOT NULL,
       revoked_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS user_devices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      device_name TEXT NOT NULL,
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      verified_via TEXT NOT NULL DEFAULT 'initial_login',
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      last_verified_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS user_devices_user_device_idx
+      ON user_devices(user_id, device_id);
 
     CREATE TABLE IF NOT EXISTS phone_change_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -490,8 +518,18 @@ function initSqliteSchema(sqlite: Database.Database): void {
   ensureSqliteColumn(sqlite, 'users', 'face_reference_url', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'face_captured_at', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(sqlite, 'users', 'locked_until', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'lock_reason', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'pending_restore_role', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'device_id', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'device_name', "TEXT NOT NULL DEFAULT 'Web browser'");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'browser', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'os', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'ip_address', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'user_sessions', 'last_active_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'user_sessions', 'revoked_reason', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'phone_change_requests', 'face_verification_id', 'INTEGER');
 
   ensureSqliteColumn(
@@ -614,6 +652,9 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       email_notifications BOOLEAN NOT NULL DEFAULT TRUE,
       push_notifications BOOLEAN NOT NULL DEFAULT TRUE,
       is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      lock_reason TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -724,10 +765,35 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       id SERIAL PRIMARY KEY,
       token_hash TEXT NOT NULL UNIQUE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL DEFAULT '',
+      device_name TEXT NOT NULL DEFAULT 'Web browser',
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      last_active_at TEXT,
+      revoked_reason TEXT NOT NULL DEFAULT '',
       expires_at BIGINT NOT NULL,
       revoked_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS user_devices (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      device_name TEXT NOT NULL,
+      browser TEXT NOT NULL DEFAULT '',
+      os TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      verified_via TEXT NOT NULL DEFAULT 'initial_login',
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      last_verified_at TEXT,
+      revoked_at TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS user_devices_user_device_idx
+      ON user_devices(user_id, device_id);
 
     CREATE TABLE IF NOT EXISTS phone_change_requests (
       id SERIAL PRIMARY KEY,
@@ -861,6 +927,16 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TEXT;
     ALTER TABLE inquiry_tickets ADD COLUMN IF NOT EXISTS resolved_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_reason TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_id TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_name TEXT NOT NULL DEFAULT 'Web browser';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS browser TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS os TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS ip_address TEXT NOT NULL DEFAULT '';
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_active_at TEXT;
+    ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS revoked_reason TEXT NOT NULL DEFAULT '';
     ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
     ALTER TABLE face_verifications ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT '';
 

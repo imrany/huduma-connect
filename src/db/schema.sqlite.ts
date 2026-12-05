@@ -47,7 +47,10 @@ export type FaceVerificationPurpose =
   | 'inquiry_verification'
   | 'phone_change'
   | 'passcode_setup'
-  | 'account_recovery';
+  | 'account_recovery'
+  | 'face_login'
+  | 'account_unlock'
+  | 'device_link';
 export type FaceVerificationStatus =
   | 'pending'
   | 'verified'
@@ -110,6 +113,9 @@ export const users = sqliteTable('users', {
     .notNull()
     .default(true),
   isBlocked: integer('is_blocked', {mode: 'boolean'}).notNull().default(false),
+  failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
+  lockedUntil: text('locked_until'),
+  lockReason: text('lock_reason').notNull().default(''),
   createdAt: text('created_at').notNull(),
 });
 
@@ -268,10 +274,38 @@ export const userSessions = sqliteTable('user_sessions', {
   userId: integer('user_id')
     .notNull()
     .references(() => users.id, {onDelete: 'cascade'}),
+  deviceId: text('device_id').notNull().default(''),
+  deviceName: text('device_name').notNull().default('Web browser'),
+  browser: text('browser').notNull().default(''),
+  os: text('os').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  lastActiveAt: text('last_active_at'),
+  revokedReason: text('revoked_reason').notNull().default(''),
   expiresAt: integer('expires_at').notNull(),
   revokedAt: text('revoked_at'),
   createdAt: text('created_at').notNull(),
 });
+
+export const userDevices = sqliteTable(
+  'user_devices',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    deviceId: text('device_id').notNull(),
+    deviceName: text('device_name').notNull(),
+    browser: text('browser').notNull().default(''),
+    os: text('os').notNull().default(''),
+    ipAddress: text('ip_address').notNull().default(''),
+    verifiedVia: text('verified_via').notNull().default('initial_login'),
+    firstSeenAt: text('first_seen_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+    lastVerifiedAt: text('last_verified_at'),
+    revokedAt: text('revoked_at'),
+  },
+  (table) => [uniqueIndex('user_devices_user_device_idx').on(table.userId, table.deviceId)],
+);
 
 export const phoneChangeRequests = sqliteTable('phone_change_requests', {
   id: integer('id').primaryKey({autoIncrement: true}),

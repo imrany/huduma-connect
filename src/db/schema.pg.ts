@@ -90,6 +90,9 @@ export const users = pgTable('users', {
   emailNotifications: boolean('email_notifications').notNull().default(true),
   pushNotifications: boolean('push_notifications').notNull().default(true),
   isBlocked: boolean('is_blocked').notNull().default(false),
+  failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
+  lockedUntil: text('locked_until'),
+  lockReason: text('lock_reason').notNull().default(''),
   createdAt: text('created_at').notNull(),
 });
 
@@ -248,10 +251,38 @@ export const userSessions = pgTable('user_sessions', {
   userId: integer('user_id')
     .notNull()
     .references(() => users.id, {onDelete: 'cascade'}),
+  deviceId: text('device_id').notNull().default(''),
+  deviceName: text('device_name').notNull().default('Web browser'),
+  browser: text('browser').notNull().default(''),
+  os: text('os').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  lastActiveAt: text('last_active_at'),
+  revokedReason: text('revoked_reason').notNull().default(''),
   expiresAt: bigint('expires_at', {mode: 'number'}).notNull(),
   revokedAt: text('revoked_at'),
   createdAt: text('created_at').notNull(),
 });
+
+export const userDevices = pgTable(
+  'user_devices',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    deviceId: text('device_id').notNull(),
+    deviceName: text('device_name').notNull(),
+    browser: text('browser').notNull().default(''),
+    os: text('os').notNull().default(''),
+    ipAddress: text('ip_address').notNull().default(''),
+    verifiedVia: text('verified_via').notNull().default('initial_login'),
+    firstSeenAt: text('first_seen_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+    lastVerifiedAt: text('last_verified_at'),
+    revokedAt: text('revoked_at'),
+  },
+  (table) => [uniqueIndex('user_devices_user_device_idx').on(table.userId, table.deviceId)],
+);
 
 export const phoneChangeRequests = pgTable('phone_change_requests', {
   id: serial('id').primaryKey(),

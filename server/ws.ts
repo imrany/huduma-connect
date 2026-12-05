@@ -6,6 +6,7 @@ import {db} from '../src/db/index.ts';
 import {departments, roomMembers, type RoomType} from '../src/db/schema.ts';
 import {hasAdminRight} from '../src/lib/permissions.ts';
 import {
+  hashSessionToken,
   isDepartmentApprovedForUser,
   loadUserById,
   parseCookies,
@@ -81,6 +82,7 @@ export interface HydratedMessage {
 interface ClientConnection {
   ws: WebSocket;
   user: AuthUser;
+  tokenHash: string | null;
   isAlive: boolean;
 }
 
@@ -569,15 +571,20 @@ export function broadcastFaceVerificationUpdated(params: {
   }
 }
 
-export function disconnectUserSockets(userId: number, reason = 'Account blocked') {
+export function disconnectUserSockets(
+  userId: number,
+  reason = 'Account blocked',
+  options?: {exceptTokenHash?: string; onlyTokenHash?: string},
+) {
   for (const c of Array.from(clients)) {
-    if (c.user.id === userId) {
-      unregisterClientSocket(c);
-      try {
-        c.ws.close(4003, reason);
-      } catch {
-        // ignore close error
-      }
+    if (c.user.id !== userId) continue;
+    if (options?.exceptTokenHash && c.tokenHash === options.exceptTokenHash) continue;
+    if (options?.onlyTokenHash && c.tokenHash !== options.onlyTokenHash) continue;
+    unregisterClientSocket(c);
+    try {
+      c.ws.close(4003, reason);
+    } catch {
+      // ignore close error
     }
   }
 }
@@ -711,6 +718,10 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         ws.close(4003, 'Account blocked');
         return;
       }
+      if (user.isLocked) {
+        ws.close(4003, 'Account locked');
+        return;
+      }
       if (!(await isDepartmentApprovedForUser(user))) {
         if (!socketClosed) {
           ws.close(4003, 'Department pending approval');
@@ -721,7 +732,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         return;
       }
 
-      const clientConn: ClientConnection = {ws, user, isAlive: true};
+      const clientConn: ClientConnection = {
+        ws,
+        user,
+        tokenHash: token.startsWith('hs_') ? hashSessionToken(token) : null,
+        isAlive: true,
+      };
       registeredClient = clientConn;
       registerClientSocket(clientConn);
       safeWsSend(

@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Lock,
   LogOut,
   Mail,
@@ -23,6 +24,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Sun,
   Trash2,
   User,
@@ -227,6 +229,7 @@ export const SettingsPage: React.FC = () => {
     themeMode,
     themeForced,
     faceVerificationMode,
+    faceAuthEnabled,
     userThemePreference,
     setUserThemePreference,
     syncOutbox,
@@ -305,10 +308,20 @@ export const SettingsPage: React.FC = () => {
     useState<FaceVerificationItem | null>(null);
 
   // Face verification reference & checks
-  const [faceModalMode, setFaceModalMode] = useState<'enroll' | 'self_check' | 'phone_change' | null>(null);
+  const [faceModalMode, setFaceModalMode] = useState<
+    'enroll' | 'self_check' | 'phone_change' | 'link_device' | null
+  >(null);
   const [faceBusy, setFaceBusy] = useState(false);
   const [showRemoveFaceConfirm, setShowRemoveFaceConfirm] = useState(false);
   const [removeFacePassword, setRemoveFacePassword] = useState('');
+
+  // Device linking, active session control, & manual emergency account lock
+  const [showPasswordLinkModal, setShowPasswordLinkModal] = useState(false);
+  const [linkDevicePassword, setLinkDevicePassword] = useState('');
+  const [linkingDevice, setLinkingDevice] = useState(false);
+  const [sessionActionBusy, setSessionActionBusy] = useState<string | null>(null);
+  const [showLockAccountConfirm, setShowLockAccountConfirm] = useState(false);
+  const [lockingAccount, setLockingAccount] = useState(false);
 
   const phoneRequestsQuery = useQuery({
     queryKey: ['phone-change-requests', user?.id],
@@ -320,6 +333,12 @@ export const SettingsPage: React.FC = () => {
     queryKey: ['my-face-verifications', user?.id],
     enabled: Boolean(user),
     queryFn: () => api.getMyFaceVerifications(),
+  });
+
+  const mySessionsQuery = useQuery({
+    queryKey: ['my-sessions', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMySessions(),
   });
 
   useEffect(() => {
@@ -1537,8 +1556,14 @@ export const SettingsPage: React.FC = () => {
                     </p>
                     <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                       {user.faceCapturedAt
-                        ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · Used when desk officers or phone change reviews verify identity.`
-                        : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
+                        ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
+                            faceAuthEnabled
+                              ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
+                              : 'Used when desk officers or phone change reviews verify identity.'
+                          }`
+                        : faceAuthEnabled
+                          ? 'Capture a quick webcam portrait to sign in with face verification, unlock or recover your account, and link devices.'
+                          : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
                     </p>
                   </div>
                 </div>
@@ -1620,6 +1645,243 @@ export const SettingsPage: React.FC = () => {
             </div>
           </Section>
 
+          {/* Sessions & linked devices */}
+          <Section
+            id="devices"
+            icon={<Smartphone className="h-4 w-4" />}
+            title="Sessions & devices"
+            description="Accounts allow one active device at a time. Review signed-in browsers and manage linked devices."
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-neutral-900 dark:text-white">
+                    Single-device sign-in protection is active
+                  </div>
+                  <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                    Signing in on another browser or unlinked device requires verification before switching over.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {faceAuthEnabled && user.hasFaceReference && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={faceBusy || linkingDevice || !isOnline}
+                      onClick={() => setFaceModalMode('link_device')}
+                    >
+                      <ScanFace className="h-3.5 w-3.5" />
+                      Verify &amp; link with face
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={linkingDevice || !isOnline}
+                    onClick={() => {
+                      setLinkDevicePassword('');
+                      setShowPasswordLinkModal(true);
+                    }}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    Link with password
+                  </Button>
+                </div>
+              </div>
+
+              {/* Linked devices */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Linked devices
+                  </h3>
+                  {mySessionsQuery.isFetching && (
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">Refreshing…</span>
+                  )}
+                </div>
+                {(mySessionsQuery.data?.devices || []).length === 0 ? (
+                  <p className="rounded-lg border border-neutral-200 bg-white px-3.5 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+                    No device history recorded yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                    {(mySessionsQuery.data?.devices || []).map((dev) => {
+                      const busy = sessionActionBusy === `dev-${dev.id}`;
+                      return (
+                        <li
+                          key={dev.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-neutral-900 dark:text-white">
+                                {dev.deviceName}
+                              </span>
+                              {dev.isCurrent && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  This device
+                                </span>
+                              )}
+                              {!dev.isLinked && (
+                                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+                                  Unlinked
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                              {dev.browser} · {dev.os}
+                              {dev.ipAddress ? ` · ${dev.ipAddress}` : ''} · Verified via{' '}
+                              {dev.verifiedVia.replace(/_/g, ' ')} · Last seen{' '}
+                              {new Date(dev.lastSeenAt).toLocaleString()}
+                            </p>
+                          </div>
+                          {dev.isLinked && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy || !isOnline}
+                              onClick={async () => {
+                                setSessionActionBusy(`dev-${dev.id}`);
+                                try {
+                                  const res = await api.unlinkDevice(dev.id);
+                                  await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                                  toast.success(`Unlinked ${dev.deviceName}.`);
+                                  if (res.unlinkedCurrent) {
+                                    logout();
+                                    void navigate({to: '/login'});
+                                  }
+                                } catch (err) {
+                                  toast.error(failMessage(err, 'Could not unlink device.'));
+                                } finally {
+                                  setSessionActionBusy(null);
+                                }
+                              }}
+                            >
+                              {busy ? 'Unlinking…' : 'Unlink'}
+                            </Button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* Login sessions */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    Login sessions
+                  </h3>
+                  {(mySessionsQuery.data?.sessions || []).some((s) => s.isActive && !s.isCurrent) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={sessionActionBusy === 'revoke-others' || !isOnline}
+                      onClick={async () => {
+                        setSessionActionBusy('revoke-others');
+                        try {
+                          await api.revokeOtherSessions();
+                          await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                          toast.success('Signed out all other active sessions.');
+                        } catch (err) {
+                          toast.error(failMessage(err, 'Unable to sign out other sessions.'));
+                        } finally {
+                          setSessionActionBusy(null);
+                        }
+                      }}
+                    >
+                      {sessionActionBusy === 'revoke-others'
+                        ? 'Signing out…'
+                        : 'Sign out other sessions'}
+                    </Button>
+                  )}
+                </div>
+                {(mySessionsQuery.data?.sessions || []).length === 0 ? (
+                  <p className="rounded-lg border border-neutral-200 bg-white px-3.5 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+                    No active sessions found.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                    {(mySessionsQuery.data?.sessions || []).slice(0, 8).map((sess) => {
+                      const busy = sessionActionBusy === `sess-${sess.id}`;
+                      return (
+                        <li
+                          key={sess.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-neutral-900 dark:text-white">
+                                {sess.deviceName}
+                              </span>
+                              {sess.isCurrent && sess.isActive && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  Current session
+                                </span>
+                              )}
+                              {!sess.isCurrent && sess.isActive && (
+                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  Active
+                                </span>
+                              )}
+                              {!sess.isActive && (
+                                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+                                  {sess.revokedReason === 'switched_device'
+                                    ? 'Switched device'
+                                    : sess.revokedReason === 'account_locked'
+                                      ? 'Locked'
+                                      : sess.revokedReason
+                                        ? 'Ended'
+                                        : 'Expired'}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                              {sess.browser} · {sess.os}
+                              {sess.ipAddress ? ` · ${sess.ipAddress}` : ''} · Active{' '}
+                              {new Date(sess.lastActiveAt).toLocaleString()}
+                            </p>
+                          </div>
+                          {sess.isActive && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy || !isOnline}
+                              onClick={async () => {
+                                setSessionActionBusy(`sess-${sess.id}`);
+                                try {
+                                  const res = await api.revokeSession(sess.id);
+                                  await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                                  toast.success('Session ended.');
+                                  if (res.revokedCurrent) {
+                                    logout();
+                                    void navigate({to: '/login'});
+                                  }
+                                } catch (err) {
+                                  toast.error(failMessage(err, 'Could not end session.'));
+                                } finally {
+                                  setSessionActionBusy(null);
+                                }
+                              }}
+                            >
+                              {busy ? 'Ending…' : sess.isCurrent ? 'Sign out' : 'Revoke'}
+                            </Button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </Section>
+
           {/* Offline */}
           <Section
             id="offline"
@@ -1671,6 +1933,22 @@ export const SettingsPage: React.FC = () => {
               control={
                 <Button variant="outline" size="sm" onClick={handleSignOut}>
                   Sign out
+                </Button>
+              }
+            />
+            <SettingRow
+              icon={<Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+              title="Lock account now"
+              description="Immediately locks sign-in and disconnects active sessions until you unlock with Face Verification or a backup recovery code."
+              control={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!isOnline || lockingAccount}
+                  onClick={() => setShowLockAccountConfirm(true)}
+                >
+                  Lock account
                 </Button>
               }
             />
@@ -1948,15 +2226,23 @@ export const SettingsPage: React.FC = () => {
               : 'Enroll face reference photo'
             : faceModalMode === 'phone_change'
               ? 'Live identity check for phone change'
-              : 'Run live face verification check'
+              : faceModalMode === 'link_device'
+                ? 'Verify & link this device'
+                : 'Run live face verification check'
         }
         description={
           faceModalMode === 'enroll'
             ? 'This private portrait stays linked to your account for identity verification at desks and account reviews.'
-            : 'Capture a live camera frame to compare against your enrolled face reference.'
+            : faceModalMode === 'link_device'
+              ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
+              : 'Capture a live camera frame to compare against your enrolled face reference.'
         }
         confirmLabel={
-          faceModalMode === 'enroll' ? 'Save face reference' : 'Verify live capture'
+          faceModalMode === 'enroll'
+            ? 'Save face reference'
+            : faceModalMode === 'link_device'
+              ? 'Verify & link device'
+              : 'Verify live capture'
         }
         busyLabel={faceModalMode === 'enroll' ? 'Saving…' : 'Verifying…'}
         onCapture={async (dataUrl) => {
@@ -1966,6 +2252,10 @@ export const SettingsPage: React.FC = () => {
               await api.uploadFaceReference(dataUrl);
               await refreshUser();
               toast.success('Face reference saved securely to your account.');
+            } else if (faceModalMode === 'link_device') {
+              const res = await api.linkCurrentDevice({method: 'face', imageDataUrl: dataUrl});
+              await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+              toast.success(res.message);
             } else {
               const res = await api.verifyLiveFace({
                 imageDataUrl: dataUrl,
@@ -1988,6 +2278,124 @@ export const SettingsPage: React.FC = () => {
           }
         }}
       />
+
+      <Dialog
+        open={showPasswordLinkModal}
+        onOpenChange={(open) => {
+          if (!open && !linkingDevice) setShowPasswordLinkModal(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => !linkingDevice && setShowPasswordLinkModal(false)}>
+          <DialogTitle>Link this device with password</DialogTitle>
+          <DialogDescription>
+            Confirm your current password to mark this browser as a linked device on your account.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!linkDevicePassword) return;
+            setLinkingDevice(true);
+            try {
+              const res = await api.linkCurrentDevice({
+                method: 'password',
+                currentPassword: linkDevicePassword,
+              });
+              await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+              setShowPasswordLinkModal(false);
+              setLinkDevicePassword('');
+              toast.success(res.message);
+            } catch (err) {
+              toast.error(failMessage(err, 'Could not link this device.'));
+            } finally {
+              setLinkingDevice(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <Field label="Current password">
+              {(p) => (
+                <PasswordInput
+                  {...p}
+                  required
+                  autoComplete="current-password"
+                  value={linkDevicePassword}
+                  onChange={(e) => setLinkDevicePassword(e.target.value)}
+                />
+              )}
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={linkingDevice}
+              onClick={() => setShowPasswordLinkModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={linkingDevice || !linkDevicePassword}>
+              {linkingDevice ? 'Linking…' : 'Verify & link'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={showLockAccountConfirm}
+        onOpenChange={(open) => {
+          if (!open && !lockingAccount) setShowLockAccountConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => !lockingAccount && setShowLockAccountConfirm(false)}>
+          <DialogTitle>Lock your account immediately?</DialogTitle>
+          <DialogDescription>
+            All active sessions will sign out right away. To sign back in later, unlock your account using{' '}
+            {faceAuthEnabled && user.hasFaceReference
+              ? 'Face Verification or a single-use recovery code.'
+              : 'a single-use backup recovery code.'}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={lockingAccount}
+            onClick={() => setShowLockAccountConfirm(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={lockingAccount || !isOnline}
+            onClick={async () => {
+              setLockingAccount(true);
+              try {
+                await api.lockMyAccount('Locked manually from account security settings');
+                setShowLockAccountConfirm(false);
+                logout();
+                toast.warning('Your account is now locked. Use Face Verification or a recovery code to unlock.', {
+                  title: 'Account Locked',
+                });
+                void navigate({to: '/login'});
+              } catch (err) {
+                toast.error(failMessage(err, 'Could not lock your account.'));
+              } finally {
+                setLockingAccount(false);
+              }
+            }}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>{lockingAccount ? 'Locking…' : 'Lock account'}</span>
+          </Button>
+        </DialogFooter>
+      </Dialog>
 
       <Dialog
         open={showRemoveFaceConfirm}

@@ -144,6 +144,9 @@ type EditUserDraft = {
   departmentId: string;
   permissions: ManagerPermissions;
   isBlocked: boolean;
+  isLocked: boolean;
+  lockReason: string;
+  unlockAccount: boolean;
   password: string;
   confirmPassword: string;
   passcode: string;
@@ -338,15 +341,20 @@ const EmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
   <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
 );
 
-const StatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
+const StatusText: React.FC<{blocked?: boolean | null; locked?: boolean | null}> = ({
+  blocked,
+  locked,
+}) => (
   <span
     className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
       blocked
         ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
-        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+        : locked
+          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+          : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
     }`}
   >
-    {blocked ? 'Blocked' : 'Active'}
+    {blocked ? 'Blocked' : locked ? 'Locked' : 'Active'}
   </span>
 );
 
@@ -1456,6 +1464,9 @@ export const AdminDashboardPage: React.FC = () => {
       departmentId: defaultDeptId,
       permissions: parsePermissions(target.permissions),
       isBlocked: Boolean(target.isBlocked),
+      isLocked: Boolean(target.isLocked),
+      lockReason: target.lockReason || '',
+      unlockAccount: false,
       password: '',
       confirmPassword: '',
       passcode: '',
@@ -1522,6 +1533,7 @@ export const AdminDashboardPage: React.FC = () => {
             ? {permissions: editUserDraft.permissions}
             : {}),
           isBlocked: editUserDraft.isBlocked,
+          ...(editUserDraft.unlockAccount ? {unlockAccount: true} : {}),
           ...(editUserDraft.password ? {password: editUserDraft.password} : {}),
           ...(editUserDraft.clearPasscode
             ? {clearPasscode: true}
@@ -1761,7 +1773,8 @@ export const AdminDashboardPage: React.FC = () => {
         configDraft.vapidSubject !== undefined ||
         configDraft.themeMode !== undefined ||
         configDraft.themeForced !== undefined ||
-        configDraft.faceVerificationMode !== undefined),
+        configDraft.faceVerificationMode !== undefined ||
+        configDraft.faceAuthEnabled !== undefined),
   );
 
   const editConfig = (
@@ -1790,6 +1803,7 @@ export const AdminDashboardPage: React.FC = () => {
           themeMode: configForm.themeMode,
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
+          faceAuthEnabled: configForm.faceAuthEnabled !== false,
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
@@ -3640,7 +3654,7 @@ export const AdminDashboardPage: React.FC = () => {
                                     )}
                                   </td>
                                   <td className="px-4 py-3">
-                                    <StatusText blocked={u.isBlocked} />
+                                    <StatusText blocked={u.isBlocked} locked={u.isLocked} />
                                   </td>
                                   {canManageUsers && (
                                     <td className="px-4 py-3 text-right">
@@ -4511,6 +4525,23 @@ export const AdminDashboardPage: React.FC = () => {
                             );
                           })}
                         </div>
+
+                        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                          <input
+                            type="checkbox"
+                            checked={configForm.faceAuthEnabled !== false}
+                            onChange={(e) => editConfig({faceAuthEnabled: e.target.checked})}
+                            className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-black dark:text-white">
+                              Allow face verification for sign-in, unlocking, recovery &amp; device linking
+                            </span>
+                            <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              When enabled, users who enrolled a face reference photo can use live face verification on the login screen to sign in, unlock locked accounts, recover passwords, and approve single-device sign-in switches.
+                            </span>
+                          </span>
+                        </label>
                       </div>
                     </Section>
 
@@ -4840,6 +4871,27 @@ export const AdminDashboardPage: React.FC = () => {
                         <span>Sign out all active sessions on save</span>
                       </label>
                     </div>
+                    {editUserDraft.isLocked && (
+                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
+                        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                          This account is currently locked
+                        </p>
+                        {editUserDraft.lockReason && (
+                          <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+                            Reason: {editUserDraft.lockReason}
+                          </p>
+                        )}
+                        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+                          <input
+                            type="checkbox"
+                            checked={editUserDraft.unlockAccount}
+                            onChange={(e) => patchDraft({unlockAccount: e.target.checked})}
+                            className="h-4 w-4 rounded border-amber-400 accent-red-600"
+                          />
+                          <span>Unlock account and clear failed sign-in attempts on save</span>
+                        </label>
+                      </div>
+                    )}
                   </div>
                 </div>
               </DialogBody>
@@ -5006,6 +5058,27 @@ export const AdminDashboardPage: React.FC = () => {
                   disabled: busy,
                   onSelect: () => openEditUserModal(target),
                 },
+                ...(target.isLocked
+                  ? ([
+                      {
+                        id: 'user-unlock',
+                        label: 'Unlock account',
+                        icon: <ShieldCheck />,
+                        disabled: busy,
+                        onSelect: () =>
+                          void runAction(
+                            key,
+                            async () => {
+                              await api.updateUserRole(target.id, {unlockAccount: true});
+                              await refreshAll();
+                              return `${target.name} unlocked.`;
+                            },
+                            'Failed to unlock user account',
+                            'success',
+                          ),
+                      },
+                    ] satisfies AdminMenuEntry[])
+                  : []),
                 {
                   id: 'user-block',
                   label: target.isBlocked ? 'Unblock user' : 'Block user',

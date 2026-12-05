@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import crypto from 'crypto';
-import {and, desc, eq, inArray, isNotNull, isNull, lt, or, sql} from 'drizzle-orm';
+import {and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql} from 'drizzle-orm';
 import express, {type NextFunction, type Request, type RequestHandler, type Response} from 'express';
 import fsPromises from 'fs/promises';
 import http from 'http';
@@ -8,16 +8,21 @@ import multer from 'multer';
 import path from 'path';
 import {
   clearSessionCookie,
-  createAccessToken,
   createDepartmentLinkToken,
+  createDeviceChallengeToken,
+  evaluateSingleDeviceLogin,
+  extractDeviceMetadata,
   extractRequestToken,
   generateRecoveryCodesForUser,
   getPrimaryAdminId,
   hashPassword,
   hashResetToken,
+  hashSessionToken,
   invalidateAuthUserCache,
   invalidateDeptApprovalCache,
   isDepartmentApprovedForUser,
+  isUserAccountLocked,
+  issueSingleDeviceSession,
   loadUserById,
   requireAdmin,
   requireAuth,
@@ -27,12 +32,15 @@ import {
   revokeAllUserSessions,
   setSessionCookie,
   signUploadFilename,
+  upsertUserDevice,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
   verifyDepartmentLinkToken,
+  verifyDeviceChallengeToken,
   verifyPassword,
   verifyUploadSignature,
   type AuthenticatedRequest,
+  type DeviceVerificationMethodUsed,
 } from './server/auth.ts';
 import {
   hasAdminRight,
@@ -124,6 +132,8 @@ import {
   recoveryCodes,
   roomMembers,
   userDepartments,
+  userDevices,
+  userSessions,
   users,
   type AttachmentKind,
   type DepartmentTaskPriority,
@@ -414,6 +424,9 @@ async function serializeUser(row: typeof users.$inferSelect) {
     emailNotifications: row.emailNotifications,
     pushNotifications: row.pushNotifications,
     isBlocked: Boolean(row.isBlocked),
+    isLocked: isUserAccountLocked(row),
+    lockedUntil: row.lockedUntil || null,
+    lockReason: row.lockReason || '',
     createdAt: row.createdAt,
   };
 }
@@ -748,6 +761,162 @@ async function getFaceVerificationMode(): Promise<FaceVerificationMode> {
   return (cfg.face_verification_mode || '').trim() === 'manual' ? 'manual' : 'auto';
 }
 
+async function getFaceAuthEnabled(): Promise<boolean> {
+  const cfg = await getAppConfigMap();
+  if (cfg.face_auth_enabled !== undefined) {
+    return cfg.face_auth_enabled === 'true';
+  }
+  return true;
+}
+
+const MAX_LOGIN_FAILURES = 5;
+const ACCOUNT_LOCK_DURATION_MS = 30 * 60 * 1000;
+
+async function clearLoginFailuresAndLocks(userId: number): Promise<void> {
+  await db
+    .update(users)
+    .set({
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      lockReason: '',
+    })
+    .where(eq(users.id, userId));
+  invalidateAuthUserCache(userId);
+}
+
+async function recordFailedLoginAttempt(userRow: typeof users.$inferSelect): Promise<{
+  lockedNow: boolean;
+  lockedUntil: string | null;
+  remainingAttempts: number;
+}> {
+  const nextAttempts = (userRow.failedLoginAttempts || 0) + 1;
+  if (nextAttempts >= MAX_LOGIN_FAILURES) {
+    const lockedUntil = new Date(Date.now() + ACCOUNT_LOCK_DURATION_MS).toISOString();
+    await db
+      .update(users)
+      .set({
+        failedLoginAttempts: nextAttempts,
+        lockedUntil,
+        lockReason: 'Too many failed sign-in attempts',
+      })
+      .where(eq(users.id, userRow.id));
+    invalidateAuthUserCache(userRow.id);
+    await revokeAllUserSessions(userRow.id, 'account_locked');
+    disconnectUserSockets(userRow.id, 'Account locked after multiple failed attempts');
+    return {lockedNow: true, lockedUntil, remainingAttempts: 0};
+  }
+  await db
+    .update(users)
+    .set({failedLoginAttempts: nextAttempts})
+    .where(eq(users.id, userRow.id));
+  return {
+    lockedNow: false,
+    lockedUntil: null,
+    remainingAttempts: Math.max(0, MAX_LOGIN_FAILURES - nextAttempts),
+  };
+}
+
+async function sendAccountLockedResponse(
+  res: Response,
+  userRow: typeof users.$inferSelect,
+  customMessage?: string,
+): Promise<void> {
+  const faceAuthEnabled = await getFaceAuthEnabled();
+  res.status(423).json({
+    error:
+      customMessage ||
+      'Your account is locked for security. Verify your face or use a backup recovery code to unlock access.',
+    accountLocked: true,
+    lockedUntil: userRow.lockedUntil || null,
+    lockReason: userRow.lockReason || '',
+    canUnlockWithFace: Boolean(faceAuthEnabled && userRow.faceReferenceUrl),
+  });
+}
+
+async function completeLoginWithSingleDeviceCheck(params: {
+  req: Request;
+  res: Response;
+  userRow: typeof users.$inferSelect;
+  authMethod: 'password' | 'passcode' | 'face';
+  faceVerified?: boolean;
+  explicitDeviceId?: string;
+}): Promise<void> {
+  const {req, res, userRow, authMethod, faceVerified = false, explicitDeviceId} = params;
+  if ((userRow.failedLoginAttempts || 0) > 0 || userRow.lockedUntil) {
+    await clearLoginFailuresAndLocks(userRow.id);
+  }
+  const device = extractDeviceMetadata(req, explicitDeviceId);
+  const check = await evaluateSingleDeviceLogin(userRow.id, device);
+
+  if (check.allowedImmediately) {
+    const {token, tokenHash} = await issueSingleDeviceSession({
+      userId: userRow.id,
+      device,
+      verifiedVia: authMethod === 'face' ? 'face_verification' : 'initial_login',
+    });
+    disconnectUserSockets(userRow.id, 'Signed in on a new session', {exceptTokenHash: tokenHash});
+    setSessionCookie(res, token);
+    const freshRow = (await db.select().from(users).where(eq(users.id, userRow.id)))[0] ?? userRow;
+    res.json({
+      token,
+      user: await serializeUser(freshRow),
+      currentDeviceId: device.deviceId,
+    });
+    return;
+  }
+
+  const faceAuthEnabled = await getFaceAuthEnabled();
+  const emailSupported = await isEmailConfigured();
+  const canUseFaceVerification = Boolean(faceAuthEnabled && userRow.faceReferenceUrl);
+  const availableMethods: string[] = [];
+  if (faceVerified && canUseFaceVerification) {
+    availableMethods.push('face_confirm');
+  }
+  if (canUseFaceVerification) {
+    availableMethods.push('face');
+  }
+  if (authMethod !== 'password') {
+    availableMethods.push('password');
+  }
+  if (authMethod !== 'passcode' && Boolean(userRow.passcodeHash)) {
+    availableMethods.push('passcode');
+  }
+  if (emailSupported) {
+    availableMethods.push('email_code');
+  }
+  availableMethods.push('recovery_code');
+
+  const challengeToken = createDeviceChallengeToken({
+    uid: userRow.id,
+    deviceId: device.deviceId,
+    reason: check.reason!,
+    authMethod,
+    faceVerified,
+  });
+
+  const message =
+    check.reason === 'active_other_device'
+      ? `Your account is active on ${check.activeSessionDevice?.deviceName || 'another device'}. Verify your identity to sign out that device and link this one.`
+      : 'Unrecognized device detected. Verify your identity to link this device and continue.';
+
+  res.status(409).json({
+    error: message,
+    requiresDeviceVerification: true,
+    challengeToken,
+    reason: check.reason,
+    activeDevice: check.activeSessionDevice,
+    currentDevice: {
+      deviceName: device.deviceName,
+      browser: device.browser,
+      os: device.os,
+    },
+    canUseFaceVerification,
+    availableMethods,
+    hasPasscode: Boolean(userRow.passcodeHash),
+    emailSupported,
+  });
+}
+
 async function getDepartmentSignupPolicy(): Promise<{mode: DepartmentSignupMode; code: string}> {
   const cfg = await getAppConfigMap();
   const rawMode = (cfg.department_signup_mode || 'open').trim();
@@ -961,6 +1130,11 @@ async function startServer() {
   app.use(
     [
       '/api/auth/login',
+      '/api/auth/login-passcode',
+      '/api/auth/login-face',
+      '/api/auth/verify-device',
+      '/api/auth/verify-device/email-code',
+      '/api/auth/unlock',
       '/api/auth/register',
       '/api/auth/register-department',
       '/api/auth/forgot-password',
@@ -1279,6 +1453,7 @@ async function startServer() {
         maxMessageMediaMb: await getMessageMediaLimitMb(),
         faceVerificationMode: await getFaceVerificationMode(),
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
+        faceAuthEnabled: await getFaceAuthEnabled(),
       },
       theme: await getThemePayload(),
       stats: {
@@ -1317,6 +1492,7 @@ async function startServer() {
           passcode?: string;
           quickPasscode?: string;
           acceptedTerms?: boolean | string;
+          deviceId?: string;
         };
 
         const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
@@ -1482,7 +1658,15 @@ async function startServer() {
           .returning())[0];
 
         const generatedRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
-        const token = await createAccessToken(inserted.id);
+        const device = extractDeviceMetadata(
+          req,
+          typeof body.deviceId === 'string' ? body.deviceId : undefined,
+        );
+        const {token} = await issueSingleDeviceSession({
+          userId: inserted.id,
+          device,
+          verifiedVia: 'initial_login',
+        });
         setSessionCookie(res, token);
         broadcastConfigUpdated();
         res.status(201).json({
@@ -1490,6 +1674,7 @@ async function startServer() {
           user: await serializeUser(inserted),
           branding: await getBrandingPayload(),
           recoveryCodes: generatedRecoveryCodes,
+          currentDeviceId: device.deviceId,
         });
       } catch (err) {
         cleanupUploadedLogo();
@@ -1514,6 +1699,7 @@ async function startServer() {
         passcode,
         acceptedTerms,
         faceCaptureDataUrl,
+        deviceId,
       } = req.body as {
         name?: string;
         email?: string;
@@ -1524,6 +1710,7 @@ async function startServer() {
         passcode?: string;
         acceptedTerms?: boolean;
         faceCaptureDataUrl?: string;
+        deviceId?: string;
       };
 
       if (!isAcceptedTerms(acceptedTerms)) {
@@ -1619,7 +1806,12 @@ async function startServer() {
         .returning())[0];
 
       savedFaceUrl = null; // committed
-      const token = await createAccessToken(inserted.id);
+      const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
+      const {token} = await issueSingleDeviceSession({
+        userId: inserted.id,
+        device,
+        verifiedVia: 'initial_login',
+      });
       setSessionCookie(res, token);
       const branding = await getBrandingPayload();
 
@@ -1636,6 +1828,7 @@ async function startServer() {
         token,
         user: await serializeUser(inserted),
         recoveryCodes: citizenRecoveryCodes,
+        currentDeviceId: device.deviceId,
       });
     } catch (err) {
       if (savedFaceUrl) {
@@ -2274,10 +2467,11 @@ async function startServer() {
   // Login (Password)
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     try {
-      const {email, password, acceptedTerms} = req.body as {
+      const {email, password, acceptedTerms, deviceId} = req.body as {
         email?: string;
         password?: string;
         acceptedTerms?: boolean;
+        deviceId?: string;
       };
       if (!isAcceptedTerms(acceptedTerms)) {
         res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
@@ -2295,16 +2489,30 @@ async function startServer() {
         return;
       }
 
-      const valid = await verifyPassword(password, userRow.passwordHash);
-      if (!valid) {
-        res.status(401).json({error: 'Invalid email or password.'});
-        return;
-      }
-
       if (userRow.isBlocked) {
         res.status(403).json({
           error: 'Your account has been blocked by the centre administrator.',
         });
+        return;
+      }
+
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+
+      const valid = await verifyPassword(password, userRow.passwordHash);
+      if (!valid) {
+        const failRes = await recordFailedLoginAttempt(userRow);
+        if (failRes.lockedNow) {
+          await sendAccountLockedResponse(
+            res,
+            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
+            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
+          );
+          return;
+        }
+        res.status(401).json({error: 'Invalid email or password.'});
         return;
       }
 
@@ -2316,11 +2524,12 @@ async function startServer() {
         return;
       }
 
-      const token = await createAccessToken(userRow.id);
-      setSessionCookie(res, token);
-      res.json({
-        token,
-        user: await serializeUser(userRow),
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow,
+        authMethod: 'password',
+        explicitDeviceId: deviceId,
       });
     } catch (err) {
       res.status(500).json({error: err instanceof Error ? err.message : 'Login failed'});
@@ -2330,10 +2539,11 @@ async function startServer() {
   // Quick-Login Passcode Authentication for All User Roles (Email, Phone, or National ID + Passcode)
   app.post('/api/auth/login-passcode', async (req: Request, res: Response) => {
     try {
-      const {identifier, passcode, acceptedTerms} = req.body as {
+      const {identifier, passcode, acceptedTerms, deviceId} = req.body as {
         identifier?: string;
         passcode?: string;
         acceptedTerms?: boolean;
+        deviceId?: string;
       };
       if (!isAcceptedTerms(acceptedTerms)) {
         res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
@@ -2369,21 +2579,35 @@ async function startServer() {
         return;
       }
 
-      const valid = await verifyPassword(rawPasscode, userRow.passcodeHash);
-      if (!valid) {
-        recordPasscodeFailure(throttleKey);
-        res.status(401).json({error: 'Invalid account identifier or quick-login passcode.'});
-        return;
-      }
-
-      clearPasscodeFailures(throttleKey);
-
       if (userRow.isBlocked) {
         res.status(403).json({
           error: 'Your account has been blocked by the centre administrator.',
         });
         return;
       }
+
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+
+      const valid = await verifyPassword(rawPasscode, userRow.passcodeHash);
+      if (!valid) {
+        recordPasscodeFailure(throttleKey);
+        const failRes = await recordFailedLoginAttempt(userRow);
+        if (failRes.lockedNow) {
+          await sendAccountLockedResponse(
+            res,
+            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
+            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
+          );
+          return;
+        }
+        res.status(401).json({error: 'Invalid account identifier or quick-login passcode.'});
+        return;
+      }
+
+      clearPasscodeFailures(throttleKey);
 
       if (!await isDepartmentApprovedForUser(userRow)) {
         res.status(403).json({
@@ -2393,14 +2617,789 @@ async function startServer() {
         return;
       }
 
-      const token = await createAccessToken(userRow.id);
-      setSessionCookie(res, token);
-      res.json({
-        token,
-        user: await serializeUser(userRow),
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow,
+        authMethod: 'passcode',
+        explicitDeviceId: deviceId,
       });
     } catch (err) {
       res.status(500).json({error: err instanceof Error ? err.message : 'Passcode login failed'});
+    }
+  });
+
+  // Live Face Verification Sign-In (when admin enables face auth & user enrolled a face reference)
+  app.post('/api/auth/login-face', async (req: Request, res: Response) => {
+    try {
+      if (!await getFaceAuthEnabled()) {
+        res.status(403).json({
+          error: 'Face verification login is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+      const {identifier, imageDataUrl, acceptedTerms, source, deviceId} = req.body as {
+        identifier?: string;
+        imageDataUrl?: string;
+        acceptedTerms?: boolean;
+        source?: 'camera' | 'upload';
+        deviceId?: string;
+      };
+      if (!isAcceptedTerms(acceptedTerms)) {
+        res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
+        return;
+      }
+      const rawIdentifier = (identifier || '').trim();
+      if (!rawIdentifier || !imageDataUrl) {
+        res.status(400).json({
+          error: 'Enter your email, phone number, or National ID and capture your face.',
+        });
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow) {
+        res.status(401).json({error: 'No account matches that identifier.'});
+        return;
+      }
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!userRow.faceReferenceUrl) {
+        res.status(400).json({
+          error:
+            'Face verification is not set up on this account yet. Sign in with password or passcode, then enroll your face in Settings.',
+        });
+        return;
+      }
+      if (!await isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error:
+            'Your department desk registration is pending approval by the centre administrator or manager.',
+        });
+        return;
+      }
+
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: source === 'upload' ? 'upload' : 'camera',
+        });
+      } catch (faceErr) {
+        const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+        res.status(statusCode).json({
+          error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: userRow.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode: 'auto',
+          preAnalyzedLive: saved.analyzed,
+        });
+      } catch (verifyErr) {
+        await deleteFaceFile(saved.url);
+        const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+        res.status(statusCode).json({
+          error: verifyErr instanceof Error ? verifyErr.message : 'Face verification check failed.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await db.insert(faceVerifications).values({
+        userId: userRow.id,
+        purpose: 'face_login',
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: assessment.status === 'verified' ? now : null,
+        reviewNote:
+          assessment.status === 'verified'
+            ? 'Verified for face sign-in'
+            : 'Denied on face sign-in',
+        completedAt: now,
+        createdAt: now,
+      });
+
+      if (assessment.status !== 'verified') {
+        const failRes = await recordFailedLoginAttempt(userRow);
+        if (failRes.lockedNow) {
+          await sendAccountLockedResponse(
+            res,
+            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
+            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
+          );
+          return;
+        }
+        res.status(401).json({
+          error: assessment.summary || 'Face verification did not match your enrolled reference.',
+        });
+        return;
+      }
+
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow,
+        authMethod: 'face',
+        faceVerified: true,
+        explicitDeviceId: deviceId,
+      });
+    } catch (err) {
+      res.status(500).json({error: err instanceof Error ? err.message : 'Face sign-in failed'});
+    }
+  });
+
+  // Single-Device Challenge: Dispatch 6-digit email verification code to link a new/second device
+  app.post('/api/auth/verify-device/email-code', async (req: Request, res: Response) => {
+    try {
+      const {challengeToken} = (req.body || {}) as {challengeToken?: string};
+      const challenge = verifyDeviceChallengeToken(challengeToken || '');
+      if (!challenge) {
+        res.status(401).json({error: 'Device verification challenge expired. Please sign in again.'});
+        return;
+      }
+      if (!await isEmailConfigured()) {
+        res.status(503).json({error: 'Email delivery is not configured on this server.'});
+        return;
+      }
+
+      const userRow = (await db.select().from(users).where(eq(users.id, challenge.uid)))[0];
+      if (!userRow || userRow.isBlocked || isUserAccountLocked(userRow)) {
+        res.status(403).json({error: 'Account cannot verify a new device right now.'});
+        return;
+      }
+
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+      const verifyCode = String(crypto.randomInt(100000, 999999));
+      await db.insert(passwordResetTokens).values({
+        userId: userRow.id,
+        tokenHash: hashResetToken(`dvc:${challenge.deviceId}:${verifyCode}`),
+        expiresAt,
+        usedAt: null,
+        createdAt: now.toISOString(),
+      });
+
+      const device = extractDeviceMetadata(req, challenge.deviceId);
+      const branding = await getBrandingPayload();
+      void sendEmailNotification({
+        to: userRow.recoveryEmail || userRow.email,
+        subject: `${branding.appName}: Verify New Device Sign-In`,
+        text: `Hello ${userRow.name}, your 6-digit device verification code for ${device.deviceName} is ${verifyCode}. It expires in 10 minutes.`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Use this 6-digit code to verify signing in on <strong>${escapeHtml(device.deviceName)}</strong>${device.ipAddress ? ` (${escapeHtml(device.ipAddress)})` : ''} and disconnect any previous active device:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${verifyCode}</p><p>Expires in 10 minutes.</p>`,
+      });
+
+      res.json({
+        ok: true,
+        message: 'A 6-digit device verification code has been sent to your recovery email.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to send device verification code.',
+      });
+    }
+  });
+
+  // Single-Device Challenge: Complete verification and link new device (revoking previous active session)
+  app.post('/api/auth/verify-device', async (req: Request, res: Response) => {
+    try {
+      const {
+        challengeToken,
+        method,
+        imageDataUrl,
+        source,
+        password,
+        passcode,
+        recoveryCode,
+        emailCode,
+        deviceId,
+      } = (req.body || {}) as {
+        challengeToken?: string;
+        method?: 'face' | 'face_confirm' | 'password' | 'passcode' | 'recovery_code' | 'email_code';
+        imageDataUrl?: string;
+        source?: 'camera' | 'upload';
+        password?: string;
+        passcode?: string;
+        recoveryCode?: string;
+        emailCode?: string;
+        deviceId?: string;
+      };
+
+      const challenge = verifyDeviceChallengeToken(challengeToken || '');
+      if (!challenge) {
+        res.status(401).json({error: 'Device verification challenge expired. Sign in again.'});
+        return;
+      }
+
+      const device = extractDeviceMetadata(req, deviceId || challenge.deviceId);
+      if (device.deviceId !== challenge.deviceId) {
+        res.status(403).json({
+          error: 'Device verification must be completed on the same browser where sign-in started.',
+        });
+        return;
+      }
+
+      const userRow = (await db.select().from(users).where(eq(users.id, challenge.uid)))[0];
+      if (!userRow || userRow.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!await isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error: 'Your department desk registration is pending approval by the administrator.',
+        });
+        return;
+      }
+
+      let verifiedVia: DeviceVerificationMethodUsed;
+
+      if (method === 'face_confirm') {
+        if (!challenge.faceVerified || challenge.authMethod !== 'face') {
+          res.status(400).json({error: 'Choose a live verification factor for this device.'});
+          return;
+        }
+        if (!await getFaceAuthEnabled() || !userRow.faceReferenceUrl) {
+          res.status(403).json({error: 'Face verification is disabled or not enrolled.'});
+          return;
+        }
+        verifiedVia = 'face_verification';
+      } else if (method === 'face') {
+        if (!await getFaceAuthEnabled()) {
+          res.status(403).json({error: 'Face verification is disabled by the administrator.'});
+          return;
+        }
+        if (!userRow.faceReferenceUrl) {
+          res.status(400).json({error: 'No face reference is enrolled on this account.'});
+          return;
+        }
+        let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+        try {
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+            source: source === 'upload' ? 'upload' : 'camera',
+          });
+        } catch (faceErr) {
+          const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+          res.status(statusCode).json({
+            error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+          });
+          return;
+        }
+
+        let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+        try {
+          assessment = await verifyLiveFaceAgainstReference({
+            referenceUrl: userRow.faceReferenceUrl,
+            liveBuffer: saved.buffer,
+            liveMimeType: saved.mimeType,
+            mode: 'auto',
+            preAnalyzedLive: saved.analyzed,
+          });
+        } catch (verifyErr) {
+          await deleteFaceFile(saved.url);
+          const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+          res.status(statusCode).json({
+            error: verifyErr instanceof Error ? verifyErr.message : 'Face verification check failed.',
+          });
+          return;
+        }
+
+        const now = new Date().toISOString();
+        await db.insert(faceVerifications).values({
+          userId: userRow.id,
+          purpose: 'device_link',
+          channelId: null,
+          requestedById: null,
+          snapshotUrl: saved.url,
+          status: assessment.status,
+          confidence: assessment.confidence,
+          method: assessment.method,
+          summary: assessment.summary,
+          reviewedAt: assessment.status === 'verified' ? now : null,
+          reviewNote:
+            assessment.status === 'verified'
+              ? 'Verified for device linking'
+              : 'Rejected for device linking',
+          completedAt: now,
+          createdAt: now,
+        });
+
+        if (assessment.status !== 'verified') {
+          res.status(401).json({
+            error: assessment.summary || 'Face verification failed. Retake a clear live portrait.',
+          });
+          return;
+        }
+        verifiedVia = 'face_verification';
+      } else if (method === 'password') {
+        if (challenge.authMethod === 'password') {
+          res.status(400).json({
+            error: 'Verify with Face Verification, Passcode, Email Code, or a Recovery Code.',
+          });
+          return;
+        }
+        if (!password || !await verifyPassword(password, userRow.passwordHash)) {
+          res.status(401).json({error: 'Account password verification failed.'});
+          return;
+        }
+        verifiedVia = 'credential_confirm';
+      } else if (method === 'passcode') {
+        if (challenge.authMethod === 'passcode') {
+          res.status(400).json({
+            error: 'Verify with Face Verification, Password, Email Code, or a Recovery Code.',
+          });
+          return;
+        }
+        const cleanPasscode = (passcode || '').trim();
+        if (
+          !userRow.passcodeHash ||
+          !cleanPasscode ||
+          !await verifyPassword(cleanPasscode, userRow.passcodeHash)
+        ) {
+          res.status(401).json({error: 'Invalid quick-login passcode.'});
+          return;
+        }
+        verifiedVia = 'credential_confirm';
+      } else if (method === 'recovery_code') {
+        const cleanCode = (recoveryCode || '').trim().toUpperCase();
+        if (!cleanCode || !await verifyAndConsumeRecoveryCode(userRow.id, cleanCode)) {
+          res.status(401).json({error: 'Invalid or already used recovery code.'});
+          return;
+        }
+        verifiedVia = 'recovery_code';
+      } else if (method === 'email_code') {
+        if (!await isEmailConfigured()) {
+          res.status(503).json({error: 'Email delivery is not configured.'});
+          return;
+        }
+        const cleanEmailCode = (emailCode || '').trim();
+        if (!cleanEmailCode) {
+          res.status(400).json({error: 'Enter the 6-digit verification code from your email.'});
+          return;
+        }
+        const digest = hashResetToken(`dvc:${challenge.deviceId}:${cleanEmailCode}`);
+        const tokenRow = (
+          await db
+            .select()
+            .from(passwordResetTokens)
+            .where(
+              and(
+                eq(passwordResetTokens.userId, userRow.id),
+                eq(passwordResetTokens.tokenHash, digest),
+                isNull(passwordResetTokens.usedAt),
+              ),
+            )
+            .limit(1)
+        )[0];
+        if (!tokenRow || new Date(tokenRow.expiresAt).getTime() < Date.now()) {
+          res.status(401).json({error: 'Invalid or expired device verification code.'});
+          return;
+        }
+        await db
+          .update(passwordResetTokens)
+          .set({usedAt: new Date().toISOString()})
+          .where(eq(passwordResetTokens.id, tokenRow.id));
+        verifiedVia = 'email_code';
+      } else {
+        res.status(400).json({error: 'Choose a supported verification method.'});
+        return;
+      }
+
+      const {token, tokenHash, revokedOtherDevice} = await issueSingleDeviceSession({
+        userId: userRow.id,
+        device,
+        verifiedVia,
+      });
+      disconnectUserSockets(userRow.id, 'Signed in on another verified device', {
+        exceptTokenHash: tokenHash,
+      });
+      setSessionCookie(res, token);
+
+      if (userRow.emailNotifications && await isEmailConfigured()) {
+        const branding = await getBrandingPayload();
+        void sendEmailNotification({
+          to: userRow.recoveryEmail || userRow.email,
+          subject: `${branding.appName}: New Device Linked`,
+          text: `Your account signed in on ${device.deviceName}${device.ipAddress ? ` (${device.ipAddress})` : ''} using ${verifiedVia.replace(/_/g, ' ')}. Any previous session was signed out.`,
+          html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Your account was just verified and signed in on <strong>${escapeHtml(device.deviceName)}</strong>${device.ipAddress ? ` (${escapeHtml(device.ipAddress)})` : ''}. Any previous active session on another device was signed out.</p>`,
+        });
+      }
+
+      res.json({
+        token,
+        user: await serializeUser(userRow),
+        revokedOtherDevice,
+        currentDeviceId: device.deviceId,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Device verification failed',
+      });
+    }
+  });
+
+  // Unlock Locked Account via Face Verification or Single-Use Recovery Code
+  app.post('/api/auth/unlock', async (req: Request, res: Response) => {
+    try {
+      const {identifier, method, imageDataUrl, recoveryCode, source} = (req.body || {}) as {
+        identifier?: string;
+        method?: 'face' | 'recovery_code';
+        imageDataUrl?: string;
+        recoveryCode?: string;
+        source?: 'camera' | 'upload';
+      };
+
+      const rawIdentifier = (identifier || '').trim();
+      if (!rawIdentifier) {
+        res.status(400).json({error: 'Enter your email, phone number, or National ID.'});
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow) {
+        res.status(401).json({error: 'No account matches that identifier.'});
+        return;
+      }
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account is blocked by the centre administrator and cannot self-unlock.',
+        });
+        return;
+      }
+      if (!isUserAccountLocked(userRow)) {
+        res.json({ok: true, message: 'This account is already unlocked. You can sign in normally.'});
+        return;
+      }
+
+      if (method === 'face') {
+        if (!await getFaceAuthEnabled()) {
+          res.status(403).json({
+            error: 'Face verification unlocking is disabled by the centre administrator.',
+          });
+          return;
+        }
+        if (!userRow.faceReferenceUrl) {
+          res.status(400).json({
+            error: 'No face reference is enrolled on this account. Use a recovery code or contact Admin.',
+          });
+          return;
+        }
+        let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+        try {
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+            source: source === 'upload' ? 'upload' : 'camera',
+          });
+        } catch (faceErr) {
+          const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+          res.status(statusCode).json({
+            error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+          });
+          return;
+        }
+
+        let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+        try {
+          assessment = await verifyLiveFaceAgainstReference({
+            referenceUrl: userRow.faceReferenceUrl,
+            liveBuffer: saved.buffer,
+            liveMimeType: saved.mimeType,
+            mode: 'auto',
+            preAnalyzedLive: saved.analyzed,
+          });
+        } catch (verifyErr) {
+          await deleteFaceFile(saved.url);
+          const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+          res.status(statusCode).json({
+            error: verifyErr instanceof Error ? verifyErr.message : 'Face verification failed.',
+          });
+          return;
+        }
+
+        const now = new Date().toISOString();
+        await db.insert(faceVerifications).values({
+          userId: userRow.id,
+          purpose: 'account_unlock',
+          channelId: null,
+          requestedById: null,
+          snapshotUrl: saved.url,
+          status: assessment.status,
+          confidence: assessment.confidence,
+          method: assessment.method,
+          summary: assessment.summary,
+          reviewedAt: assessment.status === 'verified' ? now : null,
+          reviewNote:
+            assessment.status === 'verified' ? 'Account unlocked via face verification' : 'Unlock rejected',
+          completedAt: now,
+          createdAt: now,
+        });
+
+        if (assessment.status !== 'verified') {
+          res.status(401).json({
+            error: assessment.summary || 'Face verification did not match. Account remains locked.',
+          });
+          return;
+        }
+      } else if (method === 'recovery_code') {
+        const cleanCode = (recoveryCode || '').trim().toUpperCase();
+        if (!cleanCode || !await verifyAndConsumeRecoveryCode(userRow.id, cleanCode)) {
+          res.status(401).json({error: 'Invalid or already used recovery code.'});
+          return;
+        }
+      } else {
+        res.status(400).json({error: 'Select Face Verification or Recovery Code to unlock.'});
+        return;
+      }
+
+      await clearLoginFailuresAndLocks(userRow.id);
+      if (userRow.emailNotifications && await isEmailConfigured()) {
+        const branding = await getBrandingPayload();
+        void sendEmailNotification({
+          to: userRow.recoveryEmail || userRow.email,
+          subject: `${branding.appName}: Account Unlocked`,
+          text: `Your account was unlocked via ${method === 'face' ? 'face verification' : 'a backup recovery code'}.`,
+          html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Your account on <strong>${escapeHtml(branding.appName)}</strong> was just unlocked via <strong>${method === 'face' ? 'face verification' : 'backup recovery code'}</strong>.</p>`,
+        });
+      }
+
+      res.json({
+        ok: true,
+        message: 'Account unlocked. You can now sign in.',
+      });
+    } catch (err) {
+      res.status(500).json({error: err instanceof Error ? err.message : 'Account unlock failed'});
+    }
+  });
+
+  // Account Recovery Step 1 (Face): Verify live face and issue short-lived password reset token
+  app.post('/api/auth/forgot-password/face', async (req: Request, res: Response) => {
+    try {
+      if (!await getFaceAuthEnabled()) {
+        res.status(403).json({
+          error: 'Face account recovery is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+      const {identifier, imageDataUrl, source} = (req.body || {}) as {
+        identifier?: string;
+        imageDataUrl?: string;
+        source?: 'camera' | 'upload';
+      };
+
+      const rawIdentifier = (identifier || '').trim();
+      if (!rawIdentifier || !imageDataUrl) {
+        res.status(400).json({
+          error: 'Enter your email, phone number, or National ID and capture your face.',
+        });
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow || userRow.isBlocked) {
+        res.status(401).json({error: 'No active account matches that identifier.'});
+        return;
+      }
+      if (!userRow.faceReferenceUrl) {
+        res.status(400).json({
+          error: 'No face reference is enrolled on this account. Use recovery email or a recovery code.',
+        });
+        return;
+      }
+
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: source === 'upload' ? 'upload' : 'camera',
+        });
+      } catch (faceErr) {
+        const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+        res.status(statusCode).json({
+          error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: userRow.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode: 'auto',
+          preAnalyzedLive: saved.analyzed,
+        });
+      } catch (verifyErr) {
+        await deleteFaceFile(saved.url);
+        const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+        res.status(statusCode).json({
+          error: verifyErr instanceof Error ? verifyErr.message : 'Face verification failed.',
+        });
+        return;
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      await db.insert(faceVerifications).values({
+        userId: userRow.id,
+        purpose: 'account_recovery',
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: assessment.status === 'verified' ? nowIso : null,
+        reviewNote:
+          assessment.status === 'verified'
+            ? 'Verified for face account recovery'
+            : 'Denied on face account recovery',
+        completedAt: nowIso,
+        createdAt: nowIso,
+      });
+
+      if (assessment.status !== 'verified') {
+        res.status(401).json({
+          error: assessment.summary || 'Face verification did not match your enrolled reference.',
+        });
+        return;
+      }
+
+      const resetToken = `frec_${crypto.randomBytes(24).toString('base64url')}`;
+      await db.insert(passwordResetTokens).values({
+        userId: userRow.id,
+        tokenHash: hashResetToken(resetToken),
+        expiresAt: new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
+        usedAt: null,
+        createdAt: nowIso,
+      });
+
+      res.json({
+        ok: true,
+        resetToken,
+        email: userRow.email,
+        confidence: assessment.confidence,
+        message: 'Identity verified via face match. Set your new password below.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Face recovery check failed',
+      });
+    }
+  });
+
+  // Account Recovery Step 2C: Reset Password using Face Recovery Token (clears locks too)
+  app.post('/api/auth/reset-password/face', async (req: Request, res: Response) => {
+    try {
+      if (!await getFaceAuthEnabled()) {
+        res.status(403).json({
+          error: 'Face account recovery is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+      const {identifier, resetToken, newPassword} = (req.body || {}) as {
+        identifier?: string;
+        resetToken?: string;
+        newPassword?: string;
+      };
+      const rawIdentifier = (identifier || '').trim();
+      const rawToken = (resetToken || '').trim();
+      const nextPassword = newPassword || '';
+
+      if (!rawIdentifier || !rawToken.startsWith('frec_') || !nextPassword) {
+        res.status(400).json({
+          error: 'Account identifier, verified face recovery token, and a new password are required.',
+        });
+        return;
+      }
+
+      const strength = evaluatePasswordStrength(nextPassword);
+      if (!strength.valid) {
+        res.status(400).json({error: strength.error});
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow || userRow.isBlocked) {
+        res.status(400).json({error: 'Invalid or expired face recovery session.'});
+        return;
+      }
+
+      const digest = hashResetToken(rawToken);
+      const tokenRow = (
+        await db
+          .select()
+          .from(passwordResetTokens)
+          .where(
+            and(
+              eq(passwordResetTokens.userId, userRow.id),
+              eq(passwordResetTokens.tokenHash, digest),
+              isNull(passwordResetTokens.usedAt),
+            ),
+          )
+          .limit(1)
+      )[0];
+
+      if (!tokenRow || new Date(tokenRow.expiresAt).getTime() < Date.now()) {
+        res.status(400).json({error: 'Face recovery verification expired. Verify your face again.'});
+        return;
+      }
+
+      const nextHash = await hashPassword(nextPassword);
+      const nowIso = new Date().toISOString();
+      await db
+        .update(users)
+        .set({
+          passwordHash: nextHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          lockReason: '',
+        })
+        .where(eq(users.id, userRow.id));
+      await db
+        .update(passwordResetTokens)
+        .set({usedAt: nowIso})
+        .where(eq(passwordResetTokens.id, tokenRow.id));
+
+      await revokeAllUserSessions(userRow.id, 'password_reset');
+      disconnectUserSockets(userRow.id, 'Password reset via face verification');
+
+      const branding = await getBrandingPayload();
+      void sendEmailNotification({
+        to: userRow.recoveryEmail || userRow.email,
+        subject: `${branding.appName}: Password Reset via Face Verification`,
+        text: `Your account password was reset using face verification recovery.`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Your password on <strong>${escapeHtml(branding.appName)}</strong> was just reset after live face verification recovery. Active sessions were signed out.</p>`,
+      });
+
+      res.json({
+        ok: true,
+        message: 'Password updated and any account locks cleared. You can now sign in.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Face password reset failed',
+      });
     }
   });
 
@@ -2529,7 +3528,16 @@ async function startServer() {
 
       const nextHash = await hashPassword(nextPassword);
       const nowIso = new Date().toISOString();
-      (await db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)));
+      (await db
+        .update(users)
+        .set({
+          passwordHash: nextHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          lockReason: '',
+        })
+        .where(eq(users.id, userRow.id)));
+      invalidateAuthUserCache(userRow.id);
       (await db.update(passwordResetTokens)
         .set({usedAt: nowIso})
         .where(eq(passwordResetTokens.id, tokenRow.id)));
@@ -2594,7 +3602,16 @@ async function startServer() {
       }
 
       const nextHash = await hashPassword(nextPassword);
-      (await db.update(users).set({passwordHash: nextHash}).where(eq(users.id, userRow.id)));
+      (await db
+        .update(users)
+        .set({
+          passwordHash: nextHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          lockReason: '',
+        })
+        .where(eq(users.id, userRow.id)));
+      invalidateAuthUserCache(userRow.id);
 
       const branding = await getBrandingPayload();
       void sendEmailNotification({
@@ -2632,12 +3649,16 @@ async function startServer() {
     }
 
     const row = (await db.select().from(users).where(eq(users.id, payload.uid)))[0];
-    if (!row || row.isBlocked || !await isDepartmentApprovedForUser(row)) {
+    if (!row || row.isBlocked || isUserAccountLocked(row) || !await isDepartmentApprovedForUser(row)) {
       await revokeAccessToken(token);
       if (source === 'cookie') {
         clearSessionCookie(res);
       }
-      res.json({authenticated: false, user: null});
+      res.json({
+        authenticated: false,
+        user: null,
+        accountLocked: Boolean(row && isUserAccountLocked(row)),
+      });
       return;
     }
 
@@ -2645,6 +3666,7 @@ async function startServer() {
       authenticated: true,
       token,
       user: await serializeUser(row),
+      currentDeviceId: extractDeviceMetadata(req).deviceId,
     });
   });
 
@@ -2992,6 +4014,330 @@ async function startServer() {
       remainingRecoveryCodes,
       hasPasscode: user.hasPasscode,
     });
+  });
+
+  // Session & Linked Devices Manager (authenticated)
+  app.get('/api/auth/sessions', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const [sessionRows, deviceRows] = await Promise.all([
+      db
+        .select()
+        .from(userSessions)
+        .where(eq(userSessions.userId, user.id))
+        .orderBy(desc(userSessions.id))
+        .limit(25),
+      db
+        .select()
+        .from(userDevices)
+        .where(eq(userDevices.userId, user.id))
+        .orderBy(desc(userDevices.lastSeenAt))
+        .limit(25),
+    ]);
+
+    res.json({
+      currentDeviceId: currentDevice.deviceId,
+      sessions: sessionRows.map((s) => ({
+        id: s.id,
+        deviceId: s.deviceId,
+        deviceName: s.deviceName,
+        browser: s.browser,
+        os: s.os,
+        ipAddress: s.ipAddress,
+        lastActiveAt: s.lastActiveAt,
+        createdAt: s.createdAt,
+        expiresAt: Number(s.expiresAt),
+        revokedAt: s.revokedAt,
+        revokedReason: s.revokedReason,
+        isCurrent: Boolean(currentHash && s.tokenHash === currentHash),
+        isActive: !s.revokedAt && Number(s.expiresAt) > nowSec,
+      })),
+      devices: deviceRows.map((d) => ({
+        id: d.id,
+        deviceId: d.deviceId,
+        deviceName: d.deviceName,
+        browser: d.browser,
+        os: d.os,
+        ipAddress: d.ipAddress,
+        verifiedVia: d.verifiedVia,
+        firstSeenAt: d.firstSeenAt,
+        lastSeenAt: d.lastSeenAt,
+        lastVerifiedAt: d.lastVerifiedAt,
+        revokedAt: d.revokedAt,
+        isCurrent: d.deviceId === currentDevice.deviceId,
+        isLinked: !d.revokedAt,
+      })),
+    });
+  });
+
+  // Explicitly verify and link the current device using live Face Verification or Password
+  app.post('/api/auth/devices/link', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {method, imageDataUrl, currentPassword, source} = (req.body || {}) as {
+      method?: 'face' | 'password';
+      imageDataUrl?: string;
+      currentPassword?: string;
+      source?: 'camera' | 'upload';
+    };
+
+    const userRow = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!userRow) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    let verifiedVia: DeviceVerificationMethodUsed;
+    if (method === 'face') {
+      if (!await getFaceAuthEnabled()) {
+        res.status(403).json({
+          error: 'Face verification device linking is disabled by the centre administrator.',
+        });
+        return;
+      }
+      if (!userRow.faceReferenceUrl) {
+        res.status(400).json({error: 'Enroll a face reference photo first before linking with face.'});
+        return;
+      }
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: source === 'upload' ? 'upload' : 'camera',
+        });
+      } catch (faceErr) {
+        const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+        res.status(statusCode).json({
+          error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: userRow.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode: 'auto',
+          preAnalyzedLive: saved.analyzed,
+        });
+      } catch (verifyErr) {
+        await deleteFaceFile(saved.url);
+        const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+        res.status(statusCode).json({
+          error: verifyErr instanceof Error ? verifyErr.message : 'Face verification check failed.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await db.insert(faceVerifications).values({
+        userId: user.id,
+        purpose: 'device_link',
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: assessment.status === 'verified' ? now : null,
+        reviewNote:
+          assessment.status === 'verified' ? 'Linked current device via face' : 'Device link failed',
+        completedAt: now,
+        createdAt: now,
+      });
+
+      if (assessment.status !== 'verified') {
+        res.status(401).json({
+          error: assessment.summary || 'Face verification failed. Retake a clear live portrait.',
+        });
+        return;
+      }
+      verifiedVia = 'face_verification';
+    } else if (method === 'password') {
+      if (!currentPassword || !await verifyPassword(currentPassword, userRow.passwordHash)) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+      verifiedVia = 'credential_confirm';
+    } else {
+      res.status(400).json({error: 'Select Face Verification or password to verify this device.'});
+      return;
+    }
+
+    const device = extractDeviceMetadata(req);
+    await upsertUserDevice({userId: user.id, device, verifiedVia});
+    if (req.authTokenHash) {
+      await db
+        .update(userSessions)
+        .set({
+          deviceId: device.deviceId,
+          deviceName: device.deviceName,
+          browser: device.browser,
+          os: device.os,
+          ipAddress: device.ipAddress,
+          lastActiveAt: new Date().toISOString(),
+        })
+        .where(eq(userSessions.tokenHash, req.authTokenHash));
+    }
+
+    res.json({
+      ok: true,
+      currentDeviceId: device.deviceId,
+      message: `${device.deviceName} is now verified and linked to your account.`,
+    });
+  });
+
+  // Revoke a specific session
+  app.delete('/api/auth/sessions/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const sessionId = Number(req.params.id);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      res.status(400).json({error: 'Invalid session ID'});
+      return;
+    }
+
+    const row = (
+      await db
+        .select()
+        .from(userSessions)
+        .where(and(eq(userSessions.id, sessionId), eq(userSessions.userId, user.id)))
+        .limit(1)
+    )[0];
+    if (!row) {
+      res.status(404).json({error: 'Session not found'});
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (!row.revokedAt) {
+      await db
+        .update(userSessions)
+        .set({revokedAt: nowIso, revokedReason: 'user_revoked'})
+        .where(eq(userSessions.id, row.id));
+    }
+    invalidateAuthUserCache(user.id);
+    disconnectUserSockets(user.id, 'Session signed out', {onlyTokenHash: row.tokenHash});
+    const revokedCurrent = Boolean(req.authTokenHash && row.tokenHash === req.authTokenHash);
+    if (revokedCurrent) {
+      clearSessionCookie(res);
+    }
+    res.json({ok: true, revokedCurrent});
+  });
+
+  // Revoke all other sessions except the current one
+  app.post('/api/auth/sessions/revoke-others', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const nowIso = new Date().toISOString();
+    await db
+      .update(userSessions)
+      .set({revokedAt: nowIso, revokedReason: 'user_revoked_others'})
+      .where(
+        and(
+          eq(userSessions.userId, user.id),
+          isNull(userSessions.revokedAt),
+          ...(req.authTokenHash ? [ne(userSessions.tokenHash, req.authTokenHash)] : []),
+        ),
+      );
+    invalidateAuthUserCache(user.id);
+    disconnectUserSockets(
+      user.id,
+      'Signed out from another device',
+      req.authTokenHash ? {exceptTokenHash: req.authTokenHash} : undefined,
+    );
+    res.json({ok: true});
+  });
+
+  // Unlink a device and revoke its sessions
+  app.delete('/api/auth/devices/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const deviceRowId = Number(req.params.id);
+    if (!Number.isInteger(deviceRowId) || deviceRowId <= 0) {
+      res.status(400).json({error: 'Invalid device ID'});
+      return;
+    }
+
+    const deviceRow = (
+      await db
+        .select()
+        .from(userDevices)
+        .where(and(eq(userDevices.id, deviceRowId), eq(userDevices.userId, user.id)))
+        .limit(1)
+    )[0];
+    if (!deviceRow) {
+      res.status(404).json({error: 'Linked device not found'});
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .update(userDevices)
+      .set({revokedAt: nowIso})
+      .where(eq(userDevices.id, deviceRow.id));
+
+    const matchingSessions = await db
+      .select({id: userSessions.id, tokenHash: userSessions.tokenHash})
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, user.id),
+          eq(userSessions.deviceId, deviceRow.deviceId),
+          isNull(userSessions.revokedAt),
+        ),
+      );
+
+    if (matchingSessions.length > 0) {
+      await db
+        .update(userSessions)
+        .set({revokedAt: nowIso, revokedReason: 'device_unlinked'})
+        .where(
+          and(
+            eq(userSessions.userId, user.id),
+            eq(userSessions.deviceId, deviceRow.deviceId),
+            isNull(userSessions.revokedAt),
+          ),
+        );
+    }
+
+    invalidateAuthUserCache(user.id);
+    let unlinkedCurrent = false;
+    for (const ms of matchingSessions) {
+      if (req.authTokenHash && ms.tokenHash === req.authTokenHash) {
+        unlinkedCurrent = true;
+      }
+      disconnectUserSockets(user.id, 'Device unlinked', {onlyTokenHash: ms.tokenHash});
+    }
+    if (unlinkedCurrent || deviceRow.deviceId === extractDeviceMetadata(req).deviceId) {
+      clearSessionCookie(res);
+    }
+    res.json({ok: true, unlinkedCurrent});
+  });
+
+  // Panic lock: user immediately locks their own account and signs out everywhere
+  app.post('/api/auth/account/lock', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {reason} = (req.body || {}) as {reason?: string};
+    const lockUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const cleanReason =
+      typeof reason === 'string' && reason.trim()
+        ? reason.trim().slice(0, 120)
+        : 'Locked manually by account owner';
+
+    await db
+      .update(users)
+      .set({
+        lockedUntil: lockUntil,
+        lockReason: cleanReason,
+      })
+      .where(eq(users.id, user.id));
+
+    await revokeAllUserSessions(user.id, 'account_locked');
+    clearSessionCookie(res);
+    disconnectUserSockets(user.id, 'Account locked by user');
+    res.json({ok: true, lockedUntil: lockUntil});
   });
 
   // Update Recovery Email (all account types)
@@ -7027,6 +8373,8 @@ async function startServer() {
           emailNotifications: users.emailNotifications,
           pushNotifications: users.pushNotifications,
           isBlocked: users.isBlocked,
+          lockedUntil: users.lockedUntil,
+          lockReason: users.lockReason,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -7306,6 +8654,9 @@ async function startServer() {
           permissions: parsePermissions(u.permissions),
           isPrimaryAdmin: primaryAdminId !== null && u.id === primaryAdminId,
           isBlocked: Boolean(u.isBlocked),
+          isLocked: isUserAccountLocked(u),
+          lockedUntil: u.lockedUntil || null,
+          lockReason: u.lockReason || '',
         })),
         departments: enrichedDepartments,
         customChatrooms,
@@ -8401,6 +9752,7 @@ async function startServer() {
           passcode,
           clearPasscode,
           revokeSessions,
+          unlockAccount,
         } = req.body as {
           name?: string;
           email?: string;
@@ -8415,6 +9767,7 @@ async function startServer() {
           passcode?: string;
           clearPasscode?: boolean;
           revokeSessions?: boolean;
+          unlockAccount?: boolean;
         };
 
         if (actor.role !== 'admin') {
@@ -8561,6 +9914,12 @@ async function startServer() {
             return;
           }
           updates.passcodeHash = await hashPassword(cleanPasscode);
+        }
+
+        if (unlockAccount === true) {
+          updates.failedLoginAttempts = 0;
+          updates.lockedUntil = null;
+          updates.lockReason = '';
         }
 
         const updated = (await db
@@ -8984,6 +10343,7 @@ async function startServer() {
     const cfg = await getAppConfigMap();
     const theme = await getThemePayload();
     const faceVerificationMode = await getFaceVerificationMode();
+    const faceAuthEnabled = await getFaceAuthEnabled();
     res.json({
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
@@ -8997,6 +10357,7 @@ async function startServer() {
       themeMode: theme.mode,
       themeForced: theme.forced,
       faceVerificationMode,
+      faceAuthEnabled,
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
@@ -9022,6 +10383,7 @@ async function startServer() {
         themeMode?: string;
         themeForced?: boolean;
         faceVerificationMode?: string;
+        faceAuthEnabled?: boolean;
       };
 
       if (typeof body.smtpPort === 'string' && body.smtpPort.trim()) {
@@ -9061,6 +10423,9 @@ async function startServer() {
       ) {
         await setAppConfigValue('face_verification_mode', body.faceVerificationMode);
       }
+      if (typeof body.faceAuthEnabled === 'boolean') {
+        await setAppConfigValue('face_auth_enabled', body.faceAuthEnabled ? 'true' : 'false');
+      }
 
       resetNotificationTransporter();
       if (await isWebPushConfigured()) {
@@ -9071,6 +10436,7 @@ async function startServer() {
       const cfg = await getAppConfigMap();
       const theme = await getThemePayload();
       const faceVerificationMode = await getFaceVerificationMode();
+      const faceAuthEnabled = await getFaceAuthEnabled();
       res.json({
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
@@ -9084,6 +10450,7 @@ async function startServer() {
         themeMode: theme.mode,
         themeForced: theme.forced,
         faceVerificationMode,
+        faceAuthEnabled,
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),

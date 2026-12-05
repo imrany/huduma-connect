@@ -42,6 +42,7 @@ interface HudumaContextValue {
   maxMessageMediaBytes: number;
   faceVerificationMode: FaceVerificationMode;
   faceVerificationAutoSupported: boolean;
+  faceAuthEnabled: boolean;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -115,6 +116,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const faceVerificationAutoSupported = Boolean(
     bootstrap?.capabilities?.faceVerificationAutoSupported,
   );
+  const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
   const themeForced = Boolean(bootstrap?.theme?.forced);
 
@@ -271,6 +273,25 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, []);
 
+  // Clear local auth session immediately if an active API call detects server-side revocation
+  useEffect(() => {
+    const handleSessionRevoked = (event: Event) => {
+      const detail = (event as CustomEvent<string | undefined>).detail;
+      setAuthToken(null);
+      setUser(null);
+      setIsAuthLoading(false);
+      setOnlineUserIds([]);
+      setTypingUsers([]);
+      queryClient.clear();
+      toastRef.current.warning(
+        detail || 'Your session ended or was replaced on another verified device.',
+        {title: 'Session Ended'},
+      );
+    };
+    window.addEventListener('huduma:session-revoked', handleSessionRevoked);
+    return () => window.removeEventListener('huduma:session-revoked', handleSessionRevoked);
+  }, [queryClient]);
+
   // WebSocket Lifecycle
   useEffect(() => {
     const token = getAuthToken();
@@ -306,9 +327,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           setTypingUsers([]);
           queryClient.clear();
           setWsConnected(false);
-          toastRef.current.warning('Your session ended or was revoked. Please sign in again.', {
-            title: 'Session Ended',
-          });
+          toastRef.current.warning(
+            ev.reason || 'Your session ended or was revoked. Please sign in again.',
+            {
+              title: 'Session Ended',
+            },
+          );
           return;
         }
         if (!cancelled) {
@@ -629,6 +653,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         maxMessageMediaBytes,
         faceVerificationMode,
         faceVerificationAutoSupported,
+        faceAuthEnabled,
         themeMode,
         themeForced,
         userThemePreference,

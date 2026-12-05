@@ -48,6 +48,9 @@ export interface UserProfile {
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked?: boolean;
+  isLocked?: boolean;
+  lockedUntil?: string | null;
+  lockReason?: string;
   createdAt?: string;
 }
 
@@ -81,6 +84,7 @@ export interface BootstrapStatus {
     maxMessageMediaMb?: number;
     faceVerificationMode?: FaceVerificationMode;
     faceVerificationAutoSupported?: boolean;
+    faceAuthEnabled?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -132,7 +136,11 @@ export type FaceVerificationPurpose =
   | 'self_check'
   | 'phone_change'
   | 'inquiry_check'
-  | 'passcode_setup';
+  | 'passcode_setup'
+  | 'face_login'
+  | 'account_unlock'
+  | 'device_link'
+  | 'account_recovery';
 export type FaceVerificationStatus =
   | 'pending'
   | 'verified'
@@ -356,6 +364,135 @@ export interface AdminOverviewData {
   }>;
 }
 
+export type DeviceChallengeMethod =
+  | 'face'
+  | 'face_confirm'
+  | 'password'
+  | 'passcode'
+  | 'email_code'
+  | 'recovery_code';
+
+export interface DeviceChallengePayload {
+  requiresDeviceVerification: true;
+  challengeToken: string;
+  reason: 'active_other_device' | 'unrecognized_device';
+  activeDevice: {
+    deviceName: string;
+    browser: string;
+    os: string;
+    ipAddress: string;
+    lastActiveAt: string;
+  } | null;
+  currentDevice: {
+    deviceName: string;
+    browser: string;
+    os: string;
+  };
+  canUseFaceVerification: boolean;
+  availableMethods: DeviceChallengeMethod[];
+  hasPasscode: boolean;
+  emailSupported: boolean;
+}
+
+export interface UserSessionItem {
+  id: number;
+  deviceId: string;
+  deviceName: string;
+  browser: string;
+  os: string;
+  ipAddress: string;
+  lastActiveAt: string;
+  createdAt: string;
+  expiresAt: number;
+  revokedAt: string | null;
+  revokedReason: string | null;
+  isCurrent: boolean;
+  isActive: boolean;
+}
+
+export interface UserDeviceItem {
+  id: number;
+  deviceId: string;
+  deviceName: string;
+  browser: string;
+  os: string;
+  ipAddress: string;
+  verifiedVia: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastVerifiedAt: string;
+  revokedAt: string | null;
+  isCurrent: boolean;
+  isLinked: boolean;
+}
+
+export interface SessionsAndDevicesResponse {
+  currentDeviceId: string;
+  sessions: UserSessionItem[];
+  devices: UserDeviceItem[];
+}
+
+export class DeviceVerificationChallengeError extends Error {
+  readonly challenge: DeviceChallengePayload;
+
+  constructor(payload: DeviceChallengePayload & {error?: string}) {
+    super(
+      payload.error ||
+        'Device verification is required before signing in on this browser or device.',
+    );
+    this.name = 'DeviceVerificationChallengeError';
+    this.challenge = payload;
+  }
+}
+
+export class AccountLockedError extends Error {
+  readonly lockedUntil: string | null;
+  readonly lockReason: string;
+  readonly canUnlockWithFace: boolean;
+
+  constructor(payload: {
+    error?: string;
+    lockedUntil?: string | null;
+    lockReason?: string;
+    canUnlockWithFace?: boolean;
+  }) {
+    super(
+      payload.error ||
+        'Your account is locked for security. Verify your identity to unlock access.',
+    );
+    this.name = 'AccountLockedError';
+    this.lockedUntil = payload.lockedUntil ?? null;
+    this.lockReason = payload.lockReason || '';
+    this.canUnlockWithFace = Boolean(payload.canUnlockWithFace);
+  }
+}
+
+const CLIENT_DEVICE_ID_KEY = 'huduma-device-id';
+let fallbackDeviceId: string | null = null;
+
+export function getClientDeviceId(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const existing = window.localStorage.getItem(CLIENT_DEVICE_ID_KEY);
+      if (existing && existing.length >= 12) {
+        return existing;
+      }
+      const generated =
+        typeof window.crypto?.randomUUID === 'function'
+          ? `hd-${window.crypto.randomUUID().replace(/-/g, '')}`
+          : `hd-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      window.localStorage.setItem(CLIENT_DEVICE_ID_KEY, generated);
+      return generated;
+    } catch {
+      // ignore storage failure
+    }
+  }
+  if (!fallbackDeviceId) {
+    fallbackDeviceId = `hd-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  }
+  return fallbackDeviceId;
+}
+
 let inMemoryToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
@@ -373,6 +510,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-Requested-With', 'XMLHttpRequest');
+  headers.set('X-Device-Id', getClientDeviceId());
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
@@ -401,6 +539,37 @@ async function apiFetch<T>(
   }
 
   if (!res.ok) {
+    const rawObj = data as unknown as Record<string, unknown> | null;
+    if (res.status === 409 && rawObj && rawObj.requiresDeviceVerification) {
+      throw new DeviceVerificationChallengeError(
+        rawObj as unknown as DeviceChallengePayload & {error?: string},
+      );
+    }
+    if (res.status === 423 && rawObj && rawObj.accountLocked) {
+      throw new AccountLockedError(
+        rawObj as {
+          error?: string;
+          lockedUntil?: string | null;
+          lockReason?: string;
+          canUnlockWithFace?: boolean;
+        },
+      );
+    }
+    if (
+      res.status === 401 &&
+      inMemoryToken &&
+      typeof window !== 'undefined' &&
+      !path.startsWith('/api/auth/login') &&
+      !path.startsWith('/api/auth/verify-') &&
+      !path.startsWith('/api/auth/unlock') &&
+      !path.startsWith('/api/auth/reset-password')
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('huduma:session-revoked', {
+          detail: data?.error || 'Your session ended or was replaced on another device.',
+        }),
+      );
+    }
     throw new Error(data?.error || `Request failed (${res.status})`);
   }
   if (data === null && options.allowNull) {
@@ -428,6 +597,7 @@ export type AdminConfig = {
   themeForced: boolean;
   faceVerificationMode?: FaceVerificationMode;
   faceVerificationAutoSupported?: boolean;
+  faceAuthEnabled?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
 };
@@ -535,14 +705,99 @@ export const api = {
       body: form,
     }),
 
-  login: (body: {email: string; password: string; acceptedTerms: boolean}) =>
-    apiFetch<{token: string; user: UserProfile}>('/api/auth/login', {
+  login: (body: {email: string; password: string; acceptedTerms: boolean; deviceId?: string}) =>
+    apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
-  loginWithPasscode: (body: {identifier: string; passcode: string; acceptedTerms: boolean}) =>
-    apiFetch<{token: string; user: UserProfile}>('/api/auth/login-passcode', {
+  loginWithPasscode: (body: {
+    identifier: string;
+    passcode: string;
+    acceptedTerms: boolean;
+    deviceId?: string;
+  }) =>
+    apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>(
+      '/api/auth/login-passcode',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  loginWithFace: (body: {
+    identifier: string;
+    imageDataUrl: string;
+    acceptedTerms: boolean;
+    source?: 'camera' | 'upload';
+    deviceId?: string;
+  }) =>
+    apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>('/api/auth/login-face', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  sendDeviceVerificationEmailCode: (challengeToken: string) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/verify-device/email-code', {
+      method: 'POST',
+      body: JSON.stringify({challengeToken}),
+    }),
+
+  verifyDeviceChallenge: (body: {
+    challengeToken: string;
+    method: DeviceChallengeMethod;
+    imageDataUrl?: string;
+    source?: 'camera' | 'upload';
+    password?: string;
+    passcode?: string;
+    recoveryCode?: string;
+    emailCode?: string;
+    deviceId?: string;
+  }) =>
+    apiFetch<{
+      token: string;
+      user: UserProfile;
+      revokedOtherDevice: boolean;
+      currentDeviceId: string;
+    }>('/api/auth/verify-device', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  unlockAccount: (body: {
+    identifier: string;
+    method: 'face' | 'recovery_code';
+    imageDataUrl?: string;
+    recoveryCode?: string;
+    source?: 'camera' | 'upload';
+  }) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/unlock', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  requestFaceRecovery: (body: {
+    identifier: string;
+    imageDataUrl: string;
+    source?: 'camera' | 'upload';
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      resetToken: string;
+      email: string;
+      confidence?: number | null;
+      message: string;
+    }>('/api/auth/forgot-password/face', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resetPasswordWithFace: (body: {
+    identifier: string;
+    resetToken: string;
+    newPassword: string;
+  }) =>
+    apiFetch<{ok: boolean; message: string}>('/api/auth/reset-password/face', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -574,9 +829,48 @@ export const api = {
     }),
 
   restoreSession: () =>
-    apiFetch<{authenticated: boolean; token?: string; user: UserProfile | null}>(
-      '/api/auth/session',
-    ),
+    apiFetch<{
+      authenticated: boolean;
+      token?: string;
+      user: UserProfile | null;
+      accountLocked?: boolean;
+      currentDeviceId?: string;
+    }>('/api/auth/session'),
+
+  getMySessions: () => apiFetch<SessionsAndDevicesResponse>('/api/auth/sessions'),
+
+  linkCurrentDevice: (body: {
+    method: 'face' | 'password';
+    imageDataUrl?: string;
+    currentPassword?: string;
+    source?: 'camera' | 'upload';
+  }) =>
+    apiFetch<{ok: boolean; currentDeviceId: string; message: string}>('/api/auth/devices/link', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  revokeSession: (sessionId: number) =>
+    apiFetch<{ok: boolean; revokedCurrent: boolean}>(`/api/auth/sessions/${sessionId}`, {
+      method: 'DELETE',
+    }),
+
+  revokeOtherSessions: () =>
+    apiFetch<{ok: boolean}>('/api/auth/sessions/revoke-others', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  unlinkDevice: (deviceRowId: number) =>
+    apiFetch<{ok: boolean; unlinkedCurrent: boolean}>(`/api/auth/devices/${deviceRowId}`, {
+      method: 'DELETE',
+    }),
+
+  lockMyAccount: (reason?: string) =>
+    apiFetch<{ok: boolean; lockedUntil: string}>('/api/auth/account/lock', {
+      method: 'POST',
+      body: JSON.stringify({reason}),
+    }),
 
   logoutSession: () =>
     apiFetch<{ok: boolean}>('/api/auth/logout', {
@@ -974,6 +1268,7 @@ export const api = {
         xhr.open('POST', `/api/channels/${params.slug}/messages`, true);
         xhr.withCredentials = true;
         xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('X-Device-Id', getClientDeviceId());
         if (inMemoryToken) {
           xhr.setRequestHeader('Authorization', `Bearer ${inMemoryToken}`);
         }
@@ -1238,6 +1533,7 @@ export const api = {
       passcode?: string;
       clearPasscode?: boolean;
       revokeSessions?: boolean;
+      unlockAccount?: boolean;
     },
   ) =>
     apiFetch<{ok: boolean; user: UserProfile}>(`/api/admin/users/${userId}`, {
