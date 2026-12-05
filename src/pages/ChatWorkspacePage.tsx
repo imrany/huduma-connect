@@ -18,7 +18,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  Clock,
   Copy,
   CornerUpLeft,
   Download,
@@ -34,7 +33,6 @@ import {
   Loader2,
   Lock,
   LogOut,
-  MapPin,
   Menu,
   MessageSquare,
   Mic,
@@ -1718,6 +1716,10 @@ export const ChatWorkspacePage: React.FC = () => {
   });
 
   const inquiries = inquiriesData?.inquiries || [];
+  const unresolvedInquiries = useMemo(
+    () => inquiries.filter((inq) => inq.status !== 'resolved'),
+    [inquiries],
+  );
   const deskOfficers = officersData?.officers || [];
   const openTasksCount = useMemo(
     () => (deptTasksData?.tasks || []).filter((t) => t.status !== 'done').length,
@@ -3371,14 +3373,6 @@ export const ChatWorkspacePage: React.FC = () => {
         isDepartmentRoom &&
         user.departmentId === activeChannel.id,
     );
-  const deskLine = (ch: CachedChannel) =>
-    [
-      ch.counterNumber ? `Counter ${ch.counterNumber.replace(/^counter\s+/i, '')}` : '',
-      ch.floorWing || '',
-      ch.officeLocation || '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
 
   const myManagedDepartment =
     user.role === 'department' && user.departmentId
@@ -3953,34 +3947,6 @@ export const ChatWorkspacePage: React.FC = () => {
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {inDept && activeChannel ? (
             <>
-              {(deskLine(activeChannel) || activeChannel.serviceHours) && (
-                <div
-                  className="mt-3 space-y-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-                  style={deptAccent ? {borderLeftColor: deptAccent, borderLeftWidth: '3px'} : undefined}
-                >
-                  {deskLine(activeChannel) && (
-                    <div className="flex items-start gap-2">
-                      <MapPin
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        style={deptAccent ? {color: deptAccent} : undefined}
-                        aria-hidden
-                      />
-                      <span>{deskLine(activeChannel)}</span>
-                    </div>
-                  )}
-                  {activeChannel.serviceHours && (
-                    <div className="flex items-start gap-2">
-                      <Clock
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        style={deptAccent ? {color: deptAccent} : undefined}
-                        aria-hidden
-                      />
-                      <span>{activeChannel.serviceHours}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
               {canManageInquiries ? (
                 conversationsPanel
               ) : (
@@ -5414,16 +5380,27 @@ export const ChatWorkspacePage: React.FC = () => {
                   type="button"
                   onClick={() => setTasksPanelOpen(true)}
                   aria-label="Department tasks"
+                  style={
+                    tasksPanelOpen && deptAccent
+                      ? {borderColor: deptAccent, borderBottomWidth: '2px'}
+                      : undefined
+                  }
                   className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
                     tasksPanelOpen
                       ? 'bg-neutral-200 text-black dark:bg-neutral-800 dark:text-white'
                       : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
                   }`}
                 >
-                  <ClipboardList className="h-4 w-4" />
+                  <ClipboardList
+                    className="h-4 w-4"
+                    style={deptAccent ? {color: deptAccent} : undefined}
+                  />
                   <span className="hidden md:inline">Tasks</span>
                   {openTasksCount > 0 && (
-                    <span className="font-mono text-[11px] font-bold text-red-600 tabular-nums dark:text-red-400">
+                    <span
+                      className="font-mono text-[11px] font-bold tabular-nums"
+                      style={{color: deptAccent || '#DC2626'}}
+                    >
                       {openTasksCount}
                     </span>
                   )}
@@ -8209,9 +8186,15 @@ export const ChatWorkspacePage: React.FC = () => {
           onOpenChange={setTasksPanelOpen}
           channelSlug={activeChannel.slug}
           channelName={activeChannel.name}
+          accentColor={deptAccent || '#DC2626'}
           currentUser={user}
+          unresolvedInquiries={unresolvedInquiries}
           activeCitizenId={selectedInquiry?.citizenId ?? null}
           activeCitizenName={selectedInquiry?.citizenName ?? null}
+          onSelectCitizen={(citizenId) => {
+            selectCitizen(citizenId);
+            setTasksPanelOpen(false);
+          }}
         />
       )}
 

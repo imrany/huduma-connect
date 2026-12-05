@@ -9,6 +9,7 @@ interface DialogProps {
   children: React.ReactNode;
   maxWidthClassName?: string;
   className?: string;
+  style?: React.CSSProperties;
 }
 
 export const Dialog: React.FC<DialogProps> = ({
@@ -17,6 +18,7 @@ export const Dialog: React.FC<DialogProps> = ({
   children,
   maxWidthClassName = 'max-w-lg',
   className,
+  style,
 }) => {
   useEffect(() => {
     if (!open) return;
@@ -48,6 +50,7 @@ export const Dialog: React.FC<DialogProps> = ({
             exit={{scale: 0.96, opacity: 0, y: 6}}
             transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
             onClick={(e) => e.stopPropagation()}
+            style={style}
             className={cn(
               'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
               maxWidthClassName,
@@ -66,8 +69,10 @@ export const DialogHeader: React.FC<{
   children: React.ReactNode;
   onClose?: () => void;
   className?: string;
-}> = ({children, onClose, className}) => (
+  style?: React.CSSProperties;
+}> = ({children, onClose, className, style}) => (
   <div
+    style={style}
     className={cn(
       'flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4 dark:border-neutral-800',
       className,

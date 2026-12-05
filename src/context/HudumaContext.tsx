@@ -493,6 +493,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['messages']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['channels']});
+            void queryClient.invalidateQueries({queryKey: ['department-tasks']});
           } else if (
             payload.type === 'typing:start' &&
             typeof payload.userId === 'number' &&

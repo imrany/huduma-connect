@@ -2,18 +2,20 @@ import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
   CheckSquare,
   ClipboardList,
+  MessageSquare,
   Plus,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
-import React, {useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
   type DepartmentTaskItem,
   type DepartmentTaskPriority,
   type DepartmentTaskStatus,
+  type InquirySummary,
   type UserProfile,
 } from '../lib/api.ts';
 import {cn} from '../lib/utils.ts';
@@ -32,9 +34,12 @@ export interface DepartmentTasksPanelProps {
   onOpenChange: (open: boolean) => void;
   channelSlug: string;
   channelName: string;
+  accentColor?: string;
   currentUser: UserProfile;
+  unresolvedInquiries?: InquirySummary[];
   activeCitizenId?: number | null;
   activeCitizenName?: string | null;
+  onSelectCitizen?: (citizenId: number) => void;
 }
 
 const PRIORITY_STYLES: Record<DepartmentTaskPriority, string> = {
@@ -58,17 +63,50 @@ const PRIORITY_LABELS: Record<DepartmentTaskPriority, string> = {
   low: 'Low',
 };
 
+function normalizeHexAccent(raw?: string | null): string {
+  const value = (raw || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#DC2626';
+}
+
+function contrastTextForHex(hex: string): '#000000' | '#FFFFFF' {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.62 ? '#000000' : '#FFFFFF';
+}
+
 export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
   open,
   onOpenChange,
   channelSlug,
   channelName,
+  accentColor,
   currentUser,
+  unresolvedInquiries = [],
   activeCitizenId,
   activeCitizenName,
+  onSelectCitizen,
 }) => {
   const queryClient = useQueryClient();
   const toast = useToast();
+
+  const accent = normalizeHexAccent(accentColor);
+  const accentText = contrastTextForHex(accent);
+
+  const defaultCitizenValue = useMemo(() => {
+    if (
+      activeCitizenId &&
+      unresolvedInquiries.some((inq) => inq.citizenId === activeCitizenId)
+    ) {
+      return String(activeCitizenId);
+    }
+    if (unresolvedInquiries.length > 0) {
+      return String(unresolvedInquiries[0].citizenId);
+    }
+    return '';
+  }, [activeCitizenId, unresolvedInquiries]);
 
   const [filter, setFilter] = useState<'all' | 'mine' | 'citizen' | 'done'>('all');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -76,11 +114,24 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<DepartmentTaskPriority>('normal');
   const [assigneeId, setAssigneeId] = useState<string>('');
+  const [selectedCitizenId, setSelectedCitizenId] = useState<string>(defaultCitizenValue);
   const [dueDate, setDueDate] = useState('');
-  const [linkActiveCitizen, setLinkActiveCitizen] = useState(Boolean(activeCitizenId));
   const [creating, setCreating] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelectedCitizenId((prev) => {
+      if (
+        prev &&
+        unresolvedInquiries.some((inq) => String(inq.citizenId) === prev)
+      ) {
+        return prev;
+      }
+      return defaultCitizenValue;
+    });
+  }, [open, defaultCitizenValue, unresolvedInquiries]);
 
   const tasksQuery = useQuery({
     queryKey: ['department-tasks', channelSlug],
@@ -122,7 +173,13 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || creating) return;
+    const citizenIdNum = Number(selectedCitizenId);
+    if (!title.trim() || !Number.isInteger(citizenIdNum) || citizenIdNum <= 0 || creating) {
+      if (!selectedCitizenId) {
+        toast.warning('Select an unresolved client chat to link with this task.');
+      }
+      return;
+    }
     setCreating(true);
     try {
       await api.createDepartmentTask(channelSlug, {
@@ -131,7 +188,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
         priority,
         status: 'todo',
         assigneeId: assigneeId ? Number(assigneeId) : null,
-        citizenId: linkActiveCitizen && activeCitizenId ? activeCitizenId : null,
+        citizenId: citizenIdNum,
         dueDate: dueDate || null,
       });
       setTitle('');
@@ -140,7 +197,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
       setDueDate('');
       setComposerOpen(false);
       await invalidateTasks();
-      toast.success('Desk task added and shared with department staff.');
+      toast.success('Desk task added and linked to client chat.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create task.');
     } finally {
@@ -181,23 +238,46 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
     }
   };
 
+  const hasUnresolvedChats = unresolvedInquiries.length > 0;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} maxWidthClassName="max-w-2xl">
-      <DialogHeader onClose={() => onOpenChange(false)}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      maxWidthClassName="max-w-2xl"
+      style={{borderTopColor: accent, borderTopWidth: '3px'}}
+    >
+      <DialogHeader
+        onClose={() => onOpenChange(false)}
+        style={{backgroundColor: `${accent}0D`}}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
           <div>
             <DialogTitle className="flex items-center gap-2">
-              <ClipboardList className="h-4 w-4 text-red-600" />
+              <span
+                className="flex h-6 w-6 items-center justify-center rounded-md"
+                style={{backgroundColor: `${accent}1F`, color: accent}}
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+              </span>
               <span>{channelName} Desk Tasks</span>
             </DialogTitle>
             <DialogDescription>
-              Internal staff queue · Assign follow-ups among desk officers without exposing notes to citizens.
+              Internal staff queue · Linked to unresolved client chats without exposing notes to citizens.
             </DialogDescription>
           </div>
           <Button
             size="sm"
+            style={
+              composerOpen
+                ? undefined
+                : {backgroundColor: accent, borderColor: accent, color: accentText}
+            }
+            variant={composerOpen ? 'outline' : 'primary'}
             onClick={() => {
-              setLinkActiveCitizen(Boolean(activeCitizenId));
+              if (!composerOpen) {
+                setSelectedCitizenId(defaultCitizenValue);
+              }
               setComposerOpen((prev) => !prev);
             }}
           >
@@ -213,133 +293,172 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
             {id: 'all', label: `Open (${openCount})`},
             {id: 'mine', label: `Assigned to me (${myOpenCount})`},
             ...(activeCitizenId
-              ? [{id: 'citizen', label: `Active client`}]
+              ? [
+                  {
+                    id: 'citizen',
+                    label: activeCitizenName ? activeCitizenName.split(' ')[0] : 'Active client',
+                  },
+                ]
               : []),
             {id: 'done', label: `Completed (${doneCount})`},
           ] as Array<{id: 'all' | 'mine' | 'citizen' | 'done'; label: string}>
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={cn(
-              'rounded-md px-2.5 py-1 font-semibold tabular-nums transition',
-              filter === tab.id
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+        ).map((tab) => {
+          const isActive = filter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              style={isActive ? {backgroundColor: accent, color: accentText} : undefined}
+              className={cn(
+                'rounded-md px-2.5 py-1 font-semibold tabular-nums transition',
+                !isActive &&
+                  'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       <DialogBody className="space-y-4">
         {composerOpen && (
           <form
             onSubmit={(e) => void handleCreateTask(e)}
+            style={{borderLeftColor: accent, borderLeftWidth: '3px'}}
             className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-900/60"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                  Task title
-                </label>
-                <Input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Verify ID printout at Registry Archive"
-                  maxLength={140}
-                  required
-                />
+            {!hasUnresolvedChats ? (
+              <div className="rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-3 text-xs text-neutral-600 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300">
+                No unresolved client chats in this department right now. Every desk task must be linked to an open client inquiry.
               </div>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Unresolved client chat *
+                    </label>
+                    <Select
+                      required
+                      value={selectedCitizenId}
+                      onChange={(e) => setSelectedCitizenId(e.target.value)}
+                    >
+                      <option value="" disabled>
+                        Select an unresolved client chat…
+                      </option>
+                      {unresolvedInquiries.map((inq) => {
+                        const preview = inq.lastMessage
+                          ? ` — ${inq.lastMessage.slice(0, 46)}${inq.lastMessage.length > 46 ? '…' : ''}`
+                          : '';
+                        const pri =
+                          inq.priority && inq.priority !== 'normal'
+                            ? ` [${inq.priority.toUpperCase()}]`
+                            : '';
+                        return (
+                          <option key={inq.citizenId} value={String(inq.citizenId)}>
+                            {inq.citizenName}
+                            {pri}
+                            {preview}
+                          </option>
+                        );
+                      })}
+                    </Select>
+                  </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                  Assign officer
-                </label>
-                <Select
-                  value={assigneeId}
-                  onChange={(e) => setAssigneeId(e.target.value)}
-                >
-                  <option value="">Unassigned (any officer)</option>
-                  {officers.map((off) => (
-                    <option key={off.id} value={String(off.id)}>
-                      {off.name}
-                      {off.id === currentUser.id ? ' (You)' : ''}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Task title *
+                    </label>
+                    <Input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Verify ID printout at Registry Archive"
+                      maxLength={140}
+                      required
+                    />
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Priority
-                  </label>
-                  <Select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as DepartmentTaskPriority)}
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Assign officer
+                    </label>
+                    <Select
+                      value={assigneeId}
+                      onChange={(e) => setAssigneeId(e.target.value)}
+                    >
+                      <option value="">Unassigned (any officer)</option>
+                      {officers.map((off) => (
+                        <option key={off.id} value={String(off.id)}>
+                          {off.name}
+                          {off.id === currentUser.id ? ' (You)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                        Priority
+                      </label>
+                      <Select
+                        value={priority}
+                        onChange={(e) => setPriority(e.target.value as DepartmentTaskPriority)}
+                      >
+                        <option value="urgent">Urgent</option>
+                        <option value="high">High</option>
+                        <option value="normal">Normal</option>
+                        <option value="low">Low</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                        Due date
+                      </label>
+                      <Input
+                        type="date"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Handoff instructions (optional)
+                    </label>
+                    <Textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      rows={2}
+                      maxLength={1000}
+                      placeholder="Steps, counter number, or reference batch for colleague officers…"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setComposerOpen(false)}
                   >
-                    <option value="urgent">Urgent</option>
-                    <option value="high">High</option>
-                    <option value="normal">Normal</option>
-                    <option value="low">Low</option>
-                  </Select>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    style={{backgroundColor: accent, borderColor: accent, color: accentText}}
+                    disabled={creating || !title.trim() || !selectedCitizenId}
+                  >
+                    {creating ? 'Creating…' : 'Create task'}
+                  </Button>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                    Due date
-                  </label>
-                  <Input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                  Handoff instructions (optional)
-                </label>
-                <Textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={2}
-                  maxLength={1000}
-                  placeholder="Steps, counter number, or reference batch for colleague officers…"
-                />
-              </div>
-            </div>
-
-            {activeCitizenId && (
-              <label className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={linkActiveCitizen}
-                  onChange={(e) => setLinkActiveCitizen(e.target.checked)}
-                  className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                />
-                <span>
-                  Link task to active client thread ({activeCitizenName || `Client #${activeCitizenId}`})
-                </span>
-              </label>
+              </>
             )}
-
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setComposerOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={creating || !title.trim()}>
-                {creating ? 'Creating…' : 'Create task'}
-              </Button>
-            </div>
           </form>
         )}
 
@@ -347,18 +466,19 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
           <div className="py-10 text-center text-xs text-neutral-500">Loading desk tasks…</div>
         ) : filteredTasks.length === 0 ? (
           <div className="rounded-xl border border-dashed border-neutral-300 px-6 py-10 text-center dark:border-neutral-800">
-            <CheckSquare className="mx-auto mb-2 h-6 w-6 text-neutral-400" />
+            <CheckSquare className="mx-auto mb-2 h-6 w-6" style={{color: accent}} />
             <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
               No tasks in this view
             </p>
             <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              Create a task to delegate follow-ups, escalations, or archive checks to desk colleagues.
+              Create a task linked to an unresolved client chat to delegate follow-ups among desk officers.
             </p>
           </div>
         ) : (
           <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
             {filteredTasks.map((task) => {
               const busy = busyTaskId === task.id;
+              const isChatResolved = task.citizenChatStatus === 'resolved';
               return (
                 <div key={task.id} className="space-y-2.5 p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -376,12 +496,34 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                         <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                           {STATUS_LABELS[task.status]}
                         </span>
-                        {task.citizenName && (
+                        {task.citizenId && task.citizenName && (
                           <>
                             <span className="text-neutral-300 dark:text-neutral-700">·</span>
-                            <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                              Client: {task.citizenName}
-                            </span>
+                            {onSelectCitizen ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectCitizen(task.citizenId!)}
+                                title="Open linked client chat"
+                                className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                                style={{color: isChatResolved ? '#059669' : accent}}
+                              >
+                                <MessageSquare className="h-3 w-3 shrink-0" />
+                                <span>{task.citizenName}</span>
+                                <span className="text-[10px] font-medium opacity-80">
+                                  ({isChatResolved ? 'Resolved' : 'Unresolved'})
+                                </span>
+                              </button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs font-semibold"
+                                style={{color: isChatResolved ? '#059669' : accent}}
+                              >
+                                <MessageSquare className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {task.citizenName} ({isChatResolved ? 'Resolved' : 'Unresolved'})
+                                </span>
+                              </span>
+                            )}
                           </>
                         )}
                         {task.dueDate && (
@@ -506,7 +648,7 @@ export const DepartmentTasksPanel: React.FC<DepartmentTasksPanelProps> = ({
                           })
                         }
                       >
-                        <UserCheck className="h-3 w-3" />
+                        <UserCheck className="h-3 w-3" style={{color: accent}} />
                         Take task
                       </Button>
                     )}

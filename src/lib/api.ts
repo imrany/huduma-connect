@@ -184,6 +184,7 @@ export interface DepartmentTaskItem {
   departmentId: number;
   citizenId: number | null;
   citizenName?: string | null;
+  citizenChatStatus?: 'open' | 'resolved' | null;
   createdById: number;
   createdByName?: string;
   assigneeId: number | null;
@@ -1176,7 +1177,7 @@ export const api = {
       priority?: DepartmentTaskPriority;
       status?: DepartmentTaskStatus;
       assigneeId?: number | null;
-      citizenId?: number | null;
+      citizenId: number;
       dueDate?: string | null;
     },
   ) =>

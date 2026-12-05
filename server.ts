@@ -6558,6 +6558,16 @@ async function startServer() {
                 eq(messages.citizenId, targetCitizenId),
               ),
             ));
+
+          (await db.update(inquiryTickets)
+            .set({status: 'open', resolvedAt: null, updatedAt: now})
+            .where(
+              and(
+                eq(inquiryTickets.channelId, dept.id),
+                eq(inquiryTickets.citizenId, targetCitizenId),
+                eq(inquiryTickets.status, 'resolved'),
+              ),
+            ));
         }
 
         const [hydrated] = await hydrateMessages([inserted], dept.slug);
@@ -8074,6 +8084,53 @@ async function startServer() {
           : [];
       const uMap = new Map(userRows.map((u) => [u.id, u]));
 
+      const taskCitizenIds = Array.from(
+        new Set(
+          rows
+            .map((t) => t.citizenId)
+            .filter((id): id is number => typeof id === 'number'),
+        ),
+      );
+      const [latestCitizenMsgs, citizenTicketRows] =
+        taskCitizenIds.length > 0
+          ? await Promise.all([
+              db
+                .select({
+                  citizenId: messages.citizenId,
+                  status: messages.status,
+                  id: messages.id,
+                })
+                .from(messages)
+                .where(
+                  and(
+                    eq(messages.channelId, dept.id),
+                    inArray(messages.citizenId, taskCitizenIds),
+                  ),
+                )
+                .orderBy(desc(messages.id)),
+              db
+                .select({
+                  citizenId: inquiryTickets.citizenId,
+                  status: inquiryTickets.status,
+                })
+                .from(inquiryTickets)
+                .where(
+                  and(
+                    eq(inquiryTickets.channelId, dept.id),
+                    inArray(inquiryTickets.citizenId, taskCitizenIds),
+                  ),
+                ),
+            ])
+          : [[], []];
+
+      const latestMsgStatusMap = new Map<number, 'open' | 'resolved'>();
+      for (const m of latestCitizenMsgs) {
+        if (m.citizenId && !latestMsgStatusMap.has(m.citizenId)) {
+          latestMsgStatusMap.set(m.citizenId, m.status);
+        }
+      }
+      const ticketStatusMap = new Map(citizenTicketRows.map((t) => [t.citizenId, t.status]));
+
       const priorityRank: Record<DepartmentTaskPriority, number> = {
         urgent: 4,
         high: 3,
@@ -8088,14 +8145,23 @@ async function startServer() {
       };
 
       const tasks = rows
-        .map((t) => ({
-          ...t,
-          createdByName: uMap.get(t.createdById)?.name || 'Officer',
-          assigneeName: t.assigneeId ? uMap.get(t.assigneeId)?.name || null : null,
-          assigneeAvatarColor: t.assigneeId ? uMap.get(t.assigneeId)?.avatarColor || null : null,
-          assigneeAvatarUrl: t.assigneeId ? uMap.get(t.assigneeId)?.avatarUrl || null : null,
-          citizenName: t.citizenId ? uMap.get(t.citizenId)?.name || null : null,
-        }))
+        .map((t) => {
+          const citizenChatStatus: 'open' | 'resolved' | null = t.citizenId
+            ? ticketStatusMap.get(t.citizenId) === 'resolved' ||
+              latestMsgStatusMap.get(t.citizenId) === 'resolved'
+              ? 'resolved'
+              : 'open'
+            : null;
+          return {
+            ...t,
+            createdByName: uMap.get(t.createdById)?.name || 'Officer',
+            assigneeName: t.assigneeId ? uMap.get(t.assigneeId)?.name || null : null,
+            assigneeAvatarColor: t.assigneeId ? uMap.get(t.assigneeId)?.avatarColor || null : null,
+            assigneeAvatarUrl: t.assigneeId ? uMap.get(t.assigneeId)?.avatarUrl || null : null,
+            citizenName: t.citizenId ? uMap.get(t.citizenId)?.name || null : null,
+            citizenChatStatus,
+          };
+        })
         .sort((a, b) => {
           const sDiff = statusRank[a.status] - statusRank[b.status];
           if (sDiff !== 0) return sDiff;
@@ -8107,6 +8173,64 @@ async function startServer() {
       res.json({tasks});
     },
   );
+
+  async function validateUnresolvedDepartmentClientChat(
+    departmentId: number,
+    rawCitizenId: unknown,
+  ): Promise<{ok: true; citizenId: number} | {ok: false; error: string}> {
+    if (rawCitizenId === undefined || rawCitizenId === null || rawCitizenId === '') {
+      return {ok: false, error: 'A task must be linked to an unresolved client chat.'};
+    }
+    const citizenId = Number(rawCitizenId);
+    if (!Number.isInteger(citizenId) || citizenId <= 0) {
+      return {ok: false, error: 'Select a valid unresolved client chat.'};
+    }
+
+    const cit = (
+      await db
+        .select({id: users.id, role: users.role})
+        .from(users)
+        .where(eq(users.id, citizenId))
+    )[0];
+    if (!cit) {
+      return {ok: false, error: 'Linked client account not found.'};
+    }
+
+    const [latestMsgRows, ticketRows, joinedRows] = await Promise.all([
+      db
+        .select({id: messages.id, status: messages.status})
+        .from(messages)
+        .where(and(eq(messages.channelId, departmentId), eq(messages.citizenId, citizenId)))
+        .orderBy(desc(messages.id))
+        .limit(1),
+      db
+        .select({id: inquiryTickets.id, status: inquiryTickets.status})
+        .from(inquiryTickets)
+        .where(and(eq(inquiryTickets.channelId, departmentId), eq(inquiryTickets.citizenId, citizenId)))
+        .limit(1),
+      db
+        .select({userId: userDepartments.userId})
+        .from(userDepartments)
+        .where(and(eq(userDepartments.departmentId, departmentId), eq(userDepartments.userId, citizenId)))
+        .limit(1),
+    ]);
+
+    const latestMsg = latestMsgRows[0];
+    const ticket = ticketRows[0];
+    const joined = joinedRows[0];
+    if (!latestMsg && !ticket && !joined) {
+      return {ok: false, error: 'Selected client does not have an inquiry chat in this department.'};
+    }
+
+    const isResolved = ticket?.status === 'resolved' || latestMsg?.status === 'resolved';
+    if (isResolved) {
+      return {
+        ok: false,
+        error: 'This client chat is already resolved. Link the task to an unresolved client chat.',
+      };
+    }
+    return {ok: true, citizenId};
+  }
 
   app.post(
     '/api/channels/:slug/tasks',
@@ -8166,15 +8290,12 @@ async function startServer() {
         resolvedAssigneeId = officer.id;
       }
 
-      let resolvedCitizenId: number | null = null;
-      if (body.citizenId !== undefined && body.citizenId !== null) {
-        const cit = (await db.select({id: users.id}).from(users).where(eq(users.id, Number(body.citizenId))))[0];
-        if (!cit) {
-          res.status(400).json({error: 'Linked citizen account not found.'});
-          return;
-        }
-        resolvedCitizenId = cit.id;
+      const citizenCheck = await validateUnresolvedDepartmentClientChat(dept.id, body.citizenId);
+      if (citizenCheck.ok === false) {
+        res.status(400).json({error: citizenCheck.error});
+        return;
       }
+      const resolvedCitizenId = citizenCheck.citizenId;
 
       const now = new Date().toISOString();
       const created = (await db
@@ -8283,7 +8404,12 @@ async function startServer() {
         }
       }
       if (body.citizenId !== undefined) {
-        updates.citizenId = body.citizenId === null ? null : Number(body.citizenId);
+        const citizenCheck = await validateUnresolvedDepartmentClientChat(dept.id, body.citizenId);
+        if (citizenCheck.ok === false) {
+          res.status(400).json({error: citizenCheck.error});
+          return;
+        }
+        updates.citizenId = citizenCheck.citizenId;
       }
       if (body.dueDate !== undefined) {
         updates.dueDate =
