@@ -28,6 +28,7 @@ import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
+import {FaceCapturePage} from './pages/FaceCapturePage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
@@ -341,6 +342,12 @@ const departmentSettingsRoute = createRoute({
   component: DepartmentSettingsPage,
 });
 
+const faceCaptureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/capture',
+  component: FaceCapturePage,
+});
+
 const posterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/poster',
@@ -399,6 +406,7 @@ const routeTree = rootRoute.addChildren([
   nationalIdVerificationRoute,
   deleteAccountRoute,
   departmentSettingsRoute,
+  faceCaptureRoute,
   posterRoute,
   posterEditRoute,
 ]);

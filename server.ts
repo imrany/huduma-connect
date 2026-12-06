@@ -83,10 +83,12 @@ import {
 } from './server/faceVerification.ts';
 import {
   deleteIdDocFiles,
+  extractFrontIdDetails,
   inferIdDocMimeFromFilename,
-  storeTemporaryIdDocPair,
+  storeEncryptedIdDocPair,
   verifyIdCardAgainstSelfie,
 } from './server/nationalIdVerification.ts';
+import {warmOcrEngine} from './server/nationalIdOcr.ts';
 import {
   attachWebSocketServer,
   broadcastConfigUpdated,
@@ -391,72 +393,29 @@ async function cleanupUserFaceFiles(userId: number, faceReferenceUrl?: string | 
   }
 }
 
-const ID_PHOTO_RETENTION_HOURS = Math.max(
-  1,
-  Number(process.env.ID_PHOTO_RETENTION_HOURS) || 24,
-);
-
 async function cleanupUserIdDocFiles(userId: number) {
   try {
-    const rows = await db
-      .select({
-        idCardImageUrl: nationalIdVerifications.idCardImageUrl,
-        selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
-      })
-      .from(nationalIdVerifications)
-      .where(eq(nationalIdVerifications.userId, userId));
-    const urls: Array<string | null | undefined> = [];
-    for (const r of rows) {
+    const [docRows, userRow] = await Promise.all([
+      db
+        .select({
+          idCardImageUrl: nationalIdVerifications.idCardImageUrl,
+          selfieSnapshotUrl: nationalIdVerifications.selfieSnapshotUrl,
+        })
+        .from(nationalIdVerifications)
+        .where(eq(nationalIdVerifications.userId, userId)),
+      db
+        .select({nationalIdCardUrl: users.nationalIdCardUrl})
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1),
+    ]);
+    const urls: Array<string | null | undefined> = [userRow[0]?.nationalIdCardUrl];
+    for (const r of docRows) {
       urls.push(r.idCardImageUrl, r.selfieSnapshotUrl);
     }
     await deleteIdDocFiles(urls);
   } catch {
     // ignore ID document cleanup failures during user teardown
-  }
-}
-
-async function purgeExpiredNationalIdPhotos(): Promise<number> {
-  const nowIso = new Date().toISOString();
-  try {
-    const candidates = await db
-      .select()
-      .from(nationalIdVerifications)
-      .where(
-        and(
-          or(
-            isNotNull(nationalIdVerifications.idCardImageUrl),
-            isNotNull(nationalIdVerifications.selfieSnapshotUrl),
-          ),
-          or(
-            ne(nationalIdVerifications.status, 'pending_review'),
-            lt(nationalIdVerifications.expiresAt, nowIso),
-          ),
-        ),
-      );
-    let cleaned = 0;
-    for (const row of candidates) {
-      await deleteIdDocFiles([row.idCardImageUrl, row.selfieSnapshotUrl]);
-      const reason =
-        row.photoDeletionReason ||
-        (row.status === 'pending_review'
-          ? 'retention_expired'
-          : row.status === 'cancelled'
-            ? 'cancelled'
-            : 'review_completed');
-      await db
-        .update(nationalIdVerifications)
-        .set({
-          idCardImageUrl: null,
-          selfieSnapshotUrl: null,
-          photoDeletedAt: row.photoDeletedAt || nowIso,
-          photoDeletionReason: reason,
-        })
-        .where(eq(nationalIdVerifications.id, row.id));
-      cleaned += 1;
-    }
-    return cleaned;
-  } catch {
-    return 0;
   }
 }
 
@@ -498,6 +457,7 @@ async function serializeUser(row: typeof users.$inferSelect) {
     nationalIdKind: (row.nationalIdKind || '') as NationalIdKind | '',
     nationalIdVerifiedAt: row.nationalIdVerifiedAt || null,
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
+    nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
     role: row.role,
     departmentId: row.departmentId,
@@ -1478,43 +1438,103 @@ async function startServer() {
     }
   });
 
-  // Private authenticated serving of temporary pending National ID verification images (strictly owner or Admin/canManageUsers Manager; auto-deleted after decision or TTL)
+  // Private authenticated serving of encrypted retained National ID images (strictly owner, Admin/canManageUsers Manager, or authorized Desk Officer assisting that citizen)
   app.get('/api/id-docs/:filename', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const viewer = req.user!;
     const filename = path.basename(String(req.params.filename || ''));
     if (!filename || filename === '.' || filename === '..') {
-      res.status(404).json({error: 'Verification image not found or already deleted.'});
+      res.status(404).json({error: 'Encrypted ID image not found.'});
       return;
     }
 
     const docUrl = `/api/id-docs/${encodeURIComponent(filename)}`;
-    const matchedRecord = (await db
-      .select({
-        userId: nationalIdVerifications.userId,
-        status: nationalIdVerifications.status,
-      })
-      .from(nationalIdVerifications)
-      .where(
-        or(
-          eq(nationalIdVerifications.idCardImageUrl, docUrl),
-          eq(nationalIdVerifications.selfieSnapshotUrl, docUrl),
-        ),
-      )
-      .limit(1))[0];
+    const [matchedVerifRows, matchedUserRows] = await Promise.all([
+      db
+        .select({
+          userId: nationalIdVerifications.userId,
+        })
+        .from(nationalIdVerifications)
+        .where(
+          or(
+            eq(nationalIdVerifications.idCardImageUrl, docUrl),
+            eq(nationalIdVerifications.selfieSnapshotUrl, docUrl),
+          ),
+        )
+        .limit(1),
+      db
+        .select({id: users.id})
+        .from(users)
+        .where(eq(users.nationalIdCardUrl, docUrl))
+        .limit(1),
+    ]);
 
-    if (!matchedRecord) {
-      res.status(404).json({error: 'Verification image has already been deleted.'});
+    const ownerId = matchedVerifRows[0]?.userId ?? matchedUserRows[0]?.id ?? null;
+    if (!ownerId) {
+      res.status(404).json({error: 'Encrypted ID image not found.'});
       return;
     }
 
-    const allowed =
-      viewer.id === matchedRecord.userId ||
+    let allowed =
+      viewer.id === ownerId ||
       viewer.role === 'admin' ||
       (viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers'));
 
+    if (!allowed && viewer.role === 'department' && viewer.departmentId) {
+      const [hasThread, hasJoined, hasTicket, hasDeptCheck] = await Promise.all([
+        db
+          .select({id: messages.id})
+          .from(messages)
+          .where(
+            and(
+              eq(messages.channelId, viewer.departmentId),
+              or(eq(messages.citizenId, ownerId), eq(messages.senderId, ownerId)),
+            ),
+          )
+          .limit(1),
+        db
+          .select({id: userDepartments.id})
+          .from(userDepartments)
+          .where(
+            and(
+              eq(userDepartments.departmentId, viewer.departmentId),
+              eq(userDepartments.userId, ownerId),
+            ),
+          )
+          .limit(1),
+        db
+          .select({id: inquiryTickets.id})
+          .from(inquiryTickets)
+          .where(
+            and(
+              eq(inquiryTickets.channelId, viewer.departmentId),
+              eq(inquiryTickets.citizenId, ownerId),
+            ),
+          )
+          .limit(1),
+        db
+          .select({id: faceVerifications.id})
+          .from(faceVerifications)
+          .where(
+            and(
+              eq(faceVerifications.channelId, viewer.departmentId),
+              eq(faceVerifications.userId, ownerId),
+            ),
+          )
+          .limit(1),
+      ]);
+      if (
+        hasThread.length > 0 ||
+        hasJoined.length > 0 ||
+        hasTicket.length > 0 ||
+        hasDeptCheck.length > 0
+      ) {
+        allowed = true;
+      }
+    }
+
     if (!allowed) {
       res.status(403).json({
-        error: 'Only the ID holder or an authorized user administrator can view pending National ID review images.',
+        error: 'You do not have permission to view this encrypted National ID image.',
       });
       return;
     }
@@ -1527,7 +1547,7 @@ async function startServer() {
       },
     });
     if (!served) {
-      res.status(404).json({error: 'Verification image has already been deleted.'});
+      res.status(404).json({error: 'Encrypted ID image not found.'});
     }
   });
 
@@ -5175,6 +5195,7 @@ async function startServer() {
         nationalIdKind: user.nationalIdKind || '',
         nationalIdVerifiedAt: user.nationalIdVerifiedAt || null,
         nationalIdVerifiedMethod: user.nationalIdVerifiedMethod || null,
+        nationalIdCardUrl: user.nationalIdCardUrl || null,
         requests: rows.map((r) => ({
           ...r,
           matchConfidence: null,
@@ -5185,7 +5206,28 @@ async function startServer() {
     },
   );
 
-  // User: Zero-cost Kenyan National ID / Maisha Namba verification (Format check + ID-to-selfie match + automated triage & photo auto-deletion)
+  // User: Fast local OCR extraction of Kenyan National ID (7-8 digits) or Maisha Namba (9 digits) + portrait check from front ID photo
+  app.post(
+    '/api/auth/national-id/extract',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {idCardDataUrl} = (req.body || {}) as {idCardDataUrl?: unknown};
+      try {
+        const extracted = await extractFrontIdDetails({idCardDataUrl});
+        res.json(extracted);
+      } catch (err) {
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        res.status(statusCode).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not read details from the uploaded front ID photo.',
+        });
+      }
+    },
+  );
+
+  // User: Fast Kenyan National ID / Maisha Namba verification (OCR + portrait match + permanent AES-256 encrypted storage for future requests)
   app.post(
     '/api/auth/national-id/verify',
     requireAuth,
@@ -5233,20 +5275,13 @@ async function startServer() {
       if (consentAccepted !== true) {
         res.status(400).json({
           error:
-            'You must confirm consent for temporary automated ID matching and automatic raw photo deletion.',
+            'You must confirm consent for automated ID matching and encrypted storage of your ID photos for future service activities.',
         });
         return;
       }
 
       const existingId = (user.nationalId || '').trim();
       const rawSubmittedId = typeof nationalId === 'string' ? nationalId.trim() : '';
-      const candidateId = existingId || rawSubmittedId;
-
-      const idCheck = validateKenyanNationalId(candidateId);
-      if (!idCheck.valid || !idCheck.kind) {
-        res.status(400).json({error: idCheck.error});
-        return;
-      }
 
       if (
         existingId &&
@@ -5259,13 +5294,20 @@ async function startServer() {
         return;
       }
 
-      const dup = await findDuplicateUser('', '', idCheck.normalized, user.id);
-      if (dup) {
-        res.status(409).json({error: `An account with this ${dup} already exists.`});
-        return;
+      if (existingId || rawSubmittedId) {
+        const preCheck = validateKenyanNationalId(existingId || rawSubmittedId);
+        if (!preCheck.valid) {
+          res.status(400).json({error: preCheck.error});
+          return;
+        }
+        const preDup = await findDuplicateUser('', '', preCheck.normalized, user.id);
+        if (preDup) {
+          res.status(409).json({error: `An account with this ${preDup} already exists.`});
+          return;
+        }
       }
 
-      let tempUrls: {idCardUrl: string; selfieUrl: string} | null = null;
+      let storedUrls: {idCardUrl: string; selfieUrl: string} | null = null;
       try {
         const match = await verifyIdCardAgainstSelfie({
           idCardDataUrl,
@@ -5273,18 +5315,32 @@ async function startServer() {
           mode: 'auto',
         });
 
-        const now = new Date().toISOString();
-        const expiresAt = new Date(
-          Date.now() + ID_PHOTO_RETENTION_HOURS * 60 * 60 * 1000,
-        ).toISOString();
-
-        const isPendingReview = match.status === 'pending_review';
-        if (isPendingReview) {
-          tempUrls = await storeTemporaryIdDocPair({
-            idCard: match.idCardParsed,
-            selfie: match.selfieParsed,
+        const candidateId =
+          existingId || rawSubmittedId || match.ocrExtraction.extractedIdNumber || '';
+        const idCheck = validateKenyanNationalId(candidateId);
+        if (!idCheck.valid || !idCheck.kind) {
+          res.status(400).json({
+            error:
+              'Could not extract a valid Kenyan National ID or Maisha Namba from the front ID photo. Upload a clearer photo of the front of the card or enter the ID number manually.',
           });
+          return;
         }
+
+        const dup = await findDuplicateUser('', '', idCheck.normalized, user.id);
+        if (dup) {
+          res.status(409).json({error: `An account with this ${dup} already exists.`});
+          return;
+        }
+
+        const now = new Date().toISOString();
+        const expiresAt = now;
+        const isPendingReview = match.status === 'pending_review';
+
+        // Always encrypt and retain both ID photos securely at rest for future requests and audit
+        storedUrls = await storeEncryptedIdDocPair({
+          idCard: match.idCardParsed,
+          selfie: match.selfieParsed,
+        });
 
         const {record, refreshedUser} = await runTransaction(async (tx) => {
           const inserted = (await tx
@@ -5293,8 +5349,8 @@ async function startServer() {
               userId: user.id,
               nationalIdNumber: idCheck.normalized,
               idKind: idCheck.kind!,
-              idCardImageUrl: isPendingReview ? tempUrls!.idCardUrl : null,
-              selfieSnapshotUrl: isPendingReview ? tempUrls!.selfieUrl : null,
+              idCardImageUrl: storedUrls!.idCardUrl,
+              selfieSnapshotUrl: storedUrls!.selfieUrl,
               status: match.status,
               decisionMode: match.decisionMode,
               matchConfidence: match.confidence,
@@ -5302,8 +5358,8 @@ async function startServer() {
               livenessPassed: match.livenessPassed,
               summary: match.summary,
               consentAcceptedAt: now,
-              photoDeletedAt: isPendingReview ? null : now,
-              photoDeletionReason: isPendingReview ? null : 'auto_resolved',
+              photoDeletedAt: null,
+              photoDeletionReason: null,
               reviewedById: null,
               reviewNote: '',
               reviewedAt: null,
@@ -5328,6 +5384,7 @@ async function startServer() {
               nationalIdStatus: nextStatus,
               nationalIdVerifiedAt: nextStatus === 'verified' ? now : null,
               nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_biometric' : null,
+              ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedUrls!.idCardUrl} : {}),
             })
             .where(eq(users.id, user.id))
             .returning())[0];
@@ -5335,7 +5392,7 @@ async function startServer() {
           return {record: inserted, refreshedUser: updatedUser};
         });
 
-        tempUrls = null; // committed
+        storedUrls = null; // committed
         invalidateAuthUserCache(user.id);
         broadcastNationalIdVerificationUpdated(user.id);
 
@@ -5354,8 +5411,8 @@ async function startServer() {
               void sendEmailNotification({
                 to: adm.email,
                 subject: `[${branding.appName}] National ID Review Queued: ${user.name}`,
-                text: `${user.name} submitted a ${formatKenyanNationalIdKind(idCheck.kind)} verification that was routed to the Admin review queue. Raw photos automatically delete once reviewed or within ${ID_PHOTO_RETENTION_HOURS} hours.`,
-                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Users</strong>.</p><p>Temporary verification photos will automatically delete immediately after review or within ${ID_PHOTO_RETENTION_HOURS} hours.</p>`,
+                text: `${user.name} submitted a ${formatKenyanNationalIdKind(idCheck.kind)} verification that was routed to the Admin review queue. Encrypted ID photos remain securely retained for service requests.`,
+                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Users</strong>.</p><p>Uploaded ID photos are encrypted at rest and retained securely for ongoing centre activities.</p>`,
               });
             }
           }
@@ -5370,8 +5427,8 @@ async function startServer() {
           user: await serializeUser(refreshedUser),
         });
       } catch (err) {
-        if (tempUrls) {
-          await deleteIdDocFiles([tempUrls.idCardUrl, tempUrls.selfieUrl]);
+        if (storedUrls) {
+          await deleteIdDocFiles([storedUrls.idCardUrl, storedUrls.selfieUrl]);
         }
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
         res.status(statusCode).json({
@@ -6375,6 +6432,7 @@ async function startServer() {
             nationalId: users.nationalId,
             nationalIdStatus: users.nationalIdStatus,
             nationalIdKind: users.nationalIdKind,
+            nationalIdCardUrl: users.nationalIdCardUrl,
             location: users.location,
             avatarColor: users.avatarColor,
             avatarUrl: users.avatarUrl,
@@ -6463,6 +6521,7 @@ async function startServer() {
           citizenNationalId: profile?.nationalId || '',
           citizenNationalIdStatus: (profile?.nationalIdStatus || 'unverified') as NationalIdStatus,
           citizenNationalIdKind: (profile?.nationalIdKind || '') as NationalIdKind | '',
+          citizenNationalIdCardUrl: profile?.nationalIdCardUrl || null,
           citizenLocation: profile?.location || '',
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
@@ -9639,7 +9698,7 @@ async function startServer() {
     },
   );
 
-  // Admin & authorized Manager: Approve pending Kenyan National ID verification & auto-delete raw photos
+  // Admin & authorized Manager: Approve pending Kenyan National ID verification (retains encrypted photos for ongoing activities)
   app.post(
     '/api/admin/national-id-verifications/:id/approve',
     requireAuth,
@@ -9690,6 +9749,7 @@ async function startServer() {
             nationalIdStatus: 'verified',
             nationalIdVerifiedAt: now,
             nationalIdVerifiedMethod: 'admin_review',
+            nationalIdCardUrl: existing.idCardImageUrl || targetUser.nationalIdCardUrl || null,
           })
           .where(eq(users.id, existing.userId));
 
@@ -9702,16 +9762,11 @@ async function startServer() {
             reviewNote: cleanNote,
             reviewedAt: now,
             completedAt: now,
-            idCardImageUrl: null,
-            selfieSnapshotUrl: null,
-            photoDeletedAt: existing.photoDeletedAt || now,
-            photoDeletionReason: existing.photoDeletionReason || 'review_completed',
           })
           .where(eq(nationalIdVerifications.id, verificationId))
           .returning())[0];
       });
 
-      await deleteIdDocFiles([existing.idCardImageUrl, existing.selfieSnapshotUrl]);
       invalidateAuthUserCache(existing.userId);
       broadcastNationalIdVerificationUpdated(existing.userId);
 
@@ -9720,8 +9775,8 @@ async function startServer() {
         void sendEmailNotification({
           to: targetUser.email,
           subject: `[${branding.appName}] ${formatKenyanNationalIdKind(existing.idKind)} Verified`,
-          text: `Hello ${targetUser.name}, your ${formatKenyanNationalIdKind(existing.idKind)} has been approved and verified. All temporary ID and selfie photos submitted for review have been permanently deleted.`,
-          html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your <strong>${escapeHtml(formatKenyanNationalIdKind(existing.idKind))}</strong> verification has been approved.</p><p>All temporary ID card and selfie photos submitted for review have now been automatically deleted.</p>`,
+          text: `Hello ${targetUser.name}, your ${formatKenyanNationalIdKind(existing.idKind)} has been approved and verified. Your encrypted ID photos remain securely stored on your profile for future service activities and requests.`,
+          html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your <strong>${escapeHtml(formatKenyanNationalIdKind(existing.idKind))}</strong> verification has been approved.</p><p>Your encrypted ID photos remain securely stored on your verified profile for future centre activities and requests.</p>`,
         });
       }
 
@@ -9729,7 +9784,7 @@ async function startServer() {
     },
   );
 
-  // Admin & authorized Manager: Reject pending Kenyan National ID verification & auto-delete raw photos
+  // Admin & authorized Manager: Reject pending Kenyan National ID verification (retains encrypted submission audit photos)
   app.post(
     '/api/admin/national-id-verifications/:id/reject',
     requireAuth,
@@ -9778,16 +9833,11 @@ async function startServer() {
             reviewNote: cleanNote,
             reviewedAt: now,
             completedAt: now,
-            idCardImageUrl: null,
-            selfieSnapshotUrl: null,
-            photoDeletedAt: existing.photoDeletedAt || now,
-            photoDeletionReason: existing.photoDeletionReason || 'review_completed',
           })
           .where(eq(nationalIdVerifications.id, verificationId))
           .returning())[0];
       });
 
-      await deleteIdDocFiles([existing.idCardImageUrl, existing.selfieSnapshotUrl]);
       invalidateAuthUserCache(existing.userId);
       broadcastNationalIdVerificationUpdated(existing.userId);
 
@@ -9796,8 +9846,8 @@ async function startServer() {
         void sendEmailNotification({
           to: targetUser.email,
           subject: `[${branding.appName}] National ID Verification Update`,
-          text: `Hello ${targetUser.name}, your ${formatKenyanNationalIdKind(existing.idKind)} verification could not be approved.${cleanNote ? ` Note: ${cleanNote}` : ''} Temporary photos have been permanently deleted, and you can retry in Settings.`,
-          html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your <strong>${escapeHtml(formatKenyanNationalIdKind(existing.idKind))}</strong> verification could not be approved.${cleanNote ? ` Note: <em>${escapeHtml(cleanNote)}</em>` : ''}</p><p>All temporary verification photos have been automatically deleted. You may retake a clearer photo in Settings.</p>`,
+          text: `Hello ${targetUser.name}, your ${formatKenyanNationalIdKind(existing.idKind)} verification could not be approved.${cleanNote ? ` Note: ${cleanNote}` : ''} You can submit a clearer front ID photo and live selfie in Settings.`,
+          html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your <strong>${escapeHtml(formatKenyanNationalIdKind(existing.idKind))}</strong> verification could not be approved.${cleanNote ? ` Note: <em>${escapeHtml(cleanNote)}</em>` : ''}</p><p>You may retake a clearer front ID photo and live selfie in Settings.</p>`,
         });
       }
 
@@ -10713,6 +10763,7 @@ async function startServer() {
               updates.nationalIdStatus = 'unverified';
               updates.nationalIdVerifiedAt = null;
               updates.nationalIdVerifiedMethod = null;
+              updates.nationalIdCardUrl = null;
               nationalIdChanged = true;
             }
           } else if (target.nationalId !== '') {
@@ -10721,6 +10772,7 @@ async function startServer() {
             updates.nationalIdStatus = 'unverified';
             updates.nationalIdVerifiedAt = null;
             updates.nationalIdVerifiedMethod = null;
+            updates.nationalIdCardUrl = null;
             nationalIdChanged = true;
           }
         }
@@ -12678,12 +12730,6 @@ async function startServer() {
   const httpServer = http.createServer(app);
   attachWebSocketServer(httpServer);
 
-  await purgeExpiredNationalIdPhotos();
-  const idDocPurgeTimer = setInterval(() => {
-    void purgeExpiredNationalIdPhotos();
-  }, 60 * 60 * 1000);
-  idDocPurgeTimer.unref();
-
   app.use('/docs', express.static(path.resolve(process.cwd(), 'docs')));
 
   if (process.env.NODE_ENV !== 'production') {
@@ -12770,6 +12816,9 @@ async function startServer() {
     );
     void warmBiometricEngine().catch((err) => {
       console.warn('Biometric warmup skipped:', err instanceof Error ? err.message : err);
+    });
+    void warmOcrEngine().catch((err) => {
+      console.warn('ID OCR warmup skipped:', err instanceof Error ? err.message : err);
     });
   });
 }

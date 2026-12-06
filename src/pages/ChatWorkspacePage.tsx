@@ -64,7 +64,6 @@ import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
@@ -103,6 +102,10 @@ import {
   getEventScheduleState,
   todayIsoDate,
 } from '../lib/events.ts';
+import {
+  consumeFaceCaptureResult,
+  setPendingFaceCaptureRequest,
+} from '../lib/faceCaptureBridge.ts';
 import {EASE_OUT_EXPO, FAST_TRANSITION} from '../lib/motion.ts';
 import {
   cacheChannelMessages,
@@ -1266,8 +1269,6 @@ export const ChatWorkspacePage: React.FC = () => {
   const [transferTargetSlug, setTransferTargetSlug] = useState('');
   const [transferNote, setTransferNote] = useState('');
   const [transferBusy, setTransferBusy] = useState(false);
-  const [citizenFaceModalOpen, setCitizenFaceModalOpen] = useState(false);
-  const [citizenFaceBusy, setCitizenFaceBusy] = useState(false);
   const [requestingFaceCheck, setRequestingFaceCheck] = useState(false);
   const [reviewingFaceId, setReviewingFaceId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1570,7 +1571,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setMobileDrawerOpen(false);
     setMobileSearchOpen(false);
     setTransferModalOpen(false);
-    setCitizenFaceModalOpen(false);
   }, [routeSlug]);
 
   // Never leave the microphone running after the page closes.
@@ -3214,47 +3214,69 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleSubmitCitizenFaceCheck = async (imageDataUrl: string) => {
+  const handledChatCaptureRef = useRef(false);
+  useEffect(() => {
+    const capture = consumeFaceCaptureResult('chat_inquiry');
+    if (
+      !capture ||
+      capture.purpose !== 'chat_inquiry' ||
+      capture.status !== 'completed' ||
+      handledChatCaptureRef.current
+    ) {
+      return;
+    }
+    handledChatCaptureRef.current = true;
+    void Promise.all([
+      refreshUser(),
+      queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+      queryClient.invalidateQueries({queryKey: ['my-face-verifications']}),
+      queryClient.invalidateQueries({queryKey: ['inquiries']}),
+      queryClient.invalidateQueries({queryKey: ['messages']}),
+      queryClient.invalidateQueries({queryKey: ['channels']}),
+    ]);
+    if (capture.verification.status === 'verified') {
+      toast.success(capture.verification.summary || 'Identity matched and verified.');
+    } else if (capture.verification.status === 'mismatch') {
+      toast.error(
+        capture.verification.summary || 'Live capture did not match enrolled portrait.',
+      );
+    } else {
+      toast.info(
+        capture.verification.summary || 'Live capture sent to desk officers for confirmation.',
+      );
+    }
+  }, [queryClient, refreshUser, toast]);
+
+  const handleOpenCitizenFaceCapture = () => {
     if (!activeChannel || !user || !isOnline) return;
-    setCitizenFaceBusy(true);
-    try {
-      const pendingCheck = (inquiryFaceData?.verifications || []).find(
-        (v) => v.status === 'pending',
-      );
-      const hasExistingSetup = Boolean(
-        user.hasFaceReference || inquiryFaceData?.citizenHasFaceReference,
-      );
-      const res = await api.submitInquiryFaceVerification(activeChannel.slug, user.id, {
-        imageDataUrl,
+    const pendingCheck = (inquiryFaceData?.verifications || []).find(
+      (v) => v.status === 'pending',
+    );
+    const hasExistingSetup = Boolean(
+      user.hasFaceReference || inquiryFaceData?.citizenHasFaceReference,
+    );
+    setPendingFaceCaptureRequest({
+      purpose: 'chat_inquiry',
+      returnTo: `/channels/${activeChannel.slug}`,
+      returnLabel: activeChannel.name,
+      title: citizenHasFaceSetup
+        ? `Verify with your Face ID for ${activeChannel.name}`
+        : `Set up & verify Face ID for ${activeChannel.name}`,
+      description: !citizenHasFaceSetup
+        ? `You have not set up a Face ID yet. Capturing now saves your private account reference and verifies you for ${activeChannel.name}.`
+        : faceVerificationMode === 'manual'
+          ? 'Your account already has a Face ID set up. Capture a live portrait for desk officer visual confirmation.'
+          : 'Your account already has a Face ID set up. Capture a live portrait for instant automated match verification.',
+      confirmLabel: !citizenHasFaceSetup ? 'Set up & verify' : 'Verify face now',
+      busyLabel: !citizenHasFaceSetup ? 'Setting up & verifying…' : 'Verifying…',
+      meta: {
+        channelSlug: activeChannel.slug,
+        userId: user.id,
         verificationId: pendingCheck?.id,
         enrollIfMissing: !hasExistingSetup,
-      });
-      setCitizenFaceModalOpen(false);
-      await Promise.all([
-        refreshUser(),
-        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
-        queryClient.invalidateQueries({queryKey: ['my-face-verifications']}),
-        queryClient.invalidateQueries({queryKey: ['inquiries']}),
-        queryClient.invalidateQueries({queryKey: ['messages']}),
-        queryClient.invalidateQueries({queryKey: ['channels']}),
-      ]);
-      if (res.verification.status === 'verified') {
-        toast.success(res.verification.summary || 'Identity matched and verified.');
-      } else if (res.verification.status === 'mismatch') {
-        toast.error(
-          res.verification.summary || 'Live capture did not match enrolled portrait.',
-        );
-      } else {
-        toast.info(
-          res.verification.summary || 'Live capture sent to desk officers for confirmation.',
-        );
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to submit face verification');
-      throw err;
-    } finally {
-      setCitizenFaceBusy(false);
-    }
+      },
+    });
+    void navigate({to: '/capture'});
   };
 
   const handleReviewFaceCheck = async (
@@ -5120,6 +5142,22 @@ export const ChatWorkspacePage: React.FC = () => {
                   </div>
                 ))}
             </dl>
+            {selectedInquiry.citizenNationalIdCardUrl && (
+              <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  <span>Encrypted ID card on file</span>
+                </div>
+                <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
+                  <MediaImage
+                    src={selectedInquiry.citizenNationalIdCardUrl}
+                    alt={`${selectedInquiry.citizenName} verified National ID front`}
+                    wrapperClassName="aspect-[16/10] w-full"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {!isReadOnlyManager && (
@@ -5804,8 +5842,8 @@ export const ChatWorkspacePage: React.FC = () => {
                         <Button
                           type="button"
                           size="sm"
-                          disabled={!isOnline || citizenFaceBusy}
-                          onClick={() => setCitizenFaceModalOpen(true)}
+                          disabled={!isOnline}
+                          onClick={handleOpenCitizenFaceCapture}
                           className="h-7 shrink-0 px-2.5 text-[11px]"
                         >
                           <Camera className="h-3.5 w-3.5" />
@@ -6931,8 +6969,8 @@ export const ChatWorkspacePage: React.FC = () => {
                       <Button
                         type="button"
                         size="sm"
-                        disabled={!isOnline || citizenFaceBusy}
-                        onClick={() => setCitizenFaceModalOpen(true)}
+                        disabled={!isOnline}
+                        onClick={handleOpenCitizenFaceCapture}
                         className="shrink-0"
                       >
                         <Camera className="h-3.5 w-3.5" />
@@ -8198,27 +8236,6 @@ export const ChatWorkspacePage: React.FC = () => {
           </>
         )}
       </Dialog>
-
-      <FaceCaptureModal
-        open={citizenFaceModalOpen}
-        onOpenChange={setCitizenFaceModalOpen}
-        title={
-          citizenHasFaceSetup
-            ? `Verify with your Face ID for ${activeChannel?.name || 'this desk'}`
-            : `Set up & verify Face ID for ${activeChannel?.name || 'this desk'}`
-        }
-        description={
-          !citizenHasFaceSetup
-            ? `You have not set up a Face ID yet. Capturing now saves your private account reference and verifies you for ${activeChannel?.name || 'this desk'}.`
-            : faceVerificationMode === 'manual'
-              ? 'Your account already has a Face ID set up. Capture a live portrait for desk officer visual confirmation.'
-              : 'Your account already has a Face ID set up. Capture a live portrait for instant automated match verification.'
-        }
-        confirmLabel={!citizenHasFaceSetup ? 'Set up & verify' : 'Verify face now'}
-        busyLabel={!citizenHasFaceSetup ? 'Setting up & verifying…' : 'Verifying…'}
-        busy={citizenFaceBusy}
-        onCapture={handleSubmitCitizenFaceCheck}
-      />
 
       <Dialog
         open={transferModalOpen}

@@ -23,6 +23,10 @@ import {
   type ParsedDataUrlImage,
 } from './faceVerification.ts';
 import {deleteStoredFile, putStoredFile} from './storage.ts';
+import {
+  extractKenyanIdNumberFromCardBuffer,
+  type KenyanIdOcrExtraction,
+} from './nationalIdOcr.ts';
 
 const MAX_ID_CARD_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const MAX_ID_DETECT_DIMENSION = 960;
@@ -93,7 +97,7 @@ export function inferIdDocMimeFromFilename(filename: string): string {
   return 'image/jpeg';
 }
 
-export async function storeTemporaryIdDocPair(params: {
+export async function storeEncryptedIdDocPair(params: {
   idCard: ParsedDataUrlImage;
   selfie: ParsedDataUrlImage;
 }): Promise<{idCardUrl: string; selfieUrl: string}> {
@@ -108,6 +112,8 @@ export async function storeTemporaryIdDocPair(params: {
     selfieUrl: `/api/id-docs/${encodeURIComponent(selfieName)}`,
   };
 }
+
+export const storeTemporaryIdDocPair = storeEncryptedIdDocPair;
 
 export async function deleteIdDocFiles(
   urls: Array<string | null | undefined>,
@@ -317,6 +323,35 @@ async function analyzeIdCardPortrait(buffer: Buffer): Promise<ExtractedIdCardPor
   };
 }
 
+export interface FrontIdExtractionResult extends KenyanIdOcrExtraction {
+  portraitDetected: boolean;
+  issueSummary: string | null;
+}
+
+export async function extractFrontIdDetails(params: {
+  idCardDataUrl: unknown;
+}): Promise<FrontIdExtractionResult> {
+  const idCardParsed = parseIdCardImageDataUrl(params.idCardDataUrl);
+  const [portrait, ocr] = await Promise.all([
+    withTimeout(analyzeIdCardPortrait(idCardParsed.buffer), ID_ANALYSIS_TIMEOUT_MS).catch(
+      () => ({
+        faceDetected: true,
+        embedding: null,
+        meanLuma: 120,
+        stdLuma: 30,
+        issueSummary: null,
+      }),
+    ),
+    extractKenyanIdNumberFromCardBuffer(idCardParsed.buffer),
+  ]);
+
+  return {
+    ...ocr,
+    portraitDetected: portrait.faceDetected,
+    issueSummary: portrait.faceDetected ? null : portrait.issueSummary,
+  };
+}
+
 export interface NationalIdMatchResult {
   status: NationalIdVerificationRecordStatus;
   decisionMode: NationalIdDecisionMode;
@@ -326,6 +361,7 @@ export interface NationalIdMatchResult {
   summary: string;
   idCardParsed: ParsedDataUrlImage;
   selfieParsed: ParsedDataUrlImage;
+  ocrExtraction: KenyanIdOcrExtraction;
 }
 
 export async function verifyIdCardAgainstSelfie(params: {
@@ -337,15 +373,17 @@ export async function verifyIdCardAgainstSelfie(params: {
   const idCardParsed = parseIdCardImageDataUrl(params.idCardDataUrl);
   const selfieParsed = parseBase64ImageDataUrl(params.selfieDataUrl);
 
-  // Run selfie and ID card image decoding & analysis concurrently;
-  // WASM inference steps serialize cleanly inside enqueueInference.
+  // Run selfie analysis, ID card portrait extraction, and ID number OCR concurrently;
+  // WASM steps serialize safely inside their dedicated queues.
   let selfieAnalysis: Awaited<ReturnType<typeof validateAndAnalyzeFaceBuffer>>;
   let idPortrait: ExtractedIdCardPortrait;
+  let ocrExtraction: KenyanIdOcrExtraction;
 
   try {
-    [selfieAnalysis, idPortrait] = await Promise.all([
+    [selfieAnalysis, idPortrait, ocrExtraction] = await Promise.all([
       validateAndAnalyzeFaceBuffer(selfieParsed.buffer, 'camera'),
       withTimeout(analyzeIdCardPortrait(idCardParsed.buffer), ID_ANALYSIS_TIMEOUT_MS),
+      extractKenyanIdNumberFromCardBuffer(idCardParsed.buffer),
     ]);
   } catch (err) {
     if (err instanceof FaceVerificationError) {
@@ -388,9 +426,10 @@ export async function verifyIdCardAgainstSelfie(params: {
       idFaceDetected: idPortrait.faceDetected,
       livenessPassed: false,
       summary:
-        'Live selfie failed anti-spoof liveness checks (appears to be a screen or printed replay). Raw verification images were discarded immediately.',
+        'Live selfie failed anti-spoof liveness checks (appears to be a screen or printed replay). Capture a direct live camera selfie.',
       idCardParsed,
       selfieParsed,
+      ocrExtraction,
     };
   }
 
@@ -413,9 +452,10 @@ export async function verifyIdCardAgainstSelfie(params: {
       livenessPassed: true,
       summary:
         idPortrait.issueSummary ||
-        'Live selfie and ID photo captured. Queued for admin review; raw images auto-delete upon decision or within 24 hours.',
+        'Encrypted ID card photo and live selfie stored securely and queued for administrator confirmation.',
       idCardParsed,
       selfieParsed,
+      ocrExtraction,
     };
   }
 
@@ -432,9 +472,10 @@ export async function verifyIdCardAgainstSelfie(params: {
       idFaceDetected: true,
       livenessPassed: true,
       summary:
-        'Live selfie matched the portrait on your physical ID. Raw verification photos were never saved.',
+        'Live selfie matched the portrait on your physical ID. Your encrypted ID photos are securely retained on your profile for future requests and activities.',
       idCardParsed,
       selfieParsed,
+      ocrExtraction,
     };
   }
 
@@ -446,9 +487,10 @@ export async function verifyIdCardAgainstSelfie(params: {
       idFaceDetected: true,
       livenessPassed: true,
       summary:
-        'Live selfie did not match the portrait printed on the uploaded National ID card. Raw verification photos were discarded immediately.',
+        'Live selfie did not match the portrait printed on the uploaded National ID card. Retake your selfie or upload a clearer photo of your own ID.',
       idCardParsed,
       selfieParsed,
+      ocrExtraction,
     };
   }
 
@@ -459,9 +501,10 @@ export async function verifyIdCardAgainstSelfie(params: {
     idFaceDetected: true,
     livenessPassed: true,
     summary:
-      'Automated match was inconclusive. Queued for administrator visual confirmation; raw photos auto-delete immediately once reviewed or within 24 hours.',
+      'Automated match was inconclusive. Encrypted ID and selfie photos were stored securely and queued for administrator visual confirmation.',
     idCardParsed,
     selfieParsed,
+    ocrExtraction,
   };
 }
 

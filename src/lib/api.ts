@@ -43,6 +43,7 @@ export interface UserProfile {
   nationalIdKind?: NationalIdKind | '';
   nationalIdVerifiedAt?: string | null;
   nationalIdVerifiedMethod?: 'auto_biometric' | 'admin_review' | null;
+  nationalIdCardUrl?: string | null;
   location: string;
   role: UserRole;
   departmentId: number | null;
@@ -190,6 +191,7 @@ export interface InquirySummary {
   citizenNationalId: string;
   citizenNationalIdStatus?: NationalIdVerificationStatus;
   citizenNationalIdKind?: NationalIdKind | '';
+  citizenNationalIdCardUrl?: string | null;
   citizenLocation: string;
   avatarColor: string;
   avatarUrl?: string | null;
@@ -1040,8 +1042,24 @@ export const api = {
       nationalIdKind: NationalIdKind | '';
       nationalIdVerifiedAt: string | null;
       nationalIdVerifiedMethod: 'auto_biometric' | 'admin_review' | null;
+      nationalIdCardUrl: string | null;
       requests: NationalIdVerificationItem[];
     }>('/api/auth/national-id/status'),
+
+  extractNationalIdFromFrontPhoto: (body: {idCardDataUrl: string}) =>
+    apiFetch<{
+      extractedIdNumber: string | null;
+      idKind: NationalIdKind | null;
+      confidence: 'high' | 'medium' | 'low' | 'none';
+      matchedLabel: 'id_number' | 'maisha_namba' | 'unlabeled' | null;
+      candidates: string[];
+      portraitDetected: boolean;
+      issueSummary: string | null;
+      durationMs: number;
+    }>('/api/auth/national-id/extract', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   verifyNationalId: (body: {
     nationalId?: string;

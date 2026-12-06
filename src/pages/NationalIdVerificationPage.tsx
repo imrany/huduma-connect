@@ -13,11 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {
-  FaceCaptureModal,
-  inspectIdCardPortraitInBrowser,
-  prefetchBrowserFaceGuideDetector,
-} from '../components/FaceCaptureModal.tsx';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
@@ -30,12 +26,31 @@ import {
   type UserProfile,
 } from '../lib/api.ts';
 import {
+  consumeFaceCaptureResult,
+  consumeRouteDraft,
+  saveRouteDraft,
+  setPendingFaceCaptureRequest,
+} from '../lib/faceCaptureBridge.ts';
+import {
+  inspectIdCardPortraitInBrowser,
+  prefetchBrowserFaceGuideDetector,
+} from '../lib/faceGuideDetector.ts';
+import {
   formatKenyanNationalIdKind,
   validateKenyanNationalId,
 } from '../lib/nationalId.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 
 const MAX_ID_CARD_DIM = 960;
+
+type NationalIdPageDraft = {
+  idInput: string;
+  idCardDataUrl: string | null;
+  idPortraitStatus: 'idle' | 'detected' | 'missing';
+  ocrStatus: 'idle' | 'reading' | 'extracted' | 'not_found';
+  ocrHint: string | null;
+  consentAccepted: boolean;
+};
 
 async function normalizeIdCardFileToCanvas(file: File): Promise<{
   dataUrl: string;
@@ -144,13 +159,33 @@ export const NationalIdVerificationPage: React.FC = () => {
     queryFn: () => api.getMyNationalIdStatus(),
   });
 
-  const [idInput, setIdInput] = useState(initialNationalId);
+  const [initialBridge] = useState(() => ({
+    draft: consumeRouteDraft<NationalIdPageDraft>('national_id'),
+    capture: consumeFaceCaptureResult('national_id_selfie'),
+  }));
+
+  const [idInput, setIdInput] = useState(
+    initialNationalId || initialBridge.draft?.idInput || '',
+  );
   const [revealLockedId, setRevealLockedId] = useState(false);
-  const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(null);
-  const [idPortraitStatus, setIdPortraitStatus] = useState<'idle' | 'detected' | 'missing'>('idle');
-  const [selfieDataUrl, setSelfieDataUrl] = useState<string | null>(null);
-  const [consentAccepted, setConsentAccepted] = useState(false);
-  const [captureSelfieOpen, setCaptureSelfieOpen] = useState(false);
+  const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(
+    initialBridge.draft?.idCardDataUrl ?? null,
+  );
+  const [idPortraitStatus, setIdPortraitStatus] = useState<'idle' | 'detected' | 'missing'>(
+    initialBridge.draft?.idPortraitStatus ?? 'idle',
+  );
+  const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
+    initialBridge.draft?.ocrStatus ?? 'idle',
+  );
+  const [ocrHint, setOcrHint] = useState<string | null>(
+    initialBridge.draft?.ocrHint ?? null,
+  );
+  const [selfieDataUrl, setSelfieDataUrl] = useState<string | null>(
+    initialBridge.capture?.status === 'captured' ? initialBridge.capture.dataUrl : null,
+  );
+  const [consentAccepted, setConsentAccepted] = useState(
+    initialBridge.draft?.consentAccepted ?? false,
+  );
   const [loadingIdImage, setLoadingIdImage] = useState(false);
   const [idDragging, setIdDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -174,6 +209,12 @@ export const NationalIdVerificationPage: React.FC = () => {
   const pendingRequest = requests.find((r) => r.status === 'pending_review') || null;
   const nationalIdStatus =
     myNationalIdQuery.data?.nationalIdStatus || user?.nationalIdStatus || 'unverified';
+  const storedIdCardUrl =
+    result?.user.nationalIdCardUrl ||
+    result?.verification.idCardImageUrl ||
+    myNationalIdQuery.data?.nationalIdCardUrl ||
+    user?.nationalIdCardUrl ||
+    null;
 
   // Warm up browser face guide detector as soon as this page opens so live selfie & ID check are instant
   useEffect(() => {
@@ -188,12 +229,15 @@ export const NationalIdVerificationPage: React.FC = () => {
     if (!user || submitting || !isOnline || isReadOnly || nationalIdStatus === 'verified') return;
     setErrorMessage(null);
 
-    if (!idValidation.valid) {
-      setErrorMessage(idValidation.error || 'Enter a valid Kenyan National ID or Maisha Namba.');
-      return;
-    }
     if (!idCardDataUrl) {
       setErrorMessage('Upload or capture a clear photo of the front of your physical ID card.');
+      return;
+    }
+    if (!idValidation.valid) {
+      setErrorMessage(
+        idValidation.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits), or upload a sharper front ID photo so the number is captured.',
+      );
       return;
     }
     if (!selfieDataUrl) {
@@ -202,7 +246,7 @@ export const NationalIdVerificationPage: React.FC = () => {
     }
     if (!consentAccepted) {
       setErrorMessage(
-        'Confirm consent for temporary biometric matching and automatic photo deletion.',
+        'Confirm consent to match your ID portrait and store your encrypted ID photo securely for future Huduma services.',
       );
       return;
     }
@@ -245,7 +289,7 @@ export const NationalIdVerificationPage: React.FC = () => {
     queryClient,
   ]);
 
-  // Auto-submit the instant all 4 items are ready (ID number, ID card front, live selfie, consent)
+  // Auto-submit the instant all 4 items are ready (ID card front, ID number, live selfie, consent)
   useEffect(() => {
     if (
       !user ||
@@ -285,22 +329,80 @@ export const NationalIdVerificationPage: React.FC = () => {
 
   if (isAuthLoading || !user) return null;
 
+  const handleOpenSelfieCapturePage = () => {
+    if (submitting) return;
+    saveRouteDraft<NationalIdPageDraft>('national_id', {
+      idInput,
+      idCardDataUrl,
+      idPortraitStatus,
+      ocrStatus,
+      ocrHint,
+      consentAccepted,
+    });
+    setPendingFaceCaptureRequest({
+      purpose: 'national_id_selfie',
+      returnTo: '/settings/national-id',
+      returnLabel: 'National ID Verification',
+      title: 'Capture live selfie for ID check',
+      description:
+        'Look straight ahead in even lighting. Your selfie auto-captures once centered and returns automatically.',
+      confirmLabel: 'Use this selfie',
+      autoCapture: true,
+      autoConfirm: true,
+    });
+    void navigate({to: '/capture'});
+  };
+
   const handleIdFileSelected = async (file: File | undefined) => {
     if (!file || submitting) return;
     setErrorMessage(null);
     setLoadingIdImage(true);
     setIdPortraitStatus('idle');
+    setOcrStatus('reading');
+    setOcrHint('Reading ID number and portrait from front card photo…');
     try {
       const {dataUrl, canvas} = await normalizeIdCardFileToCanvas(file);
       setIdCardDataUrl(dataUrl);
       setLoadingIdImage(false);
-      // Instant local check gives immediate feedback if user picked the wrong side
-      const preCheck = await inspectIdCardPortraitInBrowser(canvas);
+
+      const [preCheck, ocrRes] = await Promise.all([
+        inspectIdCardPortraitInBrowser(canvas),
+        isOnline
+          ? api.extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
       if (preCheck.ready) {
         setIdPortraitStatus(preCheck.detected ? 'detected' : 'missing');
       }
+
+      if (ocrRes?.extractedIdNumber) {
+        if (!isNationalIdLocked) {
+          setIdInput(ocrRes.extractedIdNumber);
+        }
+        setOcrStatus('extracted');
+        const label = formatKenyanNationalIdKind(ocrRes.idKind);
+        if (isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()) {
+          setOcrHint(
+            `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`,
+          );
+        } else {
+          setOcrHint(
+            `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`,
+          );
+        }
+      } else {
+        setOcrStatus('not_found');
+        setOcrHint(
+          isOnline
+            ? 'Could not read the ID number automatically — confirm or enter it manually below.'
+            : 'Offline — enter your ID number manually below.',
+        );
+      }
     } catch (err) {
       setLoadingIdImage(false);
+      setOcrStatus('idle');
+      setOcrHint(null);
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to process the ID card photo.',
       );
@@ -317,7 +419,7 @@ export const NationalIdVerificationPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
         queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       ]);
-      toast.info('Pending National ID review cancelled and temporary photos deleted.');
+      toast.info('Pending National ID review cancelled.');
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : 'Could not cancel the National ID request.',
@@ -338,6 +440,8 @@ export const NationalIdVerificationPage: React.FC = () => {
     setErrorMessage(null);
     setIdCardDataUrl(null);
     setIdPortraitStatus('idle');
+    setOcrStatus('idle');
+    setOcrHint(null);
     setSelfieDataUrl(null);
   };
 
@@ -367,7 +471,7 @@ export const NationalIdVerificationPage: React.FC = () => {
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
-            Instant automatic ID verification with live portrait matching and automatic deletion of raw photos.
+            Upload the front of your physical ID card to extract your ID number automatically, complete a live selfie match, and store your encrypted ID securely for future service requests.
           </p>
         </header>
 
@@ -378,7 +482,7 @@ export const NationalIdVerificationPage: React.FC = () => {
         ) : result ? (
           <div className="space-y-6">
             {result.verification.status === 'verified' && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+              <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-5 dark:border-emerald-900/60 dark:bg-emerald-950/30">
                 <div className="flex items-start gap-3">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <div className="min-w-0 space-y-2">
@@ -390,12 +494,25 @@ export const NationalIdVerificationPage: React.FC = () => {
                     </p>
                     <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">
                       <span className="inline-flex items-center gap-1">
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Raw ID &amp; selfie photos deleted immediately
+                        <Lock className="h-3.5 w-3.5" />
+                        ID photo encrypted with AES-256 and saved for future Huduma desk requests
                       </span>
                     </div>
                   </div>
                 </div>
+                {storedIdCardUrl && (
+                  <div className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60">
+                    <MediaImage
+                      src={storedIdCardUrl}
+                      alt="Encrypted front ID card saved on account"
+                      wrapperClassName="aspect-[16/10] w-full"
+                      className="h-full w-full object-contain"
+                    />
+                    <div className="border-t border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-900 dark:border-emerald-900/60 dark:bg-neutral-950 dark:text-emerald-300">
+                      Retained encrypted ID front
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -410,9 +527,11 @@ export const NationalIdVerificationPage: React.FC = () => {
                     <p className="text-sm leading-relaxed text-amber-900 dark:text-amber-300">
                       {result.verification.summary}
                     </p>
-                    <p className="text-xs text-amber-800 dark:text-amber-300">
-                      Encrypted temporary photos are kept only for admin inspection and are automatically purged on decision or within 24 hours (expires{' '}
-                      {new Date(result.verification.expiresAt).toLocaleString()}).
+                    <p className="inline-flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300">
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Your ID photo and live selfie are stored AES-256 encrypted for administrator review and ongoing account requests.
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -431,8 +550,8 @@ export const NationalIdVerificationPage: React.FC = () => {
                       {result.verification.summary}
                     </p>
                     <p className="inline-flex items-center gap-1 text-xs font-medium text-red-800 dark:text-red-300">
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Both uploaded photos were automatically deleted.
+                      <Lock className="h-3.5 w-3.5" />
+                      Submitted photos remain stored securely encrypted for audit records. You can retry with clearer lighting.
                     </p>
                   </div>
                 </div>
@@ -477,9 +596,11 @@ export const NationalIdVerificationPage: React.FC = () => {
                 <p className="text-sm text-amber-900 dark:text-amber-300">
                   {pendingRequest.summary}
                 </p>
-                <p className="text-xs text-amber-800 dark:text-amber-300">
-                  Encrypted temporary photos auto-delete on admin decision or by{' '}
-                  {new Date(pendingRequest.expiresAt).toLocaleString()}.
+                <p className="inline-flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Encrypted ID &amp; selfie photos are safely retained for review and future desk activities.
+                  </span>
                 </p>
               </div>
             </div>
@@ -513,7 +634,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   )
                 </h2>
                 <p className="text-sm leading-relaxed text-emerald-900 dark:text-emerald-300">
-                  Your Kenyan National ID / Maisha Namba is verified and locked on this account. Verification cannot be repeated once approved, and all raw verification photos have been permanently deleted.
+                  Your Kenyan National ID / Maisha Namba is verified and locked on this account. Your encrypted ID photo is retained securely for future desk services and document requests.
                 </p>
                 {effectiveIdValue && (
                   <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-medium text-emerald-900 dark:text-emerald-200">
@@ -532,6 +653,22 @@ export const NationalIdVerificationPage: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {storedIdCardUrl && (
+              <div className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60">
+                <MediaImage
+                  src={storedIdCardUrl}
+                  alt="Encrypted verified Kenyan ID card front"
+                  wrapperClassName="aspect-[16/10] w-full"
+                  className="h-full w-full object-contain"
+                />
+                <div className="flex items-center gap-1.5 border-t border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-900 dark:border-emerald-900/60 dark:bg-neutral-950 dark:text-emerald-300">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span>Encrypted ID card retained on account</span>
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end border-t border-emerald-200/80 pt-4 dark:border-emerald-900/50">
               <Button type="button" onClick={backNav.goBack}>
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -541,83 +678,14 @@ export const NationalIdVerificationPage: React.FC = () => {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Layer 1: Format validation */}
-            <div className="space-y-2 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="nid-verify-number"
-                  className="text-sm font-semibold text-neutral-900 dark:text-white"
-                >
-                  1. Document number (National ID or Maisha Namba)
-                </label>
-                {isNationalIdLocked ? (
-                  <button
-                    type="button"
-                    onClick={() => setRevealLockedId((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-                  >
-                    <Lock className="h-3.5 w-3.5" />
-                    <span>{revealLockedId ? 'Mask ID' : 'Reveal ID'}</span>
-                  </button>
-                ) : (
-                  idInput.trim() && (
-                    <span
-                      className={`text-xs font-semibold ${
-                        idValidation.valid
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-red-700 dark:text-red-400'
-                      }`}
-                    >
-                      {idValidation.valid
-                        ? `${idValidation.label} (${idValidation.normalized.length} digits)`
-                        : 'Invalid format'}
-                    </span>
-                  )
-                )}
-              </div>
-
-              {isNationalIdLocked ? (
-                <Input
-                  id="nid-verify-number"
-                  type="text"
-                  readOnly
-                  value={revealLockedId ? initialNationalId : maskValue(initialNationalId, 'id')}
-                  className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
-                />
-              ) : (
-                <Input
-                  id="nid-verify-number"
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  value={idInput}
-                  onChange={(e) => {
-                    setIdInput(e.target.value);
-                    setErrorMessage(null);
-                  }}
-                  placeholder="e.g. 34567890 or 9-digit Maisha Namba"
-                  className="font-mono text-sm"
-                />
-              )}
-
-              {!isNationalIdLocked && idInput.trim() && !idValidation.valid && (
-                <p className="text-xs text-red-600 dark:text-red-400">{idValidation.error}</p>
-              )}
-              {idValidation.valid && (
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Detected document type: {idValidation.label} ({idValidation.normalized.length} digits)
-                </p>
-              )}
-            </div>
-
-            {/* Layer 2: Physical ID Card + Live Selfie */}
+            {/* Layer 1: Physical ID Card + Live Selfie */}
             <div className="grid gap-5 sm:grid-cols-2">
               <div className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
                       <CreditCard className="h-4 w-4 text-red-600" />
-                      2. Front of ID card
+                      1. Front of ID card
                     </span>
                     {idCardDataUrl && (
                       <span
@@ -636,7 +704,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                     )}
                   </div>
                   <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Clear, glare-free photo of your Kenyan National ID or Maisha card front showing the portrait.
+                    Clear, glare-free photo of your Kenyan National ID or Maisha card front. Your ID number is read automatically from this photo.
                   </p>
                 </div>
 
@@ -685,8 +753,25 @@ export const NationalIdVerificationPage: React.FC = () => {
                   )}
                 </div>
 
+                {ocrStatus === 'reading' && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+                    <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
+                    <span>Reading ID number from front card…</span>
+                  </p>
+                )}
+                {ocrStatus !== 'reading' && ocrHint && (
+                  <p
+                    className={`mt-2 text-xs ${
+                      ocrStatus === 'extracted'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {ocrHint}
+                  </p>
+                )}
                 {idPortraitStatus === 'missing' && idCardDataUrl && (
-                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                  <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
                     No portrait detected yet — make sure this photo shows the front side of your ID clearly without glare.
                   </p>
                 )}
@@ -724,7 +809,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
                       <Camera className="h-4 w-4 text-red-600" />
-                      3. Live selfie check
+                      2. Live selfie check
                     </span>
                     {selfieDataUrl && (
                       <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -733,7 +818,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                     )}
                   </div>
                   <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Auto-captures as soon as your face is centered and matched immediately against your ID portrait.
+                    Opens the dedicated capture screen, checks face pose &amp; clarity, and returns automatically to match your ID portrait.
                   </p>
                 </div>
 
@@ -750,12 +835,12 @@ export const NationalIdVerificationPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={submitting}
-                      onClick={() => setCaptureSelfieOpen(true)}
+                      onClick={handleOpenSelfieCapturePage}
                       className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
                     >
                       <Camera className="h-5 w-5 text-neutral-400" />
                       <span className="font-medium">Take live selfie</span>
-                      <span className="text-[11px] text-neutral-400">Instant auto-capture</span>
+                      <span className="text-[11px] text-neutral-400">Dedicated capture view</span>
                     </button>
                   )}
                 </div>
@@ -766,17 +851,86 @@ export const NationalIdVerificationPage: React.FC = () => {
                     size="sm"
                     variant="outline"
                     disabled={submitting}
-                    onClick={() => setCaptureSelfieOpen(true)}
+                    onClick={handleOpenSelfieCapturePage}
                     className="w-full"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    {selfieDataUrl ? 'Retake live selfie' : 'Capture live selfie'}
+                    {selfieDataUrl ? 'Retake live selfie' : 'Open selfie capture'}
                   </Button>
                 </div>
               </div>
             </div>
 
-            {/* Layer 3: Consent & automatic photo deletion */}
+            {/* Layer 2: Captured / Confirmed Document Number */}
+            <div className="space-y-2 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="nid-verify-number"
+                  className="text-sm font-semibold text-neutral-900 dark:text-white"
+                >
+                  3. Document number (captured from front ID or enter manually)
+                </label>
+                {isNationalIdLocked ? (
+                  <button
+                    type="button"
+                    onClick={() => setRevealLockedId((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>{revealLockedId ? 'Mask ID' : 'Reveal ID'}</span>
+                  </button>
+                ) : (
+                  idInput.trim() && (
+                    <span
+                      className={`text-xs font-semibold ${
+                        idValidation.valid
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-700 dark:text-red-400'
+                      }`}
+                    >
+                      {idValidation.valid
+                        ? `${idValidation.label} (${idValidation.normalized.length} digits)`
+                        : 'Invalid format'}
+                    </span>
+                  )
+                )}
+              </div>
+
+              {isNationalIdLocked ? (
+                <Input
+                  id="nid-verify-number"
+                  type="text"
+                  readOnly
+                  value={revealLockedId ? initialNationalId : maskValue(initialNationalId, 'id')}
+                  className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
+                />
+              ) : (
+                <Input
+                  id="nid-verify-number"
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={idInput}
+                  onChange={(e) => {
+                    setIdInput(e.target.value);
+                    setErrorMessage(null);
+                  }}
+                  placeholder="Auto-fills from front ID photo or enter 7–9 digits"
+                  className="font-mono text-sm"
+                />
+              )}
+
+              {!isNationalIdLocked && idInput.trim() && !idValidation.valid && (
+                <p className="text-xs text-red-600 dark:text-red-400">{idValidation.error}</p>
+              )}
+              {idValidation.valid && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Detected document type: {idValidation.label} ({idValidation.normalized.length} digits)
+                </p>
+              )}
+            </div>
+
+            {/* Layer 3: Consent & encrypted ID retention */}
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs leading-relaxed text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/50 dark:text-neutral-300">
               <input
                 type="checkbox"
@@ -788,7 +942,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>
-                I consent to comparing my physical ID portrait with my live selfie to verify my account automatically. Raw ID and selfie photos are automatically deleted right after verification finishes (or within 24 hours if queued).
+                I consent to comparing my physical ID portrait with my live selfie and reading my ID number automatically. My ID photos are stored AES-256 encrypted on my account for ongoing Huduma service activities and requests.
               </span>
             </label>
 
@@ -839,20 +993,6 @@ export const NationalIdVerificationPage: React.FC = () => {
           </form>
         )}
       </main>
-
-      <FaceCaptureModal
-        open={captureSelfieOpen}
-        onOpenChange={setCaptureSelfieOpen}
-        title="Capture live selfie for ID check"
-        description="Look straight ahead in even lighting. Your selfie auto-captures once centered."
-        confirmLabel="Use this selfie"
-        autoCapture
-        autoConfirm
-        onCapture={(dataUrl) => {
-          setSelfieDataUrl(dataUrl);
-          setErrorMessage(null);
-        }}
-      />
     </div>
   );
 };

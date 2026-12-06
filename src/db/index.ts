@@ -209,6 +209,7 @@ function initSqliteSchema(sqlite: Database.Database): void {
       national_id_kind TEXT NOT NULL DEFAULT '',
       national_id_verified_at TEXT,
       national_id_verified_method TEXT,
+      national_id_card_url TEXT,
       location TEXT NOT NULL DEFAULT '',
       recovery_email TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
@@ -551,6 +552,7 @@ function initSqliteSchema(sqlite: Database.Database): void {
   ensureSqliteColumn(sqlite, 'users', 'national_id_kind', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'national_id_verified_at', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'national_id_verified_method', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'national_id_card_url', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'location', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'passcode_hash', 'TEXT');
@@ -693,6 +695,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       national_id_kind TEXT NOT NULL DEFAULT '',
       national_id_verified_at TEXT,
       national_id_verified_method TEXT,
+      national_id_card_url TEXT,
       location TEXT NOT NULL DEFAULT '',
       recovery_email TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
@@ -1006,6 +1009,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_kind TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_verified_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_verified_method TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_card_url TEXT;
     ALTER TABLE phone_change_requests ADD COLUMN IF NOT EXISTS face_verification_id INTEGER;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_as_department BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;

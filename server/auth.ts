@@ -122,6 +122,7 @@ export interface AuthUser {
   nationalIdKind: NationalIdKind | '';
   nationalIdVerifiedAt: string | null;
   nationalIdVerifiedMethod: NationalIdVerifiedMethod | null;
+  nationalIdCardUrl: string | null;
   location: string;
   role: UserRole;
   departmentId: number | null;
@@ -1005,6 +1006,7 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     nationalIdKind: row.nationalIdKind || '',
     nationalIdVerifiedAt: row.nationalIdVerifiedAt || null,
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
+    nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
     role: row.role,
     departmentId: row.departmentId,

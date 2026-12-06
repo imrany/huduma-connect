@@ -32,7 +32,6 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -56,6 +55,12 @@ import {
   type FaceVerificationItem,
   type ThemeMode,
 } from '../lib/api.ts';
+import {
+  consumeAnyFaceCaptureResult,
+  consumeRouteDraft,
+  saveRouteDraft,
+  setPendingFaceCaptureRequest,
+} from '../lib/faceCaptureBridge.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
 import {
   formatKenyanNationalIdKind,
@@ -290,18 +295,39 @@ export const SettingsPage: React.FC = () => {
   const [revealEmail, setRevealEmail] = useState(false);
 
   // Citizen phone number change request workflow
-  const [showPhoneRequestForm, setShowPhoneRequestForm] = useState(false);
-  const [requestedNewPhone, setRequestedNewPhone] = useState('');
-  const [requestedPhoneReason, setRequestedPhoneReason] = useState('');
+  const [settingsBridge] = useState(() => ({
+    draft: consumeRouteDraft<{
+      showPhoneRequestForm: boolean;
+      requestedNewPhone: string;
+      requestedPhoneReason: string;
+    }>('settings'),
+    capture: consumeAnyFaceCaptureResult([
+      'settings_enroll',
+      'settings_self_check',
+      'settings_phone_change',
+      'settings_link_device',
+    ]),
+  }));
+  const [showPhoneRequestForm, setShowPhoneRequestForm] = useState(
+    settingsBridge.draft?.showPhoneRequestForm ?? false,
+  );
+  const [requestedNewPhone, setRequestedNewPhone] = useState(
+    settingsBridge.draft?.requestedNewPhone ?? '',
+  );
+  const [requestedPhoneReason, setRequestedPhoneReason] = useState(
+    settingsBridge.draft?.requestedPhoneReason ?? '',
+  );
   const [requestedPhoneError, setRequestedPhoneError] = useState<string | null>(null);
   const [submittingPhoneRequest, setSubmittingPhoneRequest] = useState(false);
   const [attachedPhoneFaceVerification, setAttachedPhoneFaceVerification] =
-    useState<FaceVerificationItem | null>(null);
+    useState<FaceVerificationItem | null>(
+      settingsBridge.capture?.purpose === 'settings_phone_change' &&
+        settingsBridge.capture.status === 'completed'
+        ? settingsBridge.capture.verification
+        : null,
+    );
 
   // Face verification reference & checks
-  const [faceModalMode, setFaceModalMode] = useState<
-    'enroll' | 'self_check' | 'phone_change' | 'link_device' | null
-  >(null);
   const [faceBusy, setFaceBusy] = useState(false);
   const [showRemoveFaceConfirm, setShowRemoveFaceConfirm] = useState(false);
   const [removeFacePassword, setRemoveFacePassword] = useState('');
@@ -375,7 +401,88 @@ export const SettingsPage: React.FC = () => {
       .catch(() => {});
   }, [user, isAuthLoading, navigate]);
 
+  const handledCaptureBridgeRef = useRef(false);
+  useEffect(() => {
+    const capture = settingsBridge.capture;
+    if (!capture || !user || handledCaptureBridgeRef.current) return;
+    handledCaptureBridgeRef.current = true;
+
+    if (capture.purpose === 'settings_enroll' && capture.status === 'completed') {
+      void refreshUser();
+      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+      toast.success('Face reference saved securely to your account.');
+    } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
+      void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+      toast.success(capture.message);
+    } else if (
+      (capture.purpose === 'settings_self_check' ||
+        capture.purpose === 'settings_phone_change') &&
+      capture.status === 'completed'
+    ) {
+      if (capture.purpose === 'settings_phone_change') {
+        setShowPhoneRequestForm(true);
+        setAttachedPhoneFaceVerification(capture.verification);
+      }
+      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+      if (capture.verification.status === 'verified') {
+        toast.success(capture.verification.summary);
+      } else if (capture.verification.status === 'mismatch') {
+        toast.error(capture.verification.summary);
+      } else {
+        toast.info(capture.verification.summary);
+      }
+    }
+  }, [settingsBridge.capture, user, refreshUser, queryClient, toast]);
+
   if (isAuthLoading || !user) return null;
+
+  const launchFaceCapture = (
+    mode: 'enroll' | 'self_check' | 'phone_change' | 'link_device',
+  ) => {
+    saveRouteDraft('settings', {
+      showPhoneRequestForm,
+      requestedNewPhone,
+      requestedPhoneReason,
+    });
+    const purpose =
+      mode === 'enroll'
+        ? 'settings_enroll'
+        : mode === 'phone_change'
+          ? 'settings_phone_change'
+          : mode === 'link_device'
+            ? 'settings_link_device'
+            : 'settings_self_check';
+    setPendingFaceCaptureRequest({
+      purpose,
+      returnTo: '/settings',
+      returnLabel: 'Settings',
+      title:
+        mode === 'enroll'
+          ? user.hasFaceReference
+            ? 'Update face reference photo'
+            : 'Enroll face reference photo'
+          : mode === 'phone_change'
+            ? 'Live identity check for phone change'
+            : mode === 'link_device'
+              ? 'Verify & link this device'
+              : 'Run live face verification check',
+      description:
+        mode === 'enroll'
+          ? 'This private portrait stays AES-256 encrypted on your account for identity verification at desks and account reviews.'
+          : mode === 'link_device'
+            ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
+            : 'Capture a live camera frame to compare against your enrolled face reference.',
+      confirmLabel:
+        mode === 'enroll'
+          ? 'Save face reference'
+          : mode === 'link_device'
+            ? 'Verify & link device'
+            : 'Verify live capture',
+      busyLabel: mode === 'enroll' ? 'Saving…' : 'Verifying…',
+    });
+    void navigate({to: '/capture'});
+  };
 
   const isReadOnly = user.role === 'manager' && countGrantedRights(user.permissions) === 0;
   const canEditRecovery = !isReadOnly;
@@ -1112,8 +1219,8 @@ export const SettingsPage: React.FC = () => {
                   </div>
                   <p className="text-xs text-neutral-600 dark:text-neutral-400">
                     {nationalIdStatus === 'verified'
-                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically via ID-to-selfie biometric match' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Raw ID photos are deleted.`
-                      : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Raw photos are automatically deleted after verification.'}
+                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically via ID-to-selfie biometric match' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card front retained securely.`
+                      : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
                   </p>
                 </div>
 
@@ -1150,6 +1257,27 @@ export const SettingsPage: React.FC = () => {
                 )}
               </div>
 
+              {nationalIdStatus === 'verified' &&
+                (myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl) && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                    <MediaImage
+                      src={myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl || ''}
+                      alt="Encrypted verified ID card front"
+                      wrapperClassName="h-14 w-24 shrink-0 overflow-hidden rounded border border-emerald-200 bg-neutral-950 dark:border-emerald-900"
+                      className="h-full w-full object-contain"
+                    />
+                    <div className="min-w-0 text-xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-emerald-900 dark:text-emerald-200">
+                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                        <span>Encrypted ID card retained on account</span>
+                      </div>
+                      <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+                        Stored with AES-256 encryption for ongoing desk requests and identity confirmation.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
               {pendingNationalIdRequest && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs dark:border-amber-900/50 dark:bg-amber-950/30">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1163,9 +1291,11 @@ export const SettingsPage: React.FC = () => {
                   <p className="mt-1 text-neutral-700 dark:text-neutral-300">
                     {pendingNationalIdRequest.summary}
                   </p>
-                  <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    Encrypted temporary photos auto-delete on admin decision or by{' '}
-                    {new Date(pendingNationalIdRequest.expiresAt).toLocaleString()}.
+                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <Lock className="h-3 w-3 shrink-0" />
+                    <span>
+                      Submitted photos are stored AES-256 encrypted for admin review and retained on your account.
+                    </span>
                   </p>
                 </div>
               )}
@@ -1185,13 +1315,10 @@ export const SettingsPage: React.FC = () => {
                               ? 'Biometric mismatch'
                               : 'Cancelled'}
                     </span>
-                    {latestNationalIdRequest.photoDeletedAt && (
+                    {latestNationalIdRequest.idCardImageUrl && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                        <Trash2 className="h-3 w-3" />
-                        <span>
-                          Raw photos deleted{' '}
-                          {new Date(latestNationalIdRequest.photoDeletedAt).toLocaleDateString()}
-                        </span>
+                        <Lock className="h-3 w-3" />
+                        <span>Encrypted ID retained</span>
                       </span>
                     )}
                   </div>
@@ -1338,7 +1465,7 @@ export const SettingsPage: React.FC = () => {
                         size="sm"
                         disabled={!isOnline}
                         onClick={() =>
-                          setFaceModalMode(user.hasFaceReference ? 'phone_change' : 'enroll')
+                          launchFaceCapture(user.hasFaceReference ? 'phone_change' : 'enroll')
                         }
                       >
                         <Camera className="h-3.5 w-3.5" />
@@ -1730,7 +1857,7 @@ export const SettingsPage: React.FC = () => {
                           variant="outline"
                           size="sm"
                           disabled={faceBusy || !isOnline}
-                          onClick={() => setFaceModalMode('enroll')}
+                          onClick={() => launchFaceCapture('enroll')}
                         >
                           <Camera className="h-3.5 w-3.5" />
                           {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
@@ -1742,7 +1869,7 @@ export const SettingsPage: React.FC = () => {
                           variant="outline"
                           size="sm"
                           disabled={faceBusy || !isOnline}
-                          onClick={() => setFaceModalMode('self_check')}
+                          onClick={() => launchFaceCapture('self_check')}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Test match
@@ -1847,7 +1974,7 @@ export const SettingsPage: React.FC = () => {
                           variant="outline"
                           size="sm"
                           disabled={faceBusy || linkingDevice || !isOnline}
-                          onClick={() => setFaceModalMode('link_device')}
+                          onClick={() => launchFaceCapture('link_device')}
                         >
                           <ScanFace className="h-3.5 w-3.5" />
                           Verify &amp; link with face
@@ -2239,78 +2366,6 @@ export const SettingsPage: React.FC = () => {
           </Button>
         </DialogFooter>
       </Dialog>
-
-      <FaceCaptureModal
-        open={faceModalMode !== null}
-        onOpenChange={(open) => {
-          if (!open) setFaceModalMode(null);
-        }}
-        busy={faceBusy}
-        title={
-          faceModalMode === 'enroll'
-            ? user.hasFaceReference
-              ? 'Update face reference photo'
-              : 'Enroll face reference photo'
-            : faceModalMode === 'phone_change'
-              ? 'Live identity check for phone change'
-              : faceModalMode === 'link_device'
-                ? 'Verify & link this device'
-                : 'Run live face verification check'
-        }
-        description={
-          faceModalMode === 'enroll'
-            ? 'This private portrait stays linked to your account for identity verification at desks and account reviews.'
-            : faceModalMode === 'link_device'
-              ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
-              : 'Capture a live camera frame to compare against your enrolled face reference.'
-        }
-        confirmLabel={
-          faceModalMode === 'enroll'
-            ? 'Save face reference'
-            : faceModalMode === 'link_device'
-              ? 'Verify & link device'
-              : 'Verify live capture'
-        }
-        busyLabel={faceModalMode === 'enroll' ? 'Saving…' : 'Verifying…'}
-        onCapture={async (dataUrl) => {
-          setFaceBusy(true);
-          try {
-            if (faceModalMode === 'enroll') {
-              await api.uploadFaceReference(dataUrl);
-              await Promise.all([
-                refreshUser(),
-                queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
-              ]);
-              toast.success('Face reference saved securely to your account.');
-            } else if (faceModalMode === 'link_device') {
-              const res = await api.linkCurrentDevice({method: 'face', imageDataUrl: dataUrl});
-              await Promise.all([
-                queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]}),
-                queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
-              ]);
-              toast.success(res.message);
-            } else {
-              const res = await api.verifyLiveFace({
-                imageDataUrl: dataUrl,
-                purpose: faceModalMode === 'phone_change' ? 'phone_change' : 'self_check',
-              });
-              if (faceModalMode === 'phone_change') {
-                setAttachedPhoneFaceVerification(res.verification);
-              }
-              await queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
-              if (res.verification.status === 'verified') {
-                toast.success(res.verification.summary);
-              } else if (res.verification.status === 'mismatch') {
-                toast.error(res.verification.summary);
-              } else {
-                toast.info(res.verification.summary);
-              }
-            }
-          } finally {
-            setFaceBusy(false);
-          }
-        }}
-      />
 
       <Dialog
         open={showPasswordLinkModal}

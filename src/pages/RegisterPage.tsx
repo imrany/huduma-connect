@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -35,6 +34,12 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
+import {
+  consumeFaceCaptureResult,
+  consumeRouteDraft,
+  saveRouteDraft,
+  setPendingFaceCaptureRequest,
+} from '../lib/faceCaptureBridge.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {validateKenyanNationalId} from '../lib/nationalId.ts';
@@ -291,16 +296,36 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
-  const [password, setPassword] = useState('');
+  const [registerBridge] = useState(() => ({
+    draft: consumeRouteDraft<{
+      password: string;
+      confirmPassword: string;
+      citizenPasscode: string;
+      officerPasscode: string;
+      existingPassword: string;
+      existingPasscode: string;
+      selectedOnboardingDeptIds: number[];
+    }>('register'),
+    capture: consumeFaceCaptureResult('register_face'),
+  }));
+
+  const [password, setPassword] = useState(registerBridge.draft?.password ?? '');
   const passwordVis = usePasswordVisibility();
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState(
+    registerBridge.draft?.confirmPassword ?? '',
+  );
   const confirmPasswordVis = usePasswordVisibility();
-  const [citizenPasscode, setCitizenPasscode] = useState('');
+  const [citizenPasscode, setCitizenPasscode] = useState(
+    registerBridge.draft?.citizenPasscode ?? '',
+  );
   const citizenPasscodeVis = usePasswordVisibility();
-  const [officerPasscode, setOfficerPasscode] = useState('');
+  const [officerPasscode, setOfficerPasscode] = useState(
+    registerBridge.draft?.officerPasscode ?? '',
+  );
   const officerPasscodeVis = usePasswordVisibility();
-  const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(null);
-  const [faceModalOpen, setFaceModalOpen] = useState(false);
+  const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
+    registerBridge.capture?.status === 'captured' ? registerBridge.capture.dataUrl : null,
+  );
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
@@ -319,7 +344,9 @@ export const RegisterPage: React.FC = () => {
     token: string;
     user: UserProfile;
   } | null>(null);
-  const [selectedOnboardingDeptIds, setSelectedOnboardingDeptIds] = useState<number[]>([]);
+  const [selectedOnboardingDeptIds, setSelectedOnboardingDeptIds] = useState<number[]>(
+    registerBridge.draft?.selectedOnboardingDeptIds ?? [],
+  );
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
 
   // Department details & officer assignment mode
@@ -339,10 +366,14 @@ export const RegisterPage: React.FC = () => {
   const [existingIdentifier, setExistingIdentifier] = usePersistedInput('', {
     storageKey: 'reg-existingIdentifier',
   });
-  const [existingPassword, setExistingPassword] = useState('');
+  const [existingPassword, setExistingPassword] = useState(
+    registerBridge.draft?.existingPassword ?? '',
+  );
   const existingPasswordVis = usePasswordVisibility();
   const [existingAuthMethod, setExistingAuthMethod] = useState<'password' | 'passcode'>('password');
-  const [existingPasscode, setExistingPasscode] = useState('');
+  const [existingPasscode, setExistingPasscode] = useState(
+    registerBridge.draft?.existingPasscode ?? '',
+  );
   const existingPasscodeVis = usePasswordVisibility();
   const [verifiedExistingAccount, setVerifiedExistingAccountState] = useState<VerifiedDeptAccountState | null>(
     () => readVerifiedDeptAccount(),
@@ -562,11 +593,36 @@ export const RegisterPage: React.FC = () => {
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     setFaceCaptureDataUrl(null);
-    setFaceModalOpen(false);
     autoPulledUserIdRef.current = null;
     deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
+  };
+
+  const handleOpenFaceCapture = () => {
+    saveRouteDraft('register', {
+      password,
+      confirmPassword,
+      citizenPasscode,
+      officerPasscode,
+      existingPassword,
+      existingPasscode,
+      selectedOnboardingDeptIds,
+    });
+    const returnTo =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '/register';
+    setPendingFaceCaptureRequest({
+      purpose: 'register_face',
+      returnTo,
+      returnLabel: 'Registration',
+      title: 'Capture optional face reference',
+      description:
+        'This private portrait is AES-256 encrypted and linked to your account for verification during desk inquiries and sensitive updates.',
+      confirmLabel: 'Use this photo',
+    });
+    void navigate({to: '/capture'});
   };
 
   const handleFilePreview = (file: File | undefined) => {
@@ -1632,7 +1688,7 @@ export const RegisterPage: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setFaceModalOpen(true)}
+                              onClick={handleOpenFaceCapture}
                               className={outlineBtn}
                             >
                               {faceCaptureDataUrl ? (
@@ -2431,7 +2487,7 @@ export const RegisterPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setFaceModalOpen(true)}
+                                onClick={handleOpenFaceCapture}
                                 className={outlineBtn}
                               >
                                 {faceCaptureDataUrl ? (
@@ -2476,17 +2532,6 @@ export const RegisterPage: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
-
-      <FaceCaptureModal
-        open={faceModalOpen}
-        onOpenChange={setFaceModalOpen}
-        title="Capture optional face reference"
-        description="This private portrait is linked to your account for verification during desk inquiries and sensitive updates."
-        confirmLabel="Use this photo"
-        onCapture={(dataUrl) => {
-          setFaceCaptureDataUrl(dataUrl);
-        }}
-      />
     </div>
   );
 };

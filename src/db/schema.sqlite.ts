@@ -114,6 +114,7 @@ export const users = sqliteTable('users', {
   nationalIdKind: text('national_id_kind').$type<NationalIdKind | ''>().notNull().default(''),
   nationalIdVerifiedAt: text('national_id_verified_at'),
   nationalIdVerifiedMethod: text('national_id_verified_method').$type<NationalIdVerifiedMethod>(),
+  nationalIdCardUrl: text('national_id_card_url'),
   location: encryptedText('location').notNull().default(''),
   recoveryEmail: text('recovery_email').notNull().default(''),
   passwordHash: text('password_hash').notNull(),

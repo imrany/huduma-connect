@@ -1740,7 +1740,7 @@ export const AdminDashboardPage: React.FC = () => {
           return next;
         });
         await refreshAll();
-        toast.success(`Verified ${item.userName || 'user'}’s National ID and deleted temp photos.`);
+        toast.success(`Verified ${item.userName || 'user'}’s National ID. Encrypted ID photo retained on account.`);
         return `Approved National ID for ${item.userName || 'user'}.`;
       },
       'Failed to approve National ID verification',
@@ -1758,7 +1758,7 @@ export const AdminDashboardPage: React.FC = () => {
           return next;
         });
         await refreshAll();
-        toast.info(`Rejected National ID for ${item.userName || 'user'} and deleted temp photos.`);
+        toast.info(`Rejected National ID for ${item.userName || 'user'}. Encrypted record retained.`);
         return `Rejected National ID verification for ${item.userName || 'user'}.`;
       },
       'Failed to reject National ID verification',
@@ -3602,7 +3602,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </span>
                     </h2>
                     <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
-                      Only borderline or unreadable ID card submissions are queued here. Raw ID card and live selfie photos automatically delete immediately after approval, rejection, or within 24 hours.
+                      Borderline or unreadable ID card submissions are queued here for confirmation. ID photos and live captures remain AES-256 encrypted at rest for ongoing Huduma services and requests.
                     </p>
 
                     {pendingNationalIdVerifications.length > 0 && (
@@ -3670,8 +3670,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       {item.userEmail
                                         ? `${revealed ? item.userEmail : maskValue(item.userEmail, 'email')} · `
                                         : ''}
-                                      Submitted {new Date(item.createdAt).toLocaleString()} · Auto-deletes{' '}
-                                      {new Date(item.expiresAt).toLocaleString()}
+                                      Submitted {new Date(item.createdAt).toLocaleString()} · AES-256 encrypted
                                     </p>
                                   </div>
                                 </div>
@@ -3687,8 +3686,9 @@ export const AdminDashboardPage: React.FC = () => {
                                         wrapperClassName="aspect-[16/10] w-full"
                                         className="h-full w-full object-contain"
                                       />
-                                      <div className="border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-                                        Physical ID card front (temp)
+                                      <div className="flex items-center gap-1 border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                                        <Lock className="h-3 w-3 shrink-0" />
+                                        <span>Encrypted ID card front</span>
                                       </div>
                                     </div>
                                   )}
@@ -3700,8 +3700,9 @@ export const AdminDashboardPage: React.FC = () => {
                                         wrapperClassName="aspect-[16/10] w-full"
                                         className="h-full w-full object-cover"
                                       />
-                                      <div className="border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-                                        Live selfie capture (temp)
+                                      <div className="flex items-center gap-1 border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                                        <Lock className="h-3 w-3 shrink-0" />
+                                        <span>Encrypted live selfie</span>
                                       </div>
                                     </div>
                                   )}
@@ -3731,11 +3732,11 @@ export const AdminDashboardPage: React.FC = () => {
                                     className={`${ROW_BTN} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`}
                                   >
                                     <CheckCircle2 className="h-3.5 w-3.5" />
-                                    <span>{isBusy(`nid-verify-${item.id}`) ? 'Working…' : 'Approve & delete photos'}</span>
+                                    <span>{isBusy(`nid-verify-${item.id}`) ? 'Working…' : 'Approve verification'}</span>
                                   </button>
                                   <ConfirmButton
                                     label="Reject"
-                                    confirmLabel="Confirm reject & delete"
+                                    confirmLabel="Confirm reject"
                                     disabled={itemBusy}
                                     onConfirm={() => handleRejectNationalId(item)}
                                   />
@@ -3754,7 +3755,7 @@ export const AdminDashboardPage: React.FC = () => {
                     {resolvedNationalIdVerifications.length > 0 && (
                       <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
                         <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                          Recent National ID decisions &amp; photo purge audit
+                          Recent National ID decisions
                         </p>
                         <ul className="divide-y divide-neutral-100 text-xs dark:divide-neutral-800/80">
                           {resolvedNationalIdVerifications.map((item) => (
@@ -3790,12 +3791,10 @@ export const AdminDashboardPage: React.FC = () => {
                                           ? 'Biometric rejected'
                                           : 'Cancelled'}
                                 </span>
-                                {item.photoDeletedAt && (
+                                {item.idCardImageUrl && (
                                   <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-                                    <Trash2 className="h-3 w-3" />
-                                    <span>
-                                      Photos deleted ({item.photoDeletionReason?.replace(/_/g, ' ') || 'purged'})
-                                    </span>
+                                    <Lock className="h-3 w-3" />
+                                    <span>Encrypted ID retained</span>
                                   </span>
                                 )}
                               </div>
