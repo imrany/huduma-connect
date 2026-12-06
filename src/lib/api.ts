@@ -1,4 +1,5 @@
 import type {FaceQualityReport} from './faceQuality.ts';
+import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
@@ -38,6 +39,10 @@ export interface UserProfile {
   faceCapturedAt?: string | null;
   phone: string;
   nationalId: string;
+  nationalIdStatus?: NationalIdVerificationStatus;
+  nationalIdKind?: NationalIdKind | '';
+  nationalIdVerifiedAt?: string | null;
+  nationalIdVerifiedMethod?: 'auto_biometric' | 'admin_review' | null;
   location: string;
   role: UserRole;
   departmentId: number | null;
@@ -183,6 +188,8 @@ export interface InquirySummary {
   citizenEmail: string;
   citizenPhone: string;
   citizenNationalId: string;
+  citizenNationalIdStatus?: NationalIdVerificationStatus;
+  citizenNationalIdKind?: NationalIdKind | '';
   citizenLocation: string;
   avatarColor: string;
   avatarUrl?: string | null;
@@ -232,6 +239,52 @@ export interface PhoneChangeRequestItem {
   faceVerificationConfidence?: number | null;
   faceVerificationSnapshotUrl?: string | null;
   faceVerificationSummary?: string | null;
+  reviewerName?: string | null;
+}
+
+export type NationalIdRecordStatus = 'pending_review' | 'verified' | 'rejected' | 'cancelled';
+export type NationalIdDecisionMode =
+  | 'auto_verified'
+  | 'auto_rejected'
+  | 'auto_queued'
+  | 'admin_approved'
+  | 'admin_rejected'
+  | 'cancelled';
+export type NationalIdPhotoDeletionReason =
+  | 'auto_resolved'
+  | 'review_completed'
+  | 'cancelled'
+  | 'retention_expired'
+  | 'account_deleted';
+
+export interface NationalIdVerificationItem {
+  id: number;
+  userId: number;
+  nationalIdNumber: string;
+  idKind: NationalIdKind;
+  idCardImageUrl: string | null;
+  selfieSnapshotUrl: string | null;
+  status: NationalIdRecordStatus;
+  decisionMode: NationalIdDecisionMode;
+  matchConfidence: number | null;
+  idFaceDetected: boolean;
+  livenessPassed: boolean;
+  summary: string;
+  consentAcceptedAt: string;
+  photoDeletedAt: string | null;
+  photoDeletionReason: NationalIdPhotoDeletionReason | null;
+  reviewedById: number | null;
+  reviewNote: string;
+  reviewedAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  completedAt: string | null;
+  userName?: string;
+  userEmail?: string;
+  userPhone?: string;
+  userRole?: UserRole;
+  userAvatarColor?: string;
+  userAvatarUrl?: string | null;
   reviewerName?: string | null;
 }
 
@@ -302,6 +355,7 @@ export interface AdminOverviewData {
     totalEvents?: number;
     pendingDepartments?: number;
     pendingPhoneChanges?: number;
+    pendingNationalIdVerifications?: number;
     emailsSent: number;
     pushSubscribers: number;
     onlineNow: number;
@@ -333,6 +387,7 @@ export interface AdminOverviewData {
   departments: CachedChannel[];
   customChatrooms?: CustomChatroom[];
   phoneChangeRequests?: PhoneChangeRequestItem[];
+  nationalIdVerifications?: NationalIdVerificationItem[];
   emailLogs: Array<{
     id: number;
     recipientEmail: string;
@@ -978,6 +1033,35 @@ export const api = {
       method: 'DELETE',
     }),
 
+  getMyNationalIdStatus: () =>
+    apiFetch<{
+      nationalId: string;
+      nationalIdStatus: NationalIdVerificationStatus;
+      nationalIdKind: NationalIdKind | '';
+      nationalIdVerifiedAt: string | null;
+      nationalIdVerifiedMethod: 'auto_biometric' | 'admin_review' | null;
+      requests: NationalIdVerificationItem[];
+    }>('/api/auth/national-id/status'),
+
+  verifyNationalId: (body: {
+    nationalId?: string;
+    idCardDataUrl: string;
+    selfieDataUrl: string;
+    consentAccepted: boolean;
+  }) =>
+    apiFetch<{
+      verification: NationalIdVerificationItem;
+      user: UserProfile;
+    }>('/api/auth/national-id/verify', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  cancelNationalIdRequest: (id: number) =>
+    apiFetch<{ok: boolean; user: UserProfile}>(`/api/auth/national-id/requests/${id}`, {
+      method: 'DELETE',
+    }),
+
   getPublicDepartment: (slug: string) =>
     apiFetch<{
       department: {
@@ -1428,6 +1512,24 @@ export const api = {
   denyPhoneChangeRequest: (id: number, reviewNote?: string) =>
     apiFetch<{ok: boolean; request: PhoneChangeRequestItem}>(
       `/api/admin/phone-change-requests/${id}/deny`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
+      },
+    ),
+
+  approveNationalIdVerification: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; verification: NationalIdVerificationItem}>(
+      `/api/admin/national-id-verifications/${id}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
+      },
+    ),
+
+  rejectNationalIdVerification: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; verification: NationalIdVerificationItem}>(
+      `/api/admin/national-id-verifications/${id}/reject`,
       {
         method: 'POST',
         body: JSON.stringify({reviewNote}),

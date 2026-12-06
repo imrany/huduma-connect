@@ -34,6 +34,12 @@ import type {
   InquiryPriority,
   InquiryQueueLane,
   InquiryStatus,
+  NationalIdDecisionMode,
+  NationalIdKind,
+  NationalIdPhotoDeletionReason,
+  NationalIdStatus,
+  NationalIdVerificationRecordStatus,
+  NationalIdVerifiedMethod,
   PhoneChangeStatus,
   RoomType,
   TicketStatus,
@@ -74,6 +80,10 @@ export const users = pgTable('users', {
   email: text('email').notNull().unique(),
   phone: text('phone').notNull().default(''),
   nationalId: text('national_id').notNull().default(''),
+  nationalIdStatus: text('national_id_status').$type<NationalIdStatus>().notNull().default('unverified'),
+  nationalIdKind: text('national_id_kind').$type<NationalIdKind | ''>().notNull().default(''),
+  nationalIdVerifiedAt: text('national_id_verified_at'),
+  nationalIdVerifiedMethod: text('national_id_verified_method').$type<NationalIdVerifiedMethod>(),
   location: encryptedText('location').notNull().default(''),
   recoveryEmail: text('recovery_email').notNull().default(''),
   passwordHash: text('password_hash').notNull(),
@@ -454,6 +464,40 @@ export const faceVerifications = pgTable('face_verifications', {
   }),
   reviewedAt: text('reviewed_at'),
   reviewNote: encryptedText('review_note').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  completedAt: text('completed_at'),
+});
+
+export const nationalIdVerifications = pgTable('national_id_verifications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  nationalIdNumber: text('national_id_number').notNull(),
+  idKind: text('id_kind').$type<NationalIdKind>().notNull().default('national_id'),
+  idCardImageUrl: text('id_card_image_url'),
+  selfieSnapshotUrl: text('selfie_snapshot_url'),
+  status: text('status')
+    .$type<NationalIdVerificationRecordStatus>()
+    .notNull()
+    .default('pending_review'),
+  decisionMode: text('decision_mode')
+    .$type<NationalIdDecisionMode>()
+    .notNull()
+    .default('auto_queued'),
+  matchConfidence: integer('match_confidence'),
+  idFaceDetected: boolean('id_face_detected').notNull().default(false),
+  livenessPassed: boolean('liveness_passed').notNull().default(false),
+  summary: encryptedText('summary').notNull().default(''),
+  consentAcceptedAt: text('consent_accepted_at').notNull(),
+  photoDeletedAt: text('photo_deleted_at'),
+  photoDeletionReason: text('photo_deletion_reason').$type<NationalIdPhotoDeletionReason>(),
+  reviewedById: integer('reviewed_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  reviewNote: encryptedText('review_note').notNull().default(''),
+  reviewedAt: text('reviewed_at'),
+  expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull(),
   completedAt: text('completed_at'),
 });

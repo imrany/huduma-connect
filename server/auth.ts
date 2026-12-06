@@ -9,6 +9,9 @@ import {
   userDevices,
   userSessions,
   users,
+  type NationalIdKind,
+  type NationalIdStatus,
+  type NationalIdVerifiedMethod,
   type UserRole,
 } from '../src/db/schema.ts';
 import {
@@ -115,6 +118,10 @@ export interface AuthUser {
   hasPasscode: boolean;
   phone: string;
   nationalId: string;
+  nationalIdStatus: NationalIdStatus;
+  nationalIdKind: NationalIdKind | '';
+  nationalIdVerifiedAt: string | null;
+  nationalIdVerifiedMethod: NationalIdVerifiedMethod | null;
   location: string;
   role: UserRole;
   departmentId: number | null;
@@ -994,6 +1001,10 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     hasPasscode: Boolean(row.passcodeHash),
     phone: row.phone,
     nationalId: row.nationalId,
+    nationalIdStatus: row.nationalIdStatus || 'unverified',
+    nationalIdKind: row.nationalIdKind || '',
+    nationalIdVerifiedAt: row.nationalIdVerifiedAt || null,
+    nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     location: row.location,
     role: row.role,
     departmentId: row.departmentId,

@@ -205,6 +205,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
       email TEXT NOT NULL UNIQUE,
       phone TEXT NOT NULL DEFAULT '',
       national_id TEXT NOT NULL DEFAULT '',
+      national_id_status TEXT NOT NULL DEFAULT 'unverified',
+      national_id_kind TEXT NOT NULL DEFAULT '',
+      national_id_verified_at TEXT,
+      national_id_verified_method TEXT,
       location TEXT NOT NULL DEFAULT '',
       recovery_email TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
@@ -478,6 +482,30 @@ function initSqliteSchema(sqlite: Database.Database): void {
       created_at TEXT NOT NULL,
       completed_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS national_id_verifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      national_id_number TEXT NOT NULL,
+      id_kind TEXT NOT NULL DEFAULT 'national_id',
+      id_card_image_url TEXT,
+      selfie_snapshot_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending_review',
+      decision_mode TEXT NOT NULL DEFAULT 'auto_queued',
+      match_confidence INTEGER,
+      id_face_detected INTEGER NOT NULL DEFAULT 0,
+      liveness_passed INTEGER NOT NULL DEFAULT 0,
+      summary TEXT NOT NULL DEFAULT '',
+      consent_accepted_at TEXT NOT NULL,
+      photo_deleted_at TEXT,
+      photo_deletion_reason TEXT,
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      reviewed_at TEXT,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
   `);
 
   ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
@@ -519,6 +547,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
 
   ensureSqliteColumn(sqlite, 'users', 'phone', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'national_id', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'national_id_status', "TEXT NOT NULL DEFAULT 'unverified'");
+  ensureSqliteColumn(sqlite, 'users', 'national_id_kind', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'national_id_verified_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'national_id_verified_method', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'location', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'recovery_email', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'passcode_hash', 'TEXT');
@@ -613,6 +645,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON department_tasks(department_id, status, assignee_id);
     CREATE INDEX IF NOT EXISTS face_verifications_user_channel_idx
       ON face_verifications(user_id, channel_id, id);
+    CREATE INDEX IF NOT EXISTS national_id_verifications_user_status_idx
+      ON national_id_verifications(user_id, status, id);
+    CREATE INDEX IF NOT EXISTS national_id_verifications_expires_idx
+      ON national_id_verifications(status, expires_at);
   `);
   sqlite.pragma('optimize');
 }
@@ -653,6 +689,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       email TEXT NOT NULL UNIQUE,
       phone TEXT NOT NULL DEFAULT '',
       national_id TEXT NOT NULL DEFAULT '',
+      national_id_status TEXT NOT NULL DEFAULT 'unverified',
+      national_id_kind TEXT NOT NULL DEFAULT '',
+      national_id_verified_at TEXT,
+      national_id_verified_method TEXT,
       location TEXT NOT NULL DEFAULT '',
       recovery_email TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
@@ -927,6 +967,30 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       completed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS national_id_verifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      national_id_number TEXT NOT NULL,
+      id_kind TEXT NOT NULL DEFAULT 'national_id',
+      id_card_image_url TEXT,
+      selfie_snapshot_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending_review',
+      decision_mode TEXT NOT NULL DEFAULT 'auto_queued',
+      match_confidence INTEGER,
+      id_face_detected BOOLEAN NOT NULL DEFAULT FALSE,
+      liveness_passed BOOLEAN NOT NULL DEFAULT FALSE,
+      summary TEXT NOT NULL DEFAULT '',
+      consent_accepted_at TEXT NOT NULL,
+      photo_deleted_at TEXT,
+      photo_deletion_reason TEXT,
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      reviewed_at TEXT,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS created_by_id INTEGER;
@@ -938,6 +1002,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_restore_role TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS face_reference_url TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS face_captured_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_status TEXT NOT NULL DEFAULT 'unverified';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_kind TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_verified_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id_verified_method TEXT;
     ALTER TABLE phone_change_requests ADD COLUMN IF NOT EXISTS face_verification_id INTEGER;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_as_department BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
@@ -1009,6 +1077,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON department_tasks(department_id, status, assignee_id);
     CREATE INDEX IF NOT EXISTS face_verifications_user_channel_idx
       ON face_verifications(user_id, channel_id, id);
+    CREATE INDEX IF NOT EXISTS national_id_verifications_user_status_idx
+      ON national_id_verifications(user_id, status, id);
+    CREATE INDEX IF NOT EXISTS national_id_verifications_expires_idx
+      ON national_id_verifications(status, expires_at);
   `);
 }
 
@@ -1397,6 +1469,35 @@ export async function migrateDatabaseTextToEncrypted(): Promise<number> {
             reviewNote: keepValid(row.reviewNote),
           })
           .where(eq(schema.faceVerifications.id, row.id));
+        migratedRows += 1;
+      }
+    }
+
+    // 11b. National ID verifications
+    while (true) {
+      const rows = await tx
+        .select({
+          id: schema.nationalIdVerifications.id,
+          summary: schema.nationalIdVerifications.summary,
+          reviewNote: schema.nationalIdVerifications.reviewNote,
+        })
+        .from(schema.nationalIdVerifications)
+        .where(
+          or(
+            unencryptedRawSql(schema.nationalIdVerifications.summary),
+            unencryptedRawSql(schema.nationalIdVerifications.reviewNote),
+          ),
+        )
+        .limit(BATCH_SIZE);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await tx
+          .update(schema.nationalIdVerifications)
+          .set({
+            summary: keepValid(row.summary),
+            reviewNote: keepValid(row.reviewNote),
+          })
+          .where(eq(schema.nationalIdVerifications.id, row.id));
         migratedRows += 1;
       }
     }

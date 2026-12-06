@@ -5114,8 +5114,27 @@ export const ChatWorkspacePage: React.FC = () => {
                     <dt className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                       {item.label}
                     </dt>
-                    <dd className="mt-0.5 break-words font-medium text-black dark:text-neutral-100">
-                      {item.value}
+                    <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 break-words font-medium text-black dark:text-neutral-100">
+                      <span>{item.value}</span>
+                      {item.label === 'National ID' &&
+                        selectedInquiry.citizenNationalIdStatus &&
+                        selectedInquiry.citizenNationalIdStatus !== 'unverified' && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              selectedInquiry.citizenNationalIdStatus === 'verified'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : selectedInquiry.citizenNationalIdStatus === 'pending_review'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            }`}
+                          >
+                            {selectedInquiry.citizenNationalIdStatus === 'verified'
+                              ? 'ID Verified'
+                              : selectedInquiry.citizenNationalIdStatus === 'pending_review'
+                                ? 'Pending ID Review'
+                                : 'ID Unmatched'}
+                          </span>
+                        )}
                     </dd>
                   </div>
                 ))}

@@ -37,6 +37,7 @@ import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
@@ -606,7 +607,17 @@ export const RegisterPage: React.FC = () => {
       fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
+    const idCheck = validateKenyanNationalId(nationalId);
+    if (!idCheck.valid) {
+      fail(
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
+      );
+      return;
+    }
     setPhone(phoneCheck.normalized);
+    setNationalId(idCheck.normalized);
     goToCitizenStep(2);
   };
 
@@ -622,6 +633,16 @@ export const RegisterPage: React.FC = () => {
     if (!phoneCheck.valid) {
       goToCitizenStep(1);
       fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
+      return;
+    }
+    const idCheck = validateKenyanNationalId(nationalId);
+    if (!idCheck.valid) {
+      goToCitizenStep(1);
+      fail(
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
+      );
       return;
     }
     const strength = evaluatePasswordStrength(password);
@@ -644,7 +665,7 @@ export const RegisterPage: React.FC = () => {
         name: fullName,
         email,
         phone: phoneCheck.normalized,
-        nationalId,
+        nationalId: idCheck.normalized,
         location,
         password,
         passcode: citizenPasscode.trim() || undefined,
@@ -932,6 +953,15 @@ export const RegisterPage: React.FC = () => {
         return;
       }
       normalizedOfficerPhone = officerPhoneCheck.normalized;
+      const officerIdCheck = validateKenyanNationalId(nationalId);
+      if (!officerIdCheck.valid) {
+        fail(
+          officerIdCheck.error ||
+            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+          'Invalid National ID',
+        );
+        return;
+      }
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
         fail(strength.error || 'Please choose a strong password.', 'Weak password');
@@ -979,11 +1009,12 @@ export const RegisterPage: React.FC = () => {
           form.append('existingPassword', existingPassword);
         }
       } else {
+        const normalizedId = validateKenyanNationalId(nationalId).normalized || nationalId.trim();
         form.append('name', fullName);
         form.append('email', email);
         if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
         form.append('phone', normalizedOfficerPhone);
-        form.append('nationalId', nationalId);
+        form.append('nationalId', normalizedId);
         form.append('password', password);
         if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
         if (faceCaptureDataUrl) form.append('faceCaptureDataUrl', faceCaptureDataUrl);
@@ -1524,8 +1555,8 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                       </Field>
-                      <Field label="National ID">
-                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
+                      <Field label="National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
+                        {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                       </Field>
                       <Field label="County / residence">
                         {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
@@ -2354,8 +2385,8 @@ export const RegisterPage: React.FC = () => {
                         <Field label="Officer phone number">
                           {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                         </Field>
-                        <Field label="Officer National ID">
-                          {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
+                        <Field label="Officer National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
+                          {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                         </Field>
                         <Field label="Recovery email (optional)" className="sm:col-span-2">
                           {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}

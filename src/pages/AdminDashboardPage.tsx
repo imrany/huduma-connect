@@ -30,6 +30,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
@@ -96,11 +97,16 @@ import {
   type DepartmentSignupMode,
   type FaceVerificationMode,
   type LookupUserCandidate,
+  type NationalIdVerificationItem,
   type PhoneChangeRequestItem,
   type ThemeMode,
   type UserRole,
 } from '../lib/api.ts';
 import {FAST_TRANSITION, staggerContainer, staggerItem} from '../lib/motion.ts';
+import {
+  formatKenyanNationalIdKind,
+  validateKenyanNationalId,
+} from '../lib/nationalId.ts';
 import {describeRouteLabel, useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {
@@ -446,7 +452,14 @@ const AdminTabs: React.FC<{
   onChange: (tab: AdminTab) => void;
   pendingCount: number;
   pendingPhoneCount?: number;
-}> = ({value, onChange, pendingCount, pendingPhoneCount = 0}) => {
+  pendingNationalIdCount?: number;
+}> = ({
+  value,
+  onChange,
+  pendingCount,
+  pendingPhoneCount = 0,
+  pendingNationalIdCount = 0,
+}) => {
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     const count = ADMIN_TABS.length;
     const next =
@@ -469,6 +482,7 @@ const AdminTabs: React.FC<{
     >
       {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
         const active = value === id;
+        const usersBadgeCount = pendingPhoneCount + pendingNationalIdCount;
         return (
           <button
             key={id}
@@ -496,12 +510,12 @@ const AdminTabs: React.FC<{
                 {pendingCount}
               </span>
             )}
-            {id === 'users' && pendingPhoneCount > 0 && (
+            {id === 'users' && usersBadgeCount > 0 && (
               <span
-                aria-label={`${pendingPhoneCount} pending phone change request`}
+                aria-label={`${usersBadgeCount} pending user identity or phone request`}
                 className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
               >
-                {pendingPhoneCount}
+                {usersBadgeCount}
               </span>
             )}
           </button>
@@ -674,6 +688,8 @@ export const AdminDashboardPage: React.FC = () => {
   } | null>(null);
   const [revealedUserIds, setRevealedUserIds] = useState<ReadonlySet<number>>(new Set());
   const [revealedPhoneRequestIds, setRevealedPhoneRequestIds] = useState<ReadonlySet<number>>(new Set());
+  const [revealedNationalIdItemIds, setRevealedNationalIdItemIds] = useState<ReadonlySet<number>>(new Set());
+  const [nidReviewNotes, setNidReviewNotes] = useState<Record<number, string>>({});
   const centreLogoInputRef = useRef<HTMLInputElement | null>(null);
   const [centreEmblemDragging, setCentreEmblemDragging] = useState(false);
 
@@ -1152,6 +1168,16 @@ export const AdminDashboardPage: React.FC = () => {
   const pendingPhoneRequests = allPhoneRequests.filter((r) => r.status === 'pending');
   const pendingPhoneCount = pendingPhoneRequests.length || kpis?.pendingPhoneChanges || 0;
 
+  const allNationalIdVerifications = data?.nationalIdVerifications || [];
+  const pendingNationalIdVerifications = allNationalIdVerifications.filter(
+    (v) => v.status === 'pending_review',
+  );
+  const resolvedNationalIdVerifications = allNationalIdVerifications
+    .filter((v) => v.status !== 'pending_review')
+    .slice(0, 6);
+  const pendingNationalIdCount =
+    pendingNationalIdVerifications.length || kpis?.pendingNationalIdVerifications || 0;
+
   const userQuery = userSearch.trim().toLowerCase();
   const visibleUsers = allUsers.filter(
     (u) =>
@@ -1424,6 +1450,14 @@ export const AdminDashboardPage: React.FC = () => {
         return;
       }
       managerPhoneNormalized = checkedManagerPhone;
+      const mgrIdCheck = validateKenyanNationalId(deptManagerNew.nationalId);
+      if (!mgrIdCheck.valid) {
+        fail(
+          mgrIdCheck.error ||
+            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits) for the desk manager.',
+        );
+        return;
+      }
       const strength = evaluatePasswordStrength(deptManagerNew.password);
       if (!strength.valid) {
         fail(strength.error || 'Choose a stronger password for the desk manager.');
@@ -1473,7 +1507,11 @@ export const AdminDashboardPage: React.FC = () => {
         form.append('managerName', deptManagerNew.name.trim());
         form.append('managerEmail', deptManagerNew.email.trim());
         form.append('managerPhone', managerPhoneNormalized);
-        form.append('managerNationalId', deptManagerNew.nationalId.trim());
+        form.append(
+          'managerNationalId',
+          validateKenyanNationalId(deptManagerNew.nationalId).normalized ||
+            deptManagerNew.nationalId.trim(),
+        );
         form.append('managerPassword', deptManagerNew.password);
       }
       if (deptLogo) form.append('logo', deptLogo);
@@ -1523,6 +1561,14 @@ export const AdminDashboardPage: React.FC = () => {
       toast.warning('National ID is required.');
       return;
     }
+    const staffIdCheck = validateKenyanNationalId(staffForm.nationalId);
+    if (!staffIdCheck.valid) {
+      toast.warning(
+        staffIdCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+      );
+      return;
+    }
     const strength = evaluatePasswordStrength(staffForm.password);
     if (!strength.valid) {
       toast.warning(strength.error || 'Please choose a strong password.', {title: 'Weak password'});
@@ -1555,7 +1601,7 @@ export const AdminDashboardPage: React.FC = () => {
           name: staffForm.name.trim(),
           email: staffForm.email.trim(),
           phone,
-          nationalId: staffForm.nationalId.trim(),
+          nationalId: staffIdCheck.normalized,
           location: resolvedStaffLocation,
           password: staffForm.password,
           passcode: cleanPasscode || undefined,
@@ -1616,6 +1662,19 @@ export const AdminDashboardPage: React.FC = () => {
     const phone = checkPhone(editUserDraft.phone);
     if (phone === null) return;
 
+    let normalizedEditNationalId = editUserDraft.nationalId.trim();
+    if (normalizedEditNationalId) {
+      const idCheck = validateKenyanNationalId(normalizedEditNationalId);
+      if (!idCheck.valid) {
+        toast.warning(
+          idCheck.error ||
+            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        );
+        return;
+      }
+      normalizedEditNationalId = idCheck.normalized;
+    }
+
     if ((editUserDraft.role === 'admin' || editUserDraft.role === 'manager') && !isAdminAccount) {
       toast.warning('Only administrators can assign manager or administrator roles.');
       return;
@@ -1652,7 +1711,7 @@ export const AdminDashboardPage: React.FC = () => {
           name: cleanName,
           email: cleanEmail,
           phone,
-          nationalId: editUserDraft.nationalId.trim(),
+          nationalId: normalizedEditNationalId,
           location: editUserDraft.location.trim(),
           role: editUserDraft.role,
           departmentId:
@@ -1804,6 +1863,52 @@ export const AdminDashboardPage: React.FC = () => {
       return next;
     });
   };
+
+  const toggleRevealNationalIdItem = (id: number) => {
+    setRevealedNationalIdItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleApproveNationalId = (item: NationalIdVerificationItem) =>
+    runAction(
+      `nid-verify-${item.id}`,
+      async () => {
+        const note = (nidReviewNotes[item.id] || '').trim() || undefined;
+        await api.approveNationalIdVerification(item.id, note);
+        setNidReviewNotes((prev) => {
+          const next = {...prev};
+          delete next[item.id];
+          return next;
+        });
+        await refreshAll();
+        toast.success(`Verified ${item.userName || 'user'}’s National ID and deleted temp photos.`);
+        return `Approved National ID for ${item.userName || 'user'}.`;
+      },
+      'Failed to approve National ID verification',
+    );
+
+  const handleRejectNationalId = (item: NationalIdVerificationItem) =>
+    runAction(
+      `nid-verify-${item.id}`,
+      async () => {
+        const note = (nidReviewNotes[item.id] || '').trim() || undefined;
+        await api.rejectNationalIdVerification(item.id, note);
+        setNidReviewNotes((prev) => {
+          const next = {...prev};
+          delete next[item.id];
+          return next;
+        });
+        await refreshAll();
+        toast.info(`Rejected National ID for ${item.userName || 'user'} and deleted temp photos.`);
+        return `Rejected National ID verification for ${item.userName || 'user'}.`;
+      },
+      'Failed to reject National ID verification',
+      'info',
+    );
 
   const handleUploadCentreLogo = async (file: File | undefined) => {
     if (!file || isBusy('centre-logo') || !isOnline) return;
@@ -2369,6 +2474,7 @@ export const AdminDashboardPage: React.FC = () => {
           onChange={requestTabChange}
           pendingCount={pendingApprovalsCount}
           pendingPhoneCount={pendingPhoneCount}
+          pendingNationalIdCount={pendingNationalIdCount}
         />
 
         <AnimatePresence mode="wait">
@@ -3622,6 +3728,239 @@ export const AdminDashboardPage: React.FC = () => {
                   </section>
                 )}
 
+                {allNationalIdVerifications.length > 0 && (
+                  <section
+                    className={`border-l-2 pl-4 ${
+                      pendingNationalIdVerifications.length > 0
+                        ? 'border-amber-500'
+                        : 'border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+                      <CreditCard
+                        className={`h-4 w-4 ${
+                          pendingNationalIdVerifications.length > 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                        aria-hidden
+                      />
+                      <span>
+                        National ID verification queue ({pendingNationalIdVerifications.length} pending)
+                      </span>
+                    </h2>
+                    <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
+                      Only borderline or unreadable ID card submissions are queued here. Raw ID card and live selfie photos automatically delete immediately after approval, rejection, or within 24 hours.
+                    </p>
+
+                    {pendingNationalIdVerifications.length > 0 && (
+                      <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                        {pendingNationalIdVerifications.map((item) => {
+                          const revealed = revealedNationalIdItemIds.has(item.id);
+                          const itemBusy = isBusy(`nid-verify-${item.id}`) || !isOnline;
+                          return (
+                            <li key={item.id} className="space-y-3 py-4">
+                              <div className="flex flex-wrap items-start justify-between gap-4">
+                                <div className="flex min-w-0 items-start gap-3">
+                                  <UserAvatar
+                                    name={item.userName || 'User'}
+                                    color={item.userAvatarColor || '#DC2626'}
+                                    src={item.userAvatarUrl}
+                                    size="sm"
+                                  />
+                                  <div className="min-w-0 space-y-1 text-xs">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-bold text-black dark:text-white">
+                                        {item.userName || 'Citizen'}
+                                      </span>
+                                      <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                        {formatKenyanNationalIdKind(item.idKind)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleRevealNationalIdItem(item.id)}
+                                        className="inline-flex items-center gap-1 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                      >
+                                        {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                        <span>{revealed ? 'Mask' : 'Reveal'}</span>
+                                      </button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-3 font-mono text-neutral-800 dark:text-neutral-200">
+                                      <span>
+                                        ID:{' '}
+                                        {revealed
+                                          ? item.nationalIdNumber
+                                          : maskValue(item.nationalIdNumber, 'id')}
+                                      </span>
+                                      {typeof item.matchConfidence === 'number' && (
+                                        <span>Match: {item.matchConfidence}%</span>
+                                      )}
+                                      <span
+                                        className={
+                                          item.idFaceDetected
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-amber-700 dark:text-amber-400'
+                                        }
+                                      >
+                                        {item.idFaceDetected ? 'ID portrait detected' : 'No clear ID portrait'}
+                                      </span>
+                                      <span
+                                        className={
+                                          item.livenessPassed
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-red-700 dark:text-red-400'
+                                        }
+                                      >
+                                        {item.livenessPassed ? 'Liveness passed' : 'Liveness flagged'}
+                                      </span>
+                                    </div>
+                                    <p className="text-neutral-700 dark:text-neutral-300">
+                                      {item.summary}
+                                    </p>
+                                    <p className="text-neutral-500 dark:text-neutral-400">
+                                      {item.userEmail
+                                        ? `${revealed ? item.userEmail : maskValue(item.userEmail, 'email')} · `
+                                        : ''}
+                                      Submitted {new Date(item.createdAt).toLocaleString()} · Auto-deletes{' '}
+                                      {new Date(item.expiresAt).toLocaleString()}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {(item.idCardImageUrl || item.selfieSnapshotUrl) && (
+                                <div className="grid max-w-xl gap-3 sm:grid-cols-2">
+                                  {item.idCardImageUrl && (
+                                    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
+                                      <MediaImage
+                                        src={item.idCardImageUrl}
+                                        alt="Uploaded physical Kenyan ID front"
+                                        wrapperClassName="aspect-[16/10] w-full"
+                                        className="h-full w-full object-contain"
+                                      />
+                                      <div className="border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                                        Physical ID card front (temp)
+                                      </div>
+                                    </div>
+                                  )}
+                                  {item.selfieSnapshotUrl && (
+                                    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
+                                      <MediaImage
+                                        src={item.selfieSnapshotUrl}
+                                        alt="Live selfie capture"
+                                        wrapperClassName="aspect-[16/10] w-full"
+                                        className="h-full w-full object-cover"
+                                      />
+                                      <div className="border-t border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                                        Live selfie capture (temp)
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {canManageUsers ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Input
+                                    type="text"
+                                    maxLength={200}
+                                    placeholder="Optional review note (e.g. Verified clear ID photo)"
+                                    value={nidReviewNotes[item.id] || ''}
+                                    disabled={itemBusy}
+                                    onChange={(e) =>
+                                      setNidReviewNotes((prev) => ({
+                                        ...prev,
+                                        [item.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="max-w-xs px-2.5 py-1.5 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={itemBusy}
+                                    onClick={() => void handleApproveNationalId(item)}
+                                    className={`${ROW_BTN} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`}
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>{isBusy(`nid-verify-${item.id}`) ? 'Working…' : 'Approve & delete photos'}</span>
+                                  </button>
+                                  <ConfirmButton
+                                    label="Reject"
+                                    confirmLabel="Confirm reject & delete"
+                                    disabled={itemBusy}
+                                    onConfirm={() => handleRejectNationalId(item)}
+                                  />
+                                </div>
+                              ) : (
+                                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                  User management right required
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {resolvedNationalIdVerifications.length > 0 && (
+                      <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                          Recent National ID decisions &amp; photo purge audit
+                        </p>
+                        <ul className="divide-y divide-neutral-100 text-xs dark:divide-neutral-800/80">
+                          {resolvedNationalIdVerifications.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-black dark:text-white">
+                                  {item.userName || 'User'}
+                                </span>{' '}
+                                <span className="text-neutral-500 dark:text-neutral-400">
+                                  · {formatKenyanNationalIdKind(item.idKind)} ({maskValue(item.nationalIdNumber, 'id')})
+                                  {typeof item.matchConfidence === 'number'
+                                    ? ` · ${item.matchConfidence}% match`
+                                    : ''}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`font-semibold ${
+                                    item.status === 'verified'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : item.status === 'cancelled'
+                                        ? 'text-neutral-500 dark:text-neutral-400'
+                                        : 'text-red-700 dark:text-red-400'
+                                  }`}
+                                >
+                                  {item.decisionMode === 'auto_verified'
+                                    ? 'Auto-verified'
+                                    : item.decisionMode === 'admin_approved'
+                                      ? 'Admin approved'
+                                      : item.decisionMode === 'admin_rejected'
+                                        ? 'Admin rejected'
+                                        : item.decisionMode === 'auto_rejected'
+                                          ? 'Biometric rejected'
+                                          : 'Cancelled'}
+                                </span>
+                                {item.photoDeletedAt && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                                    <Trash2 className="h-3 w-3" />
+                                    <span>
+                                      Photos deleted ({item.photoDeletionReason?.replace(/_/g, ' ') || 'purged'})
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {canManageUsers && showStaffForm && (
                   <Section title="Create an account" description="Create citizens, desk officers, or centre managers and administrators.">
                     <form ref={staffFormRef} onSubmit={(e) => void handleCreateStaff(e)} className="space-y-5 pt-5">
@@ -3962,6 +4301,23 @@ export const AdminDashboardPage: React.FC = () => {
                                           : maskValue(u.nationalId, 'id')
                                         : '—'}
                                     </div>
+                                    {u.nationalIdStatus && u.nationalIdStatus !== 'unverified' && (
+                                      <div
+                                        className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold ${
+                                          u.nationalIdStatus === 'verified'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : u.nationalIdStatus === 'pending_review'
+                                              ? 'text-amber-700 dark:text-amber-400'
+                                              : 'text-red-700 dark:text-red-400'
+                                        }`}
+                                      >
+                                        {u.nationalIdStatus === 'verified'
+                                          ? 'ID verified'
+                                          : u.nationalIdStatus === 'pending_review'
+                                            ? 'ID pending review'
+                                            : 'ID rejected'}
+                                      </div>
+                                    )}
                                     {u.location && <div className="text-neutral-500 dark:text-neutral-400">{u.location}</div>}
                                   </td>
                                   <td className="px-4 py-3 text-xs">

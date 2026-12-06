@@ -39,7 +39,7 @@ export interface ParsedDataUrlImage {
   ext: '.jpg' | '.png' | '.webp';
 }
 
-function verifyImageMagicBytes(
+export function verifyImageMagicBytes(
   buf: Buffer,
   declaredMime: 'image/jpeg' | 'image/png' | 'image/webp',
 ): boolean {
@@ -216,7 +216,7 @@ export interface FaceMatchAssessment {
   summary: string;
 }
 
-interface HumanFaceEntry {
+export interface HumanFaceEntry {
   box: [number, number, number, number];
   boxRaw?: [number, number, number, number];
   boxScore: number;
@@ -261,7 +261,7 @@ let humanInitPromise: Promise<HumanInstance> | null = null;
 let loadRouterRegistered = false;
 let inferenceChain: Promise<void> = Promise.resolve();
 
-async function ensureHumanLoaded(): Promise<HumanInstance> {
+export async function ensureHumanLoaded(): Promise<HumanInstance> {
   if (humanInstance) return humanInstance;
   if (humanInitPromise) return humanInitPromise;
 
@@ -408,7 +408,7 @@ async function ensureHumanLoaded(): Promise<HumanInstance> {
   return humanInitPromise;
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -422,7 +422,7 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-function enqueueInference<T>(task: () => Promise<T>): Promise<T> {
+export function enqueueInference<T>(task: () => Promise<T>): Promise<T> {
   const next = inferenceChain.then(task, task);
   inferenceChain = next.then(
     () => undefined,
@@ -610,7 +610,7 @@ async function analyzeFaceBuffer(
   };
 }
 
-function cosineSimilarity(a: number[], b: number[]): number {
+export function cosineSimilarity(a: number[], b: number[]): number {
   const len = Math.min(a.length, b.length);
   if (len === 0) return 0;
   let dot = 0;
@@ -628,7 +628,7 @@ function cosineSimilarity(a: number[], b: number[]): number {
   return Math.max(-1, Math.min(1, dot / denom));
 }
 
-function cosineToConfidence(cosine: number): number {
+export function cosineToConfidence(cosine: number): number {
   return Math.round(Math.max(0, Math.min(100, ((cosine - 0.3) / (0.96 - 0.3)) * 100)));
 }
 

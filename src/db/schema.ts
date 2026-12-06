@@ -13,6 +13,12 @@ export type {
   InquiryPriority,
   InquiryQueueLane,
   InquiryStatus,
+  NationalIdDecisionMode,
+  NationalIdKind,
+  NationalIdPhotoDeletionReason,
+  NationalIdStatus,
+  NationalIdVerificationRecordStatus,
+  NationalIdVerifiedMethod,
   PhoneChangeStatus,
   RoomType,
   TicketStatus,
@@ -45,3 +51,4 @@ export const eventRsvps = active.eventRsvps;
 export const inquiryTickets = active.inquiryTickets;
 export const departmentTasks = active.departmentTasks;
 export const faceVerifications = active.faceVerifications;
+export const nationalIdVerifications = active.nationalIdVerifications;

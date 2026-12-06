@@ -562,6 +562,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['my-face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'national-id:updated') {
+            void queryClient.invalidateQueries({queryKey: ['my-national-id-status']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+            if (payload.userId === user.id) {
+              void api
+                .me()
+                .then((res) => setUser(res.user))
+                .catch(() => {});
+            }
           }
         } catch {
           // ignore invalid frame

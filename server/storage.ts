@@ -15,7 +15,7 @@ import {
   parseEncryptedFileHeader,
 } from './crypto.ts';
 
-export type StorageCategory = 'uploads' | 'logos' | 'avatars' | 'faces';
+export type StorageCategory = 'uploads' | 'logos' | 'avatars' | 'faces' | 'id_docs';
 export type StorageDriver = 'local' | 's3';
 
 interface S3Config {
@@ -36,6 +36,7 @@ export const uploadsDir = process.env.UPLOADS_DIR?.trim()
 export const logosDir = path.resolve(uploadsDir, 'logos');
 export const avatarsDir = path.resolve(uploadsDir, 'avatars');
 export const facesDir = path.resolve(uploadsDir, 'faces');
+export const idDocsDir = path.resolve(uploadsDir, 'id_docs');
 
 function resolveS3Config(): S3Config | null {
   const bucket = process.env.S3_BUCKET?.trim() || '';
@@ -81,6 +82,7 @@ function getLocalCategoryDir(category: StorageCategory): string {
   if (category === 'logos') return logosDir;
   if (category === 'avatars') return avatarsDir;
   if (category === 'faces') return facesDir;
+  if (category === 'id_docs') return idDocsDir;
   return uploadsDir;
 }
 
@@ -198,6 +200,7 @@ export async function initStorage(): Promise<void> {
     await fsPromises.mkdir(logosDir, {recursive: true});
     await fsPromises.mkdir(avatarsDir, {recursive: true});
     await fsPromises.mkdir(facesDir, {recursive: true});
+    await fsPromises.mkdir(idDocsDir, {recursive: true});
   }
 }
 
@@ -651,7 +654,7 @@ export async function sendStoredFile(
  */
 export async function migrateLocalStorageToEncrypted(): Promise<number> {
   if (activeStorageDriver !== 'local') return 0;
-  const dirs = [uploadsDir, logosDir, avatarsDir, facesDir];
+  const dirs = [uploadsDir, logosDir, avatarsDir, facesDir, idDocsDir];
   let migrated = 0;
 
   for (const dir of dirs) {

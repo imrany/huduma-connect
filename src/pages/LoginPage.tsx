@@ -41,6 +41,7 @@ import {
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
@@ -618,6 +619,15 @@ export const LoginPage: React.FC = () => {
       fail(adminPhoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
+    const idCheck = validateKenyanNationalId(nationalId);
+    if (!idCheck.valid) {
+      fail(
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
+      );
+      return;
+    }
     const supportPhoneCheck = supportPhone.trim()
       ? validateKenyanSupportPhone(supportPhone)
       : adminPhoneCheck;
@@ -651,7 +661,7 @@ export const LoginPage: React.FC = () => {
       form.append('email', email.trim());
       if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
       form.append('phone', adminPhoneCheck.normalized);
-      form.append('nationalId', nationalId.trim());
+      form.append('nationalId', idCheck.normalized);
       form.append('password', password);
       form.append('acceptedTerms', 'true');
       if (quickPasscode.trim()) {
@@ -1534,8 +1544,8 @@ export const LoginPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 712 345 678" className={inputCls} />}
                       </Field>
-                      <Field label="National ID">
-                        {(id) => <input id={id} type="text" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
+                      <Field label="National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
+                        {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                       </Field>
                       <Field label="Recovery email (optional)" className="sm:col-span-2">
                         {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-admin@agency.go.ke" className={inputCls} />}

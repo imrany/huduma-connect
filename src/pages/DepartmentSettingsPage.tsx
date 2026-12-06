@@ -50,6 +50,7 @@ import {
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {bannerReveal, staggerContainer, staggerItem} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
@@ -314,6 +315,14 @@ export const DepartmentSettingsPage: React.FC = () => {
       toast.warning(phoneCheck.error || 'Enter a valid Kenyan phone number.');
       return;
     }
+    const idCheck = validateKenyanNationalId(newMgrNationalId);
+    if (!idCheck.valid) {
+      toast.warning(
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+      );
+      return;
+    }
     const strength = evaluatePasswordStrength(newMgrPassword);
     if (!strength.valid) {
       toast.warning(strength.error || 'Choose a stronger password.');
@@ -331,7 +340,7 @@ export const DepartmentSettingsPage: React.FC = () => {
         name: newMgrName.trim(),
         email: newMgrEmail.trim(),
         phone: phoneCheck.normalized,
-        nationalId: newMgrNationalId.trim(),
+        nationalId: idCheck.normalized,
         password: newMgrPassword,
       });
       setNewMgrName('');

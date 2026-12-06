@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  CreditCard,
   Database,
   Download,
   Eye,
@@ -34,6 +35,7 @@ import {motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {NationalIdVerificationModal} from '../components/NationalIdVerificationModal.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -58,6 +60,10 @@ import {
   type ThemeMode,
 } from '../lib/api.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
+import {
+  formatKenyanNationalIdKind,
+  validateKenyanNationalId,
+} from '../lib/nationalId.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {
   isNotificationSoundEnabled,
@@ -250,6 +256,7 @@ export const SettingsPage: React.FC = () => {
   const [location, setLocation] = useState(user?.location || '');
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor || '#DC2626');
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [nationalIdError, setNationalIdError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarDragging, setAvatarDragging] = useState(false);
@@ -323,10 +330,19 @@ export const SettingsPage: React.FC = () => {
   const [showLockAccountConfirm, setShowLockAccountConfirm] = useState(false);
   const [lockingAccount, setLockingAccount] = useState(false);
 
+  const [showNationalIdVerifyModal, setShowNationalIdVerifyModal] = useState(false);
+  const [cancelingNationalId, setCancelingNationalId] = useState(false);
+
   const phoneRequestsQuery = useQuery({
     queryKey: ['phone-change-requests', user?.id],
     enabled: Boolean(user && user.role === 'citizen'),
     queryFn: () => api.getMyPhoneChangeRequests(),
+  });
+
+  const myNationalIdQuery = useQuery({
+    queryKey: ['my-national-id-status', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyNationalIdStatus(),
   });
 
   const myFaceVerificationsQuery = useQuery({
@@ -385,6 +401,18 @@ export const SettingsPage: React.FC = () => {
   const phoneRequests = phoneRequestsQuery.data?.requests || [];
   const pendingPhoneRequest = phoneRequests.find((r) => r.status === 'pending') || null;
   const latestReviewedPhoneRequest = phoneRequests.find((r) => r.status !== 'pending') || null;
+
+  const nationalIdStatus =
+    myNationalIdQuery.data?.nationalIdStatus || user.nationalIdStatus || 'unverified';
+  const nationalIdKind = myNationalIdQuery.data?.nationalIdKind || user.nationalIdKind || '';
+  const nationalIdVerifiedAt =
+    myNationalIdQuery.data?.nationalIdVerifiedAt ?? user.nationalIdVerifiedAt ?? null;
+  const nationalIdVerifiedMethod =
+    myNationalIdQuery.data?.nationalIdVerifiedMethod ?? user.nationalIdVerifiedMethod ?? null;
+  const nationalIdRequests = myNationalIdQuery.data?.requests || [];
+  const pendingNationalIdRequest =
+    nationalIdRequests.find((r) => r.status === 'pending_review') || null;
+  const latestNationalIdRequest = nationalIdRequests[0] || null;
 
   const roleLabel =
     user.role === 'admin'
@@ -462,6 +490,7 @@ export const SettingsPage: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setPhoneError(null);
+    setNationalIdError(null);
 
     let normalizedPhone = '';
     if (!isCitizenPhoneLocked && phone.trim()) {
@@ -473,21 +502,55 @@ export const SettingsPage: React.FC = () => {
       normalizedPhone = check.normalized;
     }
 
+    let normalizedNationalId = '';
+    if (!isNationalIdLocked && nationalId.trim()) {
+      const idCheck = validateKenyanNationalId(nationalId);
+      if (!idCheck.valid) {
+        setNationalIdError(
+          idCheck.error || 'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        );
+        return;
+      }
+      normalizedNationalId = idCheck.normalized;
+    }
+
     setSaving(true);
     try {
       await api.updatePreferences({
         name,
         ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
-        ...(isNationalIdLocked ? {} : {nationalId}),
+        ...(isNationalIdLocked ? {} : {nationalId: normalizedNationalId}),
         location,
         avatarColor,
       });
       if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
-      await refreshUser();
+      if (!isNationalIdLocked && normalizedNationalId) setNationalId(normalizedNationalId);
+      await Promise.all([
+        refreshUser(),
+        queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
+      ]);
     } catch (err) {
       toast.error(failMessage(err, 'Could not save your profile. Try again.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCancelNationalIdRequest = async (requestId: number) => {
+    if (cancelingNationalId || !isOnline) return;
+    setCancelingNationalId(true);
+    try {
+      await api.cancelNationalIdRequest(requestId);
+      await Promise.all([
+        refreshUser(),
+        queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.info('Pending National ID review cancelled and temporary photos deleted.');
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not cancel National ID review.'));
+    } finally {
+      setCancelingNationalId(false);
     }
   };
 
@@ -543,6 +606,7 @@ export const SettingsPage: React.FC = () => {
     setLocation(user.location || '');
     setAvatarColor(user.avatarColor);
     setPhoneError(null);
+    setNationalIdError(null);
   };
 
   /* ----- Notifications ----- */
@@ -1011,7 +1075,12 @@ export const SettingsPage: React.FC = () => {
                 </Field>
                 <Field
                   label="National ID"
-                  hint={isNationalIdLocked ? 'Locked after setup — cannot be changed.' : undefined}
+                  error={nationalIdError}
+                  hint={
+                    isNationalIdLocked
+                      ? 'Locked after setup — verify with physical card & live selfie below.'
+                      : 'Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).'
+                  }
                   labelAside={
                     nationalId ? (
                       <div className="flex items-center gap-2">
@@ -1045,7 +1114,17 @@ export const SettingsPage: React.FC = () => {
                         className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
                       />
                     ) : (
-                      <Input {...p} type="text" value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
+                      <Input
+                        {...p}
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="e.g. 34567890"
+                        value={nationalId}
+                        onChange={(e) => {
+                          setNationalId(e.target.value);
+                          setNationalIdError(null);
+                        }}
+                      />
                     )
                   }
                 </Field>
@@ -1095,6 +1174,143 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
             </form>
+
+            <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
+                      <CreditCard className="h-4 w-4 text-red-600" />
+                      <span>Kenya National ID verification</span>
+                    </h3>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                        nationalIdStatus === 'verified'
+                          ? 'bg-emerald-600 text-white'
+                          : nationalIdStatus === 'pending_review'
+                            ? 'bg-amber-600 text-white'
+                            : nationalIdStatus === 'rejected'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                      }`}
+                    >
+                      {nationalIdStatus === 'verified'
+                        ? 'Verified'
+                        : nationalIdStatus === 'pending_review'
+                          ? 'Pending admin review'
+                          : nationalIdStatus === 'rejected'
+                            ? 'Not matched'
+                            : 'Unverified'}
+                    </span>
+                    {nationalIdKind && (
+                      <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                        {formatKenyanNationalIdKind(nationalIdKind)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                    {nationalIdStatus === 'verified'
+                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically via ID-to-selfie biometric match' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Raw ID photos are deleted.`
+                      : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Raw photos are automatically deleted after verification.'}
+                  </p>
+                </div>
+
+                {!isReadOnly && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pendingNationalIdRequest ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={cancelingNationalId || !isOnline}
+                        onClick={() => void handleCancelNationalIdRequest(pendingNationalIdRequest.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{cancelingNationalId ? 'Cancelling…' : 'Cancel pending review'}</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant={nationalIdStatus === 'verified' ? 'outline' : 'primary'}
+                        size="sm"
+                        disabled={!isOnline}
+                        onClick={() => setShowNationalIdVerifyModal(true)}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>
+                          {nationalIdStatus === 'verified'
+                            ? 'Re-verify National ID'
+                            : nationalIdStatus === 'rejected'
+                              ? 'Retry National ID check'
+                              : 'Verify National ID'}
+                        </span>
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {pendingNationalIdRequest && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs dark:border-amber-900/50 dark:bg-amber-950/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-neutral-900 dark:text-white">
+                      {formatKenyanNationalIdKind(pendingNationalIdRequest.idKind)} ·{' '}
+                      <span className="font-mono">
+                        {maskValue(pendingNationalIdRequest.nationalIdNumber, 'id')}
+                      </span>
+                    </span>
+                    {typeof pendingNationalIdRequest.matchConfidence === 'number' && (
+                      <span className="font-mono text-neutral-700 dark:text-neutral-300">
+                        Biometric score: {pendingNationalIdRequest.matchConfidence}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-neutral-700 dark:text-neutral-300">
+                    {pendingNationalIdRequest.summary}
+                  </p>
+                  <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Encrypted temporary photos auto-delete on admin decision or by{' '}
+                    {new Date(pendingNationalIdRequest.expiresAt).toLocaleString()}.
+                  </p>
+                </div>
+              )}
+
+              {!pendingNationalIdRequest && latestNationalIdRequest && (
+                <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-neutral-900 dark:text-white">
+                      Last check:{' '}
+                      {latestNationalIdRequest.decisionMode === 'auto_verified'
+                        ? 'Auto-verified'
+                        : latestNationalIdRequest.decisionMode === 'admin_approved'
+                          ? 'Approved by admin'
+                          : latestNationalIdRequest.decisionMode === 'admin_rejected'
+                            ? 'Rejected by admin'
+                            : latestNationalIdRequest.decisionMode === 'auto_rejected'
+                              ? 'Biometric mismatch'
+                              : 'Cancelled'}
+                    </span>
+                    {latestNationalIdRequest.photoDeletedAt && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        <Trash2 className="h-3 w-3" />
+                        <span>
+                          Raw photos deleted{' '}
+                          {new Date(latestNationalIdRequest.photoDeletedAt).toLocaleDateString()}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                    {latestNationalIdRequest.summary}
+                  </p>
+                  {latestNationalIdRequest.reviewNote && (
+                    <p className="mt-1 text-neutral-700 dark:text-neutral-300">
+                      Reviewer note: {latestNationalIdRequest.reviewNote}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             {isCitizenPhoneLocked && (
               <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
@@ -2356,6 +2572,23 @@ export const SettingsPage: React.FC = () => {
           } finally {
             setFaceBusy(false);
           }
+        }}
+      />
+
+      <NationalIdVerificationModal
+        open={showNationalIdVerifyModal}
+        onOpenChange={setShowNationalIdVerifyModal}
+        initialNationalId={nationalId || user.nationalId || ''}
+        isNationalIdLocked={isNationalIdLocked}
+        onCompleted={async (res) => {
+          if (res.user.nationalId) {
+            setNationalId(res.user.nationalId);
+          }
+          await Promise.all([
+            refreshUser(),
+            queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
+            queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+          ]);
         }}
       />
 
