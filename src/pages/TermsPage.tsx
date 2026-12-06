@@ -146,8 +146,9 @@ export const TermsPage: React.FC = () => {
             </h2>
             <p className="mt-2">
               Messages written without internet are held on your device and reach the desk only once
-              you are back online. You can download a copy of your data or permanently delete your
-              account anytime in{' '}
+              you are back online. You can request a copy of your data (available for a one-time
+              download once approved by an administrator or centre manager) or permanently delete
+              your account anytime in{' '}
               <Link
                 to="/settings"
                 className="font-semibold text-red-600 hover:underline dark:text-red-400"

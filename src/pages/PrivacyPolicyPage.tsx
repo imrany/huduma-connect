@@ -203,15 +203,16 @@ export const PrivacyPolicyPage: React.FC = () => {
                 <span className="font-semibold text-black dark:text-white">
                   Get a Copy of Your Data:
                 </span>{' '}
-                Download your profile details, consent history, linked devices, ID check status,
-                event bookings, and messages anytime from{' '}
+                Request a copy of your profile details, consent history, linked devices, ID check
+                status, event bookings, and messages from{' '}
                 <Link
                   to="/settings"
                   className="font-semibold text-red-600 hover:underline dark:text-red-400"
                 >
                   Account Settings &rarr; Data protection &amp; privacy rights
                 </Link>
-                .
+                . Once an administrator or authorized centre manager approves your request, you can
+                download the copy once.
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">

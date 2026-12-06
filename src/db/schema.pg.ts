@@ -26,6 +26,7 @@ const encryptedText = customType<{data: string; driverData: string}>({
 import type {
   AttachmentKind,
   ComplianceAuditCategory,
+  DataExportRequestStatus,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
   EventCategory,
@@ -521,4 +522,21 @@ export const complianceAuditLogs = pgTable('compliance_audit_logs', {
   summary: encryptedText('summary').notNull().default(''),
   ipAddress: text('ip_address').notNull().default(''),
   createdAt: text('created_at').notNull(),
+});
+
+export const dataExportRequests = pgTable('data_export_requests', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  reason: encryptedText('reason').notNull().default(''),
+  status: text('status').$type<DataExportRequestStatus>().notNull().default('pending'),
+  reviewedById: integer('reviewed_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  reviewNote: encryptedText('review_note').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  reviewedAt: text('reviewed_at'),
+  downloadedAt: text('downloaded_at'),
+  downloadCount: integer('download_count').notNull().default(0),
 });

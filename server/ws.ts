@@ -502,6 +502,20 @@ export function broadcastNationalIdVerificationUpdated(userId: number) {
   }
 }
 
+export function broadcastDataExportUpdated(userId: number) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'data-export:updated',
+    userId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.user.id === userId || c.user.role === 'admin' || c.user.role === 'manager') {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export async function broadcastInquiryTriage(params: {
   channelId: number;
   citizenId: number;

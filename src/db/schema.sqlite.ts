@@ -26,6 +26,7 @@ export type EventCategory =
   | 'Mobile Desk'
   | 'Announcement';
 export type PhoneChangeStatus = 'pending' | 'approved' | 'rejected';
+export type DataExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'downloaded';
 export type InquiryPriority = 'low' | 'normal' | 'high' | 'urgent';
 export type InquiryQueueLane =
   | 'intake'
@@ -561,4 +562,21 @@ export const complianceAuditLogs = sqliteTable('compliance_audit_logs', {
   summary: encryptedText('summary').notNull().default(''),
   ipAddress: text('ip_address').notNull().default(''),
   createdAt: text('created_at').notNull(),
+});
+
+export const dataExportRequests = sqliteTable('data_export_requests', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  reason: encryptedText('reason').notNull().default(''),
+  status: text('status').$type<DataExportRequestStatus>().notNull().default('pending'),
+  reviewedById: integer('reviewed_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  reviewNote: encryptedText('review_note').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  reviewedAt: text('reviewed_at'),
+  downloadedAt: text('downloaded_at'),
+  downloadCount: integer('download_count').notNull().default(0),
 });

@@ -5,6 +5,7 @@ import * as sqliteSchema from './schema.sqlite.ts';
 export type {
   AttachmentKind,
   ComplianceAuditCategory,
+  DataExportRequestStatus,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
   EventCategory,
@@ -54,3 +55,4 @@ export const departmentTasks = active.departmentTasks;
 export const faceVerifications = active.faceVerifications;
 export const nationalIdVerifications = active.nationalIdVerifications;
 export const complianceAuditLogs = active.complianceAuditLogs;
+export const dataExportRequests = active.dataExportRequests;

@@ -522,6 +522,19 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ip_address TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS data_export_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      downloaded_at TEXT,
+      download_count INTEGER NOT NULL DEFAULT 0
+    );
   `);
 
   ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
@@ -628,6 +641,8 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON users(national_id) WHERE national_id != '';
     CREATE INDEX IF NOT EXISTS phone_change_requests_user_status_idx
       ON phone_change_requests(user_id, status);
+    CREATE INDEX IF NOT EXISTS data_export_requests_user_status_idx
+      ON data_export_requests(user_id, status);
     CREATE INDEX IF NOT EXISTS centre_events_date_idx
       ON centre_events(event_date, is_published);
     CREATE INDEX IF NOT EXISTS messages_channel_id_idx
@@ -1032,6 +1047,19 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS data_export_requests (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      downloaded_at TEXT,
+      download_count INTEGER NOT NULL DEFAULT 0
+    );
+
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS created_by_id INTEGER;
@@ -1085,6 +1113,8 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON users(national_id) WHERE national_id != '';
     CREATE INDEX IF NOT EXISTS phone_change_requests_user_status_idx
       ON phone_change_requests(user_id, status);
+    CREATE INDEX IF NOT EXISTS data_export_requests_user_status_idx
+      ON data_export_requests(user_id, status);
     CREATE INDEX IF NOT EXISTS centre_events_date_idx
       ON centre_events(event_date, is_published);
     CREATE INDEX IF NOT EXISTS messages_channel_id_idx

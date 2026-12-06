@@ -574,6 +574,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 .then((res) => setUser(res.user))
                 .catch(() => {});
             }
+          } else if (payload.type === 'data-export:updated') {
+            void queryClient.invalidateQueries({queryKey: ['my-data-export-requests']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           }
         } catch {
           // ignore invalid frame

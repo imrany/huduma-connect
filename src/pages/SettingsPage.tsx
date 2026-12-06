@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   Database,
@@ -53,6 +54,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
   maskValue,
+  type DataExportRequestItem,
   type FaceVerificationItem,
   type ThemeMode,
 } from '../lib/api.ts';
@@ -334,6 +336,9 @@ export const SettingsPage: React.FC = () => {
 
   const [cancelingNationalId, setCancelingNationalId] = useState(false);
   const [exportingPersonalData, setExportingPersonalData] = useState(false);
+  const [dataExportReason, setDataExportReason] = useState('');
+  const [requestingDataExport, setRequestingDataExport] = useState(false);
+  const [cancelingDataExport, setCancelingDataExport] = useState(false);
 
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap-status'],
@@ -351,6 +356,12 @@ export const SettingsPage: React.FC = () => {
     queryKey: ['my-national-id-status', user?.id],
     enabled: Boolean(user),
     queryFn: () => api.getMyNationalIdStatus(),
+  });
+
+  const myDataExportsQuery = useQuery({
+    queryKey: ['my-data-export-requests', user?.id],
+    enabled: Boolean(user),
+    queryFn: () => api.getMyDataExportRequests(),
   });
 
   const myFaceVerificationsQuery = useQuery({
@@ -646,11 +657,47 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleDownloadPersonalData = async () => {
-    if (exportingPersonalData || !isOnline) return;
+  const handleRequestDataExport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || requestingDataExport || !isOnline) return;
+    setRequestingDataExport(true);
+    try {
+      await api.requestDataExport(dataExportReason.trim() || undefined);
+      setDataExportReason('');
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['my-data-export-requests', user.id]}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.success('Request submitted. You can download your data once after an administrator or manager approves it.');
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not submit your data download request.'));
+    } finally {
+      setRequestingDataExport(false);
+    }
+  };
+
+  const handleCancelDataExport = async (requestId: number) => {
+    if (!user || cancelingDataExport || !isOnline) return;
+    setCancelingDataExport(true);
+    try {
+      await api.cancelDataExportRequest(requestId);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['my-data-export-requests', user.id]}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.info('Pending data download request cancelled.');
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not cancel your data download request.'));
+    } finally {
+      setCancelingDataExport(false);
+    }
+  };
+
+  const handleDownloadPersonalData = async (requestId?: number) => {
+    if (!user || exportingPersonalData || !isOnline) return;
     setExportingPersonalData(true);
     try {
-      const payload = await api.exportMyPersonalData();
+      const payload = await api.exportMyPersonalData(requestId);
       const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -660,8 +707,13 @@ export const SettingsPage: React.FC = () => {
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success('Personal data export downloaded.');
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['my-data-export-requests', user.id]}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.success('Personal data export downloaded. This one-time download is now complete.');
     } catch (err) {
+      await queryClient.invalidateQueries({queryKey: ['my-data-export-requests', user.id]});
       toast.error(failMessage(err, 'Could not export your personal data right now.'));
     } finally {
       setExportingPersonalData(false);
@@ -2234,23 +2286,142 @@ export const SettingsPage: React.FC = () => {
             title="Data protection & privacy rights"
             description="Exercise your statutory rights under the Kenya Data Protection Act, 2019 (Access, Portability, Correction & Erasure)."
           >
-            <SettingRow
-              icon={<Download className="h-4 w-4" />}
-              title="Download my personal data"
-              description="Download a copy of your profile, consent history, linked devices, ID check statuses, event bookings, and service messages."
-              control={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={exportingPersonalData || !isOnline}
-                  onClick={() => void handleDownloadPersonalData()}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{exportingPersonalData ? 'Preparing…' : 'Download my data'}</span>
-                </Button>
+            {(() => {
+              const dataExportRequests: DataExportRequestItem[] =
+                myDataExportsQuery.data?.requests ?? [];
+              const approvedDataExport = dataExportRequests.find(
+                (r) => r.status === 'approved' && r.downloadCount === 0,
+              );
+              const pendingDataExport = dataExportRequests.find((r) => r.status === 'pending');
+              const latestDataExport = dataExportRequests[0] ?? null;
+
+              if (approvedDataExport) {
+                return (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 font-semibold text-emerald-900 dark:text-emerald-200">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>Data download approved · 1 one-time download ready</span>
+                        </div>
+                        <p className="text-emerald-800 dark:text-emerald-300">
+                          Approved
+                          {approvedDataExport.reviewerName
+                            ? ` by ${approvedDataExport.reviewerName}`
+                            : ''}
+                          {approvedDataExport.reviewedAt
+                            ? ` on ${new Date(approvedDataExport.reviewedAt).toLocaleString()}`
+                            : ''}
+                          . You can download your profile, consent history, linked devices, ID check statuses, event bookings, and service messages once. After downloading, submit a new request if you need another copy.
+                        </p>
+                        {approvedDataExport.reviewNote && (
+                          <p className="text-emerald-900/80 dark:text-emerald-200/80">
+                            Reviewer note: {approvedDataExport.reviewNote}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={exportingPersonalData || !isOnline}
+                        onClick={() => void handleDownloadPersonalData(approvedDataExport.id)}
+                        className="bg-emerald-700 text-white hover:bg-emerald-800"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>{exportingPersonalData ? 'Downloading…' : 'Download my data (once)'}</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
               }
-            />
+
+              if (pendingDataExport) {
+                return (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+                          <Clock className="h-4 w-4 shrink-0" />
+                          <span>Data download request pending approval</span>
+                        </div>
+                        <p className="text-amber-800 dark:text-amber-300">
+                          Submitted {new Date(pendingDataExport.createdAt).toLocaleString()}. Once an administrator or centre manager approves this request, you will be able to download your personal data once.
+                        </p>
+                        {pendingDataExport.reason && (
+                          <p className="text-amber-900/80 dark:text-amber-200/80">
+                            Reason: {pendingDataExport.reason}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={cancelingDataExport || !isOnline}
+                        onClick={() => void handleCancelDataExport(pendingDataExport.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{cancelingDataExport ? 'Cancelling…' : 'Cancel request'}</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-3">
+                  <form onSubmit={(e) => void handleRequestDataExport(e)} className="space-y-3">
+                    <SettingRow
+                      icon={<Download className="h-4 w-4" />}
+                      title="Request to download my data"
+                      description="Submit a request to export your profile, consent history, linked devices, ID check statuses, event bookings, and service messages. Once approved by an administrator or centre manager, you can download the copy once."
+                      control={
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          size="sm"
+                          disabled={requestingDataExport || myDataExportsQuery.isLoading || !isOnline}
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>
+                            {requestingDataExport ? 'Submitting…' : 'Request to download my data'}
+                          </span>
+                        </Button>
+                      }
+                    />
+                    <Input
+                      type="text"
+                      maxLength={300}
+                      value={dataExportReason}
+                      disabled={requestingDataExport || !isOnline}
+                      onChange={(e) => setDataExportReason(e.target.value)}
+                      placeholder="Optional note for reviewer (e.g. Personal backup or DPA access request)"
+                      className="text-xs"
+                    />
+                  </form>
+
+                  {latestDataExport?.status === 'downloaded' && (
+                    <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
+                      Last one-time download completed
+                      {latestDataExport.downloadedAt
+                        ? ` on ${new Date(latestDataExport.downloadedAt).toLocaleString()}`
+                        : ''}
+                      . Submit a new request above whenever you need another copy.
+                    </div>
+                  )}
+
+                  {latestDataExport?.status === 'rejected' && (
+                    <div className="rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+                      Previous request declined
+                      {latestDataExport.reviewedAt
+                        ? ` on ${new Date(latestDataExport.reviewedAt).toLocaleString()}`
+                        : ''}
+                      {latestDataExport.reviewNote ? ` · Note: ${latestDataExport.reviewNote}` : '.'}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
               <div className="font-semibold text-neutral-900 dark:text-white">

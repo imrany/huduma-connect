@@ -97,6 +97,7 @@ import {warmOcrEngine} from './server/nationalIdOcr.ts';
 import {
   attachWebSocketServer,
   broadcastConfigUpdated,
+  broadcastDataExportUpdated,
   broadcastDepartmentUpdated,
   broadcastEventUpdated,
   broadcastFaceVerificationUpdated,
@@ -136,6 +137,7 @@ import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
 import {
   centreEvents,
   complianceAuditLogs,
+  dataExportRequests,
   departments,
   emailLogs,
   eventRsvps,
@@ -1317,6 +1319,8 @@ async function startServer() {
       '/api/auth/devices/link',
       '/api/auth/national-id/extract',
       '/api/auth/national-id/verify',
+      '/api/auth/data-export-requests',
+      '/api/auth/my-data-export',
       '/api/users/lookup',
       '/api/auth/transfer-candidates',
     ],
@@ -9566,6 +9570,26 @@ async function startServer() {
         };
       });
 
+      const rawDataExportRequests = await db
+        .select()
+        .from(dataExportRequests)
+        .orderBy(desc(dataExportRequests.id))
+        .limit(100);
+
+      const enrichedDataExports = rawDataExportRequests.map((r) => {
+        const requester = userMap.get(r.userId);
+        const reviewer = r.reviewedById ? userMap.get(r.reviewedById) : null;
+        return {
+          ...r,
+          userName: requester?.name || 'User',
+          userEmail: requester?.email || '',
+          userRole: requester?.role || 'citizen',
+          userAvatarColor: requester?.avatarColor || '#059669',
+          userAvatarUrl: requester?.avatarUrl || null,
+          reviewerName: reviewer?.name || null,
+        };
+      });
+
       const canSeeUsers = caller.role === 'admin' || hasAdminRight(caller, 'canManageUsers');
       const canSeeSettings = caller.role === 'admin' || hasAdminRight(caller, 'canManageSettings');
       const canSeeEmailLogs = canSeeSettings || canSeeUsers;
@@ -9596,6 +9620,7 @@ async function startServer() {
           pendingNationalIdVerifications: rawNationalIdVerifications.filter(
             (r) => r.status === 'pending_review',
           ).length,
+          pendingDataExports: rawDataExportRequests.filter((r) => r.status === 'pending').length,
           emailsSent: emailsSentCount,
           pushSubscribers: pushSubsCount,
           onlineNow: getOnlineUserIds().length,
@@ -9629,6 +9654,7 @@ async function startServer() {
         })),
         phoneChangeRequests: canSeeUsers ? enrichedPhoneRequests : [],
         nationalIdVerifications: canSeeUsers ? enrichedNationalIdVerifications : [],
+        dataExportRequests: canSeeUsers ? enrichedDataExports : [],
         emailLogs: canSeeEmailLogs ? recentEmails : [],
       });
     },
@@ -10136,6 +10162,155 @@ async function startServer() {
       }
 
       res.json({ok: true, verification: updatedVerification});
+    },
+  );
+
+  // Admin & authorized Manager: Approve personal data download request (grants a single one-time download)
+  app.post(
+    '/api/admin/data-export-requests/:id/approve',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid data export request ID.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(dataExportRequests)
+        .where(eq(dataExportRequests.id, requestId)))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Data export request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'This data export request has already been reviewed.'});
+        return;
+      }
+
+      const targetUser = (await db.select().from(users).where(eq(users.id, existing.userId)))[0];
+      if (!targetUser) {
+        res.status(404).json({error: 'Requester account no longer exists.'});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const {reviewNote} = (req.body || {}) as {reviewNote?: string};
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
+
+      const updatedRequest = (await db
+        .update(dataExportRequests)
+        .set({
+          status: 'approved',
+          reviewedById: req.user!.id,
+          reviewNote: cleanNote,
+          reviewedAt: now,
+        })
+        .where(eq(dataExportRequests.id, requestId))
+        .returning())[0];
+
+      broadcastDataExportUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'data_export',
+        action: 'personal_data_export_approved',
+        summary: `Approved one-time personal data download request #${requestId} for account #${existing.userId}.`,
+      });
+
+      const branding = await getBrandingPayload();
+      void sendPushToUsers([targetUser.id], {
+        title: `${branding.appName}: Data Download Approved`,
+        body: 'Your request to download your personal data has been approved for a single download in Settings.',
+        url: '/settings#privacy',
+      });
+      if (targetUser.emailNotifications) {
+        void sendEmailNotification({
+          to: targetUser.email,
+          subject: `[${branding.appName}] Personal Data Download Approved`,
+          text: `Hello ${targetUser.name}, your request to download your personal data has been approved.${cleanNote ? ` Note: ${cleanNote}` : ''} Open Account Settings -> Data protection & privacy rights to download your copy once.`,
+          html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your request to download your personal data has been <strong>approved</strong>.${cleanNote ? ` Note: <em>${escapeHtml(cleanNote)}</em>` : ''}</p><p>Open <strong>Account Settings &rarr; Data protection &amp; privacy rights</strong> to download your archive once.</p>`,
+        });
+      }
+
+      res.json({ok: true, request: updatedRequest});
+    },
+  );
+
+  // Admin & authorized Manager: Reject personal data download request
+  app.post(
+    '/api/admin/data-export-requests/:id/reject',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid data export request ID.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(dataExportRequests)
+        .where(eq(dataExportRequests.id, requestId)))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Data export request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'This data export request has already been reviewed.'});
+        return;
+      }
+
+      const targetUser = (await db.select().from(users).where(eq(users.id, existing.userId)))[0];
+      const now = new Date().toISOString();
+      const {reviewNote} = (req.body || {}) as {reviewNote?: string};
+      const cleanNote = typeof reviewNote === 'string' ? reviewNote.trim().slice(0, 240) : '';
+
+      const updatedRequest = (await db
+        .update(dataExportRequests)
+        .set({
+          status: 'rejected',
+          reviewedById: req.user!.id,
+          reviewNote: cleanNote,
+          reviewedAt: now,
+        })
+        .where(eq(dataExportRequests.id, requestId))
+        .returning())[0];
+
+      broadcastDataExportUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'data_export',
+        action: 'personal_data_export_rejected',
+        summary: `Declined personal data download request #${requestId} for account #${existing.userId}.`,
+      });
+
+      const branding = await getBrandingPayload();
+      if (targetUser) {
+        void sendPushToUsers([targetUser.id], {
+          title: `${branding.appName}: Data Download Request Update`,
+          body: cleanNote
+            ? `Your data download request was declined: ${cleanNote}`
+            : 'Your personal data download request was declined by centre administration.',
+          url: '/settings#privacy',
+        });
+        if (targetUser.emailNotifications) {
+          void sendEmailNotification({
+            to: targetUser.email,
+            subject: `[${branding.appName}] Personal Data Download Request Update`,
+            text: `Hello ${targetUser.name}, your personal data download request was declined.${cleanNote ? ` Note: ${cleanNote}` : ''}`,
+            html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your personal data download request was declined by centre administration.${cleanNote ? ` Note: <em>${escapeHtml(cleanNote)}</em>` : ''}</p>`,
+          });
+        }
+      }
+
+      res.json({ok: true, request: updatedRequest});
     },
   );
 
@@ -11642,14 +11817,251 @@ async function startServer() {
     },
   );
 
-  // Data subject access & portability export (Kenya Data Protection Act, 2019 ss. 26 & 38)
+  // Signed-in user: list personal data download requests & one-time download state
+  app.get(
+    '/api/auth/data-export-requests',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rows = await db
+        .select()
+        .from(dataExportRequests)
+        .where(eq(dataExportRequests.userId, req.user!.id))
+        .orderBy(desc(dataExportRequests.id))
+        .limit(20);
+
+      const reviewerIds = Array.from(
+        new Set(rows.map((r) => r.reviewedById).filter((id): id is number => Boolean(id))),
+      );
+      const reviewerRows =
+        reviewerIds.length > 0
+          ? await db
+              .select({id: users.id, name: users.name})
+              .from(users)
+              .where(inArray(users.id, reviewerIds))
+          : [];
+      const reviewerMap = new Map(reviewerRows.map((r) => [r.id, r.name]));
+
+      res.json({
+        requests: rows.map((r) => ({
+          ...r,
+          reviewerName: r.reviewedById ? reviewerMap.get(r.reviewedById) || null : null,
+        })),
+      });
+    },
+  );
+
+  // Signed-in user: submit a request to download personal data (must be approved before one-time download)
+  app.post(
+    '/api/auth/data-export-requests',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const existingActive = (await db
+        .select({id: dataExportRequests.id, status: dataExportRequests.status})
+        .from(dataExportRequests)
+        .where(
+          and(
+            eq(dataExportRequests.userId, user.id),
+            inArray(dataExportRequests.status, ['pending', 'approved']),
+          ),
+        )
+        .orderBy(desc(dataExportRequests.id))
+        .limit(1))[0];
+
+      if (existingActive?.status === 'pending') {
+        res.status(409).json({
+          error: 'You already have a pending request to download your data awaiting admin or manager approval.',
+        });
+        return;
+      }
+      if (existingActive?.status === 'approved') {
+        res.status(409).json({
+          error: 'Your data download request is already approved. Use your one-time download button below.',
+        });
+        return;
+      }
+
+      const {reason} = (req.body || {}) as {reason?: string};
+      const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+      const now = new Date().toISOString();
+
+      const created = (await db
+        .insert(dataExportRequests)
+        .values({
+          userId: user.id,
+          reason: cleanReason,
+          status: 'pending',
+          reviewNote: '',
+          createdAt: now,
+          downloadCount: 0,
+        })
+        .returning())[0];
+
+      broadcastDataExportUpdated(user.id);
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: user.id,
+        category: 'data_export',
+        action: 'personal_data_export_requested',
+        summary: `Account holder submitted personal data download request #${created.id} for admin/manager approval.`,
+      });
+
+      const branding = await getBrandingPayload();
+      const reviewers = (await db
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+          permissions: users.permissions,
+          emailNotifications: users.emailNotifications,
+        })
+        .from(users)
+        .where(and(eq(users.isBlocked, false), inArray(users.role, ['admin', 'manager']))))
+        .filter((r) => r.role === 'admin' || parsePermissions(r.permissions).canManageUsers);
+
+      const notifyIds = reviewers.map((r) => r.id).filter((id) => id !== user.id);
+      if (notifyIds.length > 0) {
+        void sendPushToUsers(notifyIds, {
+          title: `${branding.appName}: Data Download Request`,
+          body: `${user.name} requested to download their personal data.`,
+          url: '/admin?tab=users',
+        });
+      }
+      for (const reviewer of reviewers) {
+        if (reviewer.id !== user.id && reviewer.emailNotifications) {
+          void sendEmailNotification({
+            to: reviewer.email,
+            subject: `[${branding.appName}] Personal Data Download Request from ${user.name}`,
+            text: `Hello ${reviewer.name},\n\n${user.name} requested approval to download their personal data once.${cleanReason ? ` Note: ${cleanReason}` : ''} Review this request in Admin Console -> Users.`,
+            html: `<p>Hello <strong>${escapeHtml(reviewer.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a request to download their personal data once.${cleanReason ? ` Reason: <em>${escapeHtml(cleanReason)}</em>` : ''}</p><p>Review this request in <strong>Admin Console &rarr; Users</strong>.</p>`,
+          });
+        }
+      }
+
+      res.status(201).json({request: created});
+    },
+  );
+
+  // Signed-in user: cancel own pending data download request
+  app.delete(
+    '/api/auth/data-export-requests/:id',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid request ID.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(dataExportRequests)
+        .where(eq(dataExportRequests.id, requestId)))[0];
+      if (!existing || existing.userId !== req.user!.id) {
+        res.status(404).json({error: 'Data export request not found.'});
+        return;
+      }
+      if (existing.status !== 'pending') {
+        res.status(400).json({error: 'Only pending requests can be cancelled.'});
+        return;
+      }
+
+      await db.delete(dataExportRequests).where(eq(dataExportRequests.id, requestId));
+      broadcastDataExportUpdated(req.user!.id);
+      res.json({ok: true});
+    },
+  );
+
+  // Data subject access & portability export (requires admin/manager approval; strictly one download per approval)
   app.get('/api/auth/my-data-export', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const [row] = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
-    if (!row) {
+    const rawRequestId = Number(req.query.requestId);
+    const requestedId = Number.isFinite(rawRequestId) && rawRequestId > 0 ? rawRequestId : null;
+    const now = new Date().toISOString();
+
+    const claimResult = await runTransaction(async (tx) => {
+      const [row] = await tx.select().from(users).where(eq(users.id, user.id)).limit(1);
+      if (!row) {
+        return {status: 'no_user' as const};
+      }
+
+      const targetReq = requestedId
+        ? (await tx
+            .select()
+            .from(dataExportRequests)
+            .where(and(eq(dataExportRequests.id, requestedId), eq(dataExportRequests.userId, user.id)))
+            .limit(1))[0]
+        : (await tx
+            .select()
+            .from(dataExportRequests)
+            .where(and(eq(dataExportRequests.userId, user.id), eq(dataExportRequests.status, 'approved')))
+            .orderBy(desc(dataExportRequests.id))
+            .limit(1))[0];
+
+      if (!targetReq) {
+        const latestReq = (await tx
+          .select({status: dataExportRequests.status})
+          .from(dataExportRequests)
+          .where(eq(dataExportRequests.userId, user.id))
+          .orderBy(desc(dataExportRequests.id))
+          .limit(1))[0];
+        return {
+          status: latestReq?.status === 'downloaded' ? ('already_downloaded' as const) : ('not_approved' as const),
+        };
+      }
+
+      if (targetReq.status === 'downloaded' || targetReq.downloadCount > 0 || targetReq.downloadedAt) {
+        return {status: 'already_downloaded' as const};
+      }
+      if (targetReq.status !== 'approved') {
+        return {status: 'not_approved' as const};
+      }
+
+      const claimed = (await tx
+        .update(dataExportRequests)
+        .set({
+          status: 'downloaded',
+          downloadedAt: now,
+          downloadCount: sql`${dataExportRequests.downloadCount} + 1`,
+        })
+        .where(
+          and(
+            eq(dataExportRequests.id, targetReq.id),
+            eq(dataExportRequests.userId, user.id),
+            eq(dataExportRequests.status, 'approved'),
+            eq(dataExportRequests.downloadCount, 0),
+          ),
+        )
+        .returning())[0];
+
+      if (!claimed) {
+        return {status: 'already_downloaded' as const};
+      }
+
+      return {status: 'claimed' as const, row, claimed};
+    });
+
+    if (claimResult.status === 'no_user') {
       res.status(404).json({error: 'Account not found.'});
       return;
     }
+    if (claimResult.status === 'already_downloaded') {
+      res.status(403).json({
+        error: 'Your approved personal data download can only be used once. Submit a new request if you need another copy.',
+      });
+      return;
+    }
+    if (claimResult.status !== 'claimed' || !claimResult.row || !claimResult.claimed) {
+      res.status(403).json({
+        error: 'Your data export must be approved by an administrator or centre manager before downloading.',
+      });
+      return;
+    }
+
+    const row = claimResult.row;
+    const claimed = claimResult.claimed;
 
     const [
       joinedDepts,
@@ -11661,6 +12073,7 @@ async function startServer() {
       rsvps,
       userMessages,
       userMedia,
+      exportReqHistory,
     ] = await Promise.all([
       db
         .select({
@@ -11797,24 +12210,41 @@ async function startServer() {
         .where(or(eq(mediaAssets.senderId, user.id), eq(mediaAssets.citizenId, user.id)))
         .orderBy(desc(mediaAssets.id))
         .limit(500),
+      db
+        .select({
+          id: dataExportRequests.id,
+          status: dataExportRequests.status,
+          reason: dataExportRequests.reason,
+          reviewNote: dataExportRequests.reviewNote,
+          createdAt: dataExportRequests.createdAt,
+          reviewedAt: dataExportRequests.reviewedAt,
+          downloadedAt: dataExportRequests.downloadedAt,
+          downloadCount: dataExportRequests.downloadCount,
+        })
+        .from(dataExportRequests)
+        .where(eq(dataExportRequests.userId, user.id))
+        .orderBy(desc(dataExportRequests.id))
+        .limit(20),
     ]);
 
     const branding = await getBrandingPayload();
     const profile = await serializeUser(row);
 
+    broadcastDataExportUpdated(user.id);
     void recordComplianceAudit({
       req,
       actorUserId: user.id,
       targetUserId: user.id,
       category: 'data_export',
       action: 'personal_data_exported',
-      summary: `Account holder exported portable personal data archive (${userMessages.length} messages, ${nidVerifs.length} ID records).`,
+      summary: `Account holder completed one-time personal data export for approved request #${claimed.id} (${userMessages.length} messages, ${nidVerifs.length} ID records).`,
     });
 
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Disposition', 'attachment; filename="huduma-hub-personal-data.json"');
     res.json({
-      exportedAt: new Date().toISOString(),
+      exportedAt: now,
+      exportRequestId: claimed.id,
       legalBasis: 'Kenya Data Protection Act, 2019 — Section 26 (Right of Access) & Section 38 (Data Portability)',
       centre: {
         name: branding.centerName,
@@ -11843,6 +12273,7 @@ async function startServer() {
         ...v,
         summary: v.summary ? stripBiometricPercentageText(v.summary) : v.summary,
       })),
+      dataExportRequests: exportReqHistory,
       eventRsvps: rsvps,
       messages: userMessages,
       uploadedAttachmentsMetadata: userMedia,

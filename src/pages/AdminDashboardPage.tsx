@@ -31,6 +31,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -96,6 +97,7 @@ import {
   maskValue,
   type AdminConfig,
   type AdminOverviewData,
+  type DataExportRequestItem,
   type DepartmentSignupMode,
   type FaceVerificationMode,
   type LookupUserCandidate,
@@ -432,12 +434,14 @@ const AdminTabs: React.FC<{
   pendingCount: number;
   pendingPhoneCount?: number;
   pendingNationalIdCount?: number;
+  pendingDataExportCount?: number;
 }> = ({
   value,
   onChange,
   pendingCount,
   pendingPhoneCount = 0,
   pendingNationalIdCount = 0,
+  pendingDataExportCount = 0,
 }) => {
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     const count = ADMIN_TABS.length;
@@ -461,7 +465,8 @@ const AdminTabs: React.FC<{
     >
       {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
         const active = value === id;
-        const usersBadgeCount = pendingPhoneCount + pendingNationalIdCount;
+        const usersBadgeCount =
+          pendingPhoneCount + pendingNationalIdCount + pendingDataExportCount;
         return (
           <button
             key={id}
@@ -668,6 +673,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [revealedPhoneRequestIds, setRevealedPhoneRequestIds] = useState<ReadonlySet<number>>(new Set());
   const [revealedNationalIdItemIds, setRevealedNationalIdItemIds] = useState<ReadonlySet<number>>(new Set());
   const [nidReviewNotes, setNidReviewNotes] = useState<Record<number, string>>({});
+  const [revealedDataExportIds, setRevealedDataExportIds] = useState<ReadonlySet<number>>(new Set());
+  const [dataExportReviewNotes, setDataExportReviewNotes] = useState<Record<number, string>>({});
   const centreLogoInputRef = useRef<HTMLInputElement | null>(null);
   const [centreEmblemDragging, setCentreEmblemDragging] = useState(false);
 
@@ -1171,6 +1178,14 @@ export const AdminDashboardPage: React.FC = () => {
     .slice(0, 6);
   const pendingNationalIdCount =
     pendingNationalIdVerifications.length || kpis?.pendingNationalIdVerifications || 0;
+
+  const allDataExportRequests = data?.dataExportRequests || [];
+  const pendingDataExportRequests = allDataExportRequests.filter((r) => r.status === 'pending');
+  const resolvedDataExportRequests = allDataExportRequests
+    .filter((r) => r.status !== 'pending')
+    .slice(0, 6);
+  const pendingDataExportCount =
+    pendingDataExportRequests.length || kpis?.pendingDataExports || 0;
 
   const userQuery = userSearch.trim().toLowerCase();
   const visibleUsers = allUsers.filter(
@@ -1783,6 +1798,52 @@ export const AdminDashboardPage: React.FC = () => {
       'info',
     );
 
+  const toggleRevealDataExport = (id: number) => {
+    setRevealedDataExportIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleApproveDataExport = (item: DataExportRequestItem) =>
+    runAction(
+      `data-export-${item.id}`,
+      async () => {
+        const note = (dataExportReviewNotes[item.id] || '').trim() || undefined;
+        await api.approveDataExportRequest(item.id, note);
+        setDataExportReviewNotes((prev) => {
+          const next = {...prev};
+          delete next[item.id];
+          return next;
+        });
+        await refreshAll();
+        toast.success(`Approved a one-time data download for ${item.userName || 'user'}.`);
+        return `Approved one-time data download for ${item.userName || 'user'}.`;
+      },
+      'Failed to approve data download request',
+    );
+
+  const handleRejectDataExport = (item: DataExportRequestItem) =>
+    runAction(
+      `data-export-${item.id}`,
+      async () => {
+        const note = (dataExportReviewNotes[item.id] || '').trim() || undefined;
+        await api.rejectDataExportRequest(item.id, note);
+        setDataExportReviewNotes((prev) => {
+          const next = {...prev};
+          delete next[item.id];
+          return next;
+        });
+        await refreshAll();
+        toast.info(`Declined data download request for ${item.userName || 'user'}.`);
+        return `Declined data download request for ${item.userName || 'user'}.`;
+      },
+      'Failed to decline data download request',
+      'info',
+    );
+
   const handleUploadCentreLogo = async (file: File | undefined) => {
     if (!file || isBusy('centre-logo') || !isOnline) return;
     const lowerName = file.name.toLowerCase();
@@ -2381,6 +2442,7 @@ export const AdminDashboardPage: React.FC = () => {
           pendingCount={pendingApprovalsCount}
           pendingPhoneCount={pendingPhoneCount}
           pendingNationalIdCount={pendingNationalIdCount}
+          pendingDataExportCount={pendingDataExportCount}
         />
 
         <AnimatePresence mode="wait">
@@ -3848,6 +3910,179 @@ export const AdminDashboardPage: React.FC = () => {
                                     <span>Encrypted ID retained</span>
                                   </span>
                                 )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {allDataExportRequests.length > 0 && (
+                  <section
+                    className={`border-l-2 pl-4 ${
+                      pendingDataExportRequests.length > 0
+                        ? 'border-amber-500'
+                        : 'border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+                      <Download
+                        className={`h-4 w-4 ${
+                          pendingDataExportRequests.length > 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                        aria-hidden
+                      />
+                      <span>
+                        Personal data download requests ({pendingDataExportRequests.length} pending)
+                      </span>
+                    </h2>
+                    <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
+                      Users request to export their account data under the Data Protection Act, 2019. Each approval grants a single one-time download.
+                    </p>
+
+                    {pendingDataExportRequests.length > 0 && (
+                      <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                        {pendingDataExportRequests.map((item) => {
+                          const revealed = revealedDataExportIds.has(item.id);
+                          const itemBusy = isBusy(`data-export-${item.id}`) || !isOnline;
+                          return (
+                            <li key={item.id} className="space-y-3 py-4">
+                              <div className="flex flex-wrap items-start justify-between gap-4">
+                                <div className="flex min-w-0 items-start gap-3">
+                                  <UserAvatar
+                                    name={item.userName || 'User'}
+                                    color={item.userAvatarColor || '#DC2626'}
+                                    src={item.userAvatarUrl}
+                                    size="sm"
+                                  />
+                                  <div className="min-w-0 space-y-1 text-xs">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-bold text-black dark:text-white">
+                                        {item.userName || 'Account holder'}
+                                      </span>
+                                      {item.userRole && (
+                                        <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
+                                          {item.userRole}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleRevealDataExport(item.id)}
+                                        className="inline-flex items-center gap-1 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                      >
+                                        {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                        <span>{revealed ? 'Mask' : 'Reveal'}</span>
+                                      </button>
+                                    </div>
+                                    {item.reason && (
+                                      <p className="text-neutral-700 dark:text-neutral-300">
+                                        Reason: {item.reason}
+                                      </p>
+                                    )}
+                                    <p className="text-neutral-500 dark:text-neutral-400">
+                                      {item.userEmail
+                                        ? `${revealed ? item.userEmail : maskValue(item.userEmail, 'email')} · `
+                                        : ''}
+                                      Requested {new Date(item.createdAt).toLocaleString()}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {canManageUsers ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Input
+                                    type="text"
+                                    maxLength={200}
+                                    placeholder="Optional review note (e.g. Approved for personal backup)"
+                                    value={dataExportReviewNotes[item.id] || ''}
+                                    disabled={itemBusy}
+                                    onChange={(e) =>
+                                      setDataExportReviewNotes((prev) => ({
+                                        ...prev,
+                                        [item.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="max-w-xs px-2.5 py-1.5 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={itemBusy}
+                                    onClick={() => void handleApproveDataExport(item)}
+                                    className={`${ROW_BTN} border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800`}
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>{isBusy(`data-export-${item.id}`) ? 'Working…' : 'Approve (1 download)'}</span>
+                                  </button>
+                                  <ConfirmButton
+                                    label="Decline"
+                                    confirmLabel="Confirm decline"
+                                    disabled={itemBusy}
+                                    onConfirm={() => handleRejectDataExport(item)}
+                                  />
+                                </div>
+                              ) : (
+                                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                  User management right required
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {resolvedDataExportRequests.length > 0 && (
+                      <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                          Recent data export decisions
+                        </p>
+                        <ul className="divide-y divide-neutral-100 text-xs dark:divide-neutral-800/80">
+                          {resolvedDataExportRequests.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-black dark:text-white">
+                                  {item.userName || 'User'}
+                                </span>{' '}
+                                {item.reviewerName && (
+                                  <span className="text-neutral-500 dark:text-neutral-400">
+                                    · Reviewed by {item.reviewerName}
+                                  </span>
+                                )}
+                                {item.reviewNote && (
+                                  <span className="text-neutral-500 dark:text-neutral-400">
+                                    {' '}
+                                    ({item.reviewNote})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`font-semibold ${
+                                    item.status === 'downloaded'
+                                      ? 'text-neutral-700 dark:text-neutral-300'
+                                      : item.status === 'approved'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-red-700 dark:text-red-400'
+                                  }`}
+                                >
+                                  {item.status === 'downloaded'
+                                    ? `Downloaded (1/1 used)${
+                                        item.downloadedAt
+                                          ? ` · ${new Date(item.downloadedAt).toLocaleString()}`
+                                          : ''
+                                      }`
+                                    : item.status === 'approved'
+                                      ? 'Approved · Awaiting user download'
+                                      : 'Declined'}
+                                </span>
                               </div>
                             </li>
                           ))}

@@ -252,6 +252,27 @@ export interface PhoneChangeRequestItem {
   reviewerName?: string | null;
 }
 
+export type DataExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'downloaded';
+
+export interface DataExportRequestItem {
+  id: number;
+  userId: number;
+  reason: string;
+  status: DataExportRequestStatus;
+  reviewedById: number | null;
+  reviewNote: string;
+  createdAt: string;
+  reviewedAt: string | null;
+  downloadedAt: string | null;
+  downloadCount: number;
+  reviewerName?: string | null;
+  userName?: string;
+  userEmail?: string;
+  userRole?: UserRole;
+  userAvatarColor?: string;
+  userAvatarUrl?: string | null;
+}
+
 export type NationalIdRecordStatus = 'pending_review' | 'verified' | 'rejected' | 'cancelled';
 export type NationalIdDecisionMode =
   | 'auto_verified'
@@ -366,6 +387,7 @@ export interface AdminOverviewData {
     pendingDepartments?: number;
     pendingPhoneChanges?: number;
     pendingNationalIdVerifications?: number;
+    pendingDataExports?: number;
     emailsSent: number;
     pushSubscribers: number;
     onlineNow: number;
@@ -398,6 +420,7 @@ export interface AdminOverviewData {
   customChatrooms?: CustomChatroom[];
   phoneChangeRequests?: PhoneChangeRequestItem[];
   nationalIdVerifications?: NationalIdVerificationItem[];
+  dataExportRequests?: DataExportRequestItem[];
   emailLogs: Array<{
     id: number;
     recipientEmail: string;
@@ -1580,6 +1603,24 @@ export const api = {
       },
     ),
 
+  approveDataExportRequest: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; request: DataExportRequestItem}>(
+      `/api/admin/data-export-requests/${id}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
+      },
+    ),
+
+  rejectDataExportRequest: (id: number, reviewNote?: string) =>
+    apiFetch<{ok: boolean; request: DataExportRequestItem}>(
+      `/api/admin/data-export-requests/${id}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reviewNote}),
+      },
+    ),
+
   createDepartment: (form: FormData) =>
     apiFetch<{department: CachedChannel; recoveryCodes?: string[]}>('/api/admin/departments', {
       method: 'POST',
@@ -1693,7 +1734,24 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  exportMyPersonalData: () => apiFetch<Record<string, unknown>>('/api/auth/my-data-export'),
+  getMyDataExportRequests: () =>
+    apiFetch<{requests: DataExportRequestItem[]}>('/api/auth/data-export-requests'),
+
+  requestDataExport: (reason?: string) =>
+    apiFetch<{request: DataExportRequestItem}>('/api/auth/data-export-requests', {
+      method: 'POST',
+      body: JSON.stringify({reason}),
+    }),
+
+  cancelDataExportRequest: (id: number) =>
+    apiFetch<{ok: boolean}>(`/api/auth/data-export-requests/${id}`, {
+      method: 'DELETE',
+    }),
+
+  exportMyPersonalData: (requestId?: number) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/auth/my-data-export${typeof requestId === 'number' ? `?requestId=${requestId}` : ''}`,
+    ),
 
   getComplianceAuditLogs: (limit = 80) =>
     apiFetch<{logs: ComplianceAuditItem[]}>(`/api/admin/compliance-audit?limit=${limit}`),
