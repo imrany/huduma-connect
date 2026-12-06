@@ -36,10 +36,10 @@ import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   clearRouteDraft,
-  consumeFaceCaptureResult,
   peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
+  useConsumeFaceCaptureResults,
 } from '../lib/faceCaptureBridge.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -298,8 +298,8 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
-  const [registerBridge] = useState(() => ({
-    draft: peekRouteDraft<{
+  const [registerDraft] = useState(() =>
+    peekRouteDraft<{
       password: string;
       confirmPassword: string;
       citizenPasscode: string;
@@ -309,28 +309,31 @@ export const RegisterPage: React.FC = () => {
       selectedOnboardingDeptIds: number[];
       faceCaptureDataUrl?: string | null;
     }>('register'),
-    capture: consumeFaceCaptureResult('register_face'),
-  }));
+  );
 
-  const [password, setPassword] = useState(registerBridge.draft?.password ?? '');
+  const [password, setPassword] = useState(registerDraft?.password ?? '');
   const passwordVis = usePasswordVisibility();
   const [confirmPassword, setConfirmPassword] = useState(
-    registerBridge.draft?.confirmPassword ?? '',
+    registerDraft?.confirmPassword ?? '',
   );
   const confirmPasswordVis = usePasswordVisibility();
   const [citizenPasscode, setCitizenPasscode] = useState(
-    registerBridge.draft?.citizenPasscode ?? '',
+    registerDraft?.citizenPasscode ?? '',
   );
   const citizenPasscodeVis = usePasswordVisibility();
   const [officerPasscode, setOfficerPasscode] = useState(
-    registerBridge.draft?.officerPasscode ?? '',
+    registerDraft?.officerPasscode ?? '',
   );
   const officerPasscodeVis = usePasswordVisibility();
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
-    registerBridge.capture?.status === 'captured'
-      ? registerBridge.capture.dataUrl
-      : registerBridge.draft?.faceCaptureDataUrl ?? null,
+    registerDraft?.faceCaptureDataUrl ?? null,
   );
+
+  useConsumeFaceCaptureResults(['register_face'], (capture) => {
+    if (capture.status === 'captured') {
+      setFaceCaptureDataUrl(capture.dataUrl);
+    }
+  });
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
@@ -629,7 +632,6 @@ export const RegisterPage: React.FC = () => {
         'This private photo is kept encrypted on your account to confirm your identity at service desks and for important account updates.',
       confirmLabel: 'Use this photo',
     });
-    void navigate({to: '/capture'});
   };
 
   const handleFilePreview = (file: File | undefined) => {

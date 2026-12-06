@@ -58,10 +58,10 @@ import {
 } from '../lib/api.ts';
 import {
   clearRouteDraft,
-  consumeAnyFaceCaptureResult,
   peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
+  useConsumeFaceCaptureResults,
 } from '../lib/faceCaptureBridge.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
 import {
@@ -297,38 +297,27 @@ export const SettingsPage: React.FC = () => {
   const [revealEmail, setRevealEmail] = useState(false);
 
   // Citizen phone number change request workflow
-  const [settingsBridge] = useState(() => ({
-    draft: peekRouteDraft<{
+  const [settingsDraft] = useState(() =>
+    peekRouteDraft<{
       showPhoneRequestForm: boolean;
       requestedNewPhone: string;
       requestedPhoneReason: string;
       attachedPhoneFaceVerification?: FaceVerificationItem | null;
     }>('settings'),
-    capture: consumeAnyFaceCaptureResult([
-      'settings_enroll',
-      'settings_self_check',
-      'settings_phone_change',
-      'settings_link_device',
-    ]),
-  }));
+  );
   const [showPhoneRequestForm, setShowPhoneRequestForm] = useState(
-    settingsBridge.draft?.showPhoneRequestForm ?? false,
+    settingsDraft?.showPhoneRequestForm ?? false,
   );
   const [requestedNewPhone, setRequestedNewPhone] = useState(
-    settingsBridge.draft?.requestedNewPhone ?? '',
+    settingsDraft?.requestedNewPhone ?? '',
   );
   const [requestedPhoneReason, setRequestedPhoneReason] = useState(
-    settingsBridge.draft?.requestedPhoneReason ?? '',
+    settingsDraft?.requestedPhoneReason ?? '',
   );
   const [requestedPhoneError, setRequestedPhoneError] = useState<string | null>(null);
   const [submittingPhoneRequest, setSubmittingPhoneRequest] = useState(false);
   const [attachedPhoneFaceVerification, setAttachedPhoneFaceVerification] =
-    useState<FaceVerificationItem | null>(
-      settingsBridge.capture?.purpose === 'settings_phone_change' &&
-        settingsBridge.capture.status === 'completed'
-        ? settingsBridge.capture.verification
-        : settingsBridge.draft?.attachedPhoneFaceVerification ?? null,
-    );
+    useState<FaceVerificationItem | null>(settingsDraft?.attachedPhoneFaceVerification ?? null);
 
   // Face verification reference & checks
   const [faceBusy, setFaceBusy] = useState(false);
@@ -412,39 +401,41 @@ export const SettingsPage: React.FC = () => {
   }, [user, isAuthLoading, navigate]);
 
   const handledCaptureBridgeRef = useRef(false);
-  useEffect(() => {
-    const capture = settingsBridge.capture;
-    if (!capture || !user || handledCaptureBridgeRef.current) return;
-    handledCaptureBridgeRef.current = true;
+  useConsumeFaceCaptureResults(
+    ['settings_enroll', 'settings_self_check', 'settings_phone_change', 'settings_link_device'],
+    (capture) => {
+      if (!user || handledCaptureBridgeRef.current) return;
+      handledCaptureBridgeRef.current = true;
 
-    if (capture.purpose === 'settings_enroll' && capture.status === 'completed') {
-      void refreshUser();
-      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
-      toast.success('Face reference saved securely to your account.');
-    } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
-      void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
-      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
-      toast.success(capture.message);
-    } else if (
-      (capture.purpose === 'settings_self_check' ||
-        capture.purpose === 'settings_phone_change') &&
-      capture.status === 'completed'
-    ) {
-      if (capture.purpose === 'settings_phone_change') {
-        setShowPhoneRequestForm(true);
-        setAttachedPhoneFaceVerification(capture.verification);
+      if (capture.purpose === 'settings_enroll' && capture.status === 'completed') {
+        void refreshUser();
+        void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+        toast.success('Face reference saved securely to your account.');
+      } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
+        void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+        void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+        toast.success(capture.message);
+      } else if (
+        (capture.purpose === 'settings_self_check' ||
+          capture.purpose === 'settings_phone_change') &&
+        capture.status === 'completed'
+      ) {
+        if (capture.purpose === 'settings_phone_change') {
+          setShowPhoneRequestForm(true);
+          setAttachedPhoneFaceVerification(capture.verification);
+        }
+        void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+        if (capture.verification.status === 'verified') {
+          toast.success(capture.verification.summary);
+        } else if (capture.verification.status === 'mismatch') {
+          toast.error(capture.verification.summary);
+        } else {
+          toast.info(capture.verification.summary);
+        }
+        clearRouteDraft('settings');
       }
-      void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
-      if (capture.verification.status === 'verified') {
-        toast.success(capture.verification.summary);
-      } else if (capture.verification.status === 'mismatch') {
-        toast.error(capture.verification.summary);
-      } else {
-        toast.info(capture.verification.summary);
-      }
-      clearRouteDraft('settings');
-    }
-  }, [settingsBridge.capture, user, refreshUser, queryClient, toast]);
+    },
+  );
 
   if (isAuthLoading || !user) return null;
 
@@ -493,7 +484,6 @@ export const SettingsPage: React.FC = () => {
             : 'Verify live capture',
       busyLabel: mode === 'enroll' ? 'Saving…' : 'Verifying…',
     });
-    void navigate({to: '/capture'});
   };
 
   const isReadOnly = user.role === 'manager' && countGrantedRights(user.permissions) === 0;

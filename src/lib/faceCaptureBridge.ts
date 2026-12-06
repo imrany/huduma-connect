@@ -1,3 +1,4 @@
+import {useEffect, useRef} from 'react';
 import type {FaceVerificationItem, UserProfile} from './api.ts';
 
 export type FaceCapturePurposeKey =
@@ -93,7 +94,9 @@ const ROUTE_DRAFT_STORAGE_PREFIX = 'huduma-route-draft:';
 
 // In-memory store backed by per-tab sessionStorage so state survives mobile camera switches
 // and accidental tab refreshes while staying isolated to this browser tab and wiped on logout.
-let activeCaptureRequest: FaceCaptureRequest | null = null;
+// Hydrated from storage so a mid-capture reload reopens the capture modal.
+let activeCaptureRequest: FaceCaptureRequest | null =
+  readSessionJson<FaceCaptureRequest>(CAPTURE_REQ_STORAGE_KEY);
 const captureResults = new Map<FaceCapturePurposeKey, FaceCaptureResultPayload>();
 const routeDrafts = new Map<string, unknown>();
 
@@ -126,23 +129,36 @@ function removeSessionKey(key: string): void {
   }
 }
 
+const requestListeners = new Set<() => void>();
+const resultListeners = new Set<() => void>();
+
+function notifyListeners(listeners: Set<() => void>): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 export function setPendingFaceCaptureRequest(req: FaceCaptureRequest): void {
   activeCaptureRequest = req;
   writeSessionJson(CAPTURE_REQ_STORAGE_KEY, req);
+  notifyListeners(requestListeners);
 }
 
-export function getPendingFaceCaptureRequest(): FaceCaptureRequest | null {
-  if (activeCaptureRequest) return activeCaptureRequest;
-  const restored = readSessionJson<FaceCaptureRequest>(CAPTURE_REQ_STORAGE_KEY);
-  if (restored) {
-    activeCaptureRequest = restored;
-  }
-  return restored;
+export function getActiveFaceCaptureRequest(): FaceCaptureRequest | null {
+  return activeCaptureRequest;
+}
+
+export function subscribeFaceCaptureRequest(listener: () => void): () => void {
+  requestListeners.add(listener);
+  return () => {
+    requestListeners.delete(listener);
+  };
 }
 
 export function clearPendingFaceCaptureRequest(): void {
   activeCaptureRequest = null;
   removeSessionKey(CAPTURE_REQ_STORAGE_KEY);
+  notifyListeners(requestListeners);
 }
 
 export function storeFaceCaptureResult(result: FaceCaptureResultPayload): void {
@@ -150,6 +166,7 @@ export function storeFaceCaptureResult(result: FaceCaptureResultPayload): void {
   if (result.status !== 'auth_error') {
     writeSessionJson(`${CAPTURE_RES_STORAGE_PREFIX}${result.purpose}`, result);
   }
+  notifyListeners(resultListeners);
 }
 
 export function consumeFaceCaptureResult(
@@ -168,6 +185,35 @@ export function consumeFaceCaptureResult(
     return stored;
   }
   return null;
+}
+
+export function subscribeFaceCaptureResults(listener: () => void): () => void {
+  resultListeners.add(listener);
+  return () => {
+    resultListeners.delete(listener);
+  };
+}
+
+/**
+ * Consumes capture results for the given purposes as they arrive and hands them
+ * to the handler. Lets a mounted page react to captures without remounting.
+ */
+export function useConsumeFaceCaptureResults(
+  purposes: FaceCapturePurposeKey[],
+  onResult: (result: FaceCaptureResultPayload) => void,
+): void {
+  const onResultRef = useRef(onResult);
+  onResultRef.current = onResult;
+  const purposeKey = purposes.join(',');
+  useEffect(() => {
+    const purposeList = purposeKey.split(',').filter(Boolean) as FaceCapturePurposeKey[];
+    const check = () => {
+      const hit = consumeAnyFaceCaptureResult(purposeList);
+      if (hit) onResultRef.current(hit);
+    };
+    check();
+    return subscribeFaceCaptureResults(check);
+  }, [purposeKey]);
 }
 
 export function consumeAnyFaceCaptureResult(

@@ -103,7 +103,7 @@ import {
   todayIsoDate,
 } from '../lib/events.ts';
 import {
-  consumeFaceCaptureResult,
+  useConsumeFaceCaptureResults,
   setPendingFaceCaptureRequest,
 } from '../lib/faceCaptureBridge.ts';
 import {EASE_OUT_EXPO, FAST_TRANSITION} from '../lib/motion.ts';
@@ -3214,18 +3214,8 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handledChatCaptureRef = useRef(false);
-  useEffect(() => {
-    const capture = consumeFaceCaptureResult('chat_inquiry');
-    if (
-      !capture ||
-      capture.purpose !== 'chat_inquiry' ||
-      capture.status !== 'completed' ||
-      handledChatCaptureRef.current
-    ) {
-      return;
-    }
-    handledChatCaptureRef.current = true;
+  useConsumeFaceCaptureResults(['chat_inquiry'], (capture) => {
+    if (capture.purpose !== 'chat_inquiry' || capture.status !== 'completed') return;
     void Promise.all([
       refreshUser(),
       queryClient.invalidateQueries({queryKey: ['face-verifications']}),
@@ -3245,7 +3235,7 @@ export const ChatWorkspacePage: React.FC = () => {
         capture.verification.summary || 'Live capture sent to desk officers for confirmation.',
       );
     }
-  }, [queryClient, refreshUser, toast]);
+  });
 
   const handleOpenCitizenFaceCapture = () => {
     if (!activeChannel || !user || !isOnline) return;
@@ -3276,7 +3266,6 @@ export const ChatWorkspacePage: React.FC = () => {
         enrollIfMissing: !hasExistingSetup,
       },
     });
-    void navigate({to: '/capture'});
   };
 
   const handleReviewFaceCheck = async (

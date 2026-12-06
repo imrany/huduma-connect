@@ -40,10 +40,10 @@ import {
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   clearRouteDraft,
-  consumeAnyFaceCaptureResult,
   peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
+  useConsumeFaceCaptureResults,
   type FaceCapturePurposeKey,
 } from '../lib/faceCaptureBridge.ts';
 import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
@@ -338,8 +338,8 @@ export const LoginPage: React.FC = () => {
   const confirmNewResetPasswordVis = usePasswordVisibility();
 
   // Face auth, device linking challenge, & account lock states
-  const [loginBridge] = useState(() => ({
-    draft: peekRouteDraft<{
+  const [loginDraft] = useState(() =>
+    peekRouteDraft<{
       deviceChallenge: DeviceChallengePayload | null;
       selectedChallengeMethod: DeviceChallengeMethod | null;
       lockedState: {
@@ -358,35 +358,29 @@ export const LoginPage: React.FC = () => {
       challengeEmailCode: string;
       challengeEmailSent: boolean;
     }>('login'),
-    capture: consumeAnyFaceCaptureResult([
-      'login_face',
-      'login_unlock',
-      'login_recovery',
-      'login_device_challenge',
-    ]),
-  }));
+  );
 
   const [deviceChallenge, setDeviceChallenge] = useState<DeviceChallengePayload | null>(
-    loginBridge.draft?.deviceChallenge ?? null,
+    loginDraft?.deviceChallenge ?? null,
   );
   const [selectedChallengeMethod, setSelectedChallengeMethod] =
-    useState<DeviceChallengeMethod | null>(loginBridge.draft?.selectedChallengeMethod ?? null);
+    useState<DeviceChallengeMethod | null>(loginDraft?.selectedChallengeMethod ?? null);
   const [challengePassword, setChallengePassword] = useState(
-    loginBridge.draft?.challengePassword ?? '',
+    loginDraft?.challengePassword ?? '',
   );
   const challengePasswordVis = usePasswordVisibility();
   const [challengePasscode, setChallengePasscode] = useState(
-    loginBridge.draft?.challengePasscode ?? '',
+    loginDraft?.challengePasscode ?? '',
   );
   const challengePasscodeVis = usePasswordVisibility();
   const [challengeRecoveryCode, setChallengeRecoveryCode] = useState(
-    loginBridge.draft?.challengeRecoveryCode ?? '',
+    loginDraft?.challengeRecoveryCode ?? '',
   );
   const [challengeEmailCode, setChallengeEmailCode] = useState(
-    loginBridge.draft?.challengeEmailCode ?? '',
+    loginDraft?.challengeEmailCode ?? '',
   );
   const [challengeEmailSent, setChallengeEmailSent] = useState(
-    loginBridge.draft?.challengeEmailSent ?? false,
+    loginDraft?.challengeEmailSent ?? false,
   );
 
   const [lockedState, setLockedState] = useState<{
@@ -394,23 +388,20 @@ export const LoginPage: React.FC = () => {
     canUnlockWithFace: boolean;
     lockedUntil: string | null;
     lockReason: string;
-  } | null>(loginBridge.draft?.lockedState ?? null);
+  } | null>(loginDraft?.lockedState ?? null);
   const [unlockIdentifier, setUnlockIdentifier] = useState(
-    loginBridge.draft?.unlockIdentifier ?? '',
+    loginDraft?.unlockIdentifier ?? '',
   );
   const [unlockMethod, setUnlockMethod] = useState<'face' | 'recovery_code'>(
-    loginBridge.draft?.unlockMethod ?? 'face',
+    loginDraft?.unlockMethod ?? 'face',
   );
   const [unlockRecoveryCode, setUnlockRecoveryCode] = useState('');
 
   const [faceRecoveryIdentifier, setFaceRecoveryIdentifier] = useState(
-    loginBridge.draft?.faceRecoveryIdentifier ?? '',
+    loginDraft?.faceRecoveryIdentifier ?? '',
   );
   const [faceRecoveryToken, setFaceRecoveryToken] = useState(
-    loginBridge.capture?.purpose === 'login_recovery' &&
-      loginBridge.capture.status === 'recovery_verified'
-      ? loginBridge.capture.resetToken
-      : loginBridge.draft?.faceRecoveryToken ?? '',
+    loginDraft?.faceRecoveryToken ?? '',
   );
 
   // Each method keeps its own step. The recovery code and new password are never
@@ -902,46 +893,43 @@ export const LoginPage: React.FC = () => {
         challengeToken: deviceChallenge?.challengeToken || '',
       },
     });
-    void navigate({to: '/capture'});
   };
 
-  const handledLoginCaptureRef = useRef(false);
-  useEffect(() => {
-    const capture = loginBridge.capture;
-    if (!capture || handledLoginCaptureRef.current) return;
-    handledLoginCaptureRef.current = true;
-
-    if (capture.status === 'signed_in') {
-      if (capture.purpose === 'login_device_challenge') {
-        toast.info('Previous device session signed out. This device is now linked.', {
-          title: 'Device Linked',
-        });
+  useConsumeFaceCaptureResults(
+    ['login_face', 'login_unlock', 'login_recovery', 'login_device_challenge'],
+    (capture) => {
+      if (capture.status === 'signed_in') {
+        if (capture.purpose === 'login_device_challenge') {
+          toast.info('Previous device session signed out. This device is now linked.', {
+            title: 'Device Linked',
+          });
+        }
+        void finishSignIn(capture.token, capture.user);
+      } else if (capture.status === 'unlocked') {
+        setLockedState(null);
+        setLoginMethod('password');
+        setNotice(capture.message);
+        toast.success(capture.message, {title: 'Account Unlocked'});
+      } else if (capture.status === 'recovery_verified') {
+        setFaceRecoveryToken(capture.resetToken);
+        setEmail(capture.email);
+        setFaceStepRaw('3');
+        setNotice(capture.message);
+        toast.success('Identity verified. Set your new password.');
+      } else if (capture.status === 'auth_error') {
+        if (capture.error instanceof AccountLockedError) {
+          setDeviceChallenge(null);
+        }
+        applyAuthFailure(
+          capture.error,
+          capture.identifierHint || clientIdentifier || email,
+          capture.purpose === 'login_device_challenge'
+            ? 'Device verification failed'
+            : 'Sign in blocked',
+        );
       }
-      void finishSignIn(capture.token, capture.user);
-    } else if (capture.status === 'unlocked') {
-      setLockedState(null);
-      setLoginMethod('password');
-      setNotice(capture.message);
-      toast.success(capture.message, {title: 'Account Unlocked'});
-    } else if (capture.status === 'recovery_verified') {
-      setFaceRecoveryToken(capture.resetToken);
-      setEmail(capture.email);
-      setFaceStepRaw('3');
-      setNotice(capture.message);
-      toast.success('Identity verified. Set your new password.');
-    } else if (capture.status === 'auth_error') {
-      if (capture.error instanceof AccountLockedError) {
-        setDeviceChallenge(null);
-      }
-      applyAuthFailure(
-        capture.error,
-        capture.identifierHint || clientIdentifier || email,
-        capture.purpose === 'login_device_challenge'
-          ? 'Device verification failed'
-          : 'Sign in blocked',
-      );
-    }
-  });
+    },
+  );
 
   const openFaceCaptureAfterCheck = async (
     purpose: 'login' | 'unlock' | 'recovery',

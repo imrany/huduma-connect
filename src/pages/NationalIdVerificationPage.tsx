@@ -27,10 +27,10 @@ import {
 } from '../lib/api.ts';
 import {
   clearRouteDraft,
-  consumeFaceCaptureResult,
   peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
+  useConsumeFaceCaptureResults,
 } from '../lib/faceCaptureBridge.ts';
 import {
   inspectIdCardPortraitInBrowser,
@@ -161,34 +161,29 @@ export const NationalIdVerificationPage: React.FC = () => {
     queryFn: () => api.getMyNationalIdStatus(),
   });
 
-  const [initialBridge] = useState(() => ({
-    draft: peekRouteDraft<NationalIdPageDraft>('national_id'),
-    capture: consumeFaceCaptureResult('national_id_selfie'),
-  }));
+  const [initialDraft] = useState(() => peekRouteDraft<NationalIdPageDraft>('national_id'));
 
   const [idInput, setIdInput] = useState(
-    initialNationalId || initialBridge.draft?.idInput || '',
+    initialNationalId || initialDraft?.idInput || '',
   );
   const [revealLockedId, setRevealLockedId] = useState(false);
   const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(
-    initialBridge.draft?.idCardDataUrl ?? null,
+    initialDraft?.idCardDataUrl ?? null,
   );
   const [idPortraitStatus, setIdPortraitStatus] = useState<'idle' | 'detected' | 'missing'>(
-    initialBridge.draft?.idPortraitStatus ?? 'idle',
+    initialDraft?.idPortraitStatus ?? 'idle',
   );
   const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
-    initialBridge.draft?.ocrStatus ?? 'idle',
+    initialDraft?.ocrStatus ?? 'idle',
   );
   const [ocrHint, setOcrHint] = useState<string | null>(
-    initialBridge.draft?.ocrHint ?? null,
+    initialDraft?.ocrHint ?? null,
   );
   const [selfieDataUrl, setSelfieDataUrl] = useState<string | null>(
-    initialBridge.capture?.status === 'captured'
-      ? initialBridge.capture.dataUrl
-      : initialBridge.draft?.selfieDataUrl ?? null,
+    initialDraft?.selfieDataUrl ?? null,
   );
   const [consentAccepted, setConsentAccepted] = useState(
-    initialBridge.draft?.consentAccepted ?? false,
+    initialDraft?.consentAccepted ?? false,
   );
   const [loadingIdImage, setLoadingIdImage] = useState(false);
   const [idDragging, setIdDragging] = useState(false);
@@ -199,6 +194,12 @@ export const NationalIdVerificationPage: React.FC = () => {
     verification: NationalIdVerificationItem;
     user: UserProfile;
   } | null>(null);
+
+  useConsumeFaceCaptureResults(['national_id_selfie'], (capture) => {
+    if (capture.status === 'captured') {
+      setSelfieDataUrl(capture.dataUrl);
+    }
+  });
 
   useEffect(() => {
     if (initialNationalId) {
@@ -422,7 +423,6 @@ export const NationalIdVerificationPage: React.FC = () => {
       autoCapture: true,
       autoConfirm: true,
     });
-    void navigate({to: '/capture'});
   };
 
   const handleIdFileSelected = async (file: File | undefined) => {
