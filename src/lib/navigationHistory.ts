@@ -55,7 +55,7 @@ export function isProtectedPathname(pathname: string): boolean {
 export function recordVisitedRoute(href: string): void {
   if (!href || !href.startsWith('/')) return;
   const pathname = normalizePathname(href);
-  if (pathname === '/' || pathname === '/capture') return;
+  if (pathname === '/') return;
 
   const stack = [...readStack()];
   if (stack[stack.length - 1] === href) return;
@@ -96,7 +96,6 @@ export function describeRouteLabel(
   if (pathname === '/settings') return 'Settings';
   if (pathname === '/settings/national-id') return 'National ID Verification';
   if (pathname === '/settings/delete-account') return 'Delete Account';
-  if (pathname === '/capture') return 'Face Capture';
   if (pathname === '/department-settings') return 'Desk Settings';
   if (pathname === '/events') return 'Centre Events';
   if (pathname === '/departments') return 'Service Departments';

@@ -353,7 +353,7 @@ export const RegisterPage: React.FC = () => {
     user: UserProfile;
   } | null>(null);
   const [selectedOnboardingDeptIds, setSelectedOnboardingDeptIds] = useState<number[]>(
-    registerBridge.draft?.selectedOnboardingDeptIds ?? [],
+    registerDraft?.selectedOnboardingDeptIds ?? [],
   );
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
 
@@ -375,12 +375,12 @@ export const RegisterPage: React.FC = () => {
     storageKey: 'reg-existingIdentifier',
   });
   const [existingPassword, setExistingPassword] = useState(
-    registerBridge.draft?.existingPassword ?? '',
+    registerDraft?.existingPassword ?? '',
   );
   const existingPasswordVis = usePasswordVisibility();
   const [existingAuthMethod, setExistingAuthMethod] = useState<'password' | 'passcode'>('password');
   const [existingPasscode, setExistingPasscode] = useState(
-    registerBridge.draft?.existingPasscode ?? '',
+    registerDraft?.existingPasscode ?? '',
   );
   const existingPasscodeVis = usePasswordVisibility();
   const [verifiedExistingAccount, setVerifiedExistingAccountState] = useState<VerifiedDeptAccountState | null>(

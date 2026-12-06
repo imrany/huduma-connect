@@ -29,7 +29,6 @@ import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
-import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
