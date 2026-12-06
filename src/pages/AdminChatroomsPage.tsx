@@ -36,7 +36,6 @@ import {
   AdminStatusText,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
-import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -236,7 +235,6 @@ export const AdminChatroomsPage: React.FC = () => {
   const [chatroomInitialMemberIds, setChatroomInitialMemberIds] = useState<number[]>([]);
   const [chatroomInitialSearch, setChatroomInitialSearch] = useState('');
   const [chatroomFormError, setChatroomFormError] = useState<string | null>(null);
-  const [memberMgmtRoom, setMemberMgmtRoom] = useState<CustomChatroom | null>(null);
   const [roomMenu, setRoomMenu] = useState<{
     room: CustomChatroom;
     x: number;
@@ -463,7 +461,6 @@ export const AdminChatroomsPage: React.FC = () => {
       `chatroom-${room.id}`,
       async () => {
         await api.deleteChatroom(room.id);
-        if (memberMgmtRoom?.id === room.id) setMemberMgmtRoom(null);
         await refreshAll();
         return 'Chatroom deleted.';
       },
@@ -471,7 +468,10 @@ export const AdminChatroomsPage: React.FC = () => {
     );
 
   const openMemberManager = (room: CustomChatroom) => {
-    setMemberMgmtRoom(room);
+    void navigate({
+      to: '/chatrooms/$roomId/members',
+      params: {roomId: String(room.id)},
+    });
   };
 
   if (isAuthLoading || !user || !hasMonitorAccess) return null;
@@ -1172,17 +1172,6 @@ export const AdminChatroomsPage: React.FC = () => {
           )}
         </AdminSection>
       </main>
-
-      {/* Manage Custom Chatroom Members */}
-      <ChatroomMembersDialog
-        room={memberMgmtRoom}
-        onClose={() => setMemberMgmtRoom(null)}
-        isOnline={isOnline}
-        currentUserId={user.id}
-        users={allUsers}
-        initialMembers={memberMgmtRoom?.members}
-        onMembersChanged={refreshAll}
-      />
 
       {/* Chatroom row context menu (right-click or chevron-down) */}
       {roomMenu && (() => {

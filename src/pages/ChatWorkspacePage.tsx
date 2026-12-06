@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useNavigate, useParams} from '@tanstack/react-router';
+import {Link, useNavigate, useParams, useSearch} from '@tanstack/react-router';
 import {
   ArrowDown,
   ArrowLeft,
@@ -62,8 +62,6 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {CentreEventsModal} from '../components/CentreEventsModal.tsx';
-import {ChatroomMembersDialog} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
@@ -98,7 +96,6 @@ import {
   type InquiryQueueLane,
   type TicketStatus,
 } from '../lib/api.ts';
-import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   downloadEventIcs,
   formatEventTimeWindow,
@@ -1229,6 +1226,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const {channelId: routeSlug} = useParams({from: '/channels/$channelId'});
+  const channelSearch = useSearch({from: '/channels/$channelId'});
   const {
     user,
     isAuthLoading,
@@ -1251,8 +1249,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
-  const [eventsOpen, setEventsOpen] = useState(false);
-  const [focusedEventId, setFocusedEventId] = useState<number | null>(null);
   const [dismissedBannerEventId, setDismissedBannerEventId] = useState<number | null>(null);
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
@@ -1274,9 +1270,6 @@ export const ChatWorkspacePage: React.FC = () => {
   const [citizenFaceBusy, setCitizenFaceBusy] = useState(false);
   const [requestingFaceCheck, setRequestingFaceCheck] = useState(false);
   const [reviewingFaceId, setReviewingFaceId] = useState<number | null>(null);
-  const [showDiscoverDepts, setShowDiscoverDepts] = useState(false);
-  const [discoverQuery, setDiscoverQuery] = useState('');
-  const [togglingDeptSlug, setTogglingDeptSlug] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [draft, setDraft] = usePersistedInput('', {
     storageKey: `huduma-draft-${routeSlug}:${selectedCitizenId ?? 'all'}`,
@@ -1340,7 +1333,6 @@ export const ChatWorkspacePage: React.FC = () => {
     y: number;
   } | null>(null);
   const [rulesDrawerChannel, setRulesDrawerChannel] = useState<CachedChannel | null>(null);
-  const [memberMgmtRoom, setMemberMgmtRoom] = useState<CachedChannel | null>(null);
   const [deptActionConfirm, setDeptActionConfirm] = useState<{
     dept: Pick<CachedChannel, 'id' | 'slug' | 'name'>;
     action: 'clear-chats' | 'leave';
@@ -1550,8 +1542,15 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const openDiscover = () => {
     setMobileDrawerOpen(false);
-    setDiscoverQuery('');
-    setShowDiscoverDepts(true);
+    void navigate({to: '/departments'});
+  };
+
+  const openRoomMembersPage = (roomId: number) => {
+    setMobileDrawerOpen(false);
+    void navigate({
+      to: '/chatrooms/$roomId/members',
+      params: {roomId: String(roomId)},
+    });
   };
 
   useEffect(() => {
@@ -1610,7 +1609,6 @@ export const ChatWorkspacePage: React.FC = () => {
   });
 
   const channels = channelsData?.channels || [];
-  const availableDepartments = channelsData?.availableDepartments || [];
   const branding = channelsData?.branding;
   const activeChannel = useMemo(
     () => channels.find((c) => c.slug === routeSlug) || channels[0] || null,
@@ -1629,7 +1627,7 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   }, [channelsData, channels, routeSlug, navigate]);
 
-  const {data: eventsData, isLoading: loadingEvents} = useQuery({
+  const {data: eventsData} = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
     enabled: Boolean(user && isOnline),
     queryFn: () => api.getEvents(),
@@ -2144,6 +2142,40 @@ export const ChatWorkspacePage: React.FC = () => {
     [rulesDrawerChannel, channels],
   );
 
+  useEffect(() => {
+    const shareEventId = channelSearch.shareEvent;
+    if (!user || !shareEventId || allEvents.length === 0) return;
+    const ev = allEvents.find((item) => item.id === shareEventId);
+    if (ev && !ev.isCancelled && !isReadOnlyManager && !isDeptBlocked) {
+      const lines = [
+        `Upcoming Event: ${ev.title} (${ev.category})`,
+        `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
+        ev.location ? `Venue: ${ev.location}` : '',
+        ev.summary ? ev.summary : '',
+        ev.requirements ? `What to bring: ${ev.requirements}` : '',
+      ].filter(Boolean);
+      setDraft(lines.join('\n'));
+      window.setTimeout(() => {
+        composerRef.current?.focus();
+      }, 60);
+    }
+    void navigate({
+      to: '/channels/$channelId',
+      params: {channelId: routeSlug},
+      search: {},
+      replace: true,
+    });
+  }, [
+    user,
+    channelSearch.shareEvent,
+    allEvents,
+    isReadOnlyManager,
+    isDeptBlocked,
+    routeSlug,
+    navigate,
+    setDraft,
+  ]);
+
   if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
@@ -2196,8 +2228,14 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const openEventsHub = (eventId: number | null = null) => {
-    setFocusedEventId(eventId);
-    setEventsOpen(true);
+    setMobileDrawerOpen(false);
+    void navigate({
+      to: '/events',
+      search: {
+        ...(eventId ? {event: eventId} : {}),
+        ...(activeChannel?.slug ? {returnTo: activeChannel.slug} : {}),
+      },
+    });
   };
 
   const handleToggleEventRsvp = async (ev: CentreEvent) => {
@@ -2214,22 +2252,6 @@ export const ChatWorkspacePage: React.FC = () => {
     } finally {
       setRsvpBusyId(null);
     }
-  };
-
-  const handleShareEventToChat = (ev: CentreEvent) => {
-    if (isReadOnlyManager || isDeptBlocked) return;
-    const lines = [
-      `Upcoming Event: ${ev.title} (${ev.category})`,
-      `Date: ${ev.eventDate} · ${formatEventTimeWindow(ev)}`,
-      ev.location ? `Venue: ${ev.location}` : '',
-      ev.summary ? ev.summary : '',
-      ev.requirements ? `What to bring: ${ev.requirements}` : '',
-    ].filter(Boolean);
-    setDraft(lines.join('\n'));
-    setEventsOpen(false);
-    window.setTimeout(() => {
-      composerRef.current?.focus();
-    }, 60);
   };
 
   const matchEventFromMessage = (content: string): CentreEvent | null => {
@@ -3261,29 +3283,6 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleToggleDepartmentMembership = async (dept: AvailableDepartment) => {
-    if (!isOnline) return;
-    if (dept.isJoined) {
-      setDeptActionConfirm({dept, action: 'leave'});
-      return;
-    }
-    setTogglingDeptSlug(dept.slug);
-    try {
-      await api.joinDepartment(dept.slug);
-      fireCelebrationConfetti();
-      await queryClient.invalidateQueries({queryKey: ['channels']});
-      await queryClient.invalidateQueries({queryKey: ['public-department']});
-      setShowDiscoverDepts(false);
-      void navigate({to: '/channels/$channelId', params: {channelId: dept.slug}});
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to update department list';
-      setSendError(msg);
-      toast.error(msg);
-    } finally {
-      setTogglingDeptSlug(null);
-    }
-  };
-
   const openRoomMenu = (
     e: React.MouseEvent<HTMLElement>,
     room: CachedChannel,
@@ -3354,15 +3353,6 @@ export const ChatWorkspacePage: React.FC = () => {
       setDeptActionBusy(false);
     }
   };
-
-  const discoverTerm = discoverQuery.trim().toLowerCase();
-  const discoverResults = availableDepartments.filter(
-    (d) =>
-      !discoverTerm ||
-      [d.name, d.shortCode, d.description, d.counterNumber, d.officeLocation].some((value) =>
-        value?.toLowerCase().includes(discoverTerm),
-      ),
-  );
 
   /* ---------- Derived view state ---------- */
 
@@ -3517,7 +3507,7 @@ export const ChatWorkspacePage: React.FC = () => {
           id: 'ws-manage-custom-members',
           label: 'Manage room members',
           icon: <Users />,
-          onSelect: () => setMemberMgmtRoom(activeChannel),
+          onSelect: () => openRoomMembersPage(activeChannel.id),
         });
       }
       items.push({id: 'sep-ws-centre', separator: true});
@@ -4042,11 +4032,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     setMobileDrawerOpen(false);
                     openEventsHub(null);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
-                    eventsOpen
-                      ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
-                      : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white'
-                  }`}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 transition hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white ${FOCUS_RING}`}
                 >
                   <span
                     className={`flex h-5 w-5 shrink-0 items-center justify-center ${
@@ -4188,7 +4174,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             onClick={() =>
                               activeChannel.isPublic !== false
                                 ? void navigate({to: '/admin/chatrooms'})
-                                : setMemberMgmtRoom(activeChannel)
+                                : openRoomMembersPage(activeChannel.id)
                             }
                             className="mt-1.5 font-semibold text-red-600 hover:underline dark:text-red-400"
                           >
@@ -4971,11 +4957,6 @@ export const ChatWorkspacePage: React.FC = () => {
                             {latestCheck.status === 'verified' && <CheckCircle2 className="h-3.5 w-3.5" />}
                             <span>{FACE_STATUS_LABELS[latestCheck.status]}</span>
                           </span>
-                          {latestCheck.confidence !== null && (
-                            <span className="font-mono text-[10px] text-neutral-500 tabular-nums">
-                              {latestCheck.confidence}% match
-                            </span>
-                          )}
                         </div>
                         {latestCheck.summary && (
                           <p className="mt-1 text-neutral-600 dark:text-neutral-400">
@@ -5567,11 +5548,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 type="button"
                 aria-label="Centre events"
                 onClick={() => openEventsHub(null)}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
-                  eventsOpen
-                    ? 'bg-neutral-200 text-black dark:bg-neutral-800 dark:text-white'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                }`}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <CalendarDays
                   className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
@@ -7699,136 +7676,6 @@ export const ChatWorkspacePage: React.FC = () => {
         </main>
       </div>
 
-      {/* Discover & add departments */}
-      <Dialog
-        open={showDiscoverDepts}
-        onOpenChange={setShowDiscoverDepts}
-        maxWidthClassName="max-w-2xl"
-      >
-        <DialogHeader onClose={() => setShowDiscoverDepts(false)}>
-          <DialogTitle>Huduma service departments</DialogTitle>
-          <DialogDescription>
-            Add departments to start private chats or view their public desk page.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="border-b border-neutral-200 px-6 py-3 dark:border-neutral-800">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-            <Input
-              type="search"
-              value={discoverQuery}
-              onChange={(e) => setDiscoverQuery(e.target.value)}
-              placeholder="Search by name, code, counter or service"
-              aria-label="Search departments"
-              className="py-2 pl-9"
-            />
-          </div>
-        </div>
-
-        <DialogBody className="divide-y divide-neutral-200 p-0 dark:divide-neutral-800">
-          {discoverResults.map((dept) => (
-            <div
-              key={dept.id}
-              className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition hover:bg-neutral-50 dark:hover:bg-neutral-900"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                {dept.logoUrl ? (
-                  <MediaImage
-                    src={dept.logoUrl}
-                    alt=""
-                    wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
-                    fallback={
-                      <div
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-                        style={dept.accentColor ? {borderColor: dept.accentColor} : undefined}
-                      >
-                        <Building2 className="h-4 w-4" style={dept.accentColor ? {color: dept.accentColor} : undefined} />
-                      </div>
-                    }
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-                    style={dept.accentColor ? {borderColor: dept.accentColor} : undefined}
-                  >
-                    <Building2 className="h-4 w-4" style={dept.accentColor ? {color: dept.accentColor} : undefined} />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-display text-sm font-bold text-black dark:text-white">
-                      {dept.name}
-                    </span>
-                    <span
-                      className="font-mono text-[11px] font-semibold"
-                      style={{color: dept.accentColor || '#DC2626'}}
-                    >
-                      {dept.shortCode}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600 dark:text-neutral-400">
-                    {dept.description}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    {dept.counterNumber && <span>Counter {dept.counterNumber.replace(/^counter\s+/i, '')}</span>}
-                    {dept.officeLocation && <span>{dept.officeLocation}</span>}
-                    {dept.requiresFaceVerification && (
-                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                        <ScanFace className="h-3 w-3" aria-hidden />
-                        <span>Face ID required</span>
-                      </span>
-                    )}
-                    <Link
-                      to="/departments/$slug"
-                      params={{slug: dept.slug}}
-                      onClick={() => setShowDiscoverDepts(false)}
-                      className="font-semibold text-red-600 hover:underline dark:text-red-400"
-                    >
-                      Public desk page &rarr;
-                    </Link>
-                  </div>
-                </div>
-              </div>
-
-              <Button
-                size="sm"
-                variant={dept.isJoined ? 'outline' : 'primary'}
-                style={
-                  !dept.isJoined && dept.accentColor
-                    ? {backgroundColor: dept.accentColor, borderColor: dept.accentColor}
-                    : undefined
-                }
-                disabled={togglingDeptSlug === dept.slug || !isOnline}
-                onClick={() => void handleToggleDepartmentMembership(dept)}
-              >
-                {dept.isJoined ? (
-                  <>
-                    <X className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                    <span>Remove</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add to chats</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          ))}
-          {availableDepartments.length === 0 ? (
-            <div className="p-8 text-center text-xs text-neutral-600 dark:text-neutral-400">
-              No department desks have been registered at this Huduma Centre yet.
-            </div>
-          ) : discoverResults.length === 0 ? (
-            <div className="p-8 text-center text-xs text-neutral-600 dark:text-neutral-400">
-              No departments match your search.
-            </div>
-          ) : null}
-        </DialogBody>
-      </Dialog>
-
       {/* Animated Image Lightbox Gallery */}
       <AnimatePresence>
         {lightboxImage && lightboxImage.items[lightboxImage.index] && (() => {
@@ -7997,37 +7844,6 @@ export const ChatWorkspacePage: React.FC = () => {
         })()}
       </AnimatePresence>
 
-      {/* In-app Centre Events Hub */}
-      <CentreEventsModal
-        open={eventsOpen}
-        onOpenChange={setEventsOpen}
-        events={allEvents}
-        loading={loadingEvents}
-        initialEventId={focusedEventId}
-        centreName={centreName}
-        userRole={user.role}
-        canManageEvents={canManageEvents}
-        isOnline={isOnline}
-        rsvpBusyId={rsvpBusyId}
-        canShareToChat={
-          Boolean(
-            activeChannel &&
-              !isReadOnlyManager &&
-              !isDeptBlocked &&
-              (activeChannel.isGeneral || isCustomRoom || selectedCitizenId !== null),
-          )
-        }
-        onToggleRsvp={(ev) => void handleToggleEventRsvp(ev)}
-        onOpenChannel={(slug) => openChannel(slug)}
-        onShareToChat={handleShareEventToChat}
-        onOpenAdminEvents={(create) =>
-          void navigate({
-            to: '/admin/events',
-            search: create ? {create: '1'} : {},
-          })
-        }
-      />
-
       {contextMenu && (() => {
         const model = buildContextMenu(contextMenu);
         return (
@@ -8092,7 +7908,7 @@ export const ChatWorkspacePage: React.FC = () => {
             id: 'manage-custom-members',
             label: 'Manage room members',
             icon: <Users />,
-            onSelect: () => setMemberMgmtRoom(room),
+            onSelect: () => openRoomMembersPage(room.id),
           });
         }
 
@@ -8382,13 +8198,6 @@ export const ChatWorkspacePage: React.FC = () => {
           </>
         )}
       </Dialog>
-
-      <ChatroomMembersDialog
-        room={memberMgmtRoom}
-        onClose={() => setMemberMgmtRoom(null)}
-        isOnline={isOnline}
-        currentUserId={user.id}
-      />
 
       <FaceCaptureModal
         open={citizenFaceModalOpen}

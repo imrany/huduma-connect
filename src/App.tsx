@@ -19,12 +19,18 @@ import {recordVisitedRoute} from './lib/navigationHistory.ts';
 import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
+import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
+import {CentreEventsPage} from './pages/CentreEventsPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
+import {ChatroomMembersPage} from './pages/ChatroomMembersPage.tsx';
 import {ChatWorkspacePage} from './pages/ChatWorkspacePage.tsx';
+import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
+import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
+import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
 import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
@@ -196,6 +202,14 @@ const departmentPublicRoute = createRoute({
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$channelId',
+  validateSearch: (search: Record<string, unknown>): {shareEvent?: number} => {
+    const raw = search.shareEvent;
+    const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return {shareEvent: parsed};
+    }
+    return {};
+  },
   component: ChatWorkspacePage,
 });
 
@@ -203,6 +217,40 @@ const channelRulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$channelId/rules',
   component: RoomRulesPage,
+});
+
+const chatroomMembersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/chatrooms/$roomId/members',
+  component: ChatroomMembersPage,
+});
+
+const eventsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/events',
+  validateSearch: (search: Record<string, unknown>): {event?: number; returnTo?: string} => {
+    const out: {event?: number; returnTo?: string} = {};
+    const parsedEvent =
+      typeof search.event === 'number'
+        ? search.event
+        : typeof search.event === 'string'
+          ? Number(search.event)
+          : NaN;
+    if (Number.isFinite(parsedEvent) && parsedEvent > 0) {
+      out.event = parsedEvent;
+    }
+    if (typeof search.returnTo === 'string' && search.returnTo.trim()) {
+      out.returnTo = search.returnTo.trim();
+    }
+    return out;
+  },
+  component: CentreEventsPage,
+});
+
+const departmentsDirectoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/departments',
+  component: DepartmentsDirectoryPage,
 });
 
 const adminRoute = createRoute({
@@ -263,10 +311,28 @@ const adminEventsRoute = createRoute({
   component: AdminEventsPage,
 });
 
+const adminUserEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/users/$userId/edit',
+  component: AdminUserEditPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
   component: SettingsPage,
+});
+
+const nationalIdVerificationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/national-id',
+  component: NationalIdVerificationPage,
+});
+
+const deleteAccountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/delete-account',
+  component: DeleteAccountPage,
 });
 
 const departmentSettingsRoute = createRoute({
@@ -320,12 +386,18 @@ const routeTree = rootRoute.addChildren([
   privacyRoute,
   termsRoute,
   departmentPublicRoute,
+  departmentsDirectoryRoute,
+  eventsRoute,
   channelRoute,
   channelRulesRoute,
+  chatroomMembersRoute,
   adminRoute,
   adminChatroomsRoute,
   adminEventsRoute,
+  adminUserEditRoute,
   settingsRoute,
+  nationalIdVerificationRoute,
+  deleteAccountRoute,
   departmentSettingsRoute,
   posterRoute,
   posterEditRoute,

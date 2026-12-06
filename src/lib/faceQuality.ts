@@ -229,6 +229,47 @@ export function extractGrayscalePatchFromRgba(
   return out;
 }
 
+export function extractGrayscalePatchFromRgb(
+  rgb: Uint8Array,
+  srcWidth: number,
+  srcHeight: number,
+  channels = 3,
+  boxRaw?: [number, number, number, number] | null,
+  patchSize = FACE_PATCH_SIZE,
+): Uint8Array {
+  const out = new Uint8Array(patchSize * patchSize);
+  const stride = Math.max(1, channels);
+  if (srcWidth <= 0 || srcHeight <= 0 || rgb.length < srcWidth * srcHeight * stride) {
+    return out;
+  }
+
+  const rx0 = boxRaw ? Math.max(0, Math.min(0.95, boxRaw[0])) * srcWidth : 0;
+  const ry0 = boxRaw ? Math.max(0, Math.min(0.95, boxRaw[1])) * srcHeight : 0;
+  const rw = boxRaw
+    ? Math.max(8, Math.min(srcWidth - rx0, boxRaw[2] * srcWidth))
+    : srcWidth;
+  const rh = boxRaw
+    ? Math.max(8, Math.min(srcHeight - ry0, boxRaw[3] * srcHeight))
+    : srcHeight;
+
+  for (let py = 0; py < patchSize; py++) {
+    const sy = Math.min(srcHeight - 1, Math.max(0, Math.floor(ry0 + ((py + 0.5) / patchSize) * rh)));
+    const srcRow = sy * srcWidth;
+    const dstRow = py * patchSize;
+    for (let px = 0; px < patchSize; px++) {
+      const sx = Math.min(srcWidth - 1, Math.max(0, Math.floor(rx0 + ((px + 0.5) / patchSize) * rw)));
+      const idx = (srcRow + sx) * stride;
+      if (stride >= 3) {
+        const luma = 0.299 * rgb[idx] + 0.587 * rgb[idx + 1] + 0.114 * rgb[idx + 2];
+        out[dstRow + px] = Math.round(luma);
+      } else {
+        out[dstRow + px] = rgb[idx];
+      }
+    }
+  }
+  return out;
+}
+
 export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualityReport {
   const patchW = input.patchWidth ?? FACE_PATCH_SIZE;
   const patchH = input.patchHeight ?? FACE_PATCH_SIZE;

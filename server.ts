@@ -78,6 +78,7 @@ import {
   storeFaceSnapshotDataUrl,
   validateAndAnalyzeFaceBuffer,
   verifyLiveFaceAgainstReference,
+  warmBiometricEngine,
   type FaceVerificationMode,
 } from './server/faceVerification.ts';
 import {
@@ -855,6 +856,7 @@ async function getFaceAuthEnabled(): Promise<boolean> {
 function stripBiometricPercentageText(text: string): string {
   return text
     .replace(/\s*\(\s*\d+(?:\.\d+)?%\s*(?:biometric\s+(?:match|similarity))?\s*\)/gi, '')
+    .replace(/\s+\./g, '.')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -5175,6 +5177,8 @@ async function startServer() {
         nationalIdVerifiedMethod: user.nationalIdVerifiedMethod || null,
         requests: rows.map((r) => ({
           ...r,
+          matchConfidence: null,
+          summary: r.summary ? stripBiometricPercentageText(r.summary) : r.summary,
           reviewerName: r.reviewedById ? reviewerMap.get(r.reviewedById) || null : null,
         })),
       });
@@ -5261,13 +5265,12 @@ async function startServer() {
         return;
       }
 
-      const faceMode = await getFaceVerificationMode();
       let tempUrls: {idCardUrl: string; selfieUrl: string} | null = null;
       try {
         const match = await verifyIdCardAgainstSelfie({
           idCardDataUrl,
           selfieDataUrl,
-          mode: faceMode,
+          mode: 'auto',
         });
 
         const now = new Date().toISOString();
@@ -5359,7 +5362,11 @@ async function startServer() {
         }
 
         res.status(201).json({
-          verification: record,
+          verification: {
+            ...record,
+            matchConfidence: null,
+            summary: record.summary ? stripBiometricPercentageText(record.summary) : record.summary,
+          },
           user: await serializeUser(refreshedUser),
         });
       } catch (err) {
@@ -9256,6 +9263,8 @@ async function startServer() {
         const reviewer = r.reviewedById ? userMap.get(r.reviewedById) : null;
         return {
           ...r,
+          matchConfidence: null,
+          summary: r.summary ? stripBiometricPercentageText(r.summary) : r.summary,
           userName: owner?.name || 'Citizen',
           userEmail: owner?.email || '',
           userPhone: owner?.phone || '',
@@ -12759,6 +12768,9 @@ async function startServer() {
     console.log(
       `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
     );
+    void warmBiometricEngine().catch((err) => {
+      console.warn('Biometric warmup skipped:', err instanceof Error ? err.message : err);
+    });
   });
 }
 

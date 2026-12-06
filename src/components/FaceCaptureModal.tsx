@@ -33,12 +33,14 @@ export interface FaceCaptureModalProps {
   confirmLabel?: string;
   busyLabel?: string;
   busy?: boolean;
+  autoCapture?: boolean;
+  autoConfirm?: boolean;
   onCapture: (dataUrl: string) => Promise<void> | void;
 }
 
 const MAX_DIM = 640;
 const DETECT_WIDTH = 360;
-const LIVE_DETECT_INTERVAL_MS = 140;
+const LIVE_DETECT_INTERVAL_MS = 95;
 
 interface BrowserHumanFace {
   box: [number, number, number, number];
@@ -133,6 +135,26 @@ async function getBrowserFaceGuideDetector(): Promise<BrowserHumanInstance> {
   })();
 
   return browserHumanPromise;
+}
+
+export function prefetchBrowserFaceGuideDetector(): void {
+  void getBrowserFaceGuideDetector().catch(() => {});
+}
+
+export async function inspectIdCardPortraitInBrowser(
+  canvas: HTMLCanvasElement,
+): Promise<{detected: boolean; ready: boolean}> {
+  try {
+    const detector = await getBrowserFaceGuideDetector();
+    const detected = await detector.detect(canvas);
+    const hit = (detected.face || []).some((entry) => {
+      const box = entry.box || [0, 0, 0, 0];
+      return entry.boxScore >= 0.34 && Math.min(box[2] || 0, box[3] || 0) >= 18;
+    });
+    return {detected: hit, ready: true};
+  } catch {
+    return {detected: true, ready: false};
+  }
 }
 
 async function inspectCanvasFaceQuality(
@@ -259,6 +281,8 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
   confirmLabel = 'Use this capture',
   busyLabel = 'Saving…',
   busy = false,
+  autoCapture = false,
+  autoConfirm = false,
   onCapture,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -266,6 +290,8 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const detectorRef = useRef<BrowserHumanInstance | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const autoTriggeredRef = useRef(false);
+  const captureFrameRef = useRef<() => Promise<void>>(async () => {});
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [cameraState, setCameraState] = useState<'idle' | 'starting' | 'ready' | 'error'>('idle');
@@ -359,6 +385,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
   useEffect(() => {
     if (!open) {
       stopStream();
+      autoTriggeredRef.current = false;
       setPreviewDataUrl(null);
       setLiveReport(null);
       setStableReady(false);
@@ -369,6 +396,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
       return;
     }
     if (!previewDataUrl) {
+      autoTriggeredRef.current = false;
       void startCamera();
     }
     return () => {
@@ -426,6 +454,10 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
             okStreak = Math.min(4, okStreak + 1);
             if (okStreak >= 2) {
               setStableReady(true);
+              if (autoCapture && !autoTriggeredRef.current) {
+                autoTriggeredRef.current = true;
+                void captureFrameRef.current();
+              }
             }
           } else {
             okStreak = 0;
@@ -445,7 +477,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
       cancelled = true;
       cancelAnimationFrame(rafId);
     };
-  }, [cameraState, detectorState, open, previewDataUrl]);
+  }, [autoCapture, cameraState, detectorState, open, previewDataUrl]);
 
   const handleCaptureFrame = async () => {
     const video = videoRef.current;
@@ -489,6 +521,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
           false,
         );
         if (!snapReport.ok) {
+          autoTriggeredRef.current = false;
           setErrorMessage(
             snapReport.issueCode === 'blurry'
               ? 'Captured picture was blurry — hold steady for a moment and capture again.'
@@ -500,6 +533,7 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
       } else {
         const {quality} = await api.checkFaceQuality({imageDataUrl: dataUrl, source: 'camera'});
         if (!quality.ok) {
+          autoTriggeredRef.current = false;
           setErrorMessage(
             quality.primaryIssue ||
               'Captured picture was blurry or misaligned. Please retake.',
@@ -508,9 +542,25 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
         }
       }
 
-      setPreviewDataUrl(dataUrl);
       stopStream();
+      if (autoCapture && autoConfirm) {
+        setSubmitting(true);
+        try {
+          await onCapture(dataUrl);
+          onOpenChange(false);
+          return;
+        } catch (err) {
+          setPreviewDataUrl(dataUrl);
+          setErrorMessage(err instanceof Error ? err.message : 'Failed to save face capture.');
+          return;
+        } finally {
+          setSubmitting(false);
+        }
+      }
+
+      setPreviewDataUrl(dataUrl);
     } catch (err) {
+      autoTriggeredRef.current = false;
       setErrorMessage(
         err instanceof Error ? err.message : 'Failed to validate camera snapshot clarity.',
       );
@@ -519,7 +569,10 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
     }
   };
 
+  captureFrameRef.current = handleCaptureFrame;
+
   const handleRetake = () => {
+    autoTriggeredRef.current = false;
     setPreviewDataUrl(null);
     setLiveReport(null);
     setStableReady(false);
@@ -608,11 +661,15 @@ export const FaceCaptureModal: React.FC<FaceCaptureModalProps> = ({
     detectorState === 'loading'
       ? 'Preparing live position, pose, and focus guide…'
       : validatingSnap
-        ? 'Checking clarity, pose, and framing…'
+        ? autoCapture && autoConfirm
+          ? 'Selfie captured — finishing automatically…'
+          : 'Checking clarity, pose, and framing…'
         : detectorState === 'unavailable'
           ? 'Center your face inside the oval and hold steady before capturing.'
           : liveReport?.ok
-            ? 'Position, pose, and sharpness look good — click Capture photo.'
+            ? autoCapture
+              ? 'Aligned & clear — capturing automatically…'
+              : 'Position, pose, and sharpness look good — click Capture photo.'
             : liveReport?.primaryIssue ||
               'Position your face inside the oval and look straight ahead.';
 

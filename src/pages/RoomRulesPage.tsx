@@ -15,10 +15,6 @@ import {
   Users,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
-import {
-  ChatroomMembersDialog,
-  type ChatroomMembersTarget,
-} from '../components/ChatroomMembersDialog.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -88,7 +84,6 @@ export const RoomRulesPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [rules, setRules] = useState('');
   const [isPublic, setIsPublic] = useState(true);
-  const [memberMgmtRoom, setMemberMgmtRoom] = useState<ChatroomMembersTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -465,11 +460,9 @@ export const RoomRulesPage: React.FC = () => {
                               variant="outline"
                               disabled={!isOnline}
                               onClick={() =>
-                                setMemberMgmtRoom({
-                                  id: channel.id,
-                                  name: liveDisplayName || channel.name,
-                                  isGeneral: channel.isGeneral,
-                                  isPublic,
+                                void navigate({
+                                  to: '/chatrooms/$roomId/members',
+                                  params: {roomId: String(channel.id)},
                                 })
                               }
                             >
@@ -675,18 +668,6 @@ export const RoomRulesPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <ChatroomMembersDialog
-        room={memberMgmtRoom}
-        onClose={() => setMemberMgmtRoom(null)}
-        isOnline={isOnline}
-        currentUserId={user.id}
-        onMembersChanged={async () => {
-          if (channel) {
-            await queryClient.invalidateQueries({queryKey: ['channel-rules', channel.slug]});
-          }
-        }}
-      />
     </div>
   );
 };

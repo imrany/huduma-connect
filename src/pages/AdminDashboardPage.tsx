@@ -138,29 +138,6 @@ type Dept = AdminOverviewData['departments'][number];
 type CommRow = AdminOverviewData['communications'][number];
 type AdminUserRow = AdminOverviewData['users'][number];
 
-type EditUserDraft = {
-  id: number;
-  name: string;
-  email: string;
-  phone: string;
-  nationalId: string;
-  location: string;
-  avatarColor: string;
-  avatarUrl: string | null;
-  role: UserRole;
-  departmentId: string;
-  permissions: ManagerPermissions;
-  isBlocked: boolean;
-  isLocked: boolean;
-  lockReason: string;
-  unlockAccount: boolean;
-  password: string;
-  confirmPassword: string;
-  passcode: string;
-  clearPasscode: boolean;
-  revokeSessions: boolean;
-};
-
 const commTableFeatures = tableFeatures({
   columnFilteringFeature,
   globalFilteringFeature,
@@ -669,7 +646,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
-  const [editUserDraft, setEditUserDraft] = useState<EditUserDraft | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
   const [deptToDelete, setDeptToDelete] = useState<Dept | null>(null);
   const [deptToDeny, setDeptToDeny] = useState<Dept | null>(null);
@@ -1617,127 +1593,6 @@ export const AdminDashboardPage: React.FC = () => {
       },
       'Failed to create user',
     );
-  };
-
-  const openEditUserModal = (target: AdminUserRow) => {
-    const defaultDeptId = target.departmentId
-      ? String(target.departmentId)
-      : approvedDepts[0]
-        ? String(approvedDepts[0].id)
-        : '';
-    setEditUserDraft({
-      id: target.id,
-      name: target.name,
-      email: target.email,
-      phone: target.phone || '',
-      nationalId: target.nationalId || '',
-      location: target.location || data?.branding?.centerLocation?.trim() || '',
-      avatarColor: target.avatarColor,
-      avatarUrl: target.avatarUrl ?? null,
-      role: target.role,
-      departmentId: defaultDeptId,
-      permissions: parsePermissions(target.permissions),
-      isBlocked: Boolean(target.isBlocked),
-      isLocked: Boolean(target.isLocked),
-      lockReason: target.lockReason || '',
-      unlockAccount: false,
-      password: '',
-      confirmPassword: '',
-      passcode: '',
-      clearPasscode: false,
-      revokeSessions: false,
-    });
-  };
-
-  const handleSaveEditedUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editUserDraft || !canManageUsers) return;
-
-    const cleanName = editUserDraft.name.trim();
-    const cleanEmail = editUserDraft.email.trim();
-    if (!cleanName || !cleanEmail || !cleanEmail.includes('@')) {
-      toast.warning('Enter a valid full name and email address.');
-      return;
-    }
-    const phone = checkPhone(editUserDraft.phone);
-    if (phone === null) return;
-
-    let normalizedEditNationalId = editUserDraft.nationalId.trim();
-    if (normalizedEditNationalId) {
-      const idCheck = validateKenyanNationalId(normalizedEditNationalId);
-      if (!idCheck.valid) {
-        toast.warning(
-          idCheck.error ||
-            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
-        );
-        return;
-      }
-      normalizedEditNationalId = idCheck.normalized;
-    }
-
-    if ((editUserDraft.role === 'admin' || editUserDraft.role === 'manager') && !isAdminAccount) {
-      toast.warning('Only administrators can assign manager or administrator roles.');
-      return;
-    }
-    if (editUserDraft.role === 'department' && !Number(editUserDraft.departmentId)) {
-      toast.warning('Select a department for this department officer.');
-      return;
-    }
-
-    if (editUserDraft.password) {
-      const strength = evaluatePasswordStrength(editUserDraft.password);
-      if (!strength.valid) {
-        toast.warning(strength.error || 'Choose a stronger password.', {title: 'Weak password'});
-        return;
-      }
-      if (editUserDraft.password !== editUserDraft.confirmPassword) {
-        toast.warning('New passwords do not match.', {title: 'Password mismatch'});
-        return;
-      }
-    }
-
-    const cleanPasscode = editUserDraft.passcode.trim();
-    if (cleanPasscode && (cleanPasscode.length < 4 || cleanPasscode.length > 12)) {
-      toast.warning('Quick-login passcode must be between 4 and 12 characters or digits.', {
-        title: 'Invalid passcode',
-      });
-      return;
-    }
-
-    const ok = await runAction(
-      `user-${editUserDraft.id}`,
-      async () => {
-        await api.updateUserRole(editUserDraft.id, {
-          name: cleanName,
-          email: cleanEmail,
-          phone,
-          nationalId: normalizedEditNationalId,
-          location: editUserDraft.location.trim(),
-          role: editUserDraft.role,
-          departmentId:
-            editUserDraft.role === 'department' ? Number(editUserDraft.departmentId) : null,
-          ...(isAdminAccount && editUserDraft.role === 'manager'
-            ? {permissions: editUserDraft.permissions}
-            : {}),
-          isBlocked: editUserDraft.isBlocked,
-          ...(editUserDraft.unlockAccount ? {unlockAccount: true} : {}),
-          ...(editUserDraft.password ? {password: editUserDraft.password} : {}),
-          ...(editUserDraft.clearPasscode
-            ? {clearPasscode: true}
-            : cleanPasscode
-              ? {passcode: cleanPasscode}
-              : {}),
-          ...(editUserDraft.revokeSessions ? {revokeSessions: true} : {}),
-        });
-        await refreshAll();
-        return `Updated ${cleanName}.`;
-      },
-      'Failed to save user changes',
-    );
-    if (ok) {
-      setEditUserDraft(null);
-      toast.success(`Saved updates for ${cleanName}.`);
-    }
   };
 
   const handleDeleteUser = async () => {
@@ -3682,9 +3537,6 @@ export const AdminDashboardPage: React.FC = () => {
                                           {isPhoneFaceMatched
                                             ? 'Matched'
                                             : reqItem.faceVerificationStatus.replace(/_/g, ' ')}
-                                          {typeof reqItem.faceVerificationConfidence === 'number'
-                                            ? ` · ${reqItem.faceVerificationConfidence}%`
-                                            : ''}
                                         </span>
                                       )}
                                     </div>
@@ -3792,9 +3644,6 @@ export const AdminDashboardPage: React.FC = () => {
                                           ? item.nationalIdNumber
                                           : maskValue(item.nationalIdNumber, 'id')}
                                       </span>
-                                      {typeof item.matchConfidence === 'number' && (
-                                        <span>Match: {item.matchConfidence}%</span>
-                                      )}
                                       <span
                                         className={
                                           item.idFaceDetected
@@ -3919,9 +3768,6 @@ export const AdminDashboardPage: React.FC = () => {
                                 </span>{' '}
                                 <span className="text-neutral-500 dark:text-neutral-400">
                                   · {formatKenyanNationalIdKind(item.idKind)} ({maskValue(item.nationalIdNumber, 'id')})
-                                  {typeof item.matchConfidence === 'number'
-                                    ? ` · ${item.matchConfidence}% match`
-                                    : ''}
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
@@ -4362,7 +4208,12 @@ export const AdminDashboardPage: React.FC = () => {
                                         {managerSummary && !nextRole && (
                                           <button
                                             type="button"
-                                            onClick={() => openEditUserModal(u)}
+                                            onClick={() =>
+                                              void navigate({
+                                                to: '/admin/users/$userId/edit',
+                                                params: {userId: String(u.id)},
+                                              })
+                                            }
                                             className="block text-left text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
                                           >
                                             {managerSummary} · Configure
@@ -5387,353 +5238,6 @@ export const AdminDashboardPage: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {/* Edit account, role, manager rights, and security modal */}
-      <Dialog
-        open={Boolean(editUserDraft)}
-        onOpenChange={(open) => {
-          if (!open && editUserDraft && !isBusy(`user-${editUserDraft.id}`)) {
-            setEditUserDraft(null);
-          }
-        }}
-        maxWidthClassName="max-w-2xl"
-      >
-        {editUserDraft && (() => {
-          const busy = isBusy(`user-${editUserDraft.id}`);
-          const patchDraft = (patch: Partial<EditUserDraft>) =>
-            setEditUserDraft((prev) => (prev ? {...prev, ...patch} : prev));
-
-          return (
-            <form onSubmit={(e) => void handleSaveEditedUser(e)}>
-              <DialogHeader onClose={() => !busy && setEditUserDraft(null)}>
-                <div className="flex items-center gap-3">
-                  <UserAvatar
-                    name={editUserDraft.name || 'User'}
-                    color={editUserDraft.avatarColor}
-                    src={editUserDraft.avatarUrl}
-                    size="sm"
-                  />
-                  <div className="min-w-0">
-                    <DialogTitle>Edit account &amp; rights</DialogTitle>
-                    <DialogDescription className="truncate">
-                      {editUserDraft.email}
-                    </DialogDescription>
-                  </div>
-                </div>
-              </DialogHeader>
-
-              <DialogBody className="max-h-[70vh] space-y-6 overflow-y-auto">
-                <div className="space-y-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                    Profile details
-                  </h3>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Full name">
-                      <Input
-                        required
-                        value={editUserDraft.name}
-                        onChange={(e) => patchDraft({name: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    <Field label="Email address">
-                      <Input
-                        type="email"
-                        required
-                        value={editUserDraft.email}
-                        onChange={(e) => patchDraft({email: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    <Field label="Phone number">
-                      <Input
-                        type="tel"
-                        placeholder="+254 7XX XXX XXX"
-                        value={editUserDraft.phone}
-                        onChange={(e) => patchDraft({phone: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    <Field label="National ID">
-                      <Input
-                        value={editUserDraft.nationalId}
-                        onChange={(e) => patchDraft({nationalId: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    <Field label="County / branch location" className="sm:col-span-2">
-                      <Input
-                        placeholder="e.g. Nairobi, Mombasa, Kisumu"
-                        value={editUserDraft.location}
-                        onChange={(e) => patchDraft({location: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                  </div>
-                </div>
-
-                <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                    Role &amp; account status
-                  </h3>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Role">
-                      <Select
-                        value={editUserDraft.role}
-                        onChange={(e) =>
-                          patchDraft({role: e.target.value as UserRole})
-                        }
-                        className={FIELD}
-                      >
-                        <option value="citizen">Citizen</option>
-                        <option value="department">Department officer</option>
-                        {isAdminAccount && <option value="manager">Centre manager</option>}
-                        {isAdminAccount && <option value="admin">Administrator</option>}
-                      </Select>
-                    </Field>
-
-                    {editUserDraft.role === 'department' ? (
-                      <Field label="Assigned department">
-                        <Select
-                          required
-                          value={editUserDraft.departmentId}
-                          onChange={(e) => patchDraft({departmentId: e.target.value})}
-                          className={FIELD}
-                        >
-                          <option value="">Choose a department</option>
-                          {approvedDepts.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.name} ({d.shortCode})
-                            </option>
-                          ))}
-                        </Select>
-                      </Field>
-                    ) : (
-                      <Field label="Account status">
-                        <Select
-                          value={editUserDraft.isBlocked ? 'blocked' : 'active'}
-                          onChange={(e) =>
-                            patchDraft({isBlocked: e.target.value === 'blocked'})
-                          }
-                          className={FIELD}
-                        >
-                          <option value="active">Active</option>
-                          <option value="blocked">Blocked (sign-in disabled)</option>
-                        </Select>
-                      </Field>
-                    )}
-
-                    {editUserDraft.role === 'department' && (
-                      <Field label="Account status" className="sm:col-span-2">
-                        <Select
-                          value={editUserDraft.isBlocked ? 'blocked' : 'active'}
-                          onChange={(e) =>
-                            patchDraft({isBlocked: e.target.value === 'blocked'})
-                          }
-                          className={FIELD}
-                        >
-                          <option value="active">Active</option>
-                          <option value="blocked">Blocked (sign-in disabled)</option>
-                        </Select>
-                      </Field>
-                    )}
-                  </div>
-                </div>
-
-                {isAdminAccount && editUserDraft.role === 'manager' && (
-                  <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                          Manager rights
-                        </h3>
-                        <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                          Grant or revoke specific operational capabilities for this manager.
-                        </p>
-                      </div>
-                      <span className="font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-400">
-                        {countGrantedRights(editUserDraft.permissions)} of {MANAGER_PERMISSION_ITEMS.length} enabled
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {MANAGER_PERMISSION_PRESETS.map((preset) => {
-                        const active = permissionsMatchPreset(
-                          editUserDraft.permissions,
-                          preset.permissions,
-                        );
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() =>
-                              patchDraft({permissions: {...preset.permissions}})
-                            }
-                            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                              active
-                                ? 'border-red-600 bg-red-600 text-white'
-                                : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {MANAGER_PERMISSION_ITEMS.map((item) => {
-                        const checked = Boolean(editUserDraft.permissions[item.key]);
-                        return (
-                          <label
-                            key={item.key}
-                            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition ${
-                              checked
-                                ? 'border-red-300 bg-red-50/40 dark:border-red-900/60 dark:bg-red-950/20'
-                                : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-700'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                patchDraft({
-                                  permissions: {
-                                    ...editUserDraft.permissions,
-                                    [item.key]: e.target.checked,
-                                  },
-                                })
-                              }
-                              className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
-                            />
-                            <span className="min-w-0">
-                              <span className="block font-semibold text-black dark:text-white">
-                                {item.label}
-                              </span>
-                              <span className="mt-0.5 block text-neutral-600 dark:text-neutral-400">
-                                {item.description}
-                              </span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                    Security &amp; sessions
-                  </h3>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Reset password (optional)" hint="Leave blank to keep the current password.">
-                      <Input
-                        type="password"
-                        autoComplete="new-password"
-                        value={editUserDraft.password}
-                        onChange={(e) => patchDraft({password: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    <Field label="Confirm new password">
-                      <Input
-                        type="password"
-                        autoComplete="new-password"
-                        disabled={!editUserDraft.password}
-                        value={editUserDraft.confirmPassword}
-                        onChange={(e) => patchDraft({confirmPassword: e.target.value})}
-                        className={FIELD}
-                      />
-                    </Field>
-                    {editUserDraft.password && (
-                      <div className="sm:col-span-2">
-                        <PasswordStrengthHints
-                          password={editUserDraft.password}
-                          confirmPassword={editUserDraft.confirmPassword}
-                        />
-                      </div>
-                    )}
-                    <Field label="New quick-login passcode (optional)" hint="4–12 characters or digits.">
-                      <Input
-                        type="password"
-                        minLength={4}
-                        maxLength={12}
-                        autoComplete="off"
-                        disabled={editUserDraft.clearPasscode}
-                        placeholder="Leave blank to keep unchanged"
-                        value={editUserDraft.passcode}
-                        onChange={(e) => patchDraft({passcode: e.target.value})}
-                        className={`${FIELD} font-mono`}
-                      />
-                    </Field>
-                    <div className="space-y-2.5 self-end pb-1">
-                      <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
-                        <input
-                          type="checkbox"
-                          checked={editUserDraft.clearPasscode}
-                          onChange={(e) =>
-                            patchDraft({
-                              clearPasscode: e.target.checked,
-                              ...(e.target.checked ? {passcode: ''} : {}),
-                            })
-                          }
-                          className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                        />
-                        <span>Clear quick-login passcode</span>
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
-                        <input
-                          type="checkbox"
-                          checked={editUserDraft.revokeSessions}
-                          onChange={(e) => patchDraft({revokeSessions: e.target.checked})}
-                          className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                        />
-                        <span>Sign out all active sessions on save</span>
-                      </label>
-                    </div>
-                    {editUserDraft.isLocked && (
-                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-                        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
-                          This account is currently locked
-                        </p>
-                        {editUserDraft.lockReason && (
-                          <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
-                            Reason: {editUserDraft.lockReason}
-                          </p>
-                        )}
-                        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-                          <input
-                            type="checkbox"
-                            checked={editUserDraft.unlockAccount}
-                            onChange={(e) => patchDraft({unlockAccount: e.target.checked})}
-                            className="h-4 w-4 rounded border-amber-400 accent-red-600"
-                          />
-                          <span>Unlock account and clear failed sign-in attempts on save</span>
-                        </label>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </DialogBody>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setEditUserDraft(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={busy || !isOnline}>
-                  {busy ? 'Saving…' : 'Save changes'}
-                </Button>
-              </DialogFooter>
-            </form>
-          );
-        })()}
-      </Dialog>
-
       {/* Desk row context menu (right-click or chevron-down) */}
       {deskMenu && (() => {
         const d = deskMenu.dept;
@@ -5898,7 +5402,11 @@ export const AdminDashboardPage: React.FC = () => {
                   label: 'Edit details, role & rights…',
                   icon: <Pencil />,
                   disabled: busy,
-                  onSelect: () => openEditUserModal(target),
+                  onSelect: () =>
+                    void navigate({
+                      to: '/admin/users/$userId/edit',
+                      params: {userId: String(target.id)},
+                    }),
                 },
                 ...(target.isLocked
                   ? ([

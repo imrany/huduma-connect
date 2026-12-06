@@ -41,9 +41,12 @@ function writeStack(next: string[]): void {
 
 export function isProtectedPathname(pathname: string): boolean {
   return (
-    pathname === '/admin' ||
-    pathname === '/settings' ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/settings') ||
     pathname === '/department-settings' ||
+    pathname === '/events' ||
+    pathname === '/departments' ||
+    pathname.startsWith('/chatrooms') ||
     pathname.startsWith('/channels') ||
     pathname.startsWith('/poster')
   );
@@ -89,8 +92,14 @@ export function describeRouteLabel(
   if (pathname === '/admin') return 'Admin Console';
   if (pathname === '/admin/chatrooms') return 'Centre Chatrooms';
   if (pathname === '/admin/events') return 'Centre Events';
+  if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return 'Edit Account';
   if (pathname === '/settings') return 'Settings';
+  if (pathname === '/settings/national-id') return 'National ID Verification';
+  if (pathname === '/settings/delete-account') return 'Delete Account';
   if (pathname === '/department-settings') return 'Desk Settings';
+  if (pathname === '/events') return 'Centre Events';
+  if (pathname === '/departments') return 'Service Departments';
+  if (/^\/chatrooms\/[^/]+\/members$/.test(pathname)) return 'Room Members';
   if (pathname === '/poster/edit') return 'Edit Poster';
   if (pathname === '/poster') return 'Poster';
   if (pathname === '/info') return 'About System';

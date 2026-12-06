@@ -23,7 +23,6 @@ import {
   RefreshCw,
   ScanFace,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -35,7 +34,6 @@ import {motion} from 'motion/react';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {FaceCaptureModal} from '../components/FaceCaptureModal.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {NationalIdVerificationModal} from '../components/NationalIdVerificationModal.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -49,14 +47,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {Input, Select} from '../components/ui/input.tsx';
+import {Input} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
   maskValue,
   type FaceVerificationItem,
-  type LookupUserCandidate,
   type ThemeMode,
 } from '../lib/api.ts';
 import {staggerContainer, staggerItem} from '../lib/motion.ts';
@@ -282,20 +279,7 @@ export const SettingsPage: React.FC = () => {
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [securitySaving, setSecuritySaving] = useState(false);
 
-  // Account & confirmation dialogs
-  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
-  const [deletePassword, setDeletePassword] = useState('');
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [transferCandidates, setTransferCandidates] = useState<LookupUserCandidate[]>([]);
-  const [otherManagersCount, setOtherManagersCount] = useState(0);
-  const [loadingTransfer, setLoadingTransfer] = useState(false);
-  const [selectedTransferUserId, setSelectedTransferUserId] = useState<string>('');
-  const [transferIdentifier, setTransferIdentifier] = useState('');
-  const [verifiedTransferUser, setVerifiedTransferUser] = useState<LookupUserCandidate | null>(null);
-  const [lookingUpTransfer, setLookingUpTransfer] = useState(false);
-
+  // Confirmation dialogs
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [showClearCacheConfirm, setShowClearCacheConfirm] = useState(false);
   const [showRegenCodesConfirm, setShowRegenCodesConfirm] = useState(false);
@@ -330,7 +314,6 @@ export const SettingsPage: React.FC = () => {
   const [showLockAccountConfirm, setShowLockAccountConfirm] = useState(false);
   const [lockingAccount, setLockingAccount] = useState(false);
 
-  const [showNationalIdVerifyModal, setShowNationalIdVerifyModal] = useState(false);
   const [cancelingNationalId, setCancelingNationalId] = useState(false);
 
   const phoneRequestsQuery = useQuery({
@@ -786,88 +769,7 @@ export const SettingsPage: React.FC = () => {
     void navigate({to: '/login'});
   };
 
-  const openDeleteAccountModal = () => {
-    setShowDeleteAccount(true);
-    setDeletePassword('');
-    setDeleteConfirmText('');
-    setDeleteError(null);
-    setSelectedTransferUserId('');
-    setTransferIdentifier('');
-    setVerifiedTransferUser(null);
-    if (user.role === 'admin' || user.role === 'department') {
-      setLoadingTransfer(true);
-      void api
-        .getTransferCandidates()
-        .then((res) => {
-          setTransferCandidates(res.candidates || []);
-          setOtherManagersCount(res.otherManagersCount ?? 0);
-        })
-        .catch(() => {
-          setTransferCandidates([]);
-          setOtherManagersCount(0);
-        })
-        .finally(() => setLoadingTransfer(false));
-    }
-  };
-
-  const closeDeleteAccount = () => {
-    if (deleting) return;
-    setShowDeleteAccount(false);
-    setDeletePassword('');
-    setDeleteConfirmText('');
-    setDeleteError(null);
-    setSelectedTransferUserId('');
-    setTransferIdentifier('');
-    setVerifiedTransferUser(null);
-  };
-
-  const handleLookupTransferUser = async () => {
-    const q = transferIdentifier.trim();
-    if (!q) return;
-    setLookingUpTransfer(true);
-    setDeleteError(null);
-    try {
-      const res = await api.getTransferCandidates(q);
-      if (res.candidate) {
-        setVerifiedTransferUser(res.candidate);
-        setSelectedTransferUserId(String(res.candidate.id));
-      }
-    } catch (err) {
-      setVerifiedTransferUser(null);
-      setDeleteError(failMessage(err, 'No matching user found for role transfer.'));
-    } finally {
-      setLookingUpTransfer(false);
-    }
-  };
-
-  const handleDeleteAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setDeleteError(null);
-    setDeleting(true);
-    try {
-      const transferId = verifiedTransferUser?.id || (selectedTransferUserId ? Number(selectedTransferUserId) : undefined);
-      await api.deleteMyAccount({
-        currentPassword: deletePassword,
-        ...(transferId ? {transferToUserId: transferId} : {}),
-        ...(!transferId && transferIdentifier.trim()
-          ? {transferToIdentifier: transferIdentifier.trim()}
-          : {}),
-      });
-      logout();
-      void navigate({to: '/login'});
-    } catch (err) {
-      setDeleteError(failMessage(err, 'Could not delete your account. Check your password or transfer the role first.'));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const canDeleteAccount = user.role !== 'manager';
-  const requiresRoleTransfer =
-    (user.role === 'admin' || user.role === 'department') && otherManagersCount === 0;
-  const hasTransferTarget = Boolean(
-    verifiedTransferUser || selectedTransferUserId || transferIdentifier.trim(),
-  );
 
   const offlineHint = !isOnline ? 'You are offline. Reconnect to save changes.' : null;
 
@@ -1215,7 +1117,7 @@ export const SettingsPage: React.FC = () => {
                   </p>
                 </div>
 
-                {!isReadOnly && (
+                {!isReadOnly && nationalIdStatus !== 'verified' && (
                   <div className="flex flex-wrap items-center gap-2">
                     {pendingNationalIdRequest ? (
                       <Button
@@ -1231,18 +1133,16 @@ export const SettingsPage: React.FC = () => {
                     ) : (
                       <Button
                         type="button"
-                        variant={nationalIdStatus === 'verified' ? 'outline' : 'primary'}
+                        variant="primary"
                         size="sm"
                         disabled={!isOnline}
-                        onClick={() => setShowNationalIdVerifyModal(true)}
+                        onClick={() => void navigate({to: '/settings/national-id'})}
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
                         <span>
-                          {nationalIdStatus === 'verified'
-                            ? 'Re-verify National ID'
-                            : nationalIdStatus === 'rejected'
-                              ? 'Retry National ID check'
-                              : 'Verify National ID'}
+                          {nationalIdStatus === 'rejected'
+                            ? 'Retry National ID check'
+                            : 'Verify National ID'}
                         </span>
                       </Button>
                     )}
@@ -1259,11 +1159,6 @@ export const SettingsPage: React.FC = () => {
                         {maskValue(pendingNationalIdRequest.nationalIdNumber, 'id')}
                       </span>
                     </span>
-                    {typeof pendingNationalIdRequest.matchConfidence === 'number' && (
-                      <span className="font-mono text-neutral-700 dark:text-neutral-300">
-                        Biometric score: {pendingNationalIdRequest.matchConfidence}%
-                      </span>
-                    )}
                   </div>
                   <p className="mt-1 text-neutral-700 dark:text-neutral-300">
                     {pendingNationalIdRequest.summary}
@@ -1897,9 +1792,6 @@ export const SettingsPage: React.FC = () => {
                               }`}
                             >
                               {fv.status === 'verified' ? 'Matched' : fv.status.replace(/_/g, ' ')}
-                              {user.role !== 'citizen' && typeof fv.confidence === 'number'
-                                ? ` (${fv.confidence}%)`
-                                : ''}
                             </span>
                           </li>
                         ))}
@@ -2259,7 +2151,7 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     disabled={!canDeleteAccount || !isOnline}
-                    onClick={openDeleteAccountModal}
+                    onClick={() => void navigate({to: '/settings/delete-account'})}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900/60 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50"
                   >
                     Delete account…
@@ -2348,161 +2240,6 @@ export const SettingsPage: React.FC = () => {
         </DialogFooter>
       </Dialog>
 
-      {/* Delete account + optional/required role transfer */}
-      <Dialog
-        open={showDeleteAccount}
-        onOpenChange={(open) => {
-          if (!open) closeDeleteAccount();
-        }}
-        maxWidthClassName="max-w-md"
-      >
-        <DialogHeader onClose={closeDeleteAccount}>
-          <DialogTitle>Delete your account?</DialogTitle>
-          <DialogDescription>
-            This permanently deletes your profile, messages and uploaded files. You can’t undo it.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(e) => void handleDeleteAccount(e)}>
-          <DialogBody className="space-y-4">
-            {(user.role === 'admin' || user.role === 'department') && (
-              <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 dark:border-neutral-800 dark:bg-neutral-900">
-                <div className="flex items-start gap-2 text-xs">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                  <div className="text-neutral-700 dark:text-neutral-300">
-                    {requiresRoleTransfer ? (
-                      <>
-                        <span className="font-semibold text-red-700 dark:text-red-400">Role transfer required.</span>{' '}
-                        {user.role === 'admin'
-                          ? 'No other administrator exists. Choose an active user to take over as administrator.'
-                          : 'No other officer manages this department desk. Choose an active user to take over this desk.'}
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-semibold">Optional role handover.</span>{' '}
-                        {otherManagersCount} other active{' '}
-                        {user.role === 'admin' ? 'administrator(s)' : 'desk officer(s)'} exist, or you can transfer your role to another user.
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {loadingTransfer ? (
-                  <div className="text-xs text-neutral-500 dark:text-neutral-400">Loading eligible users…</div>
-                ) : (
-                  <>
-                    {transferCandidates.length > 0 && (
-                      <Field label={requiresRoleTransfer ? 'Transfer role to user' : 'Transfer role (optional)'}>
-                        {(p) => (
-                          <Select
-                            {...p}
-                            value={selectedTransferUserId}
-                            onChange={(e) => {
-                              setSelectedTransferUserId(e.target.value);
-                              setVerifiedTransferUser(null);
-                              setDeleteError(null);
-                            }}
-                          >
-                            <option value="">
-                              {requiresRoleTransfer ? 'Select a user to transfer role…' : 'Keep existing team without transfer'}
-                            </option>
-                            {transferCandidates.map((c) => (
-                              <option key={c.id} value={String(c.id)}>
-                                {c.name} ({maskValue(c.email, 'email')} · {c.role})
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </Field>
-                    )}
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                        Or look up by email, phone, or National ID
-                      </label>
-                      <div className="flex gap-2">
-                        <Input
-                          type="text"
-                          value={transferIdentifier}
-                          onChange={(e) => {
-                            setTransferIdentifier(e.target.value);
-                            setVerifiedTransferUser(null);
-                          }}
-                          placeholder="user@example.com, +254..., or ID"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={lookingUpTransfer || !transferIdentifier.trim()}
-                          onClick={() => void handleLookupTransferUser()}
-                        >
-                          {lookingUpTransfer ? 'Finding…' : 'Verify'}
-                        </Button>
-                      </div>
-                      {verifiedTransferUser && (
-                        <p className="text-xs font-medium text-green-700 dark:text-green-400">
-                          Verified: {verifiedTransferUser.name} ({maskValue(verifiedTransferUser.email, 'email')})
-                        </p>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            <Field label="Your password">
-              {(p) => (
-                <PasswordInput
-                  {...p}
-                  required
-                  autoComplete="current-password"
-                  value={deletePassword}
-                  onChange={(e) => {
-                    setDeletePassword(e.target.value);
-                    setDeleteError(null);
-                  }}
-                />
-              )}
-            </Field>
-            <Field label="Type DELETE to confirm">
-              {(p) => (
-                <Input
-                  {...p}
-                  type="text"
-                  autoComplete="off"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder="DELETE"
-                />
-              )}
-            </Field>
-            {deleteError && (
-              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200">
-                {deleteError}
-              </p>
-            )}
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onClick={closeDeleteAccount} disabled={deleting}>
-              Cancel
-            </Button>
-            <button
-              type="submit"
-              disabled={
-                deleting ||
-                !deletePassword ||
-                deleteConfirmText !== 'DELETE' ||
-                (requiresRoleTransfer && !hasTransferTarget)
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>{deleting ? 'Deleting…' : 'Delete my account'}</span>
-            </button>
-          </DialogFooter>
-        </form>
-      </Dialog>
-
       <FaceCaptureModal
         open={faceModalMode !== null}
         onOpenChange={(open) => {
@@ -2572,23 +2309,6 @@ export const SettingsPage: React.FC = () => {
           } finally {
             setFaceBusy(false);
           }
-        }}
-      />
-
-      <NationalIdVerificationModal
-        open={showNationalIdVerifyModal}
-        onOpenChange={setShowNationalIdVerifyModal}
-        initialNationalId={nationalId || user.nationalId || ''}
-        isNationalIdLocked={isNationalIdLocked}
-        onCompleted={async (res) => {
-          if (res.user.nationalId) {
-            setNationalId(res.user.nationalId);
-          }
-          await Promise.all([
-            refreshUser(),
-            queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
-            queryClient.invalidateQueries({queryKey: ['admin-overview']}),
-          ]);
         }}
       />
 

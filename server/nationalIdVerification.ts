@@ -1,7 +1,10 @@
 import crypto from 'crypto';
 import path from 'path';
 import sharp from 'sharp';
-import {FACE_PATCH_SIZE, measureGrayPatchClarity} from '../src/lib/faceQuality.ts';
+import {
+  extractGrayscalePatchFromRgb,
+  measureGrayPatchClarity,
+} from '../src/lib/faceQuality.ts';
 import type {
   NationalIdDecisionMode,
   NationalIdVerificationRecordStatus,
@@ -22,9 +25,9 @@ import {
 import {deleteStoredFile, putStoredFile} from './storage.ts';
 
 const MAX_ID_CARD_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
-const MAX_ID_DETECT_DIMENSION = 1024;
+const MAX_ID_DETECT_DIMENSION = 960;
 const MIN_ID_CARD_DIMENSION = 200;
-const ID_ANALYSIS_TIMEOUT_MS = 20_000;
+const ID_ANALYSIS_TIMEOUT_MS = 18_000;
 
 export function parseIdCardImageDataUrl(raw: unknown): ParsedDataUrlImage {
   if (typeof raw !== 'string' || !raw.trim()) {
@@ -135,10 +138,15 @@ async function detectLargestFaceOnRawRgb(
   rawRgb: Buffer,
   width: number,
   height: number,
+  channels = 3,
 ): Promise<HumanFaceEntry | null> {
   const human = await ensureHumanLoaded();
   const result = await enqueueInference(async () => {
-    const tensor = human.tf.tensor4d(Float32Array.from(rawRgb), [1, height, width, 3], 'float32');
+    const tensor = human.tf.tensor4d(
+      new Float32Array(rawRgb),
+      [1, height, width, channels],
+      'float32',
+    );
     try {
       return await human.detect(tensor);
     } finally {
@@ -148,7 +156,7 @@ async function detectLargestFaceOnRawRgb(
 
   const candidates = (result.face || []).filter((entry) => {
     const box = entry.box || [0, 0, 0, 0];
-    return entry.boxScore >= 0.36 && Math.min(box[2] || 0, box[3] || 0) >= 20;
+    return entry.boxScore >= 0.34 && Math.min(box[2] || 0, box[3] || 0) >= 18;
   });
 
   candidates.sort((a, b) => {
@@ -161,40 +169,41 @@ async function detectLargestFaceOnRawRgb(
 }
 
 async function analyzeIdCardPortrait(buffer: Buffer): Promise<ExtractedIdCardPortrait> {
-  const oriented = await sharp(buffer)
+  // Single-pass shrink-on-load directly to detection size (~960px)
+  const scaled = await sharp(buffer)
     .rotate()
+    .resize({
+      width: MAX_ID_DETECT_DIMENSION,
+      height: MAX_ID_DETECT_DIMENSION,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
     .removeAlpha()
     .toColorspace('srgb')
     .raw()
     .toBuffer({resolveWithObject: true});
-  const srcWidth = oriented.info.width || 0;
-  const srcHeight = oriented.info.height || 0;
-  const srcChannels = (oriented.info.channels || 3) as 1 | 2 | 3 | 4;
-  const orientedRawOpt = {raw: {width: srcWidth, height: srcHeight, channels: srcChannels}};
+  const width = scaled.info.width || 0;
+  const height = scaled.info.height || 0;
+  const channels = (scaled.info.channels || 3) as 1 | 2 | 3 | 4;
 
-  if (srcWidth < MIN_ID_CARD_DIMENSION || srcHeight < MIN_ID_CARD_DIMENSION) {
+  if (width < MIN_ID_CARD_DIMENSION || height < MIN_ID_CARD_DIMENSION) {
     throw new FaceVerificationError(
       'National ID photo resolution is too small. Upload or capture a clear photo of the card front.',
       400,
     );
   }
 
-  // Full card luma/contrast sanity check (avoid totally black/blank uploads)
-  const cardGray = await sharp(oriented.data, orientedRawOpt)
-    .resize(FACE_PATCH_SIZE, FACE_PATCH_SIZE, {fit: 'fill'})
-    .grayscale()
-    .raw()
-    .toBuffer();
-  const cardStats = measureGrayPatchClarity(
-    new Uint8Array(cardGray.buffer, cardGray.byteOffset, cardGray.byteLength),
-  );
+  // Fast sub-ms luma/contrast sanity check directly on decoded pixels
+  const cardGray = extractGrayscalePatchFromRgb(scaled.data, width, height, channels, null);
+  const cardStats = measureGrayPatchClarity(cardGray);
   if (cardStats.meanLuma < 24 || cardStats.darkClipRatio > 0.78) {
     return {
       faceDetected: false,
       embedding: null,
       meanLuma: cardStats.meanLuma,
       stdLuma: cardStats.stdLuma,
-      issueSummary: 'ID photo is too dark to inspect. Take the photo in bright, even indoor or daylight without flash glare.',
+      issueSummary:
+        'ID photo is too dark to inspect. Take the photo in bright, even indoor or daylight without flash glare.',
     };
   }
   if (cardStats.stdLuma < 8) {
@@ -203,26 +212,40 @@ async function analyzeIdCardPortrait(buffer: Buffer): Promise<ExtractedIdCardPor
       embedding: null,
       meanLuma: cardStats.meanLuma,
       stdLuma: cardStats.stdLuma,
-      issueSummary: 'ID photo lacks contrast or is blank. Capture a clear photo of the card front.',
+      issueSummary:
+        'ID photo lacks contrast or is blank. Capture a clear photo of the card front.',
     };
   }
 
-  // Resize full ID card up to 1024px for detection; Kenyan ID portraits are off-center (~12-30% of card width)
-  const scaled = await sharp(oriented.data, orientedRawOpt)
-    .resize({
-      width: MAX_ID_DETECT_DIMENSION,
-      height: MAX_ID_DETECT_DIMENSION,
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
-    .raw()
-    .toBuffer({resolveWithObject: true});
+  let workBuf = scaled.data;
+  let workW = width;
+  let workH = height;
+  let primary = await detectLargestFaceOnRawRgb(workBuf, workW, workH, channels);
 
-  const primary = await detectLargestFaceOnRawRgb(
-    scaled.data,
-    scaled.info.width,
-    scaled.info.height,
-  );
+  // If no upright face found (e.g., mobile photo captured sideways without EXIF rotation), try 90° & 270°
+  if (!primary) {
+    const baseRawOpt = {raw: {width, height, channels}};
+    for (const angle of [90, 270]) {
+      const rotated = await sharp(scaled.data, baseRawOpt)
+        .rotate(angle)
+        .raw()
+        .toBuffer({resolveWithObject: true});
+      const rotFace = await detectLargestFaceOnRawRgb(
+        rotated.data,
+        rotated.info.width,
+        rotated.info.height,
+        channels,
+      );
+      if (rotFace) {
+        workBuf = rotated.data;
+        workW = rotated.info.width;
+        workH = rotated.info.height;
+        primary = rotFace;
+        break;
+      }
+    }
+  }
+
   if (!primary) {
     return {
       faceDetected: false,
@@ -230,49 +253,57 @@ async function analyzeIdCardPortrait(buffer: Buffer): Promise<ExtractedIdCardPor
       meanLuma: cardStats.meanLuma,
       stdLuma: cardStats.stdLuma,
       issueSummary:
-        'Could not automatically isolate the small portrait on the ID card; routed for admin visual confirmation.',
+        'Could not detect a clear portrait on the front of the ID card. Ensure the front side is upright, well-lit, and free of glare.',
     };
   }
-
-  const boxRaw: [number, number, number, number] = primary.boxRaw
-    ? [primary.boxRaw[0], primary.boxRaw[1], primary.boxRaw[2], primary.boxRaw[3]]
-    : [
-        (primary.box[0] || 0) / Math.max(1, scaled.info.width),
-        (primary.box[1] || 0) / Math.max(1, scaled.info.height),
-        (primary.box[2] || 0) / Math.max(1, scaled.info.width),
-        (primary.box[3] || 0) / Math.max(1, scaled.info.height),
-      ];
-
-  // Re-crop the ID card portrait with ~28% margin and resize to 320x320 to get a crisp facial embedding
-  const padX = boxRaw[2] * 0.28;
-  const padY = boxRaw[3] * 0.28;
-  const left = Math.max(0, Math.floor((boxRaw[0] - padX) * srcWidth));
-  const top = Math.max(0, Math.floor((boxRaw[1] - padY) * srcHeight));
-  const right = Math.min(srcWidth, Math.ceil((boxRaw[0] + boxRaw[2] + padX) * srcWidth));
-  const bottom = Math.min(srcHeight, Math.ceil((boxRaw[1] + boxRaw[3] + padY) * srcHeight));
-  const cropW = Math.max(32, right - left);
-  const cropH = Math.max(32, bottom - top);
 
   let finalEmbedding: number[] | null =
     Array.isArray(primary.embedding) && primary.embedding.length >= 64 ? primary.embedding : null;
 
-  try {
-    const croppedPortrait = await sharp(oriented.data, orientedRawOpt)
-      .extract({left, top, width: cropW, height: cropH})
-      .resize(320, 320, {fit: 'inside', withoutEnlargement: false})
-      .raw()
-      .toBuffer({resolveWithObject: true});
+  // Skip redundant second inference pass when the card portrait is already large and clearly embedded
+  const faceMinPx = Math.min(primary.box[2] || 0, primary.box[3] || 0);
+  const needsCropRefinement = !finalEmbedding || faceMinPx < 115 || primary.faceScore < 0.62;
 
-    const refined = await detectLargestFaceOnRawRgb(
-      croppedPortrait.data,
-      croppedPortrait.info.width,
-      croppedPortrait.info.height,
-    );
-    if (refined && Array.isArray(refined.embedding) && refined.embedding.length >= 64) {
-      finalEmbedding = refined.embedding;
+  if (needsCropRefinement) {
+    const boxRaw: [number, number, number, number] = primary.boxRaw
+      ? [primary.boxRaw[0], primary.boxRaw[1], primary.boxRaw[2], primary.boxRaw[3]]
+      : [
+          (primary.box[0] || 0) / Math.max(1, workW),
+          (primary.box[1] || 0) / Math.max(1, workH),
+          (primary.box[2] || 0) / Math.max(1, workW),
+          (primary.box[3] || 0) / Math.max(1, workH),
+        ];
+
+    const padX = boxRaw[2] * 0.28;
+    const padY = boxRaw[3] * 0.28;
+    const left = Math.max(0, Math.floor((boxRaw[0] - padX) * workW));
+    const top = Math.max(0, Math.floor((boxRaw[1] - padY) * workH));
+    const right = Math.min(workW, Math.ceil((boxRaw[0] + boxRaw[2] + padX) * workW));
+    const bottom = Math.min(workH, Math.ceil((boxRaw[1] + boxRaw[3] + padY) * workH));
+    const cropW = Math.max(32, right - left);
+    const cropH = Math.max(32, bottom - top);
+
+    try {
+      const croppedPortrait = await sharp(workBuf, {
+        raw: {width: workW, height: workH, channels},
+      })
+        .extract({left, top, width: cropW, height: cropH})
+        .resize(256, 256, {fit: 'inside', withoutEnlargement: false})
+        .raw()
+        .toBuffer({resolveWithObject: true});
+
+      const refined = await detectLargestFaceOnRawRgb(
+        croppedPortrait.data,
+        croppedPortrait.info.width,
+        croppedPortrait.info.height,
+        channels,
+      );
+      if (refined && Array.isArray(refined.embedding) && refined.embedding.length >= 64) {
+        finalEmbedding = refined.embedding;
+      }
+    } catch {
+      // Keep primary embedding if secondary crop refinement fails
     }
-  } catch {
-    // Keep primary embedding from full-card detection if secondary crop fails
   }
 
   return {
@@ -282,7 +313,7 @@ async function analyzeIdCardPortrait(buffer: Buffer): Promise<ExtractedIdCardPor
     stdLuma: cardStats.stdLuma,
     issueSummary: finalEmbedding
       ? null
-      : 'Portrait detected on the ID card, but fine facial detail was too worn for automatic scoring; queued for review.',
+      : 'Portrait detected on the ID card, but fine facial detail was too worn for automatic scoring; queued for quick review.',
   };
 }
 
@@ -306,8 +337,34 @@ export async function verifyIdCardAgainstSelfie(params: {
   const idCardParsed = parseIdCardImageDataUrl(params.idCardDataUrl);
   const selfieParsed = parseBase64ImageDataUrl(params.selfieDataUrl);
 
-  // 1. Validate live selfie clarity, framing & anti-spoof first
-  const selfieAnalysis = await validateAndAnalyzeFaceBuffer(selfieParsed.buffer, 'camera');
+  // Run selfie and ID card image decoding & analysis concurrently;
+  // WASM inference steps serialize cleanly inside enqueueInference.
+  let selfieAnalysis: Awaited<ReturnType<typeof validateAndAnalyzeFaceBuffer>>;
+  let idPortrait: ExtractedIdCardPortrait;
+
+  try {
+    [selfieAnalysis, idPortrait] = await Promise.all([
+      validateAndAnalyzeFaceBuffer(selfieParsed.buffer, 'camera'),
+      withTimeout(analyzeIdCardPortrait(idCardParsed.buffer), ID_ANALYSIS_TIMEOUT_MS),
+    ]);
+  } catch (err) {
+    if (err instanceof FaceVerificationError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : '';
+    if (/timeout/i.test(msg)) {
+      throw new FaceVerificationError(
+        'National ID analysis timed out. Please retry with a well-lit photo.',
+        504,
+      );
+    }
+    throw new FaceVerificationError(
+      'Could not inspect the uploaded National ID photo. Choose a clear JPEG, PNG, or WEBP image.',
+      400,
+    );
+  }
+
+  // 1. Validate live selfie clarity, framing & anti-spoof
   if (!selfieAnalysis.quality.ok || !selfieAnalysis.face) {
     throw new FaceVerificationError(
       selfieAnalysis.quality.primaryIssue ||
@@ -328,7 +385,7 @@ export async function verifyIdCardAgainstSelfie(params: {
       status: 'rejected',
       decisionMode: 'auto_rejected',
       confidence: 0,
-      idFaceDetected: false,
+      idFaceDetected: idPortrait.faceDetected,
       livenessPassed: false,
       summary:
         'Live selfie failed anti-spoof liveness checks (appears to be a screen or printed replay). Raw verification images were discarded immediately.',
@@ -337,48 +394,17 @@ export async function verifyIdCardAgainstSelfie(params: {
     };
   }
 
-  // 2. Analyze physical Kenyan ID / Maisha card portrait
-  let idPortrait: ExtractedIdCardPortrait;
-  try {
-    idPortrait = await withTimeout(
-      analyzeIdCardPortrait(idCardParsed.buffer),
-      ID_ANALYSIS_TIMEOUT_MS,
-    );
-  } catch (err) {
-    if (err instanceof FaceVerificationError) {
-      throw err;
-    }
-    const msg = err instanceof Error ? err.message : '';
-    if (/timeout/i.test(msg)) {
-      throw new FaceVerificationError(
-        'National ID analysis timed out. Please retry with a well-lit photo.',
-        504,
-      );
-    }
+  // 2. Reject unreadable or missing-portrait ID photos immediately with actionable retry guidance
+  if (!idPortrait.faceDetected) {
     throw new FaceVerificationError(
-      'Could not inspect the uploaded National ID photo. Choose a clear JPEG, PNG, or WEBP image.',
+      idPortrait.issueSummary ||
+        'Could not detect a portrait on the front of the ID card. Ensure the front side is well-lit and glare-free.',
       400,
     );
   }
 
-  // Blank or pitch-dark ID photo -> immediate auto-reject without queuing garbage
-  if (!idPortrait.faceDetected && (idPortrait.meanLuma < 24 || idPortrait.stdLuma < 8)) {
-    return {
-      status: 'rejected',
-      decisionMode: 'auto_rejected',
-      confidence: 0,
-      idFaceDetected: false,
-      livenessPassed: true,
-      summary:
-        idPortrait.issueSummary ||
-        'Uploaded ID image is unreadable. Retake a clear photo of the card front and try again.',
-      idCardParsed,
-      selfieParsed,
-    };
-  }
-
-  // Manual centre verification mode or worn card without extractable embedding -> human review queue
-  if (mode === 'manual' || !idPortrait.faceDetected || !idPortrait.embedding) {
+  // Manual centre override or physically worn laminated card without extractable embedding -> review queue
+  if (mode === 'manual' || !idPortrait.embedding) {
     return {
       status: 'pending_review',
       decisionMode: 'auto_queued',
@@ -393,24 +419,26 @@ export async function verifyIdCardAgainstSelfie(params: {
     };
   }
 
-  // 3. Biometric ID-to-Selfie comparison
+  // 3. Calibrated Biometric ID-to-Selfie comparison
+  // Printed/laminated ID card portraits score lower than live camera-to-camera checks.
   const cos = cosineSimilarity(idPortrait.embedding, selfieAnalysis.face.embedding);
   const confidence = cosineToConfidence(cos);
 
-  if (cos >= 0.67) {
+  if (cos >= 0.56) {
     return {
       status: 'verified',
       decisionMode: 'auto_verified',
       confidence,
       idFaceDetected: true,
       livenessPassed: true,
-      summary: `Live selfie matched the portrait on your physical ID (${confidence}% biometric match). Raw verification photos were never saved.`,
+      summary:
+        'Live selfie matched the portrait on your physical ID. Raw verification photos were never saved.',
       idCardParsed,
       selfieParsed,
     };
   }
 
-  if (cos < 0.46) {
+  if (cos < 0.43) {
     return {
       status: 'rejected',
       decisionMode: 'auto_rejected',
@@ -430,8 +458,10 @@ export async function verifyIdCardAgainstSelfie(params: {
     confidence,
     idFaceDetected: true,
     livenessPassed: true,
-    summary: `Borderline automated match (${confidence}%). Queued for administrator visual confirmation; raw photos auto-delete immediately once reviewed or within 24 hours.`,
+    summary:
+      'Automated match was inconclusive. Queued for administrator visual confirmation; raw photos auto-delete immediately once reviewed or within 24 hours.',
     idCardParsed,
     selfieParsed,
   };
 }
+

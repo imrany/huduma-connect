@@ -4,9 +4,9 @@ import {createRequire} from 'module';
 import path from 'path';
 import sharp from 'sharp';
 import {
-  FACE_PATCH_SIZE,
   RAD_TO_DEG,
   evaluateFaceQuality,
+  extractGrayscalePatchFromRgb,
   type FaceQualityReport,
 } from '../src/lib/faceQuality.ts';
 import {deleteStoredFile, putStoredFile, readStoredFileBuffer} from './storage.ts';
@@ -431,35 +431,58 @@ export function enqueueInference<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+let warmupPromise: Promise<void> | null = null;
+
+/** Pre-loads WASM models and compiles TFJS inference kernels at startup so first user request is fast. */
+export async function warmBiometricEngine(): Promise<void> {
+  if (warmupPromise) return warmupPromise;
+  warmupPromise = (async () => {
+    const human = await ensureHumanLoaded();
+    await enqueueInference(async () => {
+      const dummy = human.tf.tensor4d(new Float32Array(96 * 96 * 3), [1, 96, 96, 3], 'float32');
+      try {
+        await human.detect(dummy);
+      } finally {
+        human.tf.dispose(dummy);
+      }
+    });
+  })().catch((err) => {
+    warmupPromise = null;
+    throw err;
+  });
+  return warmupPromise;
+}
+
 async function analyzeFaceBuffer(
   buffer: Buffer,
   source: 'camera' | 'upload' = 'camera',
 ): Promise<AnalyzedFaceImage> {
-  // Orient image according to EXIF once and decode raw RGB pixels cleanly
-  const oriented = await sharp(buffer)
+  // Orient once and shrink-on-load directly to detection dimensions in a single sharp pass
+  const {data, info} = await sharp(buffer)
     .rotate()
+    .resize({
+      width: MAX_DETECT_DIMENSION,
+      height: MAX_DETECT_DIMENSION,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
     .removeAlpha()
     .toColorspace('srgb')
     .raw()
     .toBuffer({resolveWithObject: true});
-  const srcWidth = oriented.info.width || 0;
-  const srcHeight = oriented.info.height || 0;
-  const srcChannels = (oriented.info.channels || 3) as 1 | 2 | 3 | 4;
-  const orientedRawOpt = {raw: {width: srcWidth, height: srcHeight, channels: srcChannels}};
+  const width = info.width || 0;
+  const height = info.height || 0;
+  const channels = info.channels || 3;
 
-  if (srcWidth < MIN_CAPTURE_DIMENSION || srcHeight < MIN_CAPTURE_DIMENSION) {
+  if (width < MIN_CAPTURE_DIMENSION || height < MIN_CAPTURE_DIMENSION) {
     throw new FaceVerificationError(
       'Portrait resolution is too small. Please capture or upload a clearer photo.',
       400,
     );
   }
 
-  // Fast pre-check full-frame grayscale patch before invoking WASM detection
-  const fullGray = await sharp(oriented.data, orientedRawOpt)
-    .resize(FACE_PATCH_SIZE, FACE_PATCH_SIZE, {fit: 'fill'})
-    .grayscale()
-    .raw()
-    .toBuffer();
+  // Fast sub-millisecond full-frame grayscale patch directly from decoded RGB buffer
+  const fullGray = extractGrayscalePatchFromRgb(data, width, height, channels, null);
 
   const preCheck = evaluateFaceQuality({
     source,
@@ -473,7 +496,7 @@ async function analyzeFaceBuffer(
       rollDeg: 0,
       hasMesh: true,
     },
-    grayPatch: new Uint8Array(fullGray.buffer, fullGray.byteOffset, fullGray.byteLength),
+    grayPatch: fullGray,
     strictness: 'server',
   });
 
@@ -493,21 +516,11 @@ async function analyzeFaceBuffer(
     };
   }
 
-  const {data, info} = await sharp(oriented.data, orientedRawOpt)
-    .resize({
-      width: MAX_DETECT_DIMENSION,
-      height: MAX_DETECT_DIMENSION,
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
-    .raw()
-    .toBuffer({resolveWithObject: true});
-
   const human = await ensureHumanLoaded();
   const result = await enqueueInference(async () => {
     const tensor = human.tf.tensor4d(
-      Float32Array.from(data),
-      [1, info.height, info.width, 3],
+      new Float32Array(data),
+      [1, height, width, channels],
       'float32',
     );
     try {
@@ -534,7 +547,7 @@ async function analyzeFaceBuffer(
       source,
       faceCount: 0,
       primaryFace: null,
-      grayPatch: new Uint8Array(fullGray.buffer, fullGray.byteOffset, fullGray.byteLength),
+      grayPatch: fullGray,
       strictness: 'server',
     });
     return {quality: noFaceQuality, face: null};
@@ -549,28 +562,13 @@ async function analyzeFaceBuffer(
   const boxRaw: [number, number, number, number] = primary.boxRaw
     ? [primary.boxRaw[0], primary.boxRaw[1], primary.boxRaw[2], primary.boxRaw[3]]
     : [
-        (primary.box[0] || 0) / Math.max(1, info.width),
-        (primary.box[1] || 0) / Math.max(1, info.height),
-        (primary.box[2] || 0) / Math.max(1, info.width),
-        (primary.box[3] || 0) / Math.max(1, info.height),
+        (primary.box[0] || 0) / Math.max(1, width),
+        (primary.box[1] || 0) / Math.max(1, height),
+        (primary.box[2] || 0) / Math.max(1, width),
+        (primary.box[3] || 0) / Math.max(1, height),
       ];
 
-  const cropLeft = Math.max(0, Math.min(srcWidth - 16, Math.floor(boxRaw[0] * srcWidth)));
-  const cropTop = Math.max(0, Math.min(srcHeight - 16, Math.floor(boxRaw[1] * srcHeight)));
-  const cropWidth = Math.max(16, Math.min(srcWidth - cropLeft, Math.ceil(boxRaw[2] * srcWidth)));
-  const cropHeight = Math.max(16, Math.min(srcHeight - cropTop, Math.ceil(boxRaw[3] * srcHeight)));
-
-  const faceGray = await sharp(oriented.data, orientedRawOpt)
-    .extract({
-      left: cropLeft,
-      top: cropTop,
-      width: cropWidth,
-      height: cropHeight,
-    })
-    .resize(FACE_PATCH_SIZE, FACE_PATCH_SIZE, {fit: 'fill'})
-    .grayscale()
-    .raw()
-    .toBuffer();
+  const faceGray = extractGrayscalePatchFromRgb(data, width, height, channels, boxRaw);
 
   const yawDeg = (primary.rotation?.angle?.yaw || 0) * RAD_TO_DEG;
   const pitchDeg = (primary.rotation?.angle?.pitch || 0) * RAD_TO_DEG;
@@ -589,7 +587,7 @@ async function analyzeFaceBuffer(
       rollDeg,
       hasMesh,
     },
-    grayPatch: new Uint8Array(faceGray.buffer, faceGray.byteOffset, faceGray.byteLength),
+    grayPatch: faceGray,
     strictness: 'server',
   });
 
