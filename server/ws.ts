@@ -617,6 +617,25 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     try {
       const pathname = new URL(req.url || '/', 'http://localhost').pathname;
       if (pathname !== '/ws') return;
+      const originHeader = req.headers.origin;
+      if (typeof originHeader === 'string' && originHeader.length > 0) {
+        const forwardedHost = req.headers['x-forwarded-host'];
+        const rawTargetHost =
+          (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
+        const targetHost =
+          typeof rawTargetHost === 'string' ? rawTargetHost.split(',')[0]?.trim() || '' : '';
+        let originHost = '';
+        try {
+          originHost = new URL(originHeader).host;
+        } catch {
+          originHost = '';
+        }
+        if (!targetHost || !originHost || originHost !== targetHost) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
       });

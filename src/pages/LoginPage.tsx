@@ -1724,7 +1724,7 @@ export const LoginPage: React.FC = () => {
                       )}
                     </div>
 
-                    <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} verb="agree to" />
+                    <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
 
                     <div className="flex items-center justify-between pt-2">
                       <button type="button" onClick={() => goToStep(2)} className={outlineBtn}>
@@ -2380,7 +2380,7 @@ export const LoginPage: React.FC = () => {
                     </>
                   )}
 
-                  <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} verb="accept" />
+                  <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
 
                   <motion.button
                     type="submit"

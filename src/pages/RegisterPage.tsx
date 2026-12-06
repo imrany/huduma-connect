@@ -142,16 +142,15 @@ const TermsCheckbox: React.FC<{checked: boolean; onChange: (v: boolean) => void}
       className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
     />
     <span>
-      I confirm I am at least 18 years old (or acting in an authorized official capacity) and I
-      accept the{' '}
+      I agree to the{' '}
       <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Terms &amp; Conditions
       </Link>{' '}
       and{' '}
       <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Privacy Policy
-      </Link>{' '}
-      (Kenya Data Protection Act, 2019).
+      </Link>
+      .
     </span>
   </label>
 );
@@ -1674,7 +1673,7 @@ export const RegisterPage: React.FC = () => {
                               <img
                                 src={faceCaptureDataUrl}
                                 alt="Captured face reference"
-                                className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover dark:border-neutral-700"
+                                className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover blur-md dark:border-neutral-700"
                               />
                             ) : (
                               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-400">
@@ -2474,7 +2473,7 @@ export const RegisterPage: React.FC = () => {
                                 <img
                                   src={faceCaptureDataUrl}
                                   alt="Officer captured face reference"
-                                  className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover dark:border-neutral-700"
+                                  className="h-12 w-12 shrink-0 rounded-lg border border-neutral-300 object-cover blur-md dark:border-neutral-700"
                                 />
                               ) : (
                                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-400">

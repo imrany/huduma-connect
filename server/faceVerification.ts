@@ -165,7 +165,7 @@ export async function validateAndAnalyzeFaceBuffer(
       );
     }
     throw new FaceVerificationError(
-      'Could not inspect this portrait image. Please capture or upload a clear JPEG, PNG, or WEBP photo.',
+      'Could not inspect this portrait image. Please capture a clear JPEG, PNG, or WEBP photo from your camera.',
       400,
     );
   }

@@ -230,7 +230,8 @@ export async function putStoredFile(
     });
     if (!resp.ok) {
       const errText = await resp.text().catch(() => '');
-      throw new Error(`Object storage upload failed (${resp.status}): ${errText.slice(0, 160)}`);
+      console.error(`Object storage upload failed (${resp.status}):`, errText.slice(0, 160));
+      throw new Error('Object storage upload failed.');
     }
     return;
   }

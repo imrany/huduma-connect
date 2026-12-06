@@ -7,9 +7,11 @@ import http from 'http';
 import multer from 'multer';
 import path from 'path';
 import {
+  clearDeviceChallengeFailures,
   clearSessionCookie,
   createDepartmentLinkToken,
   createDeviceChallengeToken,
+  DUMMY_PASSWORD_HASH,
   evaluateSingleDeviceLogin,
   extractDeviceMetadata,
   extractRequestToken,
@@ -21,9 +23,12 @@ import {
   invalidateAuthUserCache,
   invalidateDeptApprovalCache,
   isDepartmentApprovedForUser,
+  isDeviceChallengeBlocked,
+  isSameOriginSafeForCookieMutation,
   isUserAccountLocked,
   issueSingleDeviceSession,
   loadUserById,
+  recordDeviceChallengeFailure,
   requireAdmin,
   requireAuth,
   requireMonitorAccess,
@@ -200,6 +205,17 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function maskPiiValue(value: string | null | undefined, kind: 'phone' | 'id'): string {
+  const clean = (value || '').trim();
+  if (!clean) return '';
+  if (kind === 'phone') {
+    if (clean.length <= 6) return '••••';
+    return `${clean.slice(0, 3)}••••${clean.slice(-3)}`;
+  }
+  if (clean.length <= 4) return '••••';
+  return `${clean.slice(0, 2)}••••${clean.slice(-2)}`;
+}
+
 const DEFAULT_MAX_MESSAGE_MEDIA_MB = 5;
 const MIN_MAX_MESSAGE_MEDIA_MB = 1;
 const MAX_CONFIGURABLE_MESSAGE_MEDIA_MB = 100;
@@ -249,9 +265,27 @@ function isAllowedImageOrIco(ext: string, mime: string, allowed: Set<string>): b
   return false;
 }
 
+const BLOCKED_CHAT_EXTENSIONS = new Set([
+  '.svg',
+  '.svgz',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.xml',
+]);
+
+const BLOCKED_CHAT_MIME_RE = /(svg|html|javascript|ecmascript|xml)/i;
+
 const messageUploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   const ext = path.extname(file.originalname || '').toLowerCase();
-  const mime = file.mimetype.toLowerCase();
+  const mime = (file.mimetype || '').toLowerCase();
+  if (BLOCKED_CHAT_EXTENSIONS.has(ext) || BLOCKED_CHAT_MIME_RE.test(mime)) {
+    cb(new Error('SVG, HTML, XML, and script files cannot be uploaded as message attachments.'));
+    return;
+  }
   if (
     mime.startsWith('image/') ||
     mime.startsWith('video/') ||
@@ -1264,6 +1298,7 @@ async function startServer() {
       '/api/auth/verify-device/email-code',
       '/api/auth/unlock',
       '/api/auth/register',
+      '/api/auth/verify-department-account',
       '/api/auth/register-department',
       '/api/auth/forgot-password',
       '/api/auth/reset-password',
@@ -1272,7 +1307,21 @@ async function startServer() {
     ],
     authMutationLimiter,
   );
-  app.use(['/api/link-preview', '/api/channels/:slug/messages'], heavyActionLimiter);
+  app.use(
+    [
+      '/api/link-preview',
+      '/api/channels/:slug/messages',
+      '/api/auth/face-quality',
+      '/api/auth/face-reference',
+      '/api/auth/verify-face',
+      '/api/auth/devices/link',
+      '/api/auth/national-id/extract',
+      '/api/auth/national-id/verify',
+      '/api/users/lookup',
+      '/api/auth/transfer-candidates',
+    ],
+    heavyActionLimiter,
+  );
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -1295,7 +1344,7 @@ async function startServer() {
       contentType: filename.toLowerCase().endsWith('.ico') ? 'image/x-icon' : undefined,
       securityHeaders: {
         'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       },
     });
     if (!served) {
@@ -1315,6 +1364,7 @@ async function startServer() {
       contentType: filename.toLowerCase().endsWith('.ico') ? 'image/x-icon' : undefined,
       securityHeaders: {
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
       },
     });
     if (!served) {
@@ -1965,9 +2015,8 @@ async function startServer() {
         });
       } catch (err) {
         cleanupUploadedLogo();
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to complete initial setup',
-        });
+        console.error('Claim admin failed:', err);
+        res.status(500).json({error: 'Failed to complete initial setup.'});
       }
     },
   );
@@ -2063,8 +2112,14 @@ async function startServer() {
       const now = new Date().toISOString();
       let faceCapturedAt: string | null = null;
       if (typeof faceCaptureDataUrl === 'string' && faceCaptureDataUrl.trim()) {
+        if ((req.body as {source?: string})?.source === 'upload') {
+          res.status(400).json({
+            error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+          });
+          return;
+        }
         try {
-          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl, {source: 'upload'});
+          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl, {source: 'camera'});
           savedFaceUrl = saved.url;
           faceCapturedAt = now;
         } catch (faceErr) {
@@ -2129,7 +2184,7 @@ async function startServer() {
         to: inserted.email,
         subject: `Welcome to ${branding.appName}`,
         text: `Hello ${inserted.name}, your citizen account is active on ${branding.appName}.`,
-        html: `<p>Hello <strong>${inserted.name}</strong>,</p><p>Your citizen account is now active on <strong>${branding.appName}</strong>. Join #general or select any registered department room to begin a private inquiry.</p>`,
+        html: `<p>Hello <strong>${escapeHtml(inserted.name)}</strong>,</p><p>Your citizen account is now active on <strong>${escapeHtml(branding.appName)}</strong>. Join #general or select any registered department room to begin a private inquiry.</p>`,
       });
 
       res.status(201).json({
@@ -2142,9 +2197,8 @@ async function startServer() {
       if (savedFaceUrl) {
         await deleteFaceFile(savedFaceUrl);
       }
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Registration failed',
-      });
+      console.error('Registration failed:', err);
+      res.status(500).json({error: 'Registration failed.'});
     }
   });
 
@@ -2188,15 +2242,28 @@ async function startServer() {
       }
 
       const matched = await findUserByIdentifier(ident);
-      if (!matched) {
+      const candidateHash = rawPasscode
+        ? matched?.passcodeHash || DUMMY_PASSWORD_HASH
+        : matched?.passwordHash || DUMMY_PASSWORD_HASH;
+      const hashMatched = await verifyPassword(rawPasscode || rawPassword, candidateHash);
+      const verified = Boolean(matched && (!rawPasscode || matched.passcodeHash) && hashMatched);
+
+      if (!verified || !matched) {
         if (rawPasscode) recordPasscodeFailure(throttleKey);
-        res.status(401).json({error: 'No account matches those credentials.'});
+        if (matched && !matched.isBlocked) {
+          await recordFailedLoginAttempt(matched);
+        }
+        res.status(401).json({error: 'Invalid account credentials.'});
         return;
       }
       if (matched.isBlocked) {
         res.status(403).json({
           error: 'Your account has been blocked by the centre administrator.',
         });
+        return;
+      }
+      if (isUserAccountLocked(matched)) {
+        await sendAccountLockedResponse(res, matched);
         return;
       }
       if (matched.role === 'admin') {
@@ -2212,34 +2279,6 @@ async function startServer() {
         return;
       }
 
-      if (rawPasscode && !matched.passcodeHash) {
-        recordPasscodeFailure(throttleKey);
-        res.status(401).json({
-          error:
-            'This account does not have a quick-login passcode set. Verify with your account password instead.',
-        });
-        return;
-      }
-
-      let verified = false;
-      if (rawPasscode) {
-        verified = Boolean(
-          matched.passcodeHash && (await verifyPassword(rawPasscode, matched.passcodeHash)),
-        );
-      } else {
-        verified = await verifyPassword(rawPassword, matched.passwordHash);
-      }
-
-      if (!verified) {
-        if (rawPasscode) recordPasscodeFailure(throttleKey);
-        res.status(401).json({
-          error: rawPasscode
-            ? 'Invalid quick-login passcode or account identifier.'
-            : 'Account password verification failed.',
-        });
-        return;
-      }
-
       if (rawPasscode) clearPasscodeFailures(throttleKey);
 
       const linkToken = createDepartmentLinkToken(matched.id);
@@ -2248,9 +2287,8 @@ async function startServer() {
         linkToken,
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Account verification failed',
-      });
+      console.error('Department account verification failed:', err);
+      res.status(500).json({error: 'Account verification failed.'});
     }
   });
 
@@ -2513,10 +2551,30 @@ async function startServer() {
               }
             }
             const matched = await findUserByIdentifier(ident);
-            if (!matched || matched.isBlocked) {
+            const candidateHash = rawPasscode
+              ? matched?.passcodeHash || DUMMY_PASSWORD_HASH
+              : matched?.passwordHash || DUMMY_PASSWORD_HASH;
+            const hashMatched = await verifyPassword(rawPasscode || pass, candidateHash);
+            const valid = Boolean(matched && (!rawPasscode || matched.passcodeHash) && hashMatched);
+            if (!valid || !matched) {
               if (rawPasscode) recordPasscodeFailure(throttleKey);
+              if (matched && !matched.isBlocked) {
+                await recordFailedLoginAttempt(matched);
+              }
               deleteOldLogoFile(uploadedLogoUrl);
-              res.status(401).json({error: 'No active user account matches that identifier.'});
+              res.status(401).json({error: 'Invalid account credentials.'});
+              return;
+            }
+            if (matched.isBlocked) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(403).json({
+                error: 'Your account has been blocked by the centre administrator.',
+              });
+              return;
+            }
+            if (isUserAccountLocked(matched)) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              await sendAccountLockedResponse(res, matched);
               return;
             }
             if (matched.role === 'admin') {
@@ -2530,28 +2588,6 @@ async function startServer() {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(409).json({
                 error: 'This user account already manages an existing department desk.',
-              });
-              return;
-            }
-            if (rawPasscode && !matched.passcodeHash) {
-              recordPasscodeFailure(throttleKey);
-              deleteOldLogoFile(uploadedLogoUrl);
-              res.status(401).json({
-                error:
-                  'This account does not have a quick-login passcode set. Verify with your account password instead.',
-              });
-              return;
-            }
-            const valid = rawPasscode
-              ? Boolean(matched.passcodeHash && (await verifyPassword(rawPasscode, matched.passcodeHash)))
-              : await verifyPassword(pass, matched.passwordHash);
-            if (!valid) {
-              if (rawPasscode) recordPasscodeFailure(throttleKey);
-              deleteOldLogoFile(uploadedLogoUrl);
-              res.status(401).json({
-                error: rawPasscode
-                  ? 'Invalid quick-login passcode or account identifier.'
-                  : 'Account password verification failed.',
               });
               return;
             }
@@ -2631,8 +2667,15 @@ async function startServer() {
 
           let officerFaceRefUrl: string | null = null;
           if (typeof body.faceCaptureDataUrl === 'string' && body.faceCaptureDataUrl.trim()) {
+            if ((body as {source?: string})?.source === 'upload') {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(400).json({
+                error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+              });
+              return;
+            }
             try {
-              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl, {source: 'upload'});
+              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl, {source: 'camera'});
               officerFaceRefUrl = savedFace.url;
             } catch (faceErr) {
               deleteOldLogoFile(uploadedLogoUrl);
@@ -2768,7 +2811,7 @@ async function startServer() {
           to: attachedOfficer.email,
           subject: `Department Registration Pending Approval: ${createdDept.name}`,
           text: `Hello ${attachedOfficer.name}, your registration for ${createdDept.name} (${createdDept.shortCode}) has been received and is pending approval by the Huduma Centre Administrator or Manager.`,
-          html: `<p>Hello <strong>${attachedOfficer.name}</strong>,</p><p>Your registration for <strong>${createdDept.name} (${createdDept.shortCode})</strong> has been submitted at <strong>${officeLocation}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
+          html: `<p>Hello <strong>${escapeHtml(attachedOfficer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> has been submitted at <strong>${escapeHtml(officeLocation)}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
         });
 
         const reviewers = (await db
@@ -2781,7 +2824,7 @@ async function startServer() {
               to: rev.email,
               subject: `[${branding.appName}] Department Approval Needed: ${createdDept.name}`,
               text: `A new department desk (${createdDept.name} / ${createdDept.shortCode}) registered at ${officeLocation} and awaits your approval in the Admin Console.`,
-              html: `<p>Hello <strong>${rev.name}</strong>,</p><p><strong>${createdDept.name} (${createdDept.shortCode})</strong> registered as a department desk and requires approval or denial in the Admin Console.</p>`,
+              html: `<p>Hello <strong>${escapeHtml(rev.name)}</strong>,</p><p><strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> registered as a department desk and requires approval or denial in the Admin Console.</p>`,
             });
           }
         }
@@ -2802,9 +2845,8 @@ async function startServer() {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
         }
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Department registration failed',
-        });
+        console.error('Department registration failed:', err);
+        res.status(500).json({error: 'Department registration failed.'});
       }
     },
   );
@@ -2829,7 +2871,11 @@ async function startServer() {
       }
 
       const userRow = (await db.select().from(users).where(eq(users.email, cleanEmail)))[0];
-      if (!userRow) {
+      const valid = await verifyPassword(password, userRow ? userRow.passwordHash : DUMMY_PASSWORD_HASH);
+      if (!userRow || !valid) {
+        if (userRow && !userRow.isBlocked) {
+          await recordFailedLoginAttempt(userRow);
+        }
         res.status(401).json({error: 'Invalid email or password.'});
         return;
       }
@@ -2843,21 +2889,6 @@ async function startServer() {
 
       if (isUserAccountLocked(userRow)) {
         await sendAccountLockedResponse(res, userRow);
-        return;
-      }
-
-      const valid = await verifyPassword(password, userRow.passwordHash);
-      if (!valid) {
-        const failRes = await recordFailedLoginAttempt(userRow);
-        if (failRes.lockedNow) {
-          await sendAccountLockedResponse(
-            res,
-            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
-            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
-          );
-          return;
-        }
-        res.status(401).json({error: 'Invalid email or password.'});
         return;
       }
 
@@ -2877,7 +2908,8 @@ async function startServer() {
         explicitDeviceId: deviceId,
       });
     } catch (err) {
-      res.status(500).json({error: err instanceof Error ? err.message : 'Login failed'});
+      console.error('Login failed:', err);
+      res.status(500).json({error: 'Login failed.'});
     }
   });
 
@@ -2915,12 +2947,15 @@ async function startServer() {
       }
 
       const userRow = await findUserByIdentifier(rawIdentifier);
+      const hashMatched = await verifyPassword(rawPasscode, userRow?.passcodeHash || DUMMY_PASSWORD_HASH);
+      const valid = Boolean(userRow && userRow.passcodeHash && hashMatched);
 
-      if (!userRow || !userRow.passcodeHash) {
+      if (!valid || !userRow) {
         recordPasscodeFailure(throttleKey);
-        res.status(401).json({
-          error: 'Invalid account identifier or quick-login passcode is not configured.',
-        });
+        if (userRow && !userRow.isBlocked) {
+          await recordFailedLoginAttempt(userRow);
+        }
+        res.status(401).json({error: 'Invalid account credentials.'});
         return;
       }
 
@@ -2933,22 +2968,6 @@ async function startServer() {
 
       if (isUserAccountLocked(userRow)) {
         await sendAccountLockedResponse(res, userRow);
-        return;
-      }
-
-      const valid = await verifyPassword(rawPasscode, userRow.passcodeHash);
-      if (!valid) {
-        recordPasscodeFailure(throttleKey);
-        const failRes = await recordFailedLoginAttempt(userRow);
-        if (failRes.lockedNow) {
-          await sendAccountLockedResponse(
-            res,
-            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
-            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
-          );
-          return;
-        }
-        res.status(401).json({error: 'Invalid account identifier or quick-login passcode.'});
         return;
       }
 
@@ -2970,11 +2989,12 @@ async function startServer() {
         explicitDeviceId: deviceId,
       });
     } catch (err) {
-      res.status(500).json({error: err instanceof Error ? err.message : 'Passcode login failed'});
+      console.error('Passcode login failed:', err);
+      res.status(500).json({error: 'Passcode login failed.'});
     }
   });
 
-  // Pre-check whether an email, phone number, or National ID has face verification enabled
+  // Pre-check whether live face authentication is available without leaking account existence/status
   app.post('/api/auth/face-check', async (req: Request, res: Response) => {
     try {
       const {identifier, purpose} = (req.body || {}) as {
@@ -3004,49 +3024,10 @@ async function startServer() {
         return;
       }
 
-      const userRow = await findUserByIdentifier(rawIdentifier);
-      if (!userRow) {
-        res.status(404).json({
-          error: 'No account matches that email, phone number, or National ID.',
-        });
-        return;
-      }
-      if (userRow.isBlocked) {
-        res.status(403).json({
-          error: 'Your account has been blocked by the centre administrator.',
-        });
-        return;
-      }
-      if (!userRow.faceReferenceUrl) {
-        res.status(400).json({
-          error:
-            checkPurpose === 'unlock'
-              ? 'Face verification is not enabled on this account. Use a backup recovery code or contact Admin.'
-              : checkPurpose === 'recovery'
-                ? 'Face verification is not enabled on this account. Use email recovery or a backup recovery code.'
-                : 'Face verification is not enabled on this account. Sign in with password or passcode and enroll your face in Settings first.',
-        });
-        return;
-      }
-      if (checkPurpose === 'login') {
-        if (isUserAccountLocked(userRow)) {
-          await sendAccountLockedResponse(res, userRow);
-          return;
-        }
-        if (!await isDepartmentApprovedForUser(userRow)) {
-          res.status(403).json({
-            error:
-              'Your department desk registration is pending approval by the centre administrator or manager.',
-          });
-          return;
-        }
-      }
-
       res.json({eligible: true});
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to check face verification status.',
-      });
+      console.error('Face eligibility check failed:', err);
+      res.status(500).json({error: 'Unable to check face verification status.'});
     }
   });
 
@@ -3070,6 +3051,12 @@ async function startServer() {
         res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
         return;
       }
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+        });
+        return;
+      }
       const rawIdentifier = (identifier || '').trim();
       if (!rawIdentifier || !imageDataUrl) {
         res.status(400).json({
@@ -3078,45 +3065,22 @@ async function startServer() {
         return;
       }
 
-      const userRow = await findUserByIdentifier(rawIdentifier);
-      if (!userRow) {
-        res.status(401).json({error: 'No account matches that identifier.'});
-        return;
-      }
-      if (userRow.isBlocked) {
-        res.status(403).json({
-          error: 'Your account has been blocked by the centre administrator.',
-        });
-        return;
-      }
-      if (isUserAccountLocked(userRow)) {
-        await sendAccountLockedResponse(res, userRow);
-        return;
-      }
-      if (!userRow.faceReferenceUrl) {
-        res.status(400).json({
-          error:
-            'Face verification is not set up on this account yet. Sign in with password or passcode, then enroll your face in Settings.',
-        });
-        return;
-      }
-      if (!await isDepartmentApprovedForUser(userRow)) {
-        res.status(403).json({
-          error:
-            'Your department desk registration is pending approval by the centre administrator or manager.',
-        });
-        return;
-      }
-
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-          source: source === 'upload' ? 'upload' : 'camera',
-        });
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
           error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow || !userRow.faceReferenceUrl) {
+        await deleteFaceFile(saved.url);
+        res.status(401).json({
+          error: 'Face verification could not be matched to an active enrolled account.',
         });
         return;
       }
@@ -3160,19 +3124,31 @@ async function startServer() {
       });
 
       if (assessment.status !== 'verified') {
-        const failRes = await recordFailedLoginAttempt(userRow);
-        if (failRes.lockedNow) {
-          await sendAccountLockedResponse(
-            res,
-            {...userRow, lockedUntil: failRes.lockedUntil, lockReason: 'Too many failed sign-in attempts'},
-            'Too many failed sign-in attempts. Your account has been locked for 30 minutes. Verify your identity to unlock it now.',
-          );
-          return;
+        if (!userRow.isBlocked) {
+          await recordFailedLoginAttempt(userRow);
         }
         res.status(401).json({
           error:
             (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
             'Face verification did not match your enrolled reference.',
+        });
+        return;
+      }
+
+      if (userRow.isBlocked) {
+        res.status(403).json({
+          error: 'Your account has been blocked by the centre administrator.',
+        });
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!await isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error:
+            'Your department desk registration is pending approval by the centre administrator or manager.',
         });
         return;
       }
@@ -3186,7 +3162,8 @@ async function startServer() {
         explicitDeviceId: deviceId,
       });
     } catch (err) {
-      res.status(500).json({error: err instanceof Error ? err.message : 'Face sign-in failed'});
+      console.error('Face sign-in failed:', err);
+      res.status(500).json({error: 'Face sign-in failed.'});
     }
   });
 
@@ -3235,9 +3212,8 @@ async function startServer() {
         message: 'A 6-digit device verification code has been sent to your recovery email.',
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to send device verification code.',
-      });
+      console.error('Device verification email failed:', err);
+      res.status(500).json({error: 'Unable to send device verification code.'});
     }
   });
 
@@ -3266,9 +3242,17 @@ async function startServer() {
         deviceId?: string;
       };
 
-      const challenge = verifyDeviceChallengeToken(challengeToken || '');
+      const rawChallenge = challengeToken || '';
+      const challenge = verifyDeviceChallengeToken(rawChallenge);
       if (!challenge) {
         res.status(401).json({error: 'Device verification challenge expired. Sign in again.'});
+        return;
+      }
+
+      if (isDeviceChallengeBlocked(rawChallenge)) {
+        res.status(429).json({
+          error: 'Too many failed device verification attempts. Start a fresh sign-in to try again.',
+        });
         return;
       }
 
@@ -3309,6 +3293,12 @@ async function startServer() {
         }
         verifiedVia = 'face_verification';
       } else if (method === 'face') {
+        if (source === 'upload') {
+          res.status(400).json({
+            error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+          });
+          return;
+        }
         if (!await getFaceAuthEnabled()) {
           res.status(403).json({error: 'Face verification is disabled by the administrator.'});
           return;
@@ -3319,9 +3309,7 @@ async function startServer() {
         }
         let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
         try {
-          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-            source: source === 'upload' ? 'upload' : 'camera',
-          });
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
         } catch (faceErr) {
           const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
           res.status(statusCode).json({
@@ -3369,6 +3357,7 @@ async function startServer() {
         });
 
         if (assessment.status !== 'verified') {
+          recordDeviceChallengeFailure(rawChallenge);
           res.status(401).json({
             error:
               (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
@@ -3385,6 +3374,7 @@ async function startServer() {
           return;
         }
         if (!password || !await verifyPassword(password, userRow.passwordHash)) {
+          recordDeviceChallengeFailure(rawChallenge);
           res.status(401).json({error: 'Account password verification failed.'});
           return;
         }
@@ -3402,6 +3392,7 @@ async function startServer() {
           !cleanPasscode ||
           !await verifyPassword(cleanPasscode, userRow.passcodeHash)
         ) {
+          recordDeviceChallengeFailure(rawChallenge);
           res.status(401).json({error: 'Invalid quick-login passcode.'});
           return;
         }
@@ -3409,6 +3400,7 @@ async function startServer() {
       } else if (method === 'recovery_code') {
         const cleanCode = (recoveryCode || '').trim().toUpperCase();
         if (!cleanCode || !await verifyAndConsumeRecoveryCode(userRow.id, cleanCode)) {
+          recordDeviceChallengeFailure(rawChallenge);
           res.status(401).json({error: 'Invalid or already used recovery code.'});
           return;
         }
@@ -3438,6 +3430,7 @@ async function startServer() {
             .limit(1)
         )[0];
         if (!tokenRow || new Date(tokenRow.expiresAt).getTime() < Date.now()) {
+          recordDeviceChallengeFailure(rawChallenge);
           res.status(401).json({error: 'Invalid or expired device verification code.'});
           return;
         }
@@ -3450,6 +3443,8 @@ async function startServer() {
         res.status(400).json({error: 'Choose a supported verification method.'});
         return;
       }
+
+      clearDeviceChallengeFailures(rawChallenge);
 
       const {token, tokenHash, revokedOtherDevice} = await issueSingleDeviceSession({
         userId: userRow.id,
@@ -3478,9 +3473,8 @@ async function startServer() {
         currentDeviceId: device.deviceId,
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Device verification failed',
-      });
+      console.error('Device verification failed:', err);
+      res.status(500).json({error: 'Device verification failed.'});
     }
   });
 
@@ -3502,43 +3496,35 @@ async function startServer() {
       }
 
       const userRow = await findUserByIdentifier(rawIdentifier);
-      if (!userRow) {
-        res.status(401).json({error: 'No account matches that identifier.'});
-        return;
-      }
-      if (userRow.isBlocked) {
-        res.status(403).json({
-          error: 'Your account is blocked by the centre administrator and cannot self-unlock.',
-        });
-        return;
-      }
-      if (!isUserAccountLocked(userRow)) {
-        res.json({ok: true, message: 'This account is already unlocked. You can sign in normally.'});
-        return;
-      }
 
       if (method === 'face') {
+        if (source === 'upload') {
+          res.status(400).json({
+            error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+          });
+          return;
+        }
         if (!await getFaceAuthEnabled()) {
           res.status(403).json({
             error: 'Face verification unlocking is disabled by the centre administrator.',
           });
           return;
         }
-        if (!userRow.faceReferenceUrl) {
-          res.status(400).json({
-            error: 'No face reference is enrolled on this account. Use a recovery code or contact Admin.',
-          });
-          return;
-        }
         let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
         try {
-          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-            source: source === 'upload' ? 'upload' : 'camera',
-          });
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
         } catch (faceErr) {
           const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
           res.status(statusCode).json({
             error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+          });
+          return;
+        }
+
+        if (!userRow || !userRow.faceReferenceUrl) {
+          await deleteFaceFile(saved.url);
+          res.status(401).json({
+            error: 'Verification did not match an active enrolled account.',
           });
           return;
         }
@@ -3587,14 +3573,25 @@ async function startServer() {
           });
           return;
         }
+        if (userRow.isBlocked) {
+          res.status(403).json({
+            error: 'Your account is blocked by the centre administrator and cannot self-unlock.',
+          });
+          return;
+        }
       } else if (method === 'recovery_code') {
         const cleanCode = (recoveryCode || '').trim().toUpperCase();
-        if (!cleanCode || !await verifyAndConsumeRecoveryCode(userRow.id, cleanCode)) {
-          res.status(401).json({error: 'Invalid or already used recovery code.'});
+        if (!userRow || userRow.isBlocked || !cleanCode || !await verifyAndConsumeRecoveryCode(userRow.id, cleanCode)) {
+          res.status(401).json({error: 'Invalid identifier or recovery code.'});
           return;
         }
       } else {
         res.status(400).json({error: 'Select Face Verification or Recovery Code to unlock.'});
+        return;
+      }
+
+      if (!isUserAccountLocked(userRow)) {
+        res.json({ok: true, message: 'This account is already unlocked. You can sign in normally.'});
         return;
       }
 
@@ -3614,7 +3611,8 @@ async function startServer() {
         message: 'Account unlocked. You can now sign in.',
       });
     } catch (err) {
-      res.status(500).json({error: err instanceof Error ? err.message : 'Account unlock failed'});
+      console.error('Account unlock failed:', err);
+      res.status(500).json({error: 'Account unlock failed.'});
     }
   });
 
@@ -3632,6 +3630,12 @@ async function startServer() {
         imageDataUrl?: string;
         source?: 'camera' | 'upload';
       };
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+        });
+        return;
+      }
 
       const rawIdentifier = (identifier || '').trim();
       if (!rawIdentifier || !imageDataUrl) {
@@ -3641,27 +3645,22 @@ async function startServer() {
         return;
       }
 
-      const userRow = await findUserByIdentifier(rawIdentifier);
-      if (!userRow || userRow.isBlocked) {
-        res.status(401).json({error: 'No active account matches that identifier.'});
-        return;
-      }
-      if (!userRow.faceReferenceUrl) {
-        res.status(400).json({
-          error: 'No face reference is enrolled on this account. Use recovery email or a recovery code.',
-        });
-        return;
-      }
-
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-          source: source === 'upload' ? 'upload' : 'camera',
-        });
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
           error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      const userRow = await findUserByIdentifier(rawIdentifier);
+      if (!userRow || userRow.isBlocked || !userRow.faceReferenceUrl) {
+        await deleteFaceFile(saved.url);
+        res.status(401).json({
+          error: 'Face verification could not be matched to an active enrolled account.',
         });
         return;
       }
@@ -3730,9 +3729,8 @@ async function startServer() {
         message: 'Identity verified via face match. Set your new password below.',
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Face recovery check failed',
-      });
+      console.error('Face recovery check failed:', err);
+      res.status(500).json({error: 'Face recovery check failed.'});
     }
   });
 
@@ -3807,7 +3805,7 @@ async function startServer() {
       await db
         .update(passwordResetTokens)
         .set({usedAt: nowIso})
-        .where(eq(passwordResetTokens.id, tokenRow.id));
+        .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt)));
 
       await revokeAllUserSessions(userRow.id, 'password_reset');
       disconnectUserSockets(userRow.id, 'Password reset via face verification');
@@ -3825,9 +3823,8 @@ async function startServer() {
         message: 'Password updated and any account locks cleared. You can now sign in.',
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Face password reset failed',
-      });
+      console.error('Face password reset failed:', err);
+      res.status(500).json({error: 'Face password reset failed.'});
     }
   });
 
@@ -3878,7 +3875,7 @@ async function startServer() {
           to: targetEmail,
           subject: `${branding.appName}: Password Reset Code`,
           text: `Hello ${userRow.name}, your password reset code is ${resetCode}. It expires in 15 minutes.`,
-          html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>Use the following 6-digit verification code to reset your ${userRow.role} password on <strong>${branding.appName}</strong>:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${resetCode}</p><p>This code expires in 15 minutes. If you did not request this, secure your account using your recovery codes immediately.</p>`,
+          html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Use the following 6-digit verification code to reset your ${escapeHtml(userRow.role)} password on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${resetCode}</p><p>This code expires in 15 minutes. If you did not request this, secure your account using your recovery codes immediately.</p>`,
         });
       }
 
@@ -3888,9 +3885,8 @@ async function startServer() {
           'If a matching account exists, a 6-digit reset code has been dispatched to its recovery email.',
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to process password reset request',
-      });
+      console.error('Forgot password request failed:', err);
+      res.status(500).json({error: 'Unable to process password reset request.'});
     }
   });
 
@@ -3968,21 +3964,23 @@ async function startServer() {
       invalidateAuthUserCache(userRow.id);
       (await db.update(passwordResetTokens)
         .set({usedAt: nowIso})
-        .where(eq(passwordResetTokens.id, tokenRow.id)));
+        .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt))));
+
+      await revokeAllUserSessions(userRow.id, 'password_reset');
+      disconnectUserSockets(userRow.id, 'Password reset');
 
       const branding = await getBrandingPayload();
       void sendEmailNotification({
         to: userRow.recoveryEmail || userRow.email,
         subject: `${branding.appName}: Password Changed`,
         text: `Your ${userRow.role} account password was reset via recovery email verification.`,
-        html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>Your ${userRow.role} password on <strong>${branding.appName}</strong> was just reset using recovery email verification.</p>`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Your ${escapeHtml(userRow.role)} password on <strong>${escapeHtml(branding.appName)}</strong> was just reset using recovery email verification. Active sessions were signed out.</p>`,
       });
 
       res.json({ok: true, message: 'Password updated. You can now sign in with your new password.'});
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Password reset failed',
-      });
+      console.error('Email password reset failed:', err);
+      res.status(500).json({error: 'Password reset failed.'});
     }
   });
 
@@ -4030,6 +4028,7 @@ async function startServer() {
       }
 
       const nextHash = await hashPassword(nextPassword);
+      const nowIso = new Date().toISOString();
       (await db
         .update(users)
         .set({
@@ -4040,13 +4039,19 @@ async function startServer() {
         })
         .where(eq(users.id, userRow.id)));
       invalidateAuthUserCache(userRow.id);
+      (await db.update(passwordResetTokens)
+        .set({usedAt: nowIso})
+        .where(and(eq(passwordResetTokens.userId, userRow.id), isNull(passwordResetTokens.usedAt))));
+
+      await revokeAllUserSessions(userRow.id, 'password_reset');
+      disconnectUserSockets(userRow.id, 'Password reset via recovery code');
 
       const branding = await getBrandingPayload();
       void sendEmailNotification({
         to: userRow.recoveryEmail || userRow.email,
         subject: `${branding.appName}: Security Alert — Recovery Code Used`,
         text: `A single-use recovery code was used to reset the password for ${userRow.email}.`,
-        html: `<p>Hello <strong>${userRow.name}</strong>,</p><p>A single-use recovery code was just used to reset your password on <strong>${branding.appName}</strong>. Consider rotating recovery codes in Settings if you have few remaining.</p>`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>A single-use recovery code was just used to reset your password on <strong>${escapeHtml(branding.appName)}</strong>. Active sessions were signed out. Consider rotating recovery codes in Settings if you have few remaining.</p>`,
       });
 
       res.json({
@@ -4054,9 +4059,8 @@ async function startServer() {
         message: 'Recovery code verified and password reset. You can now sign in.',
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Recovery code reset failed',
-      });
+      console.error('Recovery code password reset failed:', err);
+      res.status(500).json({error: 'Recovery code reset failed.'});
     }
   });
 
@@ -4100,23 +4104,9 @@ async function startServer() {
 
   app.post('/api/auth/logout', async (req: Request, res: Response) => {
     const {token, source} = extractRequestToken(req);
-    if (source === 'cookie' && !req.headers['x-requested-with']) {
-      const originHeader = req.headers.origin;
-      const forwardedHost = req.headers['x-forwarded-host'];
-      const targetHost =
-        (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
-      let sameOrigin = false;
-      if (typeof originHeader === 'string' && originHeader && targetHost) {
-        try {
-          sameOrigin = new URL(originHeader).host === targetHost;
-        } catch {
-          sameOrigin = false;
-        }
-      }
-      if (!sameOrigin) {
-        res.status(403).json({error: 'Cross-site request blocked.'});
-        return;
-      }
+    if (source === 'cookie' && !isSameOriginSafeForCookieMutation(req)) {
+      res.status(403).json({error: 'Cross-site request blocked.'});
+      return;
     }
 
     if (token) {
@@ -4232,18 +4222,21 @@ async function startServer() {
     res.json({user: await serializeUser(updated)});
   });
 
-  // Pre-validate captured or uploaded portrait for pose, position, focus clarity, and lighting
-  app.post('/api/auth/face-quality', heavyActionLimiter, async (req: Request, res: Response) => {
+  // Pre-validate captured live camera portrait for pose, position, focus clarity, and lighting
+  app.post('/api/auth/face-quality', async (req: Request, res: Response) => {
     const {imageDataUrl, source} = (req.body || {}) as {
       imageDataUrl?: string;
       source?: 'camera' | 'upload';
     };
+    if (source === 'upload') {
+      res.status(400).json({
+        error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+      });
+      return;
+    }
     try {
       const parsed = parseBase64ImageDataUrl(imageDataUrl);
-      const analyzed = await validateAndAnalyzeFaceBuffer(
-        parsed.buffer,
-        source === 'upload' ? 'upload' : 'camera',
-      );
+      const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, 'camera');
       res.json({quality: analyzed.quality});
     } catch (err) {
       const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -4260,10 +4253,16 @@ async function startServer() {
       imageDataUrl?: string;
       source?: 'camera' | 'upload';
     };
+    if (source === 'upload') {
+      res.status(400).json({
+        error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+      });
+      return;
+    }
     let savedFaceUrl: string | null = null;
     try {
       const saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-        source: source === 'upload' ? 'upload' : 'camera',
+        source: 'camera',
       });
       savedFaceUrl = saved.url;
     } catch (err) {
@@ -4415,6 +4414,12 @@ async function startServer() {
       purpose?: string;
       source?: 'camera' | 'upload';
     };
+    if (source === 'upload') {
+      res.status(400).json({
+        error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+      });
+      return;
+    }
 
     const allowedPurposes: ReadonlyArray<FaceVerificationPurpose> = [
       'self_check',
@@ -4431,7 +4436,7 @@ async function startServer() {
     let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
     try {
       saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-        source: source === 'upload' ? 'upload' : 'camera',
+        source: 'camera',
       });
     } catch (err) {
       const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -4628,6 +4633,12 @@ async function startServer() {
 
     let verifiedVia: DeviceVerificationMethodUsed;
     if (method === 'face') {
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+        });
+        return;
+      }
       if (!await getFaceAuthEnabled()) {
         res.status(403).json({
           error: 'Face verification device linking is disabled by the centre administrator.',
@@ -4641,7 +4652,7 @@ async function startServer() {
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
         saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-          source: source === 'upload' ? 'upload' : 'camera',
+          source: 'camera',
         });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
@@ -4956,7 +4967,7 @@ async function startServer() {
         to: row.recoveryEmail || row.email,
         subject: `${branding.appName}: Recovery Codes Rotated`,
         text: `New account recovery codes were generated for ${row.email}. Any previous codes have been invalidated.`,
-        html: `<p>Hello <strong>${row.name}</strong>,</p><p>New account recovery codes were just generated for your account on <strong>${branding.appName}</strong>. Any previously issued recovery codes are now invalid.</p>`,
+        html: `<p>Hello <strong>${escapeHtml(row.name)}</strong>,</p><p>New account recovery codes were just generated for your account on <strong>${escapeHtml(branding.appName)}</strong>. Any previously issued recovery codes are now invalid.</p>`,
       });
 
       res.json({recoveryCodes: freshCodes, remainingRecoveryCodes: freshCodes.length});
@@ -5421,12 +5432,21 @@ async function startServer() {
         return;
       }
 
-      const {nationalId, idCardDataUrl, selfieDataUrl, consentAccepted} = (req.body || {}) as {
+      const {nationalId, idCardDataUrl, selfieDataUrl, consentAccepted, source, selfieSource} = (req.body || {}) as {
         nationalId?: string;
         idCardDataUrl?: unknown;
         selfieDataUrl?: unknown;
         consentAccepted?: boolean;
+        source?: string;
+        selfieSource?: string;
       };
+
+      if (source === 'upload' || selfieSource === 'upload') {
+        res.status(400).json({
+          error: 'Live selfie verification requires your live camera. Uploading a saved selfie photo is not permitted.',
+        });
+        return;
+      }
 
       if (consentAccepted !== true) {
         res.status(400).json({
@@ -5597,9 +5617,12 @@ async function startServer() {
           await deleteIdDocFiles([storedUrls.idCardUrl, storedUrls.selfieUrl]);
         }
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        if (!(err instanceof FaceVerificationError)) {
+          console.error('National ID verification error:', err);
+        }
         res.status(statusCode).json({
           error:
-            err instanceof Error
+            err instanceof FaceVerificationError
               ? err.message
               : 'National ID verification failed. Please retry in clear, even lighting.',
         });
@@ -7127,11 +7150,12 @@ async function startServer() {
         );
         next();
       } catch (storageErr) {
+        console.error('Upload storage failure:', storageErr);
         await Promise.allSettled(
           persistedNames.map((name) => deleteStoredFile('uploads', name)),
         );
         res.status(500).json({
-          error: storageErr instanceof Error ? storageErr.message : 'Unable to store uploaded files.',
+          error: 'Unable to store uploaded files.',
         });
       }
     });
@@ -7737,14 +7761,15 @@ async function startServer() {
         res.status(201).json({message: hydrated});
       } catch (err) {
         cleanupUploadedFiles();
+        console.error('Failed to send message:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to send message',
+          error: 'Failed to send message',
         });
       }
     },
   );
 
-  // Signed attachment download with strict confinement
+  // Signed attachment download with strict confinement & active-content sandboxing
   app.get('/api/uploads/:filename', async (req: Request, res: Response) => {
     const filename = path.basename(String(req.params.filename || ''));
     const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
@@ -7767,12 +7792,35 @@ async function startServer() {
       contentType = 'audio/webm';
     }
 
+    const isDangerousInlineMime = Boolean(
+      contentType && /(svg|html|javascript|ecmascript|xml)/i.test(contentType),
+    );
+    const forceDownload =
+      isDangerousInlineMime ||
+      !contentType ||
+      !(
+        contentType.startsWith('image/') ||
+        contentType.startsWith('audio/') ||
+        contentType.startsWith('video/')
+      );
+
+    if (isDangerousInlineMime) {
+      contentType = 'application/octet-stream';
+    }
+
+    const securityHeaders: Record<string, string> = {
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    };
+    if (forceDownload) {
+      const safeDownloadName = filename.replace(/["\\\r\n]/g, '_');
+      securityHeaders['Content-Disposition'] = `attachment; filename="${safeDownloadName}"`;
+    }
+
     const served = await sendStoredFile(res, 'uploads', filename, {
       contentType,
       cacheControl: 'private, max-age=86400',
-      securityHeaders: {
-        'X-Content-Type-Options': 'nosniff',
-      },
+      securityHeaders,
     });
     if (!served) {
       res.status(404).json({error: 'Attachment not found'});
@@ -8227,7 +8275,7 @@ async function startServer() {
             to: citizen.email,
             subject: `[${dept.shortCode}] Your Inquiry Has Been Marked Resolved`,
             text: `Hello ${citizen.name}, your inquiry with ${dept.name} was marked as resolved by ${user.name}.`,
-            html: `<p>Hello <strong>${citizen.name}</strong>,</p><p>Your inquiry with <strong>${dept.name}</strong> has been marked <strong>Resolved</strong> by ${user.name}.</p>`,
+            html: `<p>Hello <strong>${escapeHtml(citizen.name)}</strong>,</p><p>Your inquiry with <strong>${escapeHtml(dept.name)}</strong> has been marked <strong>Resolved</strong> by ${escapeHtml(user.name)}.</p>`,
           });
         }
       }
@@ -8797,13 +8845,20 @@ async function startServer() {
         imageDataUrl?: string;
         verificationId?: number;
         enrollIfMissing?: boolean;
-        source?: 'camera' | 'upload';
+        source?: string;
       };
+
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live face verification requires your live camera. Photo uploads are disabled.',
+        });
+        return;
+      }
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
         saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-          source: source === 'upload' ? 'upload' : 'camera',
+          source: 'camera',
         });
       } catch (err) {
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -8914,8 +8969,11 @@ async function startServer() {
         } catch (err) {
           await deleteFaceFile(saved.url);
           const statusCode = err instanceof FaceVerificationError ? err.statusCode : 502;
+          if (!(err instanceof FaceVerificationError)) {
+            console.error('Automated face verification failure:', err);
+          }
           res.status(statusCode).json({
-            error: err instanceof Error ? err.message : 'Automated face verification failed.',
+            error: err instanceof FaceVerificationError ? err.message : 'Automated face verification failed.',
           });
           return;
         }
@@ -9508,6 +9566,10 @@ async function startServer() {
         };
       });
 
+      const canSeeUsers = caller.role === 'admin' || hasAdminRight(caller, 'canManageUsers');
+      const canSeeSettings = caller.role === 'admin' || hasAdminRight(caller, 'canManageSettings');
+      const canSeeEmailLogs = canSeeSettings || canSeeUsers;
+
       const signupPolicy = await getDepartmentSignupPolicy();
       const totalEvents =
         (await db.select({count: sql<number>`cast(count(*) as integer)`}).from(centreEvents))[0]?.count || 0;
@@ -9515,7 +9577,7 @@ async function startServer() {
       res.json({
         branding: await getBrandingPayload(),
         departmentSignupMode: signupPolicy.mode,
-        departmentSignupCode: signupPolicy.code,
+        departmentSignupCode: canSeeSettings ? signupPolicy.code : '',
         maxMessageMediaMb: await getMessageMediaLimitMb(),
         kpis: {
           totalMessages: totalMessagesCount,
@@ -9538,9 +9600,18 @@ async function startServer() {
           pushSubscribers: pushSubsCount,
           onlineNow: getOnlineUserIds().length,
         },
-        communications,
+        communications: communications.map((c) => ({
+          ...c,
+          citizenPhone: c.citizenPhone
+            ? canSeeUsers
+              ? c.citizenPhone
+              : maskPiiValue(c.citizenPhone, 'phone')
+            : null,
+        })),
         users: allUsers.map((u) => ({
           ...u,
+          phone: canSeeUsers ? u.phone : maskPiiValue(u.phone, 'phone'),
+          nationalId: canSeeUsers ? u.nationalId : maskPiiValue(u.nationalId, 'id'),
           permissions: parsePermissions(u.permissions),
           isPrimaryAdmin: primaryAdminId !== null && u.id === primaryAdminId,
           isBlocked: Boolean(u.isBlocked),
@@ -9549,10 +9620,16 @@ async function startServer() {
           lockReason: u.lockReason || '',
         })),
         departments: enrichedDepartments,
-        customChatrooms,
-        phoneChangeRequests: enrichedPhoneRequests,
-        nationalIdVerifications: enrichedNationalIdVerifications,
-        emailLogs: recentEmails,
+        customChatrooms: customChatrooms.map((room) => ({
+          ...room,
+          members: room.members.map((m) => ({
+            ...m,
+            phone: canSeeUsers ? m.phone : maskPiiValue(m.phone, 'phone'),
+          })),
+        })),
+        phoneChangeRequests: canSeeUsers ? enrichedPhoneRequests : [],
+        nationalIdVerifications: canSeeUsers ? enrichedNationalIdVerifications : [],
+        emailLogs: canSeeEmailLogs ? recentEmails : [],
       });
     },
   );
@@ -9720,8 +9797,9 @@ async function startServer() {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
         }
+        console.error('Failed to upload centre logo:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to upload centre logo',
+          error: 'Failed to upload centre logo',
         });
       }
     },
@@ -10085,8 +10163,9 @@ async function startServer() {
         if (req.file) {
           deleteOldLogoFile(`/api/logos/${encodeURIComponent(req.file.filename)}`);
         }
+        console.error('Failed to upload hero image:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to upload hero image',
+          error: 'Failed to upload hero image',
         });
       }
     },
@@ -10145,8 +10224,8 @@ async function startServer() {
         id: target.id,
         name: target.name,
         email: target.email,
-        phone: target.phone,
-        nationalId: target.nationalId,
+        phone: maskPiiValue(target.phone, 'phone'),
+        nationalId: maskPiiValue(target.nationalId, 'id'),
         role: target.role,
         departmentId: target.departmentId,
         departmentName: assignedDept?.name || null,
@@ -10421,14 +10500,14 @@ async function startServer() {
             to: createdUser.email,
             subject: `[${branding.appName}] Assigned as Desk Officer: ${createdDept.name}`,
             text: `Hello ${createdUser.name}, an administrator created the ${createdDept.name} (${createdDept.shortCode}) desk and assigned you as its officer on ${branding.appName}.`,
-            html: `<p>Hello <strong>${createdUser.name}</strong>,</p><p>An administrator created the <strong>${createdDept.name} (${createdDept.shortCode})</strong> desk and assigned you as its department officer on <strong>${branding.appName}</strong>.</p>`,
+            html: `<p>Hello <strong>${escapeHtml(createdUser.name)}</strong>,</p><p>An administrator created the <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> desk and assigned you as its department officer on <strong>${escapeHtml(branding.appName)}</strong>.</p>`,
           });
         } else if (existingManagerRow) {
           void sendEmailNotification({
             to: existingManagerRow.email,
             subject: `[${branding.appName}] Assigned to Department Desk: ${createdDept.name}`,
             text: `Hello ${existingManagerRow.name}, an administrator assigned your account to manage ${createdDept.name} (${createdDept.shortCode}) on ${branding.appName}.`,
-            html: `<p>Hello <strong>${existingManagerRow.name}</strong>,</p><p>An administrator assigned your account as desk officer for <strong>${createdDept.name} (${createdDept.shortCode})</strong> on <strong>${branding.appName}</strong>.</p>`,
+            html: `<p>Hello <strong>${escapeHtml(existingManagerRow.name)}</strong>,</p><p>An administrator assigned your account as desk officer for <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> on <strong>${escapeHtml(branding.appName)}</strong>.</p>`,
           });
         }
 
@@ -10439,14 +10518,15 @@ async function startServer() {
         });
       } catch (err) {
         cleanupLogo();
-        const message = err instanceof Error ? err.message : 'Failed to create department';
+        const message = err instanceof Error ? err.message : '';
         if (/UNIQUE constraint failed/i.test(message)) {
           res.status(409).json({
             error: 'A department or officer account with those unique details already exists.',
           });
           return;
         }
-        res.status(500).json({error: message});
+        console.error('Failed to create department:', err);
+        res.status(500).json({error: 'Failed to create department'});
       }
     },
   );
@@ -10491,7 +10571,7 @@ async function startServer() {
           to: officer.email,
           subject: `[${branding.appName}] Department Desk Approved: ${dept.name}`,
           text: `Hello ${officer.name}, your department desk ${dept.name} (${dept.shortCode}) has been approved by ${req.user!.name} and is now active on ${branding.appName}. You may now sign in.`,
-          html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your department desk <strong>${dept.name} (${dept.shortCode})</strong> has been approved and is now active on <strong>${branding.appName}</strong>. You can now sign in to your desk workspace.</p>`,
+          html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p>Your department desk <strong>${escapeHtml(dept.name)} (${escapeHtml(dept.shortCode)})</strong> has been approved and is now active on <strong>${escapeHtml(branding.appName)}</strong>. You can now sign in to your desk workspace.</p>`,
         });
       }
       if (dept.companyEmail && !notifiedEmails.has(dept.companyEmail)) {
@@ -10499,7 +10579,7 @@ async function startServer() {
           to: dept.companyEmail,
           subject: `[${branding.appName}] Department Desk Approved: ${dept.name}`,
           text: `Your department desk ${dept.name} (${dept.shortCode}) has been approved and is now active on ${branding.appName}.`,
-          html: `<p>Your department desk <strong>${dept.name} (${dept.shortCode})</strong> has been approved and is now active on <strong>${branding.appName}</strong>.</p>`,
+          html: `<p>Your department desk <strong>${escapeHtml(dept.name)} (${escapeHtml(dept.shortCode)})</strong> has been approved and is now active on <strong>${escapeHtml(branding.appName)}</strong>.</p>`,
         });
       }
 
@@ -10557,14 +10637,14 @@ async function startServer() {
             to: officer.email,
             subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
             text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration. Your previous ${officer.pendingRestoreRole} account remains active.`,
-            html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration. Your previous account access remains active.</p>`,
+            html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(dept.name)} (${escapeHtml(dept.shortCode)})</strong> was not approved by centre administration. Your previous account access remains active.</p>`,
           });
         } else {
           void sendEmailNotification({
             to: officer.email,
             subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
             text: `Hello ${officer.name}, your registration for ${dept.name} (${dept.shortCode}) was declined by centre administration and the pending desk has been removed.`,
-            html: `<p>Hello <strong>${officer.name}</strong>,</p><p>Your registration for <strong>${dept.name} (${dept.shortCode})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
+            html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(dept.name)} (${escapeHtml(dept.shortCode)})</strong> was not approved by centre administration and the pending desk record has been removed.</p>`,
           });
           deleteOldAvatarFile(officer.avatarUrl);
           await cleanupUserFaceFiles(officer.id, officer.faceReferenceUrl);
@@ -10816,8 +10896,9 @@ async function startServer() {
 
         res.status(201).json({user: await serializeUser(created)});
       } catch (err) {
+        console.error('Failed to create user:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to create user',
+          error: 'Failed to create user',
         });
       }
     },
@@ -11125,12 +11206,13 @@ async function startServer() {
 
         res.json({ok: true, user: await serializeUser(updated)});
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to update user account';
+        const msg = err instanceof Error ? err.message : '';
         if (/UNIQUE constraint failed/i.test(msg)) {
           res.status(409).json({error: 'An account with those unique contact/ID details already exists.'});
           return;
         }
-        res.status(500).json({error: msg});
+        console.error('Failed to update user account:', err);
+        res.status(500).json({error: 'Failed to update user account'});
       }
     },
   );
@@ -11319,6 +11401,10 @@ async function startServer() {
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
+      if (user.role !== 'admin' && user.role !== 'department') {
+        res.status(403).json({error: 'Only administrators or department officers can view role handover candidates.'});
+        return;
+      }
       const identifier = String(req.query.identifier || '').trim();
 
       if (identifier) {
@@ -11336,8 +11422,8 @@ async function startServer() {
             id: target.id,
             name: target.name,
             email: target.email,
-            phone: target.phone,
-            nationalId: target.nationalId,
+            phone: maskPiiValue(target.phone, 'phone'),
+            nationalId: maskPiiValue(target.nationalId, 'id'),
             role: target.role,
             departmentId: target.departmentId,
           },
@@ -11359,7 +11445,14 @@ async function startServer() {
           .from(users)
           .where(and(sql`${users.id} != ${user.id}`, eq(users.isBlocked, false))));
         const otherAdmins = rows.filter((r) => r.role === 'admin').length;
-        res.json({candidates: rows, otherManagersCount: otherAdmins});
+        res.json({
+          candidates: rows.map((r) => ({
+            ...r,
+            phone: maskPiiValue(r.phone, 'phone'),
+            nationalId: maskPiiValue(r.nationalId, 'id'),
+          })),
+          otherManagersCount: otherAdmins,
+        });
         return;
       }
 
@@ -11379,13 +11472,18 @@ async function startServer() {
             and(
               sql`${users.id} != ${user.id}`,
               eq(users.isBlocked, false),
-              sql`${users.role} != 'admin'`,
+              eq(users.role, 'department'),
+              eq(users.departmentId, user.departmentId),
             ),
           ));
-        const otherOfficers = rows.filter(
-          (r) => r.role === 'department' && r.departmentId === user.departmentId,
-        ).length;
-        res.json({candidates: rows, otherManagersCount: otherOfficers});
+        res.json({
+          candidates: rows.map((r) => ({
+            ...r,
+            phone: maskPiiValue(r.phone, 'phone'),
+            nationalId: maskPiiValue(r.nationalId, 'id'),
+          })),
+          otherManagersCount: rows.length,
+        });
         return;
       }
 
@@ -12538,8 +12636,9 @@ async function startServer() {
         });
       } catch (err) {
         cleanupLogo();
+        console.error('Failed to create chatroom:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to create chatroom',
+          error: 'Failed to create chatroom',
         });
       }
     },
@@ -13110,8 +13209,9 @@ async function startServer() {
         res.status(201).json({event: serialized});
       } catch (err) {
         cleanupCover();
+        console.error('Failed to create event:', err);
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Failed to create event',
+          error: 'Failed to create event',
         });
       }
     },
@@ -13282,8 +13382,12 @@ async function startServer() {
   );
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const message = err instanceof Error ? err.message : 'Server error';
-    res.status(400).json({error: message});
+    if (err instanceof multer.MulterError) {
+      res.status(400).json({error: err.message});
+      return;
+    }
+    console.error('Unhandled request error:', err);
+    res.status(400).json({error: 'Request could not be processed.'});
   });
 
   const httpServer = http.createServer(app);

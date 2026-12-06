@@ -804,7 +804,7 @@ export const api = {
     identifier: string;
     imageDataUrl: string;
     acceptedTerms: boolean;
-    source?: 'camera' | 'upload';
+    source?: 'camera';
     deviceId?: string;
   }) =>
     apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>('/api/auth/login-face', {
@@ -822,7 +822,7 @@ export const api = {
     challengeToken: string;
     method: DeviceChallengeMethod;
     imageDataUrl?: string;
-    source?: 'camera' | 'upload';
+    source?: 'camera';
     password?: string;
     passcode?: string;
     recoveryCode?: string;
@@ -844,7 +844,7 @@ export const api = {
     method: 'face' | 'recovery_code';
     imageDataUrl?: string;
     recoveryCode?: string;
-    source?: 'camera' | 'upload';
+    source?: 'camera';
   }) =>
     apiFetch<{ok: boolean; message: string}>('/api/auth/unlock', {
       method: 'POST',
@@ -854,7 +854,7 @@ export const api = {
   requestFaceRecovery: (body: {
     identifier: string;
     imageDataUrl: string;
-    source?: 'camera' | 'upload';
+    source?: 'camera';
   }) =>
     apiFetch<{
       ok: boolean;
@@ -917,7 +917,7 @@ export const api = {
     method: 'face' | 'password';
     imageDataUrl?: string;
     currentPassword?: string;
-    source?: 'camera' | 'upload';
+    source?: 'camera';
   }) =>
     apiFetch<{ok: boolean; currentDeviceId: string; message: string}>('/api/auth/devices/link', {
       method: 'POST',
@@ -968,7 +968,7 @@ export const api = {
       method: 'DELETE',
     }),
 
-  checkFaceQuality: (body: {imageDataUrl: string; source?: 'camera' | 'upload'}) =>
+  checkFaceQuality: (body: {imageDataUrl: string; source?: 'camera'}) =>
     apiFetch<{quality: FaceQualityReport}>('/api/auth/face-quality', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -1258,7 +1258,7 @@ export const api = {
       imageDataUrl: string;
       verificationId?: number;
       enrollIfMissing?: boolean;
-      source?: 'camera' | 'upload';
+      source?: 'camera';
     },
   ) =>
     apiFetch<{

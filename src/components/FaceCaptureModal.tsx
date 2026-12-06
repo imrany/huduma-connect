@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   RefreshCw,
   ShieldCheck,
-  Upload,
   X,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
@@ -23,7 +22,6 @@ import {
   CAPTURE_MAX_DIM,
   getBrowserFaceGuideDetector,
   inspectCanvasFaceQuality,
-  normalizePortraitFileToCanvas,
   type BrowserHumanInstance,
 } from '../lib/faceGuideDetector.ts';
 import {type FaceQualityReport} from '../lib/faceQuality.ts';
@@ -42,7 +40,6 @@ export const FaceCaptureModal: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const detectorRef = useRef<BrowserHumanInstance | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const autoTriggeredRef = useRef(false);
@@ -50,7 +47,6 @@ export const FaceCaptureModal: React.FC = () => {
   const lastSessionRef = useRef<FaceCaptureRequest | null>(null);
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
-  const [captureSource, setCaptureSource] = useState<'camera' | 'upload'>('camera');
   const [cameraState, setCameraState] = useState<'idle' | 'starting' | 'ready' | 'error'>('idle');
   const [detectorState, setDetectorState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [liveReport, setLiveReport] = useState<FaceQualityReport | null>(null);
@@ -58,6 +54,9 @@ export const FaceCaptureModal: React.FC = () => {
   const [validatingSnap, setValidatingSnap] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const autoCapture = session ? session.autoCapture !== false : true;
+  const autoConfirm = session ? session.autoConfirm !== false : true;
 
   const stopStream = useCallback(() => {
     const stream = streamRef.current;
@@ -76,7 +75,6 @@ export const FaceCaptureModal: React.FC = () => {
   useEffect(() => {
     if (session && !lastSessionRef.current) {
       setPreviewDataUrl(null);
-      setCaptureSource('camera');
       setCameraState('idle');
       setLiveReport(null);
       setStableReady(false);
@@ -113,7 +111,7 @@ export const FaceCaptureModal: React.FC = () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCameraState('error');
       setErrorMessage(
-        'Live camera capture is unavailable in this browser context. You can upload a clear portrait photo instead.',
+        'Live camera capture is unavailable in this browser context. Open this page in a camera-enabled browser to continue.',
       );
       return;
     }
@@ -140,11 +138,11 @@ export const FaceCaptureModal: React.FC = () => {
       const raw = err instanceof Error ? err.message : '';
       if (/denied|permission|notallowed/i.test(raw)) {
         setErrorMessage(
-          'Camera permission was denied. Allow camera access in your browser bar or upload a clear portrait photo below.',
+          'Camera permission was denied. Allow camera access in your browser bar, then retry camera.',
         );
       } else {
         setErrorMessage(
-          'No live webcam detected or camera is busy in another app. Retry or upload a clear portrait photo below.',
+          'No live webcam detected or camera is busy in another app. Close other camera apps and retry.',
         );
       }
     }
@@ -230,7 +228,7 @@ export const FaceCaptureModal: React.FC = () => {
             okStreak = Math.min(4, okStreak + 1);
             if (okStreak >= 2) {
               setStableReady(true);
-              if (session.autoCapture && !autoTriggeredRef.current) {
+              if (autoCapture && !autoTriggeredRef.current) {
                 autoTriggeredRef.current = true;
                 void captureFrameRef.current();
               }
@@ -253,10 +251,10 @@ export const FaceCaptureModal: React.FC = () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
     };
-  }, [cameraState, detectorState, previewDataUrl, session]);
+  }, [autoCapture, cameraState, detectorState, previewDataUrl, session]);
 
   const submitCaptureForPurpose = useCallback(
-    async (dataUrl: string, source: 'camera' | 'upload') => {
+    async (dataUrl: string) => {
       if (!session) return;
       const meta = session.meta || {};
       setSubmitting(true);
@@ -303,7 +301,7 @@ export const FaceCaptureModal: React.FC = () => {
             const res = await api.linkCurrentDevice({
               method: 'face',
               imageDataUrl: dataUrl,
-              source,
+              source: 'camera',
             });
             payload = {
               purpose: 'settings_link_device',
@@ -323,7 +321,7 @@ export const FaceCaptureModal: React.FC = () => {
                 imageDataUrl: dataUrl,
                 verificationId: meta.verificationId,
                 enrollIfMissing: Boolean(meta.enrollIfMissing),
-                source,
+                source: 'camera',
               },
             );
             payload = {
@@ -339,7 +337,7 @@ export const FaceCaptureModal: React.FC = () => {
                 identifier: meta.identifier || '',
                 imageDataUrl: dataUrl,
                 acceptedTerms: meta.acceptedTerms !== false,
-                source,
+                source: 'camera',
               });
               payload = {
                 purpose: 'login_face',
@@ -370,7 +368,7 @@ export const FaceCaptureModal: React.FC = () => {
               identifier: meta.identifier || '',
               method: 'face',
               imageDataUrl: dataUrl,
-              source,
+              source: 'camera',
             });
             payload = {
               purpose: 'login_unlock',
@@ -383,7 +381,7 @@ export const FaceCaptureModal: React.FC = () => {
             const res = await api.requestFaceRecovery({
               identifier: meta.identifier || '',
               imageDataUrl: dataUrl,
-              source,
+              source: 'camera',
             });
             payload = {
               purpose: 'login_recovery',
@@ -400,7 +398,7 @@ export const FaceCaptureModal: React.FC = () => {
                 challengeToken: meta.challengeToken || '',
                 method: 'face',
                 imageDataUrl: dataUrl,
-                source,
+                source: 'camera',
               });
               payload = {
                 purpose: 'login_device_challenge',
@@ -504,10 +502,9 @@ export const FaceCaptureModal: React.FC = () => {
       }
 
       stopStream();
-      setCaptureSource('camera');
 
-      if (session.autoCapture && session.autoConfirm) {
-        await submitCaptureForPurpose(dataUrl, 'camera');
+      if (autoCapture && autoConfirm) {
+        await submitCaptureForPurpose(dataUrl);
         return;
       }
 
@@ -530,53 +527,6 @@ export const FaceCaptureModal: React.FC = () => {
     setLiveReport(null);
     setStableReady(false);
     setErrorMessage(null);
-  };
-
-  const handleFileFallback = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !session) return;
-    setErrorMessage(null);
-    setValidatingSnap(true);
-    try {
-      const normalized = await normalizePortraitFileToCanvas(file);
-
-      if (detectorRef.current) {
-        const clientQuality = await inspectCanvasFaceQuality(
-          detectorRef.current,
-          normalized.canvas,
-          'upload',
-          false,
-        );
-        if (!clientQuality.ok) {
-          setErrorMessage(
-            clientQuality.primaryIssue ||
-              'Selected photo does not show a clear, forward-facing, centered portrait.',
-          );
-          return;
-        }
-      }
-
-      const {quality} = await api.checkFaceQuality({
-        imageDataUrl: normalized.dataUrl,
-        source: 'upload',
-      });
-      if (!quality.ok) {
-        setErrorMessage(
-          quality.primaryIssue ||
-            'Selected photo is blurry, off-angle, or poorly framed. Choose a clear front-facing portrait.',
-        );
-        return;
-      }
-
-      stopStream();
-      setCaptureSource('upload');
-      setPreviewDataUrl(normalized.dataUrl);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to load portrait photo.');
-    } finally {
-      setValidatingSnap(false);
-    }
   };
 
   if (!session) return null;
@@ -602,15 +552,17 @@ export const FaceCaptureModal: React.FC = () => {
     detectorState === 'loading'
       ? 'Preparing live position, pose, and focus guide…'
       : validatingSnap
-        ? session.autoCapture && session.autoConfirm
-          ? 'Selfie captured — verifying automatically…'
+        ? autoCapture && autoConfirm
+          ? 'Aligned & clear — capturing & verifying automatically…'
           : 'Checking clarity, pose, and framing…'
         : detectorState === 'unavailable'
           ? 'Center your face inside the oval and hold steady before capturing.'
           : liveReport?.ok
-            ? session.autoCapture
-              ? 'Aligned & clear — capturing automatically…'
-              : 'Position, pose, and sharpness look good — click Capture photo.'
+            ? autoCapture && autoConfirm
+              ? 'Aligned & clear — verifying automatically…'
+              : autoCapture
+                ? 'Aligned & clear — capturing automatically…'
+                : 'Position, pose, and sharpness look good — click Capture photo.'
             : liveReport?.primaryIssue ||
               'Position your face inside the oval and look straight ahead.';
 
@@ -636,7 +588,7 @@ export const FaceCaptureModal: React.FC = () => {
           </Button>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
             <ShieldCheck className="h-3.5 w-3.5 text-red-600" />
-            <span>Encrypted face check</span>
+            <span>Encrypted live camera check</span>
           </span>
         </div>
 
@@ -655,7 +607,7 @@ export const FaceCaptureModal: React.FC = () => {
               <img
                 src={previewDataUrl}
                 alt="Captured face preview"
-                className="h-full w-full object-cover"
+                className="h-full w-full scale-105 object-cover blur-md"
               />
             ) : (
               <>
@@ -703,28 +655,16 @@ export const FaceCaptureModal: React.FC = () => {
                     <p className="max-w-xs leading-relaxed text-neutral-300">
                       {errorMessage || 'Camera feed unavailable.'}
                     </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void startCamera()}
-                        disabled={isBusy}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        Retry camera
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={isBusy}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        Upload portrait
-                      </Button>
-                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void startCamera()}
+                      disabled={isBusy}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry camera
+                    </Button>
                   </div>
                 )}
               </>
@@ -766,14 +706,6 @@ export const FaceCaptureModal: React.FC = () => {
             </div>
           )}
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={(e) => void handleFileFallback(e)}
-          />
-
           {errorMessage && cameraState !== 'error' && (
             <div
               role="alert"
@@ -783,18 +715,10 @@ export const FaceCaptureModal: React.FC = () => {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-            <span>Blurry, off-angle, cropped, or dark photos are automatically rejected.</span>
-            {!previewDataUrl && cameraState === 'ready' && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => fileInputRef.current?.click()}
-                className="font-semibold text-neutral-700 underline underline-offset-2 hover:text-black disabled:opacity-50 dark:text-neutral-300 dark:hover:text-white"
-              >
-                Upload portrait photo instead
-              </button>
-            )}
+          <div className="text-xs text-neutral-500 dark:text-neutral-400">
+            <span>
+              Live camera capture only — hold steady inside the oval and verification will start automatically once sharp and centered.
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
@@ -817,10 +741,10 @@ export const FaceCaptureModal: React.FC = () => {
                 <Button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => void submitCaptureForPurpose(previewDataUrl, captureSource)}
+                  onClick={() => void submitCaptureForPurpose(previewDataUrl)}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{submitting ? session.busyLabel || 'Saving…' : session.confirmLabel}</span>
+                  <span>{submitting ? session.busyLabel || 'Verifying…' : session.confirmLabel}</span>
                 </Button>
               </div>
             ) : (
@@ -835,7 +759,9 @@ export const FaceCaptureModal: React.FC = () => {
                     ? 'Preparing guide…'
                     : validatingSnap
                       ? 'Checking…'
-                      : 'Capture photo'}
+                      : autoCapture && autoConfirm
+                        ? 'Capture & verify now'
+                        : 'Capture photo'}
                 </span>
               </Button>
             )}

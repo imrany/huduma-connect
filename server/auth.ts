@@ -245,6 +245,10 @@ export function hashPassword(password: string): Promise<string> {
   });
 }
 
+export const DUMMY_PASSWORD_HASH = `huduma-dummy-salt-v1:${crypto
+  .scryptSync('__huduma_dummy_timing_pad__', 'huduma-dummy-salt-v1', 64)
+  .toString('hex')}`;
+
 export function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const parts = storedHash.split(':');
@@ -266,6 +270,38 @@ export function verifyPassword(password: string, storedHash: string): Promise<bo
       resolve(crypto.timingSafeEqual(keyBuf, derivedKey));
     });
   });
+}
+
+const deviceChallengeFailureMap = new Map<string, {count: number; expiresAt: number}>();
+const DEVICE_CHALLENGE_MAX_FAILURES = 5;
+
+export function isDeviceChallengeBlocked(challengeToken: string): boolean {
+  const key = hashSessionToken(challengeToken);
+  const entry = deviceChallengeFailureMap.get(key);
+  if (!entry) return false;
+  if (Date.now() > entry.expiresAt) {
+    deviceChallengeFailureMap.delete(key);
+    return false;
+  }
+  return entry.count >= DEVICE_CHALLENGE_MAX_FAILURES;
+}
+
+export function recordDeviceChallengeFailure(challengeToken: string): number {
+  const key = hashSessionToken(challengeToken);
+  const now = Date.now();
+  if (deviceChallengeFailureMap.size > AUTH_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of deviceChallengeFailureMap.entries()) {
+      if (v.expiresAt < now) deviceChallengeFailureMap.delete(k);
+    }
+  }
+  const existing = deviceChallengeFailureMap.get(key);
+  const nextCount = existing && existing.expiresAt > now ? existing.count + 1 : 1;
+  deviceChallengeFailureMap.set(key, {count: nextCount, expiresAt: now + 10 * 60_000});
+  return nextCount;
+}
+
+export function clearDeviceChallengeFailures(challengeToken: string): void {
+  deviceChallengeFailureMap.delete(hashSessionToken(challengeToken));
 }
 
 interface TokenPayload {
@@ -832,24 +868,35 @@ export function extractRequestToken(req: Request): {
   return {token: null, source: null};
 }
 
-function isSameOriginSafeForCookieMutation(req: Request): boolean {
-  const xRequestedWith = req.headers['x-requested-with'];
-  if (typeof xRequestedWith === 'string' && xRequestedWith.trim().length > 0) {
-    return true;
-  }
+export function isSameOriginSafeForCookieMutation(req: Request): boolean {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawTargetHost =
+    (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
+  const targetHost =
+    typeof rawTargetHost === 'string' ? rawTargetHost.split(',')[0]?.trim() || '' : '';
+
   const originHeader = req.headers.origin;
-  if (typeof originHeader !== 'string' || !originHeader) {
-    return false;
+  if (typeof originHeader === 'string' && originHeader.length > 0) {
+    if (!targetHost) return false;
+    try {
+      return new URL(originHeader).host === targetHost;
+    } catch {
+      return false;
+    }
   }
-  try {
-    const originHost = new URL(originHeader).host;
-    const forwardedHost = req.headers['x-forwarded-host'];
-    const targetHost =
-      (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host;
-    return Boolean(targetHost && originHost === targetHost);
-  } catch {
-    return false;
+
+  const refererHeader = req.headers.referer;
+  if (typeof refererHeader === 'string' && refererHeader.length > 0) {
+    if (!targetHost) return false;
+    try {
+      return new URL(refererHeader).host === targetHost;
+    } catch {
+      return false;
+    }
   }
+
+  const xRequestedWith = req.headers['x-requested-with'];
+  return typeof xRequestedWith === 'string' && xRequestedWith.trim().length > 0;
 }
 
 export function signUploadFilename(filename: string): string {

@@ -12,6 +12,7 @@ import {motion, MotionConfig} from 'motion/react';
 import {useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
+import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
@@ -104,6 +105,7 @@ function AnimatedRootShell() {
       >
         <Outlet />
       </motion.div>
+      <VerificationReminder />
     </>
   );
 }
