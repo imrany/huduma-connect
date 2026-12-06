@@ -35,8 +35,9 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
+  clearRouteDraft,
   consumeFaceCaptureResult,
-  consumeRouteDraft,
+  peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
 } from '../lib/faceCaptureBridge.ts';
@@ -141,15 +142,16 @@ const TermsCheckbox: React.FC<{checked: boolean; onChange: (v: boolean) => void}
       className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
     />
     <span>
-      I accept the{' '}
+      I confirm I am at least 18 years old (or acting in an authorized official capacity) and I
+      accept the{' '}
       <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Terms &amp; Conditions
       </Link>{' '}
       and{' '}
       <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Privacy Policy
-      </Link>
-      .
+      </Link>{' '}
+      (Kenya Data Protection Act, 2019).
     </span>
   </label>
 );
@@ -297,7 +299,7 @@ export const RegisterPage: React.FC = () => {
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
   const [registerBridge] = useState(() => ({
-    draft: consumeRouteDraft<{
+    draft: peekRouteDraft<{
       password: string;
       confirmPassword: string;
       citizenPasscode: string;
@@ -305,6 +307,7 @@ export const RegisterPage: React.FC = () => {
       existingPassword: string;
       existingPasscode: string;
       selectedOnboardingDeptIds: number[];
+      faceCaptureDataUrl?: string | null;
     }>('register'),
     capture: consumeFaceCaptureResult('register_face'),
   }));
@@ -324,7 +327,9 @@ export const RegisterPage: React.FC = () => {
   );
   const officerPasscodeVis = usePasswordVisibility();
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
-    registerBridge.capture?.status === 'captured' ? registerBridge.capture.dataUrl : null,
+    registerBridge.capture?.status === 'captured'
+      ? registerBridge.capture.dataUrl
+      : registerBridge.draft?.faceCaptureDataUrl ?? null,
   );
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
@@ -597,6 +602,7 @@ export const RegisterPage: React.FC = () => {
     deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
+    clearRouteDraft('register');
   };
 
   const handleOpenFaceCapture = () => {
@@ -608,6 +614,7 @@ export const RegisterPage: React.FC = () => {
       existingPassword,
       existingPasscode,
       selectedOnboardingDeptIds,
+      faceCaptureDataUrl,
     });
     const returnTo =
       typeof window !== 'undefined'
@@ -619,7 +626,7 @@ export const RegisterPage: React.FC = () => {
       returnLabel: 'Registration',
       title: 'Capture optional face reference',
       description:
-        'This private portrait is AES-256 encrypted and linked to your account for verification during desk inquiries and sensitive updates.',
+        'This private photo is kept encrypted on your account to confirm your identity at service desks and for important account updates.',
       confirmLabel: 'Use this photo',
     });
     void navigate({to: '/capture'});

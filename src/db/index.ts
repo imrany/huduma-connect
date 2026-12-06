@@ -228,6 +228,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
       failed_login_attempts INTEGER NOT NULL DEFAULT 0,
       locked_until TEXT,
       lock_reason TEXT NOT NULL DEFAULT '',
+      terms_accepted_at TEXT,
+      privacy_accepted_at TEXT,
+      biometric_consent_at TEXT,
+      consent_version TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -507,6 +511,17 @@ function initSqliteSchema(sqlite: Database.Database): void {
       created_at TEXT NOT NULL,
       completed_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS compliance_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      target_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      category TEXT NOT NULL DEFAULT 'security',
+      action TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
 
   ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
@@ -563,6 +578,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
   ensureSqliteColumn(sqlite, 'users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(sqlite, 'users', 'locked_until', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'lock_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureSqliteColumn(sqlite, 'users', 'terms_accepted_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'privacy_accepted_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'biometric_consent_at', 'TEXT');
+  ensureSqliteColumn(sqlite, 'users', 'consent_version', "TEXT NOT NULL DEFAULT ''");
   ensureSqliteColumn(sqlite, 'users', 'pending_restore_role', 'TEXT');
   ensureSqliteColumn(sqlite, 'users', 'permissions', "TEXT NOT NULL DEFAULT '{}'");
   ensureSqliteColumn(sqlite, 'user_sessions', 'device_id', "TEXT NOT NULL DEFAULT ''");
@@ -651,6 +670,10 @@ function initSqliteSchema(sqlite: Database.Database): void {
       ON national_id_verifications(user_id, status, id);
     CREATE INDEX IF NOT EXISTS national_id_verifications_expires_idx
       ON national_id_verifications(status, expires_at);
+    CREATE INDEX IF NOT EXISTS compliance_audit_logs_created_idx
+      ON compliance_audit_logs(id);
+    CREATE INDEX IF NOT EXISTS compliance_audit_logs_target_idx
+      ON compliance_audit_logs(target_user_id, id);
   `);
   sqlite.pragma('optimize');
 }
@@ -714,6 +737,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       failed_login_attempts INTEGER NOT NULL DEFAULT 0,
       locked_until TEXT,
       lock_reason TEXT NOT NULL DEFAULT '',
+      terms_accepted_at TEXT,
+      privacy_accepted_at TEXT,
+      biometric_consent_at TEXT,
+      consent_version TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -994,6 +1021,17 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       completed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS compliance_audit_logs (
+      id SERIAL PRIMARY KEY,
+      actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      target_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      category TEXT NOT NULL DEFAULT 'security',
+      action TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS created_by_id INTEGER;
@@ -1020,6 +1058,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_reason TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_accepted_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS biometric_consent_at TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_version TEXT NOT NULL DEFAULT '';
     ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_id TEXT NOT NULL DEFAULT '';
     ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS device_name TEXT NOT NULL DEFAULT 'Web browser';
     ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS browser TEXT NOT NULL DEFAULT '';
@@ -1085,6 +1127,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       ON national_id_verifications(user_id, status, id);
     CREATE INDEX IF NOT EXISTS national_id_verifications_expires_idx
       ON national_id_verifications(status, expires_at);
+    CREATE INDEX IF NOT EXISTS compliance_audit_logs_created_idx
+      ON compliance_audit_logs(id);
+    CREATE INDEX IF NOT EXISTS compliance_audit_logs_target_idx
+      ON compliance_audit_logs(target_user_id, id);
   `);
 }
 

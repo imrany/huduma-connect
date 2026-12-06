@@ -9,7 +9,9 @@ import {
   type UserProfile,
   type UserRole,
 } from '../lib/api.ts';
+import {clearAllFaceCaptureBridgeState} from '../lib/faceCaptureBridge.ts';
 import {
+  clearAllOfflineCache,
   getOutboxMessages,
   removeOutboxMessage,
   type ChatMessage,
@@ -611,6 +613,25 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setOnlineUserIds([]);
     setTypingUsers([]);
     queryClient.clear();
+    clearAllFaceCaptureBridgeState();
+    void clearAllOfflineCache().catch(() => {});
+    if (typeof window !== 'undefined') {
+      try {
+        for (const key of Object.keys(window.sessionStorage)) {
+          if (
+            key.startsWith('reg-') ||
+            key.startsWith('login-') ||
+            key.startsWith('huduma_face_capture_') ||
+            key.startsWith('huduma-route-draft:') ||
+            key.startsWith('admin-add-')
+          ) {
+            window.sessionStorage.removeItem(key);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }, [queryClient]);
 
   const sendTyping = useCallback(

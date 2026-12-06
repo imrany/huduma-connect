@@ -208,6 +208,16 @@ export async function removeOutboxMessage(clientTempId: string) {
   await db.delete('outbox', clientTempId);
 }
 
+export async function clearUserOutbox(senderId: number) {
+  const db = await getOfflineDb();
+  const all = (await db.getAll('outbox')) as OutboxItem[];
+  await Promise.all(
+    all
+      .filter((item) => item.senderId === senderId)
+      .map((item) => db.delete('outbox', item.clientTempId)),
+  );
+}
+
 export async function clearAllOfflineCache() {
   const db = await getOfflineDb();
   await db.clear('channels');

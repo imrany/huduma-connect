@@ -87,58 +87,145 @@ export type FaceCaptureResultPayload =
       identifierHint: string;
     };
 
-// Pure in-memory stores: never persisted to localStorage or sessionStorage so sensitive
-// biometric images, credentials, or verification drafts stay strictly in active RAM.
+const CAPTURE_REQ_STORAGE_KEY = 'huduma_face_capture_request';
+const CAPTURE_RES_STORAGE_PREFIX = 'huduma_face_capture_result:';
+const ROUTE_DRAFT_STORAGE_PREFIX = 'huduma-route-draft:';
+
+// In-memory store backed by per-tab sessionStorage so state survives mobile camera switches
+// and accidental tab refreshes while staying isolated to this browser tab and wiped on logout.
 let activeCaptureRequest: FaceCaptureRequest | null = null;
 const captureResults = new Map<FaceCapturePurposeKey, FaceCaptureResultPayload>();
 const routeDrafts = new Map<string, unknown>();
 
+function writeSessionJson(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota/privacy storage errors — in-memory store still holds the data
+  }
+}
+
+function readSessionJson<T>(key: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function removeSessionKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function setPendingFaceCaptureRequest(req: FaceCaptureRequest): void {
   activeCaptureRequest = req;
+  writeSessionJson(CAPTURE_REQ_STORAGE_KEY, req);
 }
 
 export function getPendingFaceCaptureRequest(): FaceCaptureRequest | null {
-  return activeCaptureRequest;
+  if (activeCaptureRequest) return activeCaptureRequest;
+  const restored = readSessionJson<FaceCaptureRequest>(CAPTURE_REQ_STORAGE_KEY);
+  if (restored) {
+    activeCaptureRequest = restored;
+  }
+  return restored;
 }
 
 export function clearPendingFaceCaptureRequest(): void {
   activeCaptureRequest = null;
+  removeSessionKey(CAPTURE_REQ_STORAGE_KEY);
 }
 
 export function storeFaceCaptureResult(result: FaceCaptureResultPayload): void {
   captureResults.set(result.purpose, result);
+  if (result.status !== 'auth_error') {
+    writeSessionJson(`${CAPTURE_RES_STORAGE_PREFIX}${result.purpose}`, result);
+  }
 }
 
 export function consumeFaceCaptureResult(
   purpose: FaceCapturePurposeKey,
 ): FaceCaptureResultPayload | null {
-  const hit = captureResults.get(purpose) ?? null;
-  if (hit) {
+  const memHit = captureResults.get(purpose) ?? null;
+  if (memHit) {
     captureResults.delete(purpose);
+    removeSessionKey(`${CAPTURE_RES_STORAGE_PREFIX}${purpose}`);
+    return memHit;
   }
-  return hit;
+  const storageKey = `${CAPTURE_RES_STORAGE_PREFIX}${purpose}`;
+  const stored = readSessionJson<FaceCaptureResultPayload>(storageKey);
+  if (stored) {
+    removeSessionKey(storageKey);
+    return stored;
+  }
+  return null;
 }
 
 export function consumeAnyFaceCaptureResult(
   purposes: FaceCapturePurposeKey[],
 ): FaceCaptureResultPayload | null {
   for (const purpose of purposes) {
-    const hit = captureResults.get(purpose);
-    if (hit) {
-      captureResults.delete(purpose);
-      return hit;
-    }
+    const hit = consumeFaceCaptureResult(purpose);
+    if (hit) return hit;
   }
   return null;
 }
 
 export function saveRouteDraft<T>(draftKey: string, payload: T): void {
   routeDrafts.set(draftKey, payload);
+  writeSessionJson(`${ROUTE_DRAFT_STORAGE_PREFIX}${draftKey}`, payload);
+}
+
+export function peekRouteDraft<T>(draftKey: string): T | null {
+  if (routeDrafts.has(draftKey)) {
+    return routeDrafts.get(draftKey) as T;
+  }
+  const restored = readSessionJson<T>(`${ROUTE_DRAFT_STORAGE_PREFIX}${draftKey}`);
+  if (restored !== null) {
+    routeDrafts.set(draftKey, restored);
+  }
+  return restored;
+}
+
+export function clearRouteDraft(draftKey: string): void {
+  routeDrafts.delete(draftKey);
+  removeSessionKey(`${ROUTE_DRAFT_STORAGE_PREFIX}${draftKey}`);
 }
 
 export function consumeRouteDraft<T>(draftKey: string): T | null {
-  if (!routeDrafts.has(draftKey)) return null;
-  const val = routeDrafts.get(draftKey) as T;
-  routeDrafts.delete(draftKey);
+  const val = peekRouteDraft<T>(draftKey);
+  if (val !== null) {
+    clearRouteDraft(draftKey);
+  }
   return val;
+}
+
+export function clearAllFaceCaptureBridgeState(): void {
+  activeCaptureRequest = null;
+  captureResults.clear();
+  routeDrafts.clear();
+  if (typeof window !== 'undefined') {
+    try {
+      for (const key of Object.keys(window.sessionStorage)) {
+        if (
+          key === CAPTURE_REQ_STORAGE_KEY ||
+          key.startsWith('huduma_face_capture_') ||
+          key.startsWith(ROUTE_DRAFT_STORAGE_PREFIX)
+        ) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
 }

@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate} from '@tanstack/react-router';
+import {Link, useNavigate} from '@tanstack/react-router';
 import {
   ArrowLeft,
   Bell,
@@ -21,6 +21,7 @@ import {
   Moon,
   Palette,
   RefreshCw,
+  Scale,
   ScanFace,
   Send,
   ShieldCheck,
@@ -56,8 +57,9 @@ import {
   type ThemeMode,
 } from '../lib/api.ts';
 import {
+  clearRouteDraft,
   consumeAnyFaceCaptureResult,
-  consumeRouteDraft,
+  peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
 } from '../lib/faceCaptureBridge.ts';
@@ -296,10 +298,11 @@ export const SettingsPage: React.FC = () => {
 
   // Citizen phone number change request workflow
   const [settingsBridge] = useState(() => ({
-    draft: consumeRouteDraft<{
+    draft: peekRouteDraft<{
       showPhoneRequestForm: boolean;
       requestedNewPhone: string;
       requestedPhoneReason: string;
+      attachedPhoneFaceVerification?: FaceVerificationItem | null;
     }>('settings'),
     capture: consumeAnyFaceCaptureResult([
       'settings_enroll',
@@ -324,7 +327,7 @@ export const SettingsPage: React.FC = () => {
       settingsBridge.capture?.purpose === 'settings_phone_change' &&
         settingsBridge.capture.status === 'completed'
         ? settingsBridge.capture.verification
-        : null,
+        : settingsBridge.draft?.attachedPhoneFaceVerification ?? null,
     );
 
   // Face verification reference & checks
@@ -341,6 +344,13 @@ export const SettingsPage: React.FC = () => {
   const [lockingAccount, setLockingAccount] = useState(false);
 
   const [cancelingNationalId, setCancelingNationalId] = useState(false);
+  const [exportingPersonalData, setExportingPersonalData] = useState(false);
+
+  const bootstrapQuery = useQuery({
+    queryKey: ['bootstrap-status'],
+    queryFn: () => api.getBootstrapStatus(),
+    retry: 1,
+  });
 
   const phoneRequestsQuery = useQuery({
     queryKey: ['phone-change-requests', user?.id],
@@ -432,6 +442,7 @@ export const SettingsPage: React.FC = () => {
       } else {
         toast.info(capture.verification.summary);
       }
+      clearRouteDraft('settings');
     }
   }, [settingsBridge.capture, user, refreshUser, queryClient, toast]);
 
@@ -444,6 +455,7 @@ export const SettingsPage: React.FC = () => {
       showPhoneRequestForm,
       requestedNewPhone,
       requestedPhoneReason,
+      attachedPhoneFaceVerification,
     });
     const purpose =
       mode === 'enroll'
@@ -469,7 +481,7 @@ export const SettingsPage: React.FC = () => {
               : 'Run live face verification check',
       description:
         mode === 'enroll'
-          ? 'This private portrait stays AES-256 encrypted on your account for identity verification at desks and account reviews.'
+          ? 'This private photo stays encrypted on your account to verify your identity at service desks and account checks.'
           : mode === 'link_device'
             ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
             : 'Capture a live camera frame to compare against your enrolled face reference.',
@@ -641,6 +653,28 @@ export const SettingsPage: React.FC = () => {
       toast.error(failMessage(err, 'Could not cancel National ID review.'));
     } finally {
       setCancelingNationalId(false);
+    }
+  };
+
+  const handleDownloadPersonalData = async () => {
+    if (exportingPersonalData || !isOnline) return;
+    setExportingPersonalData(true);
+    try {
+      const payload = await api.exportMyPersonalData();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `huduma-hub-personal-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success('Personal data export downloaded.');
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not export your personal data right now.'));
+    } finally {
+      setExportingPersonalData(false);
     }
   };
 
@@ -1219,7 +1253,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                   <p className="text-xs text-neutral-600 dark:text-neutral-400">
                     {nationalIdStatus === 'verified'
-                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically via ID-to-selfie biometric match' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card front retained securely.`
+                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
                       : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
                   </p>
                 </div>
@@ -1260,19 +1294,31 @@ export const SettingsPage: React.FC = () => {
               {nationalIdStatus === 'verified' &&
                 (myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl) && (
                   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
-                    <MediaImage
-                      src={myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl || ''}
-                      alt="Encrypted verified ID card front"
-                      wrapperClassName="h-14 w-24 shrink-0 overflow-hidden rounded border border-emerald-200 bg-neutral-950 dark:border-emerald-900"
-                      className="h-full w-full object-contain"
-                    />
+                    <div
+                      className="relative h-14 w-24 shrink-0 overflow-hidden rounded border border-emerald-200 bg-neutral-950 dark:border-emerald-900"
+                      title="Blurred for privacy and security"
+                    >
+                      <MediaImage
+                        src={myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl || ''}
+                        alt="Encrypted verified ID card front (blurred for security)"
+                        draggable={false}
+                        wrapperClassName="h-full w-full pointer-events-none select-none"
+                        className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
+                      />
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/95"
+                      >
+                        <Lock className="h-4 w-4 drop-shadow" />
+                      </span>
+                    </div>
                     <div className="min-w-0 text-xs">
                       <div className="flex items-center gap-1.5 font-semibold text-emerald-900 dark:text-emerald-200">
                         <Lock className="h-3.5 w-3.5 shrink-0" />
                         <span>Encrypted ID card retained on account</span>
                       </div>
                       <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
-                        Stored with AES-256 encryption for ongoing desk requests and identity confirmation.
+                        Preview blurred for security · Kept encrypted on your account for ongoing desk requests and identity checks.
                       </p>
                     </div>
                   </div>
@@ -1294,7 +1340,7 @@ export const SettingsPage: React.FC = () => {
                   <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
                     <Lock className="h-3 w-3 shrink-0" />
                     <span>
-                      Submitted photos are stored AES-256 encrypted for admin review and retained on your account.
+                      Submitted photos stay encrypted on your account for admin review.
                     </span>
                   </p>
                 </div>
@@ -1312,7 +1358,7 @@ export const SettingsPage: React.FC = () => {
                           : latestNationalIdRequest.decisionMode === 'admin_rejected'
                             ? 'Rejected by admin'
                             : latestNationalIdRequest.decisionMode === 'auto_rejected'
-                              ? 'Biometric mismatch'
+                              ? 'Face did not match'
                               : 'Cancelled'}
                     </span>
                     {latestNationalIdRequest.idCardImageUrl && (
@@ -1456,7 +1502,7 @@ export const SettingsPage: React.FC = () => {
                             ? `${attachedPhoneFaceVerification.status === 'verified' ? 'Matched' : 'Captured'} · ${attachedPhoneFaceVerification.summary}`
                             : user.hasFaceReference
                               ? 'Your Face ID is already set up — attach a quick live check so administrators can verify faster.'
-                              : 'Set up your Face ID first if you want to attach live biometric proof.'}
+                              : 'Set up your Face ID first if you want to attach a live face check.'}
                         </p>
                       </div>
                       <Button
@@ -2187,6 +2233,100 @@ export const SettingsPage: React.FC = () => {
                     })}
                   </ul>
                 )}
+              </div>
+            </div>
+          </Section>
+
+          {/* Data Protection & Privacy Rights */}
+          <Section
+            id="privacy"
+            icon={<Scale className="h-4 w-4" />}
+            title="Data protection & privacy rights"
+            description="Exercise your statutory rights under the Kenya Data Protection Act, 2019 (Access, Portability, Correction & Erasure)."
+          >
+            <SettingRow
+              icon={<Download className="h-4 w-4" />}
+              title="Download my personal data"
+              description="Download a copy of your profile, consent history, linked devices, ID check statuses, event bookings, and service messages."
+              control={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={exportingPersonalData || !isOnline}
+                  onClick={() => void handleDownloadPersonalData()}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{exportingPersonalData ? 'Preparing…' : 'Download my data'}</span>
+                </Button>
+              }
+            />
+
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+              <div className="font-semibold text-neutral-900 dark:text-white">
+                Recorded consent &amp; governance details
+              </div>
+              <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Policy version accepted</dt>
+                  <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
+                    {user.consentVersion || 'Current active version'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Terms &amp; Privacy consent</dt>
+                  <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
+                    {user.privacyAcceptedAt
+                      ? new Date(user.privacyAcceptedAt).toLocaleString()
+                      : user.createdAt
+                        ? new Date(user.createdAt).toLocaleString()
+                        : 'Recorded'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Face &amp; ID check consent</dt>
+                  <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
+                    {user.biometricConsentAt
+                      ? new Date(user.biometricConsentAt).toLocaleString()
+                      : 'Not enrolled'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-500 dark:text-neutral-400">Data Protection Officer (DPO)</dt>
+                  <dd className="mt-0.5 font-medium text-neutral-900 dark:text-neutral-100">
+                    {bootstrapQuery.data?.branding?.dpoName
+                      ? `${bootstrapQuery.data.branding.dpoName} · `
+                      : ''}
+                    {bootstrapQuery.data?.branding?.dpoEmail ||
+                      bootstrapQuery.data?.branding?.supportEmail ||
+                      'Contact centre support'}
+                    {bootstrapQuery.data?.branding?.odpcRegistrationNumber
+                      ? ` · ODPC Reg: ${bootstrapQuery.data.branding.odpcRegistrationNumber}`
+                      : ''}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                <Link
+                  to="/privacy"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Read Privacy Policy &rarr;
+                </Link>
+                <Link
+                  to="/terms"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Read Terms &amp; Conditions &rarr;
+                </Link>
+                <a
+                  href="https://www.odpc.go.ke"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-neutral-700 hover:underline dark:text-neutral-300"
+                >
+                  Office of the Data Protection Commissioner (ODPC) &rarr;
+                </a>
               </div>
             </div>
           </Section>

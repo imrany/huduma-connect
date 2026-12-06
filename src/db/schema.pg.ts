@@ -25,6 +25,7 @@ const encryptedText = customType<{data: string; driverData: string}>({
 });
 import type {
   AttachmentKind,
+  ComplianceAuditCategory,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
   EventCategory,
@@ -105,6 +106,10 @@ export const users = pgTable('users', {
   failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
   lockedUntil: text('locked_until'),
   lockReason: text('lock_reason').notNull().default(''),
+  termsAcceptedAt: text('terms_accepted_at'),
+  privacyAcceptedAt: text('privacy_accepted_at'),
+  biometricConsentAt: text('biometric_consent_at'),
+  consentVersion: text('consent_version').notNull().default(''),
   createdAt: text('created_at').notNull(),
 });
 
@@ -501,4 +506,19 @@ export const nationalIdVerifications = pgTable('national_id_verifications', {
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull(),
   completedAt: text('completed_at'),
+});
+
+export const complianceAuditLogs = pgTable('compliance_audit_logs', {
+  id: serial('id').primaryKey(),
+  actorUserId: integer('actor_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  targetUserId: integer('target_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  category: text('category').$type<ComplianceAuditCategory>().notNull().default('security'),
+  action: text('action').notNull(),
+  summary: encryptedText('summary').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  createdAt: text('created_at').notNull(),
 });

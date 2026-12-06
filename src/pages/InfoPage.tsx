@@ -72,9 +72,9 @@ const ROLE_DATA: Record<
       },
     ],
     highlights: [
-      'Works offline with automatic outbox sync and instant browser Web Push alerts',
-      'Single-device session protection: switching devices prompts identity or face verification',
-      'Optional face verification option at login, account unlock, and password recovery when enabled',
+      'Works offline and sends queued messages automatically when back online, with instant browser alerts',
+      'Single-device session protection: switching devices asks for identity or face verification',
+      'Optional face verification at sign-in, account unlock, and password recovery when enabled',
     ],
   },
   department: {
@@ -112,7 +112,7 @@ const ROLE_DATA: Record<
     label: 'Centre Administrators',
     headline: 'Dedicated pages and full governance over rooms, events, and security.',
     summary:
-      'Manage custom #chatrooms and #general visibility on standalone pages, schedule centre events, approve department desks, and configure face verification and auto-generated Web Push.',
+      'Manage custom #chatrooms and #general visibility on standalone pages, schedule centre events, approve department desks, and turn on face verification and browser alerts.',
     steps: [
       {
         num: '01',
@@ -122,9 +122,9 @@ const ROLE_DATA: Record<
       },
       {
         num: '02',
-        title: 'Configure Push & Face Auth',
+        title: 'Configure Alerts & Face Auth',
         detail:
-          'Enable Face Verification for sign-in, unlocking, recovery, and device linking, and activate Web Push with just a mailto: or https:// contact—VAPID keys auto-generate securely.',
+          'Enable Face Verification for sign-in, unlocking, recovery, and device linking, and turn on browser alerts with an admin contact email or link.',
       },
       {
         num: '03',
@@ -135,7 +135,7 @@ const ROLE_DATA: Record<
     ],
     highlights: [
       'Standalone Chatrooms & Events pages with chevron/context menus and Manage Members modals',
-      'Auto-generated server VAPID key pairs stored encrypted with zero environment file edits',
+      'Automatic browser notification setup with no manual server configuration',
       'Single-device session tracking plus admin settings unsaved-changes navigation guard',
     ],
   },
@@ -163,12 +163,12 @@ const SYSTEM_FAQS = [
     a: 'Yes. Every department service desk enforces strict 1-to-1 isolation—citizens only view their own thread and replies from that department counter, regardless of whether the desk is Public or Unlisted.',
   },
   {
-    q: 'How does Browser Web Push work without manual VAPID environment keys?',
-    a: 'In Admin Settings, enabling browser Web Push and saving a valid mailto: or https:// VAPID contact automatically generates the server’s VAPID public and private keys, encrypts the private key at rest in the database, and activates push alerts across the platform right away.',
+    q: 'How do browser alerts work without manual setup?',
+    a: 'In Admin Settings, turning on browser alerts and saving an admin contact email or website link sets everything up securely on the server right away.',
   },
   {
     q: 'What happens if my phone loses internet inside the Huduma hall?',
-    a: 'Huduma Hub caches your recent messages and channels in IndexedDB. Messages or document drafts sent offline sit safely in an outbox queue and sync automatically over WebSocket the moment connectivity returns.',
+    a: 'Your recent messages and rooms stay saved on your device. Any messages or files you send while offline wait safely and go out automatically as soon as your connection returns.',
   },
 ];
 
@@ -456,7 +456,7 @@ export const InfoPage: React.FC = () => {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
               Every chatroom, event, and service desk enforces clear Access &amp; Visibility rules—backed
-              by resilient offline sync, auto-configured Web Push, and verified single-device sessions.
+              by automatic offline syncing, browser alerts, and verified single-device sessions.
             </p>
           </div>
 
@@ -536,16 +536,16 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
-                    03. Sync &amp; Push Alerts
+                    03. Sync &amp; Browser Alerts
                   </span>
                   <Wifi className="h-4 w-4 text-red-600 dark:text-red-400" />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Offline Outbox &amp; Auto-VAPID Web Push
+                  Works Offline &amp; Sends Browser Alerts
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Draft messages offline with automatic IndexedDB sync, and receive browser Web Push
-                  alerts powered by auto-generated encrypted VAPID keys once enabled with a{' '}
+                  Write messages even when your signal drops—they sync automatically once you
+                  reconnect, and browser alerts notify you right away after setup with an admin{' '}
                   <span className="font-mono">mailto:</span> or{' '}
                   <span className="font-mono">https://</span> contact.
                 </p>
@@ -582,8 +582,8 @@ export const InfoPage: React.FC = () => {
                       className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300"
                     >
                       {outboxStep === 'idle' && 'Ready offline or online'}
-                      {outboxStep === 'queued' && '1. Saved to IndexedDB outbox'}
-                      {outboxStep === 'syncing' && '2. Reconnecting WebSocket...'}
+                      {outboxStep === 'queued' && '1. Saved on this device'}
+                      {outboxStep === 'syncing' && '2. Reconnecting...'}
                       {outboxStep === 'synced' && '3. Delivered & synced'}
                     </motion.span>
                   </AnimatePresence>
@@ -753,8 +753,8 @@ export const InfoPage: React.FC = () => {
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 How <span className="font-mono font-semibold">#chatrooms</span>, Access &amp;
-                Visibility, face verification, single-device sessions, Web Push, and offline sync
-                work across the hub.
+                Visibility, face verification, single-device sessions, browser alerts, and offline
+                sync work across the hub.
               </p>
             </div>
 

@@ -7,6 +7,7 @@ import {Input, Select} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, maskValue, type LookupUserCandidate} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {clearAllOfflineCache, clearUserOutbox} from '../lib/offlineDb.ts';
 
 function failMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -142,6 +143,7 @@ export const DeleteAccountPage: React.FC = () => {
           ? {transferToIdentifier: transferIdentifier.trim()}
           : {}),
       });
+      await Promise.all([clearUserOutbox(user.id), clearAllOfflineCache()]).catch(() => {});
       logout();
       void navigate({to: '/login'});
     } catch (err) {

@@ -22,6 +22,9 @@ export const PrivacyPolicyPage: React.FC = () => {
 
   const branding = bootstrap?.branding;
   const appTitle = 'Huduma Hub';
+  const centreName = branding?.centerName || 'Huduma Centre';
+  const dpoEmail = branding?.dpoEmail || branding?.supportEmail || 'support@hudumacentre.go.ke';
+  const dpoPhone = branding?.dpoPhone || branding?.supportPhone || '';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
 
   return (
@@ -44,7 +47,7 @@ export const PrivacyPolicyPage: React.FC = () => {
                 to="/centre"
                 className="text-xs font-semibold text-red-600 transition hover:underline dark:text-red-400"
               >
-                {branding?.centerName || 'Huduma Centre'} Directory &rarr;
+                {centreName} Directory &rarr;
               </Link>
             )}
           </div>
@@ -55,11 +58,18 @@ export const PrivacyPolicyPage: React.FC = () => {
             Privacy Policy
           </h1>
           <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            How {appTitle} collects, verifies, protects, and deletes citizen and department service
-            records in line with the Kenya Data Protection Act, 2019.
+            How {appTitle} collects, protects, and handles your personal details under the{' '}
+            <span className="font-semibold text-black dark:text-white">
+              Kenya Data Protection Act, 2019
+            </span>{' '}
+            and the{' '}
+            <span className="font-semibold text-black dark:text-white">
+              Data Protection (General) Regulations, 2021
+            </span>
+            .
           </p>
           <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Last updated: December 5, 2026 ·{' '}
+            Last updated: December 5, 2026 · Policy version: 2026-12-05 ·{' '}
             <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
               Read Terms &amp; Conditions &rarr;
             </Link>
@@ -69,121 +79,184 @@ export const PrivacyPolicyPage: React.FC = () => {
         <div className="divide-y divide-neutral-200 border-t border-neutral-200 text-sm leading-relaxed text-neutral-700 dark:divide-neutral-800 dark:border-neutral-800 dark:text-neutral-300">
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              01. Information We Collect
+              01. Who Runs This Service &amp; Why We Collect Your Info
             </h2>
             <p className="mt-2">
-              When you register or update your profile on {appTitle}, we collect the details needed
-              to route and verify public service inquiries: your full name, email address, Kenyan
-              phone number, Kenyan National ID (7–8 digits) or Maisha Namba (9 digits), county or
-              branch location, and encrypted authentication credentials. Department desks also
-              provide official agency contact details, counter numbers, service hours, and branch
-              locations.
+              {centreName} runs {appTitle} to help citizens reach government service desks, book
+              centre events, and confirm their identity. We only collect and use your information
+              to deliver public services, with your clear permission, and as required by Kenyan law.
+              To register an account, you must confirm that you are at least 18 years old or acting
+              as an authorized staff member.
             </p>
           </section>
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              02. Kenyan National ID &amp; Biometric Face Verification
+              02. What Personal Information We Collect
             </h2>
             <p className="mt-2">
-              When you verify a Kenyan National ID or Maisha Namba or use Face ID, {appTitle}{' '}
-              processes data locally without transmitting your ID photos or portraits to external
-              third-party AI services:
+              We only ask for details needed to run your account and serve your desk requests:
             </p>
             <ul className="mt-2.5 list-disc space-y-1.5 pl-5">
               <li>
                 <span className="font-semibold text-black dark:text-white">
-                  National ID &amp; selfie checks:
+                  Account &amp; Contact Details:
                 </span>{' '}
-                Your physical ID card front photo and live selfie are compared locally to confirm
-                portrait similarity. Raw ID card and selfie photos are{' '}
-                <span className="font-semibold text-black dark:text-white">
-                  automatically and permanently deleted immediately
-                </span>{' '}
-                upon automated approval or mismatch rejection.
+                Your full name, email address, Kenyan phone number, National ID (7–8 digits) or
+                Maisha Namba (9 digits), and county or centre location.
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">
-                  24-hour manual review purge:
+                  Face Photos &amp; National ID Records:
                 </span>{' '}
-                If a borderline check enters the administrator review queue, encrypted temporary
-                photos are kept strictly for authorized administrator inspection and are automatically
-                purged as soon as a decision is recorded, if you cancel the request, or within 24
-                hours—whichever comes first.
+                If you turn on Face ID or verify your National ID / Maisha Namba, we collect your
+                front ID photo, live selfie, and ID number only after you agree.
               </li>
               <li>
                 <span className="font-semibold text-black dark:text-white">
-                  Face ID reference photo:
+                  Messages, Files &amp; Activity:
                 </span>{' '}
-                If you enroll a private Face ID reference photo, it stays linked solely to your
-                account for identity checks required by specific service desks, sensitive phone
-                number changes, or device linking. You may update or remove your Face ID reference
-                anytime in Account Settings.
+                Room messages, private 1-to-1 desk chats, uploaded documents, voice notes, event
+                bookings, notification preferences, and security activity logs.
               </li>
             </ul>
           </section>
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              03. Private 1-to-1 Inquiry Confidentiality &amp; Desk Workflows
+              03. How Your Data Is Checked, Encrypted &amp; Kept
             </h2>
             <p className="mt-2">
-              Messages sent in{' '}
+              Everything stays on {centreName}&apos;s own server. Your ID photos, face photos, and
+              messages are never sent to outside AI companies or external services:
+            </p>
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-5">
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Checked Privately on Our Server:
+                </span>{' '}
+                Reading your ID number and matching your live selfie to your ID or saved face photo
+                happen directly on our server without sharing your images outside.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Protected &amp; Encrypted Storage:
+                </span>{' '}
+                All uploaded documents, photos, voice notes, messages, Face ID photos, and ID
+                images are stored encrypted and locked so only you and authorized staff handling
+                your request can open them.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Keeping Your ID Photos for Future Services:
+                </span>{' '}
+                Your encrypted front ID card photo and verification selfie remain saved on your
+                account so Huduma desks can check them for future requests without making you
+                upload your ID again every time. They are permanently deleted if you cancel a
+                pending review, if an administrator resets your ID record, or when you delete your
+                account.
+              </li>
+            </ul>
+          </section>
+
+          <section className="py-6">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
+              04. Private 1-to-1 Desk Chats &amp; Staff Accountability
+            </h2>
+            <p className="mt-2">
+              Messages in{' '}
               <span className="font-semibold text-black dark:text-white">#general</span> or public
-              custom chatrooms are visible to authorized participants in those rooms, while private
-              custom rooms are restricted to invited members and centre administrators. Messages,
-              attachments, internal desk notes, case tasks, and status logs inside a department desk
-              are scoped strictly as private 1-to-1 inquiries between you, authorized officers on
-              that desk, and designated centre administrators/managers. When your inquiry is
-              transferred to another Huduma desk, relevant inquiry context is shared with the
-              receiving desk to prevent duplicate submissions.
+              rooms can be read by people in those rooms, while private rooms are invite-only.
+              Department desk inquiries, uploaded files, internal desk notes, and ID check records
+              are strictly private to you, the officers assigned to your desk, and authorized centre
+              administrators. Every time staff view encrypted ID or face photos, change permissions,
+              or delete records, the action is permanently recorded under Kenya&apos;s Official
+              Secrets Act (Cap. 187) and the Data Protection Act, 2019.
             </p>
           </section>
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              04. Attachments, Events &amp; Offline Browser Storage
+              05. Single-Device Protection, Offline Drafts &amp; Breach Alerts
             </h2>
             <p className="mt-2">
-              Uploaded documents, photos, videos, and voice notes are stored behind authenticated
-              access controls. Event RSVPs record your attendance count and booking status for
-              Huduma Centre briefings and outreach clinics. For offline-first reliability, recent
-              channel messages, draft replies, and unsent outbox items are cached locally in your
-              browser&apos;s IndexedDB and session storage, which you can clear anytime from Account
-              Settings.
+              Your password, quick passcode, and backup recovery codes are protected before being
+              saved so nobody—not even staff—can read them. Each account can only stay active on
+              one device at a time, and you can lock your account immediately if needed. Recent
+              messages and unsent replies are saved temporarily on your device so the app still
+              works when signal drops; signing out or deleting your account clears those local
+              copies right away. If a serious data incident ever occurs, {centreName} will notify
+              the Office of the Data Protection Commissioner (ODPC) and affected users within 72
+              hours as required by Kenyan law.
             </p>
           </section>
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              05. Session Security, Device Linking &amp; Notifications
+              06. Your Rights &amp; How to Reach Us
             </h2>
             <p className="mt-2">
-              Passwords and single-use backup recovery codes are salted and hashed before storage.
-              To protect your account against unauthorized access, {appTitle} records active session
-              metadata, trusted device links, and security lock events. With your consent, we store
-              Web Push subscription keys and send email alerts for inquiry replies, password resets,
-              and official broadcasts—all configurable in Account Settings.
+              Under the Kenya Data Protection Act, 2019, you have the right to:
             </p>
-          </section>
-
-          <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              06. Your Rights, Retention &amp; Contact
-            </h2>
-            <p className="mt-2">
-              Under the Kenya Data Protection Act, 2019, you may access your profile details,
-              request correction of locked identity fields (such as citizen phone changes verified
-              with administrator review), leave department rooms to delete personal threads, or
-              permanently delete your account and uploaded files from Account Settings (subject to
-              role handover if you are the sole active administrator or desk officer). For privacy
-              inquiries or data requests, contact{' '}
-              <span className="font-semibold text-black dark:text-white">
-                {branding?.supportEmail || 'support@hudumacentre.go.ke'}
-              </span>
-              {branding?.supportPhone ? ` or call ${branding.supportPhone}` : ''}
-              {branding?.centerLocation ? ` (${branding.centerLocation})` : ''}.
-            </p>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5">
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Get a Copy of Your Data:
+                </span>{' '}
+                Download your profile details, consent history, linked devices, ID check status,
+                event bookings, and messages anytime from{' '}
+                <Link
+                  to="/settings"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Account Settings &rarr; Data protection &amp; privacy rights
+                </Link>
+                .
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Fix Details or Withdraw Permission:
+                </span>{' '}
+                Update your profile, request a verified phone number change, remove your saved Face
+                ID photo anytime in Account Settings, or cancel a pending National ID check.
+              </li>
+              <li>
+                <span className="font-semibold text-black dark:text-white">
+                  Delete Your Account:
+                </span>{' '}
+                Permanently erase your account, messages, uploaded files, Face ID photo, and saved
+                ID photos in Account Settings (if you are the only administrator or only officer on
+                a desk, you must first hand over that role to someone else).
+              </li>
+            </ul>
+            <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+              <div className="font-semibold text-black dark:text-white">
+                Data Protection Officer (DPO) &amp; Regulator Contact
+              </div>
+              <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                {branding?.dpoName ? `${branding.dpoName} · ` : ''}
+                Email:{' '}
+                <span className="font-semibold text-black dark:text-white">{dpoEmail}</span>
+                {dpoPhone ? ` · Phone: ${dpoPhone}` : ''}
+                {branding?.centerLocation ? ` · ${branding.centerLocation}` : ''}
+                {branding?.odpcRegistrationNumber
+                  ? ` · ODPC Registration: ${branding.odpcRegistrationNumber}`
+                  : ''}
+                .
+              </p>
+              <p className="mt-1.5 text-neutral-600 dark:text-neutral-400">
+                If you ever feel your privacy rights were violated, you may file a complaint with the{' '}
+                <a
+                  href="https://www.odpc.go.ke"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Office of the Data Protection Commissioner (ODPC) — odpc.go.ke
+                </a>{' '}
+                (complaints@odpc.go.ke).
+              </p>
+            </div>
           </section>
         </div>
       </main>

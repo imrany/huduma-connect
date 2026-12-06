@@ -34,6 +34,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   Info,
   Lock,
   Mail,
@@ -48,6 +49,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  Scale,
   ScanFace,
   Search,
   Settings,
@@ -725,6 +727,12 @@ export const AdminDashboardPage: React.FC = () => {
     queryFn: () => api.getAdminConfig(),
   });
 
+  const complianceAuditQuery = useQuery({
+    queryKey: ['compliance-audit'],
+    enabled: Boolean(user && (canManageUsers || canManageSettings) && tab === 'settings' && isOnline),
+    queryFn: () => api.getComplianceAuditLogs(80),
+  });
+
   const refreshAll = async () => {
     await Promise.all([
       refetch(),
@@ -732,6 +740,9 @@ export const AdminDashboardPage: React.FC = () => {
       queryClient.invalidateQueries({queryKey: ['participants']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
       ...(canManageSettings ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
+      ...(canManageUsers || canManageSettings
+        ? [queryClient.invalidateQueries({queryKey: ['compliance-audit']})]
+        : []),
     ]);
   };
 
@@ -1093,7 +1104,14 @@ export const AdminDashboardPage: React.FC = () => {
         (configDraft.faceVerificationMode !== undefined &&
           configDraft.faceVerificationMode !== (savedConfig.faceVerificationMode ?? 'auto')) ||
         (configDraft.faceAuthEnabled !== undefined &&
-          configDraft.faceAuthEnabled !== (savedConfig.faceAuthEnabled !== false))),
+          configDraft.faceAuthEnabled !== (savedConfig.faceAuthEnabled !== false)) ||
+        (configDraft.dpoName !== undefined && configDraft.dpoName !== (savedConfig.dpoName || '')) ||
+        (configDraft.dpoEmail !== undefined &&
+          configDraft.dpoEmail !== (savedConfig.dpoEmail || '')) ||
+        (configDraft.dpoPhone !== undefined &&
+          configDraft.dpoPhone !== (savedConfig.dpoPhone || '')) ||
+        (configDraft.odpcRegistrationNumber !== undefined &&
+          configDraft.odpcRegistrationNumber !== (savedConfig.odpcRegistrationNumber || ''))),
   );
 
   const unsavedSettingSections = [
@@ -1854,22 +1872,22 @@ export const AdminDashboardPage: React.FC = () => {
       if (cleanSub.startsWith('mailto:')) {
         const email = cleanSub.slice('mailto:'.length).trim();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return 'Enter a valid email address after mailto: for the VAPID contact.';
+          return 'Enter a valid email address after mailto: for the notification contact.';
         }
       } else if (cleanSub.startsWith('https://')) {
         try {
           const parsed = new URL(cleanSub);
           if (parsed.protocol !== 'https:' || !parsed.hostname) {
-            return 'Enter a valid https:// URL for the VAPID contact.';
+            return 'Enter a valid https:// link for the notification contact.';
           }
         } catch {
-          return 'Enter a valid https:// URL for the VAPID contact.';
+          return 'Enter a valid https:// link for the notification contact.';
         }
       } else {
-        return 'VAPID contact must begin with mailto: or https://.';
+        return 'Notification contact must start with mailto: or https://.';
       }
     } else if (enabled && keySource !== 'env') {
-      return 'Enter a VAPID contact (mailto: or https://) before enabling browser Web Push.';
+      return 'Enter a notification contact (mailto: or https://) before enabling browser alerts.';
     }
     return null;
   };
@@ -1885,6 +1903,16 @@ export const AdminDashboardPage: React.FC = () => {
     if (vapidErr) {
       toast.warning(vapidErr);
       return;
+    }
+    const rawDpoPhone = (configForm.dpoPhone || '').trim();
+    let cleanDpoPhone = '';
+    if (rawDpoPhone) {
+      const check = validateKenyanSupportPhone(rawDpoPhone);
+      if (!check.valid) {
+        toast.warning(check.error || 'Enter a valid Kenyan phone number for the DPO contact.');
+        return;
+      }
+      cleanDpoPhone = check.normalized;
     }
     await runAction(
       'admin-config',
@@ -1904,10 +1932,17 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
+          dpoName: (configForm.dpoName || '').trim(),
+          dpoEmail: (configForm.dpoEmail || '').trim(),
+          dpoPhone: cleanDpoPhone,
+          odpcRegistrationNumber: (configForm.odpcRegistrationNumber || '').trim(),
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
-        await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+        await Promise.all([
+          queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+          queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
+        ]);
         return 'Platform settings updated.';
       },
       'Failed to save platform settings',
@@ -2056,6 +2091,18 @@ export const AdminDashboardPage: React.FC = () => {
       }
 
       if (configDirty && configForm) {
+        const rawDpoPhone = (configForm.dpoPhone || '').trim();
+        let cleanDpoPhone = '';
+        if (rawDpoPhone) {
+          const check = validateKenyanSupportPhone(rawDpoPhone);
+          if (!check.valid) {
+            const msg = check.error || 'Enter a valid Kenyan phone number for the DPO contact.';
+            setNavGuardError(msg);
+            toast.warning(msg);
+            return;
+          }
+          cleanDpoPhone = check.normalized;
+        }
         const updated = await api.updateAdminConfig({
           smtpHost: configForm.smtpHost,
           smtpPort: configForm.smtpPort,
@@ -2071,6 +2118,10 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
+          dpoName: (configForm.dpoName || '').trim(),
+          dpoEmail: (configForm.dpoEmail || '').trim(),
+          dpoPhone: cleanDpoPhone,
+          odpcRegistrationNumber: (configForm.odpcRegistrationNumber || '').trim(),
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
@@ -3602,7 +3653,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </span>
                     </h2>
                     <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
-                      Borderline or unreadable ID card submissions are queued here for confirmation. ID photos and live captures remain AES-256 encrypted at rest for ongoing Huduma services and requests.
+                      Unclear or borderline ID card submissions appear here for confirmation. ID photos and live selfies stay encrypted on the account for future Huduma services and requests.
                     </p>
 
                     {pendingNationalIdVerifications.length > 0 && (
@@ -3660,7 +3711,7 @@ export const AdminDashboardPage: React.FC = () => {
                                             : 'text-red-700 dark:text-red-400'
                                         }
                                       >
-                                        {item.livenessPassed ? 'Liveness passed' : 'Liveness flagged'}
+                                        {item.livenessPassed ? 'Live check passed' : 'Live check flagged'}
                                       </span>
                                     </div>
                                     <p className="text-neutral-700 dark:text-neutral-300">
@@ -3670,7 +3721,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       {item.userEmail
                                         ? `${revealed ? item.userEmail : maskValue(item.userEmail, 'email')} · `
                                         : ''}
-                                      Submitted {new Date(item.createdAt).toLocaleString()} · AES-256 encrypted
+                                      Submitted {new Date(item.createdAt).toLocaleString()} · Encrypted
                                     </p>
                                   </div>
                                 </div>
@@ -3788,7 +3839,7 @@ export const AdminDashboardPage: React.FC = () => {
                                       : item.decisionMode === 'admin_rejected'
                                         ? 'Admin rejected'
                                         : item.decisionMode === 'auto_rejected'
-                                          ? 'Biometric rejected'
+                                          ? 'Face did not match'
                                           : 'Cancelled'}
                                 </span>
                                 {item.idCardImageUrl && (
@@ -5060,10 +5111,10 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </Section>
 
-                    {/* 3. Web Push Notifications */}
+                    {/* 3. Browser Alerts */}
                     <Section
-                      title="Web Push notifications"
-                      description="Browser push alerts for new desk messages and announcements."
+                      title="Browser notifications"
+                      description="Send instant browser alerts for new desk messages and announcements."
                       actions={
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
@@ -5073,7 +5124,7 @@ export const AdminDashboardPage: React.FC = () => {
                           }`}
                         >
                           <Bell className="h-3 w-3" aria-hidden />
-                          <span>{configForm.webpushSupported ? 'Push ready' : 'Unavailable'}</span>
+                          <span>{configForm.webpushSupported ? 'Alerts ready' : 'Off'}</span>
                         </span>
                       }
                     >
@@ -5085,12 +5136,12 @@ export const AdminDashboardPage: React.FC = () => {
                             onChange={(e) => editConfig({webpushEnabled: e.target.checked})}
                             className="h-4 w-4 rounded border-neutral-300 accent-red-600"
                           />
-                          <span>Enable browser Web Push notifications</span>
+                          <span>Enable browser notifications</span>
                         </label>
 
                         <Field
-                          label="VAPID contact (mailto: or https://)"
-                          hint="Required for Web Push alerts. VAPID public and private keys are generated and stored securely on the server automatically."
+                          label="Notification contact (mailto: or https://)"
+                          hint="Required for browser alerts. Server notification keys are created and saved automatically."
                         >
                           <Input
                             value={configForm.vapidSubject}
@@ -5104,22 +5155,15 @@ export const AdminDashboardPage: React.FC = () => {
                           <p className="flex items-start gap-2 border-l-2 border-emerald-500 pl-3 text-xs text-emerald-800 dark:text-emerald-300">
                             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                             <span>
-                              Web Push is active.{' '}
-                              {configForm.vapidKeySource === 'env'
-                                ? 'Using server environment VAPID keys'
-                                : 'Both VAPID public and private keys are auto-generated and stored securely on the server'}
-                              {configForm.vapidPublicKeyPreview
-                                ? ` (public key ${configForm.vapidPublicKeyPreview})`
-                                : ''}
-                              .
+                              Browser notifications are active and set up automatically on the server.
                             </span>
                           </p>
                         ) : (
                           <p className="flex items-start gap-2 border-l-2 border-neutral-300 pl-3 text-xs text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
                             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-500" />
                             <span>
-                              Enable browser Web Push above, enter a valid <code className="font-mono">mailto:</code> or{' '}
-                              <code className="font-mono">https://</code> contact, and save platform settings. VAPID public and private keys are auto-generated automatically without server environment variables.
+                              Turn on browser notifications above, enter a <code className="font-mono">mailto:</code> or{' '}
+                              <code className="font-mono">https://</code> contact, and save settings. Everything else is configured automatically.
                             </span>
                           </p>
                         )}
@@ -5155,7 +5199,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 value: 'auto',
                                 label: 'Automated (Recommended)',
                                 detail:
-                                  'Runs local on-server biometric face matching against enrolled references with zero external AI API calls.',
+                                  'Matches live face photos directly on our server without sending anything to external services.',
                               },
                               {
                                 value: 'manual',
@@ -5214,6 +5258,55 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </Section>
 
+                    {/* 5. Kenya Data Protection Act Compliance & DPO */}
+                    <Section
+                      title="Data protection & Kenya DPA governance"
+                      description="Publish your designated Data Protection Officer (DPO) contact and ODPC registration details on the public Privacy Policy and data exports."
+                      actions={
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                          <Scale className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                          <span>Kenya DPA 2019</span>
+                        </span>
+                      }
+                    >
+                      <div className="grid gap-4 pt-5 sm:grid-cols-2">
+                        <Field label="Data Protection Officer (DPO) name">
+                          <Input
+                            value={configForm.dpoName || ''}
+                            onChange={(e) => editConfig({dpoName: e.target.value})}
+                            placeholder="e.g. Jane Wanjiku (Centre DPO)"
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="DPO official email">
+                          <Input
+                            type="email"
+                            value={configForm.dpoEmail || ''}
+                            onChange={(e) => editConfig({dpoEmail: e.target.value})}
+                            placeholder="dpo@hudumacentre.go.ke"
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="DPO contact phone">
+                          <Input
+                            type="tel"
+                            value={configForm.dpoPhone || ''}
+                            onChange={(e) => editConfig({dpoPhone: e.target.value})}
+                            placeholder="+254 700 000 000 or 1919"
+                            className={FIELD}
+                          />
+                        </Field>
+                        <Field label="ODPC registration number (optional)">
+                          <Input
+                            value={configForm.odpcRegistrationNumber || ''}
+                            onChange={(e) => editConfig({odpcRegistrationNumber: e.target.value})}
+                            placeholder="e.g. ODPC-DC-00000"
+                            className={FIELD}
+                          />
+                        </Field>
+                      </div>
+                    </Section>
+
                     <div className="flex flex-wrap items-center justify-end gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                       {configDirty && (
                         <>
@@ -5230,6 +5323,73 @@ export const AdminDashboardPage: React.FC = () => {
                       </Button>
                     </div>
                   </form>
+                )}
+
+                {(canManageUsers || canManageSettings) && (
+                  <Section
+                    title="Privacy & security audit trail"
+                    description="Immutable compliance log recording ID/portrait views by staff, consent events, data exports, account locks, and permanent erasures."
+                    actions={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={complianceAuditQuery.isFetching || !isOnline}
+                        onClick={() => void complianceAuditQuery.refetch()}
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${complianceAuditQuery.isFetching ? 'animate-spin' : ''}`}
+                        />
+                        <span>Refresh</span>
+                      </Button>
+                    }
+                  >
+                    <div className="pt-4">
+                      {complianceAuditQuery.isLoading ? (
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                          Loading compliance audit log…
+                        </p>
+                      ) : (complianceAuditQuery.data?.logs || []).length === 0 ? (
+                        <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                          No compliance events logged yet.
+                        </p>
+                      ) : (
+                        <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                          {(complianceAuditQuery.data?.logs || []).slice(0, 30).map((entry) => (
+                            <li
+                              key={entry.id}
+                              className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                                    <History className="h-3 w-3" aria-hidden />
+                                    {entry.category.replace(/_/g, ' ')}
+                                  </span>
+                                  <span className="font-semibold text-neutral-900 dark:text-white">
+                                    {entry.action.replace(/_/g, ' ')}
+                                  </span>
+                                  <span className="text-neutral-500 dark:text-neutral-400">
+                                    by {entry.actorName}
+                                    {entry.targetName ? ` → ${entry.targetName}` : ''}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                                  {entry.summary}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-right tabular-nums text-neutral-500 dark:text-neutral-400">
+                                <div>{formatDateTime(entry.createdAt)}</div>
+                                {entry.ipAddress && (
+                                  <div className="mt-0.5 font-mono text-[10px]">{entry.ipAddress}</div>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </Section>
                 )}
               </>
             )}

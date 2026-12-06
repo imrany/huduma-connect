@@ -22,6 +22,7 @@ export const TermsPage: React.FC = () => {
 
   const branding = bootstrap?.branding;
   const appTitle = 'Huduma Hub';
+  const centreName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
 
   return (
@@ -44,7 +45,7 @@ export const TermsPage: React.FC = () => {
                 to="/centre"
                 className="text-xs font-semibold text-red-600 transition hover:underline dark:text-red-400"
               >
-                {branding?.centerName || 'Huduma Centre'} Directory &rarr;
+                {centreName} Directory &rarr;
               </Link>
             )}
           </div>
@@ -55,11 +56,10 @@ export const TermsPage: React.FC = () => {
             Terms &amp; Conditions
           </h1>
           <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            Service rules and terms governing citizen, department officer, centre manager, and
-            administrator access on {appTitle}.
+            Clear rules for everyone using {appTitle} under the Laws of the Republic of Kenya.
           </p>
           <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
-            Last updated: December 5, 2026 ·{' '}
+            Last updated: December 5, 2026 · Policy version: 2026-12-05 ·{' '}
             <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
               Read Privacy Policy &rarr;
             </Link>
@@ -69,82 +69,110 @@ export const TermsPage: React.FC = () => {
         <div className="divide-y divide-neutral-200 border-t border-neutral-200 text-sm leading-relaxed text-neutral-700 dark:divide-neutral-800 dark:border-neutral-800 dark:text-neutral-300">
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              01. Acceptance &amp; Official Purpose
+              01. Eligibility &amp; Proper Use
             </h2>
             <p className="mt-2">
-              By creating an account or accessing {appTitle}, you agree to use the service hub
-              solely for legitimate public service inquiries, Huduma Centre coordination, event
-              participation, and official agency communications.
+              By creating an account or signing in to {appTitle} at {centreName}, you confirm that
+              you are at least 18 years old or acting as an authorized government officer. You agree
+              to use {appTitle} only for genuine Kenyan public service requests, centre events, and
+              official desk support.
             </p>
           </section>
 
           <section className="py-6">
             <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              02. Account Accuracy, Identity Verification &amp; Locked Fields
+              02. Real Details &amp; ID Checks
             </h2>
             <p className="mt-2">
-              Citizens and agency staff must register using accurate personal or official agency
-              information, including a valid Kenyan phone number and Kenyan National ID or Maisha
-              Namba where required. To prevent impersonation, verified phone numbers and National
-              IDs are locked after setup; citizens must submit an authenticated phone change request
-              for administrator approval to update a locked phone number. Submitting another
-              person&apos;s ID card, falsified documents, or proxy selfies during National ID or
-              Face ID checks is strictly prohibited and may result in immediate account suspension.
-            </p>
-          </section>
-
-          <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              03. Account Security, Linked Devices &amp; Emergency Lock
-            </h2>
-            <p className="mt-2">
-              You are responsible for safeguarding your password, quick-login passcode, linked
-              browser sessions, and single-use backup recovery codes. If you suspect unauthorized
-              access, you may trigger an emergency account lock or sign out active sessions from
-              Account Settings; locked accounts require verification and unlock by a Centre
-              Administrator.
-            </p>
-          </section>
-
-          <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              04. Channel Conduct, Attachments &amp; Desk Workflows
-            </h2>
-            <p className="mt-2">
-              Users must comply with published rules in{' '}
-              <span className="font-semibold text-black dark:text-white">#general</span>, custom
-              chatrooms, and department desks. Supporting documents, photos, voice notes, and videos
-              must relate strictly to your inquiry. Abusive conduct, spam, unauthorized sharing of
-              another citizen&apos;s records, or uploading malicious files is prohibited. Department
-              officers may organize unresolved inquiries into desk tasks or transfer misrouted
-              inquiries to the appropriate Huduma department desk.
-            </p>
-          </section>
-
-          <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              05. Service Availability, Monitoring &amp; Account Termination
-            </h2>
-            <p className="mt-2">
-              While offline caching queues messages during network interruptions, official
-              submission occurs only after synchronization with the centre server. Channel activity
-              and identity verification reviews are logged for auditability by authorized
-              administrators and managers within their assigned permissions. You may delete your
-              account permanently in Account Settings; however, the sole remaining administrator or
-              sole department desk officer must first transfer their role to an eligible active user
-              to maintain continuity of public service.
-            </p>
-          </section>
-
-          <section className="py-6">
-            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
-              06. Amendments &amp; Support
-            </h2>
-            <p className="mt-2">
-              {appTitle} may update these terms as public service workflows evolve. For help with
-              your account, locked-account recovery, or counter inquiries, contact{' '}
+              In line with Kenya&apos;s{' '}
               <span className="font-semibold text-black dark:text-white">
-                {branding?.supportEmail || 'support@hudumacentre.go.ke'}
+                Registration of Persons Act (Cap. 107)
+              </span>{' '}
+              and the{' '}
+              <span className="font-semibold text-black dark:text-white">
+                Kenya Data Protection Act, 2019
+              </span>
+              , you must register with your own true contact details and National ID or Maisha
+              Namba. Once saved, National ID numbers and citizen phone numbers are locked; if you
+              need to change a locked phone number, submit a phone-change request in Account
+              Settings for administrator review. Using fake or altered IDs, someone else&apos;s
+              documents, or someone else&apos;s face photo is strictly against the rules and may
+              lead to account suspension and legal action.
+            </p>
+          </section>
+
+          <section className="py-6">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
+              03. Account Safety &amp; Single-Device Use
+            </h2>
+            <p className="mt-2">
+              Use of this platform is covered by Kenya&apos;s{' '}
+              <span className="font-semibold text-black dark:text-white">
+                Computer Misuse and Cybercrimes Act (Cap. 79C)
+              </span>{' '}
+              and the{' '}
+              <span className="font-semibold text-black dark:text-white">
+                Kenya Information and Communications Act (Cap. 411A)
+              </span>
+              . Trying to break into accounts, copy other people&apos;s information, share your
+              login, or upload harmful files is illegal. Keep your password, quick passcode, and
+              recovery codes safe. Accounts stay signed in on one device at a time, and you can
+              lock your account right away in Account Settings if you think someone else has
+              access.
+            </p>
+          </section>
+
+          <section className="py-6">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
+              04. Private Desk Confidentiality &amp; Conduct
+            </h2>
+            <p className="mt-2">
+              Follow the posted rules in{' '}
+              <span className="font-semibold text-black dark:text-white">#general</span>, custom
+              rooms, and department desks. Citizen requests, uploaded documents, voice notes, and ID
+              records seen by staff are protected official records under Kenya&apos;s{' '}
+              <span className="font-semibold text-black dark:text-white">
+                Official Secrets Act (Cap. 187)
+              </span>{' '}
+              and the Data Protection Act, 2019. Staff must never copy, screenshot, or share citizen
+              records outside official desk work. Every time staff open an encrypted ID or face
+              photo, the view is recorded.
+            </p>
+          </section>
+
+          <section className="py-6">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
+              05. Offline Messages &amp; Deleting Your Account
+            </h2>
+            <p className="mt-2">
+              Messages written without internet are held on your device and reach the desk only once
+              you are back online. You can download a copy of your data or permanently delete your
+              account anytime in{' '}
+              <Link
+                to="/settings"
+                className="font-semibold text-red-600 hover:underline dark:text-red-400"
+              >
+                Account Settings
+              </Link>
+              . If you are the only active administrator or the only officer running a desk, you must
+              first assign someone else to that role before deleting your account so citizens are not
+              left without support.
+            </p>
+          </section>
+
+          <section className="py-6">
+            <h2 className="font-display text-lg font-semibold text-black dark:text-white">
+              06. Kenyan Law &amp; Support Contact
+            </h2>
+            <p className="mt-2">
+              These Terms &amp; Conditions follow the{' '}
+              <span className="font-semibold text-black dark:text-white">
+                Laws of the Republic of Kenya
+              </span>
+              . When important terms change, we update the policy date and version. For account help,
+              privacy questions, or official support, contact{' '}
+              <span className="font-semibold text-black dark:text-white">
+                {branding?.dpoEmail || branding?.supportEmail || 'support@hudumacentre.go.ke'}
               </span>
               {branding?.supportPhone ? ` or call ${branding.supportPhone}` : ''}
               {branding?.centerLocation ? ` (${branding.centerLocation})` : ''}.

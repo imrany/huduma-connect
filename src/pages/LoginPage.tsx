@@ -39,8 +39,9 @@ import {
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
+  clearRouteDraft,
   consumeAnyFaceCaptureResult,
-  consumeRouteDraft,
+  peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
   type FaceCapturePurposeKey,
@@ -152,8 +153,8 @@ const TermsCheckbox: React.FC<{
       and{' '}
       <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
         Privacy Policy
-      </Link>
-      .
+      </Link>{' '}
+      in accordance with the Kenya Data Protection Act, 2019.
     </span>
   </label>
 );
@@ -338,7 +339,7 @@ export const LoginPage: React.FC = () => {
 
   // Face auth, device linking challenge, & account lock states
   const [loginBridge] = useState(() => ({
-    draft: consumeRouteDraft<{
+    draft: peekRouteDraft<{
       deviceChallenge: DeviceChallengePayload | null;
       selectedChallengeMethod: DeviceChallengeMethod | null;
       lockedState: {
@@ -561,6 +562,7 @@ export const LoginPage: React.FC = () => {
     setUnlockRecoveryCode('');
     setFaceRecoveryIdentifier('');
     setFaceRecoveryToken('');
+    clearRouteDraft('login');
   };
 
   const handleFilePreview = (file: File | undefined) => {

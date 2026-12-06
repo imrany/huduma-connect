@@ -130,6 +130,7 @@ import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.t
 import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
 import {
   centreEvents,
+  complianceAuditLogs,
   departments,
   emailLogs,
   eventRsvps,
@@ -149,6 +150,7 @@ import {
   userSessions,
   users,
   type AttachmentKind,
+  type ComplianceAuditCategory,
   type EventCategory,
   type FaceVerificationPurpose,
   type FaceVerificationStatus,
@@ -440,6 +442,31 @@ function inferAttachmentKind(mimetype: string, originalname: string): Attachment
   return 'document';
 }
 
+const CONSENT_POLICY_VERSION = '2026-12-05';
+
+async function recordComplianceAudit(params: {
+  req?: Request;
+  actorUserId?: number | null;
+  targetUserId?: number | null;
+  category: ComplianceAuditCategory;
+  action: string;
+  summary: string;
+}): Promise<void> {
+  try {
+    await db.insert(complianceAuditLogs).values({
+      actorUserId: params.actorUserId ?? null,
+      targetUserId: params.targetUserId ?? null,
+      category: params.category,
+      action: params.action.slice(0, 80),
+      summary: params.summary.slice(0, 500),
+      ipAddress: params.req ? getClientIp(params.req).slice(0, 100) : '',
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn('[ComplianceAudit] Failed to record audit event:', err);
+  }
+}
+
 async function serializeUser(row: typeof users.$inferSelect) {
   const primaryAdminId = await getPrimaryAdminId();
   return {
@@ -471,6 +498,10 @@ async function serializeUser(row: typeof users.$inferSelect) {
     isLocked: isUserAccountLocked(row),
     lockedUntil: row.lockedUntil || null,
     lockReason: row.lockReason || '',
+    termsAcceptedAt: row.termsAcceptedAt || null,
+    privacyAcceptedAt: row.privacyAcceptedAt || null,
+    biometricConsentAt: row.biometricConsentAt || null,
+    consentVersion: row.consentVersion || '',
     createdAt: row.createdAt,
   };
 }
@@ -914,6 +945,18 @@ async function completeLoginWithSingleDeviceCheck(params: {
   const check = await evaluateSingleDeviceLogin(userRow.id, device);
 
   if (check.allowedImmediately) {
+    if (!userRow.termsAcceptedAt || !userRow.privacyAcceptedAt || userRow.consentVersion !== CONSENT_POLICY_VERSION) {
+      const now = new Date().toISOString();
+      await db
+        .update(users)
+        .set({
+          termsAcceptedAt: userRow.termsAcceptedAt || now,
+          privacyAcceptedAt: userRow.privacyAcceptedAt || now,
+          consentVersion: CONSENT_POLICY_VERSION,
+        })
+        .where(eq(users.id, userRow.id));
+      invalidateAuthUserCache(userRow.id);
+    }
     const {token, tokenHash} = await issueSingleDeviceSession({
       userId: userRow.id,
       device,
@@ -1023,6 +1066,10 @@ async function getBrandingPayload() {
     supportPhone: cfg.support_phone || '',
     centerDescription: cfg.center_description || '',
     serviceHours: cfg.center_service_hours || 'Monday – Friday, 8:00 AM – 5:00 PM',
+    dpoName: cfg.dpo_name || '',
+    dpoEmail: cfg.dpo_email || '',
+    dpoPhone: cfg.dpo_phone || '',
+    odpcRegistrationNumber: cfg.odpc_registration_number || '',
     logoUrl: cfg.app_logo_url || null,
     heroImageUrl: cfg.center_hero_image_url || null,
   };
@@ -1147,6 +1194,21 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    if (
+      req.path.startsWith('/api/auth') ||
+      req.path.startsWith('/api/admin') ||
+      req.path.startsWith('/api/faces') ||
+      req.path.startsWith('/api/id-docs')
+    ) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
   app.use(express.json({limit: '4mb'}));
 
   const getRateLimitKey = (req: Request): string => {
@@ -1435,6 +1497,17 @@ async function startServer() {
     });
     if (!served) {
       res.status(404).json({error: 'Face image not found'});
+      return;
+    }
+    if (viewer.id !== ownerId) {
+      void recordComplianceAudit({
+        req,
+        actorUserId: viewer.id,
+        targetUserId: ownerId,
+        category: 'identity_access',
+        action: 'face_photo_viewed',
+        summary: `Authorized staff (${viewer.role}) viewed encrypted face portrait for account #${ownerId}.`,
+      });
     }
   });
 
@@ -1548,6 +1621,17 @@ async function startServer() {
     });
     if (!served) {
       res.status(404).json({error: 'Encrypted ID image not found.'});
+      return;
+    }
+    if (viewer.id !== ownerId) {
+      void recordComplianceAudit({
+        req,
+        actorUserId: viewer.id,
+        targetUserId: ownerId,
+        category: 'identity_access',
+        action: 'id_document_viewed',
+        summary: `Authorized staff (${viewer.role}) inspected encrypted ID verification image for account #${ownerId}.`,
+      });
     }
   });
 
@@ -1823,6 +1907,7 @@ async function startServer() {
           broadcastDepartmentUpdated(existingGeneral.id);
         }
 
+        const now = new Date().toISOString();
         const passwordHash = await hashPassword(password);
         const adminQuickPasscodeHash = cleanQuickPasscode
           ? await hashPassword(cleanQuickPasscode)
@@ -1844,7 +1929,10 @@ async function startServer() {
             avatarColor: '#059669',
             emailNotifications: true,
             pushNotifications: true,
-            createdAt: new Date().toISOString(),
+            termsAcceptedAt: now,
+            privacyAcceptedAt: now,
+            consentVersion: CONSENT_POLICY_VERSION,
+            createdAt: now,
           })
           .returning())[0];
 
@@ -1860,6 +1948,14 @@ async function startServer() {
         });
         setSessionCookie(res, token);
         broadcastConfigUpdated();
+        void recordComplianceAudit({
+          req,
+          actorUserId: inserted.id,
+          targetUserId: inserted.id,
+          category: 'consent',
+          action: 'admin_setup_completed',
+          summary: `Primary centre administrator accepted Terms & Privacy Notice (${CONSENT_POLICY_VERSION}) and initialized ${cleanCenterName}.`,
+        });
         res.status(201).json({
           token,
           user: await serializeUser(inserted),
@@ -2000,6 +2096,10 @@ async function startServer() {
           avatarColor: pickAvatarColor(cleanEmail),
           emailNotifications: true,
           pushNotifications: true,
+          termsAcceptedAt: now,
+          privacyAcceptedAt: now,
+          biometricConsentAt: savedFaceUrl ? now : null,
+          consentVersion: CONSENT_POLICY_VERSION,
           createdAt: now,
         })
         .returning())[0];
@@ -2015,6 +2115,15 @@ async function startServer() {
       const branding = await getBrandingPayload();
 
       const citizenRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: inserted.id,
+        targetUserId: inserted.id,
+        category: 'consent',
+        action: 'citizen_registered',
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}.`,
+      });
 
       void sendEmailNotification({
         to: inserted.email,
@@ -2592,6 +2701,12 @@ async function startServer() {
                   departmentId: insertedDept.id,
                   pendingRestoreRole: existingUserRow.role,
                   avatarColor: accentColor,
+                  termsAcceptedAt: existingUserRow.termsAcceptedAt || now,
+                  privacyAcceptedAt: existingUserRow.privacyAcceptedAt || now,
+                  consentVersion: CONSENT_POLICY_VERSION,
+                  ...(existingUserRow.faceReferenceUrl && !existingUserRow.biometricConsentAt
+                    ? {biometricConsentAt: now}
+                    : {}),
                 })
                 .where(eq(users.id, existingUserRow.id))
                 .returning())[0];
@@ -2615,6 +2730,10 @@ async function startServer() {
                   avatarColor: accentColor,
                   emailNotifications: true,
                   pushNotifications: true,
+                  termsAcceptedAt: now,
+                  privacyAcceptedAt: now,
+                  biometricConsentAt: newOfficerValues!.faceReferenceUrl ? now : null,
+                  consentVersion: CONSENT_POLICY_VERSION,
                   createdAt: now,
                 })
                 .returning())[0];
@@ -2636,6 +2755,14 @@ async function startServer() {
           ? undefined
           : await generateRecoveryCodesForUser(attachedOfficer.id, 6);
         broadcastDepartmentUpdated(createdDept.id);
+        void recordComplianceAudit({
+          req,
+          actorUserId: attachedOfficer.id,
+          targetUserId: attachedOfficer.id,
+          category: 'consent',
+          action: 'department_registered',
+          summary: `Department desk "${createdDept.name}" registered with Terms & Privacy Notice consent (${CONSENT_POLICY_VERSION}).`,
+        });
 
         void sendEmailNotification({
           to: attachedOfficer.email,
@@ -4157,7 +4284,12 @@ async function startServer() {
     const now = new Date().toISOString();
     const updated = (await db
       .update(users)
-      .set({faceReferenceUrl: savedFaceUrl, faceCapturedAt: now})
+      .set({
+        faceReferenceUrl: savedFaceUrl,
+        faceCapturedAt: now,
+        biometricConsentAt: now,
+        consentVersion: existing.consentVersion || CONSENT_POLICY_VERSION,
+      })
       .where(eq(users.id, user.id))
       .returning())[0];
 
@@ -4165,6 +4297,14 @@ async function startServer() {
     if (existing.faceReferenceUrl && existing.faceReferenceUrl !== savedFaceUrl) {
       await deleteFaceFile(existing.faceReferenceUrl);
     }
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'consent',
+      action: 'biometric_face_enrolled',
+      summary: `${existing.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID photo with user consent.`,
+    });
 
     res.json({user: await serializeUser(updated)});
   });
@@ -4193,10 +4333,18 @@ async function startServer() {
     }
     const updated = (await db
       .update(users)
-      .set({faceReferenceUrl: null, faceCapturedAt: null})
+      .set({faceReferenceUrl: null, faceCapturedAt: null, biometricConsentAt: null})
       .where(eq(users.id, user.id))
       .returning())[0];
     invalidateAuthUserCache(user.id);
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'erasure',
+      action: 'biometric_face_removed',
+      summary: 'Account holder withdrew Face ID consent and deleted their saved photo.',
+    });
     res.json({user: await serializeUser(updated)});
   });
 
@@ -4728,6 +4876,14 @@ async function startServer() {
     await revokeAllUserSessions(user.id, 'account_locked');
     clearSessionCookie(res);
     disconnectUserSockets(user.id, 'Account locked by user');
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'security',
+      action: 'account_locked',
+      summary: `Account holder triggered emergency security lock (${cleanReason}).`,
+    });
     res.json({ok: true, lockedUntil: lockUntil});
   });
 
@@ -5384,6 +5540,8 @@ async function startServer() {
               nationalIdStatus: nextStatus,
               nationalIdVerifiedAt: nextStatus === 'verified' ? now : null,
               nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_biometric' : null,
+              biometricConsentAt: now,
+              consentVersion: user.consentVersion || CONSENT_POLICY_VERSION,
               ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedUrls!.idCardUrl} : {}),
             })
             .where(eq(users.id, user.id))
@@ -5395,6 +5553,14 @@ async function startServer() {
         storedUrls = null; // committed
         invalidateAuthUserCache(user.id);
         broadcastNationalIdVerificationUpdated(user.id);
+        void recordComplianceAudit({
+          req,
+          actorUserId: user.id,
+          targetUserId: user.id,
+          category: 'consent',
+          action: 'national_id_submitted',
+          summary: `Submitted ${formatKenyanNationalIdKind(idCheck.kind)} verification with consent and encrypted storage (status: ${record.status}).`,
+        });
 
         if (isPendingReview) {
           const branding = await getBrandingPayload();
@@ -5412,7 +5578,7 @@ async function startServer() {
                 to: adm.email,
                 subject: `[${branding.appName}] National ID Review Queued: ${user.name}`,
                 text: `${user.name} submitted a ${formatKenyanNationalIdKind(idCheck.kind)} verification that was routed to the Admin review queue. Encrypted ID photos remain securely retained for service requests.`,
-                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Users</strong>.</p><p>Uploaded ID photos are encrypted at rest and retained securely for ongoing centre activities.</p>`,
+                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Users</strong>.</p><p>Uploaded ID photos stay encrypted and saved securely for future centre requests.</p>`,
               });
             }
           }
@@ -5494,6 +5660,14 @@ async function startServer() {
 
       invalidateAuthUserCache(req.user!.id);
       broadcastNationalIdVerificationUpdated(req.user!.id);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: req.user!.id,
+        category: 'erasure',
+        action: 'national_id_request_cancelled',
+        summary: `Cancelled pending National ID submission #${requestId} and erased its encrypted photos.`,
+      });
       res.json({ok: true, user: await serializeUser(updatedUser)});
     },
   );
@@ -9637,6 +9811,14 @@ async function startServer() {
 
       invalidateAuthUserCache(existing.userId);
       broadcastPhoneChangeUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'governance',
+        action: 'phone_change_approved',
+        summary: `Approved locked phone update request #${requestId} for account #${existing.userId}.`,
+      });
 
       const branding = await getBrandingPayload();
       if (targetUser.emailNotifications) {
@@ -9694,6 +9876,14 @@ async function startServer() {
         .returning())[0];
 
       broadcastPhoneChangeUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'governance',
+        action: 'phone_change_denied',
+        summary: `Denied phone update request #${requestId} for account #${existing.userId}.`,
+      });
       res.json({ok: true, request: updatedRequest});
     },
   );
@@ -9769,6 +9959,14 @@ async function startServer() {
 
       invalidateAuthUserCache(existing.userId);
       broadcastNationalIdVerificationUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'identity_access',
+        action: 'national_id_approved',
+        summary: `Approved ${formatKenyanNationalIdKind(existing.idKind)} verification #${verificationId} for account #${existing.userId}.`,
+      });
 
       const branding = await getBrandingPayload();
       if (targetUser.emailNotifications) {
@@ -9840,6 +10038,14 @@ async function startServer() {
 
       invalidateAuthUserCache(existing.userId);
       broadcastNationalIdVerificationUpdated(existing.userId);
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.userId,
+        category: 'identity_access',
+        action: 'national_id_rejected',
+        summary: `Rejected ${formatKenyanNationalIdKind(existing.idKind)} verification #${verificationId} for account #${existing.userId}.`,
+      });
 
       const branding = await getBrandingPayload();
       if (targetUser?.emailNotifications) {
@@ -10898,6 +11104,25 @@ async function startServer() {
           if (resolvedDeptId) broadcastDepartmentUpdated(resolvedDeptId);
         }
 
+        const changedSummaryParts: string[] = [];
+        if (nextRole !== target.role) changedSummaryParts.push(`role ${target.role} -> ${nextRole}`);
+        if (permissions !== undefined) changedSummaryParts.push('rights updated');
+        if (typeof isBlocked === 'boolean' && isBlocked !== Boolean(target.isBlocked)) {
+          changedSummaryParts.push(isBlocked ? 'account blocked' : 'account unblocked');
+        }
+        if (unlockAccount === true) changedSummaryParts.push('account unlocked');
+        if (nationalIdChanged) changedSummaryParts.push('National ID reset');
+        if (revokeSessions) changedSummaryParts.push('sessions revoked');
+        if (changedSummaryParts.length === 0) changedSummaryParts.push('profile details updated');
+        void recordComplianceAudit({
+          req,
+          actorUserId: actor.id,
+          targetUserId: targetId,
+          category: 'governance',
+          action: 'admin_user_updated',
+          summary: `Updated account #${targetId} (${changedSummaryParts.join(', ')}).`,
+        });
+
         res.json({ok: true, user: await serializeUser(updated)});
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to update user account';
@@ -10948,6 +11173,14 @@ async function startServer() {
       await cleanupUserFaceFiles(targetId, target.faceReferenceUrl);
       await cleanupUserIdDocFiles(targetId);
       (await db.delete(users).where(eq(users.id, targetId)));
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: null,
+        category: 'erasure',
+        action: 'admin_user_deleted',
+        summary: `Permanently erased ${target.role} account #${targetId} and its saved face and ID photos.`,
+      });
       res.json({ok: true});
     },
   );
@@ -11265,10 +11498,10 @@ async function startServer() {
         })
         .from(nationalIdVerifications)
         .where(eq(nationalIdVerifications.userId, user.id));
-      const idDocsToDelete = idDocRowsToDelete.flatMap((r) => [
-        r.idCardImageUrl,
-        r.selfieSnapshotUrl,
-      ]);
+      const idDocsToDelete = [
+        ...idDocRowsToDelete.flatMap((r) => [r.idCardImageUrl, r.selfieSnapshotUrl]),
+        row.nationalIdCardUrl,
+      ];
 
       await runTransaction(async (tx) => {
         if (user.role === 'admin' && resolvedTarget) {
@@ -11299,11 +11532,280 @@ async function startServer() {
       if (user.departmentId) {
         broadcastDepartmentUpdated(user.departmentId);
       }
+      void recordComplianceAudit({
+        req,
+        actorUserId: null,
+        targetUserId: null,
+        category: 'erasure',
+        action: 'self_account_deleted',
+        summary: `Account holder completed permanent self-service erasure for ${user.role} account #${user.id}${resolvedTarget ? ` (transferred role to #${resolvedTarget.id})` : ''}.`,
+      });
       res.json({ok: true, transferredTo: resolvedTarget ? resolvedTarget.name : null});
     },
   );
 
-  // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme, face verification)
+  // Data subject access & portability export (Kenya Data Protection Act, 2019 ss. 26 & 38)
+  app.get('/api/auth/my-data-export', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const [row] = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
+    if (!row) {
+      res.status(404).json({error: 'Account not found.'});
+      return;
+    }
+
+    const [
+      joinedDepts,
+      devices,
+      sessions,
+      phoneReqs,
+      nidVerifs,
+      faceVerifs,
+      rsvps,
+      userMessages,
+      userMedia,
+    ] = await Promise.all([
+      db
+        .select({
+          departmentId: departments.id,
+          departmentName: departments.name,
+          departmentSlug: departments.slug,
+          shortCode: departments.shortCode,
+          joinedAt: userDepartments.createdAt,
+        })
+        .from(userDepartments)
+        .innerJoin(departments, eq(userDepartments.departmentId, departments.id))
+        .where(eq(userDepartments.userId, user.id)),
+      db
+        .select({
+          id: userDevices.id,
+          deviceName: userDevices.deviceName,
+          browser: userDevices.browser,
+          os: userDevices.os,
+          verifiedVia: userDevices.verifiedVia,
+          firstSeenAt: userDevices.firstSeenAt,
+          lastSeenAt: userDevices.lastSeenAt,
+          lastVerifiedAt: userDevices.lastVerifiedAt,
+          revokedAt: userDevices.revokedAt,
+        })
+        .from(userDevices)
+        .where(eq(userDevices.userId, user.id))
+        .orderBy(desc(userDevices.lastSeenAt)),
+      db
+        .select({
+          id: userSessions.id,
+          deviceName: userSessions.deviceName,
+          browser: userSessions.browser,
+          os: userSessions.os,
+          ipAddress: userSessions.ipAddress,
+          lastActiveAt: userSessions.lastActiveAt,
+          revokedAt: userSessions.revokedAt,
+          revokedReason: userSessions.revokedReason,
+          createdAt: userSessions.createdAt,
+        })
+        .from(userSessions)
+        .where(eq(userSessions.userId, user.id))
+        .orderBy(desc(userSessions.id)),
+      db
+        .select({
+          id: phoneChangeRequests.id,
+          currentPhone: phoneChangeRequests.currentPhone,
+          newPhone: phoneChangeRequests.newPhone,
+          reason: phoneChangeRequests.reason,
+          status: phoneChangeRequests.status,
+          reviewNote: phoneChangeRequests.reviewNote,
+          createdAt: phoneChangeRequests.createdAt,
+          reviewedAt: phoneChangeRequests.reviewedAt,
+        })
+        .from(phoneChangeRequests)
+        .where(eq(phoneChangeRequests.userId, user.id))
+        .orderBy(desc(phoneChangeRequests.id)),
+      db
+        .select({
+          id: nationalIdVerifications.id,
+          nationalIdNumber: nationalIdVerifications.nationalIdNumber,
+          idKind: nationalIdVerifications.idKind,
+          status: nationalIdVerifications.status,
+          decisionMode: nationalIdVerifications.decisionMode,
+          summary: nationalIdVerifications.summary,
+          consentAcceptedAt: nationalIdVerifications.consentAcceptedAt,
+          photoDeletedAt: nationalIdVerifications.photoDeletedAt,
+          photoDeletionReason: nationalIdVerifications.photoDeletionReason,
+          reviewNote: nationalIdVerifications.reviewNote,
+          createdAt: nationalIdVerifications.createdAt,
+          reviewedAt: nationalIdVerifications.reviewedAt,
+          completedAt: nationalIdVerifications.completedAt,
+        })
+        .from(nationalIdVerifications)
+        .where(eq(nationalIdVerifications.userId, user.id))
+        .orderBy(desc(nationalIdVerifications.id)),
+      db
+        .select({
+          id: faceVerifications.id,
+          purpose: faceVerifications.purpose,
+          status: faceVerifications.status,
+          method: faceVerifications.method,
+          summary: faceVerifications.summary,
+          reviewNote: faceVerifications.reviewNote,
+          createdAt: faceVerifications.createdAt,
+          reviewedAt: faceVerifications.reviewedAt,
+          completedAt: faceVerifications.completedAt,
+        })
+        .from(faceVerifications)
+        .where(eq(faceVerifications.userId, user.id))
+        .orderBy(desc(faceVerifications.id)),
+      db
+        .select({
+          eventId: centreEvents.id,
+          title: centreEvents.title,
+          eventDate: centreEvents.eventDate,
+          location: centreEvents.location,
+          rsvpAt: eventRsvps.createdAt,
+        })
+        .from(eventRsvps)
+        .innerJoin(centreEvents, eq(eventRsvps.eventId, centreEvents.id))
+        .where(eq(eventRsvps.userId, user.id)),
+      db
+        .select({
+          id: messages.id,
+          channelId: messages.channelId,
+          channelName: departments.name,
+          channelSlug: departments.slug,
+          senderId: messages.senderId,
+          citizenId: messages.citizenId,
+          content: messages.content,
+          attachmentType: messages.attachmentType,
+          attachmentName: messages.attachmentName,
+          attachmentSize: messages.attachmentSize,
+          status: messages.status,
+          createdAt: messages.createdAt,
+          editedAt: messages.editedAt,
+        })
+        .from(messages)
+        .innerJoin(departments, eq(messages.channelId, departments.id))
+        .where(or(eq(messages.senderId, user.id), eq(messages.citizenId, user.id)))
+        .orderBy(desc(messages.id))
+        .limit(1000),
+      db
+        .select({
+          id: mediaAssets.id,
+          messageId: mediaAssets.messageId,
+          mediaKind: mediaAssets.mediaKind,
+          originalName: mediaAssets.originalName,
+          mimeType: mediaAssets.mimeType,
+          sizeBytes: mediaAssets.sizeBytes,
+          createdAt: mediaAssets.createdAt,
+        })
+        .from(mediaAssets)
+        .where(or(eq(mediaAssets.senderId, user.id), eq(mediaAssets.citizenId, user.id)))
+        .orderBy(desc(mediaAssets.id))
+        .limit(500),
+    ]);
+
+    const branding = await getBrandingPayload();
+    const profile = await serializeUser(row);
+
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'data_export',
+      action: 'personal_data_exported',
+      summary: `Account holder exported portable personal data archive (${userMessages.length} messages, ${nidVerifs.length} ID records).`,
+    });
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', 'attachment; filename="huduma-hub-personal-data.json"');
+    res.json({
+      exportedAt: new Date().toISOString(),
+      legalBasis: 'Kenya Data Protection Act, 2019 — Section 26 (Right of Access) & Section 38 (Data Portability)',
+      centre: {
+        name: branding.centerName,
+        location: branding.centerLocation,
+        dpoName: branding.dpoName,
+        dpoEmail: branding.dpoEmail,
+        dpoPhone: branding.dpoPhone,
+        odpcRegistrationNumber: branding.odpcRegistrationNumber,
+      },
+      profile,
+      consents: {
+        consentVersion: profile.consentVersion || null,
+        termsAcceptedAt: profile.termsAcceptedAt,
+        privacyAcceptedAt: profile.privacyAcceptedAt,
+        biometricConsentAt: profile.biometricConsentAt,
+      },
+      joinedDepartments: joinedDepts,
+      linkedDevices: devices,
+      sessions,
+      phoneChangeRequests: phoneReqs,
+      nationalIdVerifications: nidVerifs.map((v) => ({
+        ...v,
+        summary: v.summary ? stripBiometricPercentageText(v.summary) : v.summary,
+      })),
+      faceVerifications: faceVerifs.map((v) => ({
+        ...v,
+        summary: v.summary ? stripBiometricPercentageText(v.summary) : v.summary,
+      })),
+      eventRsvps: rsvps,
+      messages: userMessages,
+      uploadedAttachmentsMetadata: userMedia,
+    });
+  });
+
+  // Admin & authorized Manager: Read immutable Kenya DPA compliance & identity access audit trail
+  app.get('/api/admin/compliance-audit', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.user!;
+    if (!hasAdminRight(actor, 'canManageUsers') && !hasAdminRight(actor, 'canManageSettings')) {
+      res.status(403).json({error: 'You do not have permission to view the compliance audit log.'});
+      return;
+    }
+    const rawLimit = Number(req.query.limit || 80);
+    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(10, Math.floor(rawLimit))) : 80;
+    const rows = await db
+      .select()
+      .from(complianceAuditLogs)
+      .orderBy(desc(complianceAuditLogs.id))
+      .limit(limit);
+
+    const userIds = Array.from(
+      new Set(
+        rows
+          .flatMap((r) => [r.actorUserId, r.targetUserId])
+          .filter((id): id is number => typeof id === 'number' && id > 0),
+      ),
+    );
+    const userMap = new Map<number, {name: string; role: UserRole}>();
+    if (userIds.length > 0) {
+      const userRows = await db
+        .select({id: users.id, name: users.name, role: users.role})
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userMap.set(u.id, {name: u.name, role: u.role});
+      }
+    }
+
+    res.json({
+      logs: rows.map((r) => {
+        const actorInfo = r.actorUserId ? userMap.get(r.actorUserId) : undefined;
+        const targetInfo = r.targetUserId ? userMap.get(r.targetUserId) : undefined;
+        return {
+          id: r.id,
+          category: r.category,
+          action: r.action,
+          summary: r.summary,
+          ipAddress: r.ipAddress,
+          createdAt: r.createdAt,
+          actorUserId: r.actorUserId,
+          actorName: actorInfo?.name || (r.actorUserId ? `Deleted user #${r.actorUserId}` : 'System'),
+          actorRole: actorInfo?.role || null,
+          targetUserId: r.targetUserId,
+          targetName: targetInfo?.name || (r.targetUserId ? `User #${r.targetUserId}` : null),
+        };
+      }),
+    });
+  });
+
+  // Admin & authorized Manager: Configure app settings (SMTP, webpush, theme, face verification, DPO & ODPC compliance)
   app.get('/api/admin/config', requireAuth, requireRight('canManageSettings'), async (_req: AuthenticatedRequest, res: Response) => {
     if (await isWebPushConfigured()) {
       await initWebPush();
@@ -11333,6 +11835,10 @@ async function startServer() {
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
+      dpoName: cfg.dpo_name || '',
+      dpoEmail: cfg.dpo_email || '',
+      dpoPhone: cfg.dpo_phone || '',
+      odpcRegistrationNumber: cfg.odpc_registration_number || '',
       ...webpushStatus,
     });
   });
@@ -11357,6 +11863,10 @@ async function startServer() {
         themeForced?: boolean;
         faceVerificationMode?: string;
         faceAuthEnabled?: boolean;
+        dpoName?: string;
+        dpoEmail?: string;
+        dpoPhone?: string;
+        odpcRegistrationNumber?: string;
       };
 
       const existingCfg = await getAppConfigMap();
@@ -11369,6 +11879,28 @@ async function startServer() {
         if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
           res.status(400).json({error: 'SMTP port must be a number between 1 and 65535.'});
           return;
+        }
+      }
+
+      if (typeof body.dpoEmail === 'string' && body.dpoEmail.trim()) {
+        const cleanDpoEmail = body.dpoEmail.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanDpoEmail)) {
+          res.status(400).json({error: 'Enter a valid Data Protection Officer (DPO) email address.'});
+          return;
+        }
+      }
+      let normalizedDpoPhone: string | undefined;
+      if (typeof body.dpoPhone === 'string') {
+        const rawDpoPhone = body.dpoPhone.trim();
+        if (rawDpoPhone) {
+          const check = validateKenyanSupportPhone(rawDpoPhone);
+          if (!check.valid) {
+            res.status(400).json({error: `DPO phone: ${check.error}`});
+            return;
+          }
+          normalizedDpoPhone = check.normalized;
+        } else {
+          normalizedDpoPhone = '';
         }
       }
 
@@ -11385,13 +11917,13 @@ async function startServer() {
 
       if (nextSubject && !isValidVapidSubject(nextSubject)) {
         res.status(400).json({
-          error: 'VAPID contact must be a valid mailto:email@domain or https:// URL.',
+          error: 'Notification contact must be a valid mailto:email@domain or https:// link.',
         });
         return;
       }
       if (body.webpushEnabled === true && !nextSubject && !hasEnvVapid) {
         res.status(400).json({
-          error: 'Enter a VAPID contact (mailto: or https://) before enabling browser Web Push.',
+          error: 'Enter a notification contact (mailto: or https://) before turning on browser alerts.',
         });
         return;
       }
@@ -11428,12 +11960,35 @@ async function startServer() {
       if (typeof body.faceAuthEnabled === 'boolean') {
         await setAppConfigValue('face_auth_enabled', body.faceAuthEnabled ? 'true' : 'false');
       }
+      if (typeof body.dpoName === 'string') {
+        await setAppConfigValue('dpo_name', body.dpoName.trim().slice(0, 120));
+      }
+      if (typeof body.dpoEmail === 'string') {
+        await setAppConfigValue('dpo_email', body.dpoEmail.trim().toLowerCase().slice(0, 160));
+      }
+      if (normalizedDpoPhone !== undefined) {
+        await setAppConfigValue('dpo_phone', normalizedDpoPhone);
+      }
+      if (typeof body.odpcRegistrationNumber === 'string') {
+        await setAppConfigValue(
+          'odpc_registration_number',
+          body.odpcRegistrationNumber.trim().slice(0, 80),
+        );
+      }
 
       resetNotificationTransporter();
       if (nextWebpushEnabled && (isValidVapidSubject(nextSubject) || hasEnvVapid)) {
         await initWebPush();
       }
       broadcastConfigUpdated();
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: null,
+        category: 'governance',
+        action: 'platform_config_updated',
+        summary: 'Updated platform configuration and Kenya Data Protection governance settings.',
+      });
 
       const cfg = await getAppConfigMap();
       const theme = await getThemePayload();
@@ -11457,6 +12012,10 @@ async function startServer() {
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),
+        dpoName: cfg.dpo_name || '',
+        dpoEmail: cfg.dpo_email || '',
+        dpoPhone: cfg.dpo_phone || '',
+        odpcRegistrationNumber: cfg.odpc_registration_number || '',
         ...webpushStatus,
       });
     },

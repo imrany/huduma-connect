@@ -57,6 +57,10 @@ export interface UserProfile {
   isLocked?: boolean;
   lockedUntil?: string | null;
   lockReason?: string;
+  termsAcceptedAt?: string | null;
+  privacyAcceptedAt?: string | null;
+  biometricConsentAt?: string | null;
+  consentVersion?: string;
   createdAt?: string;
 }
 
@@ -70,6 +74,10 @@ export interface AppBranding {
   supportPhone: string;
   centerDescription?: string;
   serviceHours?: string;
+  dpoName?: string;
+  dpoEmail?: string;
+  dpoPhone?: string;
+  odpcRegistrationNumber?: string;
   logoUrl: string | null;
   heroImageUrl?: string | null;
 }
@@ -640,7 +648,25 @@ export type AdminConfig = {
   vapidKeysConfigured?: boolean;
   vapidKeySource?: 'env' | 'generated' | 'none';
   vapidPublicKeyPreview?: string;
+  dpoName?: string;
+  dpoEmail?: string;
+  dpoPhone?: string;
+  odpcRegistrationNumber?: string;
 };
+
+export interface ComplianceAuditItem {
+  id: number;
+  category: 'consent' | 'identity_access' | 'data_export' | 'erasure' | 'security' | 'governance';
+  action: string;
+  summary: string;
+  ipAddress: string;
+  createdAt: string;
+  actorUserId: number | null;
+  actorName: string;
+  actorRole: UserRole | null;
+  targetUserId: number | null;
+  targetName: string | null;
+}
 
 export interface PosterSavedConfig {
   headline: string;
@@ -1666,6 +1692,11 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify(body),
     }),
+
+  exportMyPersonalData: () => apiFetch<Record<string, unknown>>('/api/auth/my-data-export'),
+
+  getComplianceAuditLogs: (limit = 80) =>
+    apiFetch<{logs: ComplianceAuditItem[]}>(`/api/admin/compliance-audit?limit=${limit}`),
 
   getAdminConfig: () => apiFetch<AdminConfig>('/api/admin/config'),
 

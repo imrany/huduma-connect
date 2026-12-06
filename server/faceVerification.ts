@@ -279,7 +279,7 @@ export async function ensureHumanLoaded(): Promise<HumanInstance> {
 
       if (!fs.existsSync(humanBundlePath) || !fs.existsSync(modelsDir)) {
         throw new FaceVerificationError(
-          'Local biometric face verification models are missing from node_modules.',
+          'Face verification service is not ready on the server.',
           500,
         );
       }
@@ -695,7 +695,7 @@ export async function verifyLiveFaceAgainstReference(params: {
       );
     }
     throw new FaceVerificationError(
-      'Local biometric face verification could not process this image. Retake with a clear JPEG, PNG, or WEBP portrait.',
+      'Could not read this photo clearly. Please take a clear, well-lit photo.',
       502,
     );
   }
@@ -737,7 +737,7 @@ export async function verifyLiveFaceAgainstReference(params: {
       confidence,
       method: 'local_biometric',
       summary:
-        'Live capture failed local liveness verification and appears to be a screen or printed photo.',
+        'Live camera check failed — please look directly at the camera rather than a screen or printed photo.',
     };
   }
 

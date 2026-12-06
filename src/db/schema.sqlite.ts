@@ -75,6 +75,13 @@ export type NationalIdPhotoDeletionReason =
   | 'cancelled'
   | 'retention_expired'
   | 'account_deleted';
+export type ComplianceAuditCategory =
+  | 'consent'
+  | 'identity_access'
+  | 'data_export'
+  | 'erasure'
+  | 'security'
+  | 'governance';
 
 export const departments = sqliteTable('departments', {
   id: integer('id').primaryKey({autoIncrement: true}),
@@ -139,6 +146,10 @@ export const users = sqliteTable('users', {
   failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
   lockedUntil: text('locked_until'),
   lockReason: text('lock_reason').notNull().default(''),
+  termsAcceptedAt: text('terms_accepted_at'),
+  privacyAcceptedAt: text('privacy_accepted_at'),
+  biometricConsentAt: text('biometric_consent_at'),
+  consentVersion: text('consent_version').notNull().default(''),
   createdAt: text('created_at').notNull(),
 });
 
@@ -535,4 +546,19 @@ export const nationalIdVerifications = sqliteTable('national_id_verifications', 
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull(),
   completedAt: text('completed_at'),
+});
+
+export const complianceAuditLogs = sqliteTable('compliance_audit_logs', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  actorUserId: integer('actor_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  targetUserId: integer('target_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  category: text('category').$type<ComplianceAuditCategory>().notNull().default('security'),
+  action: text('action').notNull(),
+  summary: encryptedText('summary').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  createdAt: text('created_at').notNull(),
 });

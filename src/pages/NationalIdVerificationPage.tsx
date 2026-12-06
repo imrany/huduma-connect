@@ -26,8 +26,9 @@ import {
   type UserProfile,
 } from '../lib/api.ts';
 import {
+  clearRouteDraft,
   consumeFaceCaptureResult,
-  consumeRouteDraft,
+  peekRouteDraft,
   saveRouteDraft,
   setPendingFaceCaptureRequest,
 } from '../lib/faceCaptureBridge.ts';
@@ -49,6 +50,7 @@ type NationalIdPageDraft = {
   idPortraitStatus: 'idle' | 'detected' | 'missing';
   ocrStatus: 'idle' | 'reading' | 'extracted' | 'not_found';
   ocrHint: string | null;
+  selfieDataUrl: string | null;
   consentAccepted: boolean;
 };
 
@@ -160,7 +162,7 @@ export const NationalIdVerificationPage: React.FC = () => {
   });
 
   const [initialBridge] = useState(() => ({
-    draft: consumeRouteDraft<NationalIdPageDraft>('national_id'),
+    draft: peekRouteDraft<NationalIdPageDraft>('national_id'),
     capture: consumeFaceCaptureResult('national_id_selfie'),
   }));
 
@@ -181,7 +183,9 @@ export const NationalIdVerificationPage: React.FC = () => {
     initialBridge.draft?.ocrHint ?? null,
   );
   const [selfieDataUrl, setSelfieDataUrl] = useState<string | null>(
-    initialBridge.capture?.status === 'captured' ? initialBridge.capture.dataUrl : null,
+    initialBridge.capture?.status === 'captured'
+      ? initialBridge.capture.dataUrl
+      : initialBridge.draft?.selfieDataUrl ?? null,
   );
   const [consentAccepted, setConsentAccepted] = useState(
     initialBridge.draft?.consentAccepted ?? false,
@@ -260,6 +264,9 @@ export const NationalIdVerificationPage: React.FC = () => {
         consentAccepted: true,
       });
       setResult(res);
+      if (res.verification.status === 'verified' || res.verification.status === 'pending_review') {
+        clearRouteDraft('national_id');
+      }
       await Promise.all([
         refreshUser(),
         queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
@@ -327,6 +334,70 @@ export const NationalIdVerificationPage: React.FC = () => {
     runVerification,
   ]);
 
+  // Continuously hold draft state while filling out ID verification so returning from /capture
+  // or switching apps/tabs never loses the uploaded ID photo, extracted number, or consent.
+  useEffect(() => {
+    if (!user || isReadOnly || nationalIdStatus === 'verified' || result || pendingRequest) return;
+    const hasDraftData = Boolean(
+      idCardDataUrl || selfieDataUrl || idInput.trim() || consentAccepted,
+    );
+    if (!hasDraftData) return;
+    saveRouteDraft<NationalIdPageDraft>('national_id', {
+      idInput,
+      idCardDataUrl,
+      idPortraitStatus,
+      ocrStatus,
+      ocrHint,
+      selfieDataUrl,
+      consentAccepted,
+    });
+  }, [
+    user,
+    isReadOnly,
+    nationalIdStatus,
+    result,
+    pendingRequest,
+    idInput,
+    idCardDataUrl,
+    idPortraitStatus,
+    ocrStatus,
+    ocrHint,
+    selfieDataUrl,
+    consentAccepted,
+  ]);
+
+  // If the user navigated to /capture while ID number extraction was still in flight, resume it on return.
+  const resumedOcrRef = useRef(false);
+  useEffect(() => {
+    if (resumedOcrRef.current) return;
+    if (!user || !isOnline || !idCardDataUrl || result || pendingRequest) return;
+    if (ocrStatus !== 'reading') return;
+    resumedOcrRef.current = true;
+    void api
+      .extractNationalIdFromFrontPhoto({idCardDataUrl})
+      .then((ocrRes) => {
+        if (ocrRes?.extractedIdNumber) {
+          if (!isNationalIdLocked) {
+            setIdInput((prev) => prev || ocrRes.extractedIdNumber || '');
+          }
+          setOcrStatus('extracted');
+          const label = formatKenyanNationalIdKind(ocrRes.idKind);
+          setOcrHint(
+            isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()
+              ? `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`
+              : `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`,
+          );
+        } else {
+          setOcrStatus('not_found');
+          setOcrHint('Could not read the ID number automatically — confirm or enter it manually below.');
+        }
+      })
+      .catch(() => {
+        setOcrStatus('not_found');
+        setOcrHint('Could not read the ID number automatically — confirm or enter it manually below.');
+      });
+  }, [user, isOnline, idCardDataUrl, ocrStatus, result, pendingRequest, isNationalIdLocked, initialNationalId]);
+
   if (isAuthLoading || !user) return null;
 
   const handleOpenSelfieCapturePage = () => {
@@ -337,6 +408,7 @@ export const NationalIdVerificationPage: React.FC = () => {
       idPortraitStatus,
       ocrStatus,
       ocrHint,
+      selfieDataUrl,
       consentAccepted,
     });
     setPendingFaceCaptureRequest({
@@ -365,6 +437,17 @@ export const NationalIdVerificationPage: React.FC = () => {
       setIdCardDataUrl(dataUrl);
       setLoadingIdImage(false);
 
+      // Persist immediately so even an instant tap into /capture keeps the uploaded ID photo
+      saveRouteDraft<NationalIdPageDraft>('national_id', {
+        idInput,
+        idCardDataUrl: dataUrl,
+        idPortraitStatus: 'idle',
+        ocrStatus: 'reading',
+        ocrHint: 'Reading ID number and portrait from front card photo…',
+        selfieDataUrl,
+        consentAccepted,
+      });
+
       const [preCheck, ocrRes] = await Promise.all([
         inspectIdCardPortraitInBrowser(canvas),
         isOnline
@@ -372,32 +455,51 @@ export const NationalIdVerificationPage: React.FC = () => {
           : Promise.resolve(null),
       ]);
 
+      const nextPortraitStatus: 'idle' | 'detected' | 'missing' = preCheck.ready
+        ? preCheck.detected
+          ? 'detected'
+          : 'missing'
+        : 'idle';
       if (preCheck.ready) {
-        setIdPortraitStatus(preCheck.detected ? 'detected' : 'missing');
+        setIdPortraitStatus(nextPortraitStatus);
       }
+
+      let nextIdInput = idInput;
+      let nextOcrStatus: 'idle' | 'reading' | 'extracted' | 'not_found' = 'not_found';
+      let nextOcrHint: string;
 
       if (ocrRes?.extractedIdNumber) {
         if (!isNationalIdLocked) {
+          nextIdInput = ocrRes.extractedIdNumber;
           setIdInput(ocrRes.extractedIdNumber);
         }
+        nextOcrStatus = 'extracted';
         setOcrStatus('extracted');
         const label = formatKenyanNationalIdKind(ocrRes.idKind);
         if (isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()) {
-          setOcrHint(
-            `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`,
-          );
+          nextOcrHint = `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`;
         } else {
-          setOcrHint(
-            `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`,
-          );
+          nextOcrHint = `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`;
         }
+        setOcrHint(nextOcrHint);
       } else {
         setOcrStatus('not_found');
-        setOcrHint(
-          isOnline
-            ? 'Could not read the ID number automatically — confirm or enter it manually below.'
-            : 'Offline — enter your ID number manually below.',
-        );
+        nextOcrHint = isOnline
+          ? 'Could not read the ID number automatically — confirm or enter it manually below.'
+          : 'Offline — enter your ID number manually below.';
+        setOcrHint(nextOcrHint);
+      }
+
+      // Ensure draft stays updated even if the user opened /capture while OCR was still running
+      const existingDraft = peekRouteDraft<NationalIdPageDraft>('national_id');
+      if (existingDraft && existingDraft.idCardDataUrl === dataUrl) {
+        saveRouteDraft<NationalIdPageDraft>('national_id', {
+          ...existingDraft,
+          idInput: isNationalIdLocked ? existingDraft.idInput : nextIdInput || existingDraft.idInput,
+          idPortraitStatus: nextPortraitStatus,
+          ocrStatus: nextOcrStatus,
+          ocrHint: nextOcrHint,
+        });
       }
     } catch (err) {
       setLoadingIdImage(false);
@@ -436,6 +538,7 @@ export const NationalIdVerificationPage: React.FC = () => {
 
   const handleRetry = () => {
     lastAutoKeyRef.current = null;
+    clearRouteDraft('national_id');
     setResult(null);
     setErrorMessage(null);
     setIdCardDataUrl(null);
@@ -445,13 +548,18 @@ export const NationalIdVerificationPage: React.FC = () => {
     setSelfieDataUrl(null);
   };
 
+  const handleExitPage = () => {
+    clearRouteDraft('national_id');
+    backNav.goBack();
+  };
+
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <OfflineBanner />
 
       <main className="mx-auto max-w-3xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="ghost" size="sm" onClick={backNav.goBack} disabled={submitting}>
+          <Button variant="ghost" size="sm" onClick={handleExitPage} disabled={submitting}>
             <ArrowLeft className="h-4 w-4" />
             <span>{backNav.label}</span>
           </Button>
@@ -495,21 +603,33 @@ export const NationalIdVerificationPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">
                       <span className="inline-flex items-center gap-1">
                         <Lock className="h-3.5 w-3.5" />
-                        ID photo encrypted with AES-256 and saved for future Huduma desk requests
+                        ID photo is encrypted and saved for future Huduma desk requests
                       </span>
                     </div>
                   </div>
                 </div>
                 {storedIdCardUrl && (
-                  <div className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60">
-                    <MediaImage
-                      src={storedIdCardUrl}
-                      alt="Encrypted front ID card saved on account"
-                      wrapperClassName="aspect-[16/10] w-full"
-                      className="h-full w-full object-contain"
-                    />
+                  <div
+                    className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
+                    title="Blurred for privacy and security"
+                  >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden">
+                      <MediaImage
+                        src={storedIdCardUrl}
+                        alt="Encrypted front ID card saved on account (blurred for security)"
+                        draggable={false}
+                        wrapperClassName="h-full w-full pointer-events-none select-none"
+                        className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
+                      />
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/95"
+                      >
+                        <Lock className="h-5 w-5 drop-shadow" />
+                      </span>
+                    </div>
                     <div className="border-t border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-900 dark:border-emerald-900/60 dark:bg-neutral-950 dark:text-emerald-300">
-                      Retained encrypted ID front
+                      Encrypted ID photo saved (blurred for security)
                     </div>
                   </div>
                 )}
@@ -530,7 +650,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                     <p className="inline-flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300">
                       <Lock className="h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Your ID photo and live selfie are stored AES-256 encrypted for administrator review and ongoing account requests.
+                        Your ID photo and live selfie are kept encrypted for administrator review and future requests.
                       </span>
                     </p>
                   </div>
@@ -655,16 +775,28 @@ export const NationalIdVerificationPage: React.FC = () => {
             </div>
 
             {storedIdCardUrl && (
-              <div className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60">
-                <MediaImage
-                  src={storedIdCardUrl}
-                  alt="Encrypted verified Kenyan ID card front"
-                  wrapperClassName="aspect-[16/10] w-full"
-                  className="h-full w-full object-contain"
-                />
+              <div
+                className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
+                title="Blurred for privacy and security"
+              >
+                <div className="relative aspect-[16/10] w-full overflow-hidden">
+                  <MediaImage
+                    src={storedIdCardUrl}
+                    alt="Encrypted verified Kenyan ID card front (blurred for security)"
+                    draggable={false}
+                    wrapperClassName="h-full w-full pointer-events-none select-none"
+                    className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
+                  />
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/95"
+                  >
+                    <Lock className="h-5 w-5 drop-shadow" />
+                  </span>
+                </div>
                 <div className="flex items-center gap-1.5 border-t border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-900 dark:border-emerald-900/60 dark:bg-neutral-950 dark:text-emerald-300">
                   <Lock className="h-3 w-3 shrink-0" />
-                  <span>Encrypted ID card retained on account</span>
+                  <span>Encrypted ID card retained (blurred for security)</span>
                 </div>
               </div>
             )}
@@ -942,7 +1074,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>
-                I consent to comparing my physical ID portrait with my live selfie and reading my ID number automatically. My ID photos are stored AES-256 encrypted on my account for ongoing Huduma service activities and requests.
+                I agree that the system may read my ID number, compare my ID photo with my live selfie, and keep encrypted copies on my account for future Huduma services.
               </span>
             </label>
 
@@ -966,7 +1098,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   type="button"
                   variant="outline"
                   disabled={submitting}
-                  onClick={backNav.goBack}
+                  onClick={handleExitPage}
                 >
                   Cancel
                 </Button>

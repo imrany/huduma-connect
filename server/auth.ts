@@ -138,6 +138,10 @@ export interface AuthUser {
   isBlocked: boolean;
   isLocked?: boolean;
   lockedUntil?: string | null;
+  termsAcceptedAt?: string | null;
+  privacyAcceptedAt?: string | null;
+  biometricConsentAt?: string | null;
+  consentVersion?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -1022,6 +1026,10 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     isBlocked: Boolean(row.isBlocked),
     isLocked: isUserAccountLocked(row),
     lockedUntil: row.lockedUntil || null,
+    termsAcceptedAt: row.termsAcceptedAt || null,
+    privacyAcceptedAt: row.privacyAcceptedAt || null,
+    biometricConsentAt: row.biometricConsentAt || null,
+    consentVersion: row.consentVersion || '',
   };
   trimCacheIfFull(userCache);
   userCache.set(userId, {user: authUser, cachedUntil: nowMs + AUTH_CACHE_TTL_MS});

@@ -96,7 +96,7 @@ export const FaceCapturePage: React.FC = () => {
       bypassLeaveGuardRef.current = true;
       clearPendingFaceCaptureRequest();
       stopStream();
-      void navigate({href: returnHref});
+      void navigate({href: returnHref, replace: true});
     },
     [navigate, stopStream],
   );
@@ -584,7 +584,7 @@ export const FaceCapturePage: React.FC = () => {
       void navigate({to: '/centre'});
       return;
     }
-    void navigate({href: session.returnTo});
+    void navigate({href: session.returnTo, replace: true});
   };
 
   if (!session) {
