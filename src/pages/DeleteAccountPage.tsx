@@ -1,9 +1,11 @@
 import {useNavigate} from '@tanstack/react-router';
-import {ArrowLeft, Eye, EyeOff, ShieldAlert, Trash2} from 'lucide-react';
-import React, {useEffect, useId, useState} from 'react';
+import {ArrowLeft, ShieldAlert, Trash2} from 'lucide-react';
+import React, {useEffect, useState} from 'react';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
+import {FormField} from '../components/ui/form-field.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
+import {PasswordInput} from '../components/ui/password-input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, maskValue, type LookupUserCandidate} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -12,40 +14,6 @@ import {clearAllOfflineCache, clearUserOutbox} from '../lib/offlineDb.ts';
 function failMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
-
-const Field: React.FC<{
-  label: string;
-  children: (props: {id: string; 'aria-describedby'?: string}) => React.ReactNode;
-}> = ({label, children}) => {
-  const id = useId();
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium text-neutral-800 dark:text-neutral-200">
-        {label}
-      </label>
-      {children({id})}
-    </div>
-  );
-};
-
-const PasswordInput: React.FC<
-  React.InputHTMLAttributes<HTMLInputElement> & {id?: string}
-> = (props) => {
-  const [visible, setVisible] = useState(false);
-  return (
-    <div className="relative">
-      <Input {...props} type={visible ? 'text' : 'password'} className="pr-10" />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? 'Hide password' : 'Show password'}
-        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-neutral-500 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-red-600 dark:text-neutral-400 dark:hover:text-white"
-      >
-        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
-  );
-};
 
 export const DeleteAccountPage: React.FC = () => {
   const navigate = useNavigate();
@@ -224,7 +192,8 @@ export const DeleteAccountPage: React.FC = () => {
                 ) : (
                   <div className="space-y-4">
                     {transferCandidates.length > 0 && (
-                      <Field
+                      <FormField
+                        layout="stack"
                         label={
                           requiresRoleTransfer
                             ? 'Transfer role to user'
@@ -253,7 +222,7 @@ export const DeleteAccountPage: React.FC = () => {
                             ))}
                           </Select>
                         )}
-                      </Field>
+                      </FormField>
                     )}
 
                     <div className="space-y-1.5">
@@ -293,7 +262,7 @@ export const DeleteAccountPage: React.FC = () => {
             )}
 
             <section className="space-y-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
-              <Field label="Your password">
+              <FormField layout="stack" label="Your password">
                 {(p) => (
                   <PasswordInput
                     {...p}
@@ -306,8 +275,8 @@ export const DeleteAccountPage: React.FC = () => {
                     }}
                   />
                 )}
-              </Field>
-              <Field label="Type DELETE to confirm">
+              </FormField>
+              <FormField layout="stack" label="Type DELETE to confirm">
                 {(p) => (
                   <Input
                     {...p}
@@ -318,7 +287,7 @@ export const DeleteAccountPage: React.FC = () => {
                     placeholder="DELETE"
                   />
                 )}
-              </Field>
+              </FormField>
 
               {deleteError && (
                 <p

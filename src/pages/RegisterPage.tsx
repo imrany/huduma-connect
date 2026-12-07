@@ -8,8 +8,6 @@ import {
   Check,
   Copy,
   Download,
-  Eye,
-  EyeOff,
   KeyRound,
   Lock,
   Plus,
@@ -24,12 +22,16 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useId, useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
+import {NumberedTitle, StepProgressHeader} from '../components/StepProgressHeader.tsx';
+import {TermsCheckbox} from '../components/TermsConsentCheckbox.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
+import {AuthField as Field} from '../components/ui/form-field.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {AuthPasswordInput as PasswordInput} from '../components/ui/password-input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
@@ -57,146 +59,6 @@ const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
 const outlineBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
-
-type Vis = ReturnType<typeof usePasswordVisibility>;
-
-/* ---------- Shared building blocks ---------- */
-
-const Field: React.FC<{
-  label: string;
-  labelAside?: React.ReactNode;
-  hint?: string;
-  className?: string;
-  children: (id: string) => React.ReactNode;
-}> = ({label, labelAside, hint, className, children}) => {
-  const id = useId();
-  return (
-    <div className={className}>
-      {labelAside ? (
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <label htmlFor={id} className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-            {label}
-          </label>
-          {labelAside}
-        </div>
-      ) : (
-        <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-          {label}
-        </label>
-      )}
-      {children(id)}
-      {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
-    </div>
-  );
-};
-
-const PasswordInput: React.FC<{
-  id: string;
-  vis: Vis;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  autoComplete?: string;
-  required?: boolean;
-  mono?: boolean;
-  minLength?: number;
-  maxLength?: number;
-  noun?: string;
-  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
-}> = ({id, vis, value, onChange, placeholder, autoComplete, required = true, mono, minLength, maxLength, noun = 'password', onKeyDown}) => (
-  <div className="relative">
-    <input
-      id={id}
-      type={vis.type}
-      required={required}
-      value={value}
-      minLength={minLength}
-      maxLength={maxLength}
-      autoComplete={autoComplete}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={onKeyDown}
-      placeholder={placeholder}
-      className={`${inputCls} pr-11 ${mono ? 'font-mono tracking-widest' : ''}`}
-    />
-    <button
-      type="button"
-      onClick={vis.toggle}
-      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
-      aria-label={vis.visible ? `Hide ${noun}` : `Show ${noun}`}
-    >
-      {vis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-    </button>
-  </div>
-);
-
-const TermsCheckbox: React.FC<{checked: boolean; onChange: (v: boolean) => void}> = ({
-  checked,
-  onChange,
-}) => (
-  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-    <input
-      type="checkbox"
-      required
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
-    />
-    <span>
-      I agree to the{' '}
-      <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
-        Terms &amp; Conditions
-      </Link>{' '}
-      and{' '}
-      <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
-        Privacy Policy
-      </Link>
-      .
-    </span>
-  </label>
-);
-
-/** Title on the left, step dots on the far right. Completed dots go back a step when clickable. */
-const StepHeader: React.FC<{
-  title: React.ReactNode;
-  description: React.ReactNode;
-  step: number;
-  total: number;
-  onGo?: (step: number) => void;
-}> = ({title, description, step, total, onGo}) => (
-  <div>
-    <div className="flex items-start justify-between gap-4">
-      <h1 className="font-display text-2xl font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
-        {title}
-      </h1>
-      <nav aria-label="Registration progress" className="flex shrink-0 items-center gap-1.5 pt-2.5">
-        {Array.from({length: total}, (_, i) => i + 1).map((s) => (
-          <button
-            key={s}
-            type="button"
-            disabled={!onGo || s >= step}
-            onClick={() => onGo?.(s)}
-            aria-label={`Step ${s} of ${total}${onGo && s < step ? ', go back' : ''}`}
-            aria-current={s === step ? 'step' : undefined}
-            className={`h-2 rounded-full transition-all ${
-              s === step
-                ? 'w-8 bg-red-600'
-                : s < step
-                  ? `w-4 bg-red-200 dark:bg-red-900 ${onGo ? 'cursor-pointer hover:bg-red-300 dark:hover:bg-red-800' : 'cursor-default'}`
-                  : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
-            }`}
-          />
-        ))}
-      </nav>
-    </div>
-    <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{description}</p>
-  </div>
-);
-
-const NumberedTitle: React.FC<{n: string; children: React.ReactNode}> = ({n, children}) => (
-  <>
-    <span className="text-red-600 dark:text-red-400">{n}.</span> {children}
-  </>
-);
 
 const VERIFIED_DEPT_ACCOUNT_STORAGE_KEY = 'reg-verifiedDeptAccount';
 
@@ -1399,7 +1261,7 @@ export const RegisterPage: React.FC = () => {
         <AnimatePresence mode="wait">
           {pendingCitizenOnboarding ? (
             <motion.div key="citizen-dept-onboarding" {...pageAnim} className="space-y-6">
-              <StepHeader
+              <StepProgressHeader progressLabel="Registration progress"
                 title={<NumberedTitle n="03">Choose your departments</NumberedTitle>}
                 description="Pick the government departments you want to chat with. You can add or remove them anytime from your workspace."
                 step={3}
@@ -1605,7 +1467,7 @@ export const RegisterPage: React.FC = () => {
               <AnimatePresence mode="wait">
                 {citizenStep === 1 ? (
                   <motion.div key="citizen-step-1" {...stepAnim} className="space-y-5">
-                    <StepHeader
+                    <StepProgressHeader progressLabel="Registration progress"
                       title={<NumberedTitle n="01">Your details</NumberedTitle>}
                       description="Tell us who you are so officers can verify and assist you at the centre."
                       step={1}
@@ -1639,7 +1501,7 @@ export const RegisterPage: React.FC = () => {
                   </motion.div>
                 ) : (
                   <motion.div key="citizen-step-2" {...stepAnim} className="space-y-5">
-                    <StepHeader
+                    <StepProgressHeader progressLabel="Registration progress"
                       title={<NumberedTitle n="02">Account &amp; security</NumberedTitle>}
                       description={
                         liveDepts.length > 0
@@ -1754,7 +1616,7 @@ export const RegisterPage: React.FC = () => {
               <AnimatePresence mode="wait">
                 {deptStep === 1 && (
                   <motion.div key="dept-step-1" {...stepAnim} className="space-y-5">
-                    <StepHeader
+                    <StepProgressHeader progressLabel="Registration progress"
                       title={<NumberedTitle n="01">Department identity</NumberedTitle>}
                       description="Tell us which agency this desk represents. New desks go live after centre approval."
                       step={1}
@@ -2122,7 +1984,7 @@ export const RegisterPage: React.FC = () => {
 
                 {deptStep === 2 && (
                   <motion.div key="dept-step-2" {...stepAnim} className="space-y-5">
-                    <StepHeader
+                    <StepProgressHeader progressLabel="Registration progress"
                       title={<NumberedTitle n="02">Contact &amp; counter</NumberedTitle>}
                       description={`How citizens and the centre reach ${deptName || 'your desk'}, and where to find it in the building.`}
                       step={2}
@@ -2198,7 +2060,7 @@ export const RegisterPage: React.FC = () => {
 
                 {deptStep === 3 && (
                   <motion.div key="dept-step-3" {...stepAnim} className="space-y-5">
-                    <StepHeader
+                    <StepProgressHeader progressLabel="Registration progress"
                       title={<NumberedTitle n="03">Attach desk officer account</NumberedTitle>}
                       description={`Every department desk must be linked to an officer account for ${deptName} (${deptCode}). You can add extra desk managers later in Department Settings.`}
                       step={3}

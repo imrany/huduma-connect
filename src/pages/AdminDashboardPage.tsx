@@ -64,8 +64,21 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ADMIN_FIELD,
+  ADMIN_FOCUS_RING,
+  ADMIN_ROW_BTN,
+  ADMIN_ROW_DANGER,
+  ADMIN_ROW_NEUTRAL,
+  ADMIN_ROW_SOLID_DANGER,
+  AdminConfirmButton,
   AdminContextMenu,
+  AdminEmptyState,
+  AdminEntityBadge,
+  AdminField,
   AdminMenuChevronTrigger,
+  AdminSection,
+  AdminStatusText,
+  adminErrorText,
   type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
@@ -75,6 +88,7 @@ import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
+import {NumberedTitle, StepProgressHeader} from '../components/StepProgressHeader.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
@@ -229,17 +243,15 @@ const EMPTY_STAFF = {
   permissions: {...DEFAULT_MANAGER_PERMISSIONS} as ManagerPermissions,
 };
 
-const FOCUS_RING =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
-const ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const ROW_NEUTRAL = `${ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white`;
-const ROW_DANGER = `${ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50`;
-const ROW_SOLID_DANGER = `${ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`;
+const FOCUS_RING = ADMIN_FOCUS_RING;
+const ROW_BTN = ADMIN_ROW_BTN;
+const ROW_NEUTRAL = ADMIN_ROW_NEUTRAL;
+const ROW_DANGER = ADMIN_ROW_DANGER;
+const ROW_SOLID_DANGER = ADMIN_ROW_SOLID_DANGER;
 const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600 dark:text-neutral-400';
-const FIELD = 'w-full px-3 py-2 text-sm';
+const FIELD = ADMIN_FIELD;
 
-const errorText = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback;
+const errorText = adminErrorText;
 
 const formatDateTime = (value: string | number | Date) =>
   new Date(value).toLocaleString([], {
@@ -259,38 +271,8 @@ function generateAccessCode() {
   return `HUDUMA-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
-/** A flat section: a heading row with a hairline under it, then content. No box around it. */
-const Section: React.FC<{
-  title: string;
-  description?: React.ReactNode;
-  actions?: React.ReactNode;
-  className?: string;
-  children: React.ReactNode;
-}> = ({title, description, actions, className = '', children}) => (
-  <section className={`min-w-0 ${className}`}>
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-      <div className="min-w-0">
-        <h2 className="font-display text-base font-semibold text-black dark:text-white">{title}</h2>
-        {description && <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{description}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
-    {children}
-  </section>
-);
-
-const Field: React.FC<{label: string; hint?: string; className?: string; children: React.ReactNode}> = ({
-  label,
-  hint,
-  className = '',
-  children,
-}) => (
-  <label className={`block min-w-0 ${className}`}>
-    <span className="mb-1 block text-xs font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
-    {children}
-    {hint && <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>}
-  </label>
-);
+const Section = AdminSection;
+const Field = AdminField;
 
 const DeptStepHeader: React.FC<{
   n: string;
@@ -299,135 +281,25 @@ const DeptStepHeader: React.FC<{
   step: 1 | 2 | 3;
   onGo?: (step: 1 | 2 | 3) => void;
 }> = ({n, title, description, step, onGo}) => (
-  <div>
-    <div className="flex items-start justify-between gap-4">
-      <h3 className="font-display text-lg font-bold text-black dark:text-white" style={{textWrap: 'balance'}}>
-        <span className="text-red-600 dark:text-red-400">{n}.</span> {title}
-      </h3>
-      <nav aria-label="Add department progress" className="flex shrink-0 items-center gap-1.5 pt-2">
-        {([1, 2, 3] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            disabled={!onGo || s >= step}
-            onClick={() => onGo?.(s)}
-            aria-label={`Step ${s} of 3${onGo && s < step ? ', go back' : ''}`}
-            aria-current={s === step ? 'step' : undefined}
-            className={`h-2 rounded-full transition-all ${FOCUS_RING} ${
-              s === step
-                ? 'w-8 bg-red-600'
-                : s < step
-                  ? `w-4 bg-red-200 dark:bg-red-900 ${onGo ? 'cursor-pointer hover:bg-red-300 dark:hover:bg-red-800' : 'cursor-default'}`
-                  : 'w-4 cursor-default bg-neutral-200 dark:bg-neutral-800'
-            }`}
-          />
-        ))}
-      </nav>
-    </div>
-    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">{description}</p>
-  </div>
+  <StepProgressHeader
+    headingAs="h3"
+    headingClassName="font-display text-lg font-bold text-black dark:text-white"
+    descriptionClassName="mt-1 text-xs text-neutral-600 dark:text-neutral-400"
+    navClassName="flex shrink-0 items-center gap-1.5 pt-2"
+    dotFocusRingClassName={FOCUS_RING}
+    progressLabel="Add department progress"
+    title={<NumberedTitle n={n}>{title}</NumberedTitle>}
+    description={description}
+    step={step}
+    total={3}
+    onGo={onGo ? (s) => onGo(s as 1 | 2 | 3) : undefined}
+  />
 );
 
-const EmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
-);
-
-const StatusText: React.FC<{blocked?: boolean | null; locked?: boolean | null}> = ({
-  blocked,
-  locked,
-}) => (
-  <span
-    className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
-      blocked
-        ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
-        : locked
-          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-          : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-    }`}
-  >
-    {blocked ? 'Blocked' : locked ? 'Locked' : 'Active'}
-  </span>
-);
-
-const DeptBadge: React.FC<{dept: Dept}> = ({dept}) => {
-  const badgeFallback = (
-    <span
-      aria-hidden
-      style={{backgroundColor: dept.accentColor || '#DC2626'}}
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
-    >
-      {dept.shortCode}
-    </span>
-  );
-  return dept.logoUrl ? (
-    <MediaImage
-      src={dept.logoUrl}
-      alt=""
-      wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
-      placeholderContent={<span className="text-[10px] font-bold">{dept.shortCode}</span>}
-      fallback={badgeFallback}
-      className="h-full w-full object-cover"
-    />
-  ) : (
-    badgeFallback
-  );
-};
-
-/** A destructive action that needs a second, explicit click. */
-const ConfirmButton: React.FC<{
-  label: string;
-  confirmLabel: string;
-  icon?: React.ReactNode;
-  iconOnly?: boolean;
-  disabled?: boolean;
-  onConfirm: () => Promise<unknown>;
-}> = ({label, confirmLabel, icon, iconOnly, disabled, onConfirm}) => {
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  if (!armed) {
-    return (
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setArmed(true)}
-        aria-label={iconOnly ? label : undefined}
-        title={iconOnly ? label : undefined}
-        className={ROW_DANGER}
-      >
-        {icon}
-        {!iconOnly && <span>{label}</span>}
-      </button>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1">
-      <button
-        type="button"
-        disabled={disabled || busy}
-        onClick={async () => {
-          setBusy(true);
-          await onConfirm();
-          setBusy(false);
-          setArmed(false);
-        }}
-        className={ROW_SOLID_DANGER}
-      >
-        {busy ? 'Working…' : confirmLabel}
-      </button>
-      <button
-        type="button"
-        autoFocus
-        disabled={busy}
-        onClick={() => setArmed(false)}
-        className={ROW_NEUTRAL}
-      >
-        Cancel
-      </button>
-    </span>
-  );
-};
+const EmptyState = AdminEmptyState;
+const StatusText = AdminStatusText;
+const DeptBadge: React.FC<{dept: Dept}> = ({dept}) => <AdminEntityBadge entity={dept} />;
+const ConfirmButton = AdminConfirmButton;
 
 /** Underline tabs; arrow keys move between them, and they scroll sideways on small screens. */
 const AdminTabs: React.FC<{

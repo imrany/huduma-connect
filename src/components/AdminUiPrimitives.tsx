@@ -83,15 +83,20 @@ export const AdminEmptyState: React.FC<{children: React.ReactNode}> = ({children
   <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
 );
 
-export const AdminStatusText: React.FC<{blocked?: boolean | null}> = ({blocked}) => (
+export const AdminStatusText: React.FC<{blocked?: boolean | null; locked?: boolean | null}> = ({
+  blocked,
+  locked,
+}) => (
   <span
     className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
       blocked
         ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
-        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+        : locked
+          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+          : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
     }`}
   >
-    {blocked ? 'Blocked' : 'Active'}
+    {blocked ? 'Blocked' : locked ? 'Locked' : 'Active'}
   </span>
 );
 
@@ -195,10 +200,22 @@ export const AdminContextMenu: React.FC<{
   ariaLabel: string;
   items: AdminMenuEntry[];
   onClose: () => void;
-}> = ({x, y, ariaLabel, items, onClose}) => {
+  widthClassName?: string;
+  triggerSelector?: string;
+}> = ({
+  x,
+  y,
+  ariaLabel,
+  items,
+  onClose,
+  widthClassName = 'w-60',
+  triggerSelector = '[data-admin-menu-trigger]',
+}) => {
   const ref = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const triggerSelectorRef = useRef(triggerSelector);
+  triggerSelectorRef.current = triggerSelector;
   const [pos, setPos] = useState({left: x, top: y});
 
   useLayoutEffect(() => {
@@ -238,7 +255,7 @@ export const AdminContextMenu: React.FC<{
     };
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
-      if (target?.closest('[data-admin-menu-trigger]')) return;
+      if (target?.closest(triggerSelectorRef.current)) return;
       if (!ref.current?.contains(target)) close();
     };
     document.addEventListener('keydown', onKey);
@@ -262,7 +279,7 @@ export const AdminContextMenu: React.FC<{
       aria-label={ariaLabel}
       style={{left: pos.left, top: pos.top}}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-[70] w-60 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl dark:border-neutral-700 dark:bg-neutral-900"
+      className={`fixed z-[70] ${widthClassName} overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl dark:border-neutral-700 dark:bg-neutral-900`}
     >
       {items.map((item) =>
         'separator' in item ? (

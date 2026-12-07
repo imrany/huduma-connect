@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ADMIN_ACCENT_SWATCHES,
   ADMIN_EVENT_CATEGORIES,
@@ -30,10 +30,12 @@ import {
   ADMIN_ROW_BTN,
   ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
+  AdminContextMenu,
   AdminEmptyState,
   AdminField,
   AdminSection,
   adminErrorText,
+  type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -64,132 +66,6 @@ import {
 } from '../lib/events.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
-
-type EventMenuEntry =
-  | {
-      id: string;
-      label: string;
-      icon?: React.ReactNode;
-      danger?: boolean;
-      disabled?: boolean;
-      onSelect: () => void;
-    }
-  | {id: string; heading: string}
-  | {id: string; separator: true};
-
-const EventContextMenu: React.FC<{
-  x: number;
-  y: number;
-  ariaLabel: string;
-  items: EventMenuEntry[];
-  onClose: () => void;
-}> = ({x, y, ariaLabel, items, onClose}) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const [pos, setPos] = useState({left: x, top: y});
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const {width, height} = el.getBoundingClientRect();
-    const pad = 8;
-    setPos({
-      left: Math.max(pad, Math.min(x, window.innerWidth - width - pad)),
-      top: Math.max(pad, Math.min(y, window.innerHeight - height - pad)),
-    });
-  }, [x, y]);
-
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({
-      preventScroll: true,
-    });
-  }, []);
-
-  useEffect(() => {
-    const close = () => onCloseRef.current();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      e.preventDefault();
-      const els = Array.from(
-        ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
-      );
-      if (els.length === 0) return;
-      const i = els.indexOf(document.activeElement as HTMLElement);
-      const next = e.key === 'ArrowDown' ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
-      els[next].focus();
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Element | null;
-      if (target?.closest('[data-event-menu-trigger]')) return;
-      if (!ref.current?.contains(target)) close();
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('blur', close);
-    };
-  }, []);
-
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={ariaLabel}
-      style={{left: pos.left, top: pos.top}}
-      onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-[70] w-56 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1.5 shadow-2xl dark:border-neutral-700 dark:bg-neutral-900"
-    >
-      {items.map((item) =>
-        'separator' in item ? (
-          <div
-            key={item.id}
-            role="separator"
-            className="mx-2 my-1 h-px bg-neutral-200 dark:bg-neutral-800"
-          />
-        ) : 'heading' in item ? (
-          <div
-            key={item.id}
-            className="truncate px-3 py-1 text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500"
-          >
-            {item.heading}
-          </div>
-        ) : (
-          <button
-            key={item.id}
-            type="button"
-            role="menuitem"
-            disabled={item.disabled}
-            onClick={() => {
-              onClose();
-              item.onSelect();
-            }}
-            className={`mx-1.5 flex w-[calc(100%-12px)] items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-[13px] font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
-              item.danger
-                ? 'text-red-600 hover:bg-red-600 hover:text-white focus:bg-red-600 focus:text-white dark:text-red-400 dark:hover:bg-red-600 dark:hover:text-white'
-                : 'text-neutral-800 hover:bg-neutral-900 hover:text-white focus:bg-neutral-900 focus:text-white dark:text-neutral-200 dark:hover:bg-neutral-800 dark:focus:bg-neutral-800'
-            }`}
-          >
-            <span className="truncate">{item.label}</span>
-            {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
-          </button>
-        ),
-      )}
-    </div>
-  );
-};
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -1340,7 +1216,7 @@ export const AdminEventsPage: React.FC = () => {
       {eventMenu && (() => {
         const ev = eventMenu.event;
         const busy = isBusy(`event-${ev.id}`);
-        const items: EventMenuEntry[] = [
+        const items: AdminMenuEntry[] = [
           {id: 'hdr-event', heading: ev.title},
           {
             id: 'download-ics',
@@ -1385,9 +1261,11 @@ export const AdminEventsPage: React.FC = () => {
         }
 
         return (
-          <EventContextMenu
+          <AdminContextMenu
             x={eventMenu.x}
             y={eventMenu.y}
+            widthClassName="w-56"
+            triggerSelector="[data-event-menu-trigger]"
             ariaLabel={`Actions for ${ev.title}`}
             items={items}
             onClose={() => setEventMenu(null)}

@@ -6,8 +6,6 @@ import {
   Check,
   Copy,
   Download,
-  Eye,
-  EyeOff,
   KeyRound,
   Lock,
   Mail,
@@ -19,11 +17,15 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useId, useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
+import {TermsCheckbox} from '../components/TermsConsentCheckbox.tsx';
+import {AuthField as Field} from '../components/ui/form-field.tsx';
+import {AuthPasswordInput as PasswordInput} from '../components/ui/password-input.tsx';
+import {SegmentedTabs} from '../components/ui/segmented-tabs.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {KENYA_HUDUMA_CENTRES} from '../data/hudumaCentres.ts';
@@ -46,7 +48,7 @@ import {
   useConsumeFaceCaptureResults,
   type FaceCapturePurposeKey,
 } from '../lib/faceCaptureBridge.ts';
-import {bannerReveal, FAST_TRANSITION, SPRING_SNAPPY} from '../lib/motion.ts';
+import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
@@ -70,127 +72,6 @@ const primaryBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50';
 const outlineBtn =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800';
-
-type Vis = ReturnType<typeof usePasswordVisibility>;
-
-const Field: React.FC<{
-  label: string;
-  hint?: string;
-  className?: string;
-  labelAside?: React.ReactNode;
-  children: (id: string) => React.ReactNode;
-}> = ({label, hint, className, labelAside, children}) => {
-  const id = useId();
-  return (
-    <div className={className}>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-          {label}
-        </label>
-        {labelAside}
-      </div>
-      {children(id)}
-      {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
-    </div>
-  );
-};
-
-const PasswordInput: React.FC<{
-  id: string;
-  vis: Vis;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  autoComplete?: string;
-  mono?: boolean;
-  minLength?: number;
-  maxLength?: number;
-  required?: boolean;
-  noun?: string;
-}> = ({id, vis, value, onChange, placeholder, autoComplete, mono, minLength, maxLength, required = true, noun = 'password'}) => (
-  <div className="relative">
-    <input
-      id={id}
-      type={vis.type}
-      required={required}
-      value={value}
-      minLength={minLength}
-      maxLength={maxLength}
-      autoComplete={autoComplete}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className={`${inputCls} pr-11 ${mono ? 'font-mono tracking-widest' : ''}`}
-    />
-    <button
-      type="button"
-      onClick={vis.toggle}
-      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
-      aria-label={vis.visible ? `Hide ${noun}` : `Show ${noun}`}
-    >
-      {vis.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-    </button>
-  </div>
-);
-
-const TermsCheckbox: React.FC<{
-  checked: boolean;
-  onChange: (v: boolean) => void;
-}> = ({checked, onChange}) => (
-  <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-    <input
-      type="checkbox"
-      required
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600 dark:border-neutral-700"
-    />
-    <span>
-      I agree to the{' '}
-      <Link to="/terms" className="font-semibold text-red-600 hover:underline dark:text-red-400">
-        Terms &amp; Conditions
-      </Link>{' '}
-      and{' '}
-      <Link to="/privacy" className="font-semibold text-red-600 hover:underline dark:text-red-400">
-        Privacy Policy
-      </Link>.
-    </span>
-  </label>
-);
-
-const SegmentedTabs: React.FC<{
-  layoutId: string;
-  pillClass: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: {value: string; label: string; icon?: React.ReactNode}[];
-  disabled?: boolean;
-}> = ({layoutId, pillClass, value, onChange, options, disabled}) => (
-  <div role="tablist" className="flex w-full rounded-lg border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-neutral-900">
-    {options.map((o) => (
-      <button
-        key={o.value}
-        type="button"
-        role="tab"
-        aria-selected={value === o.value}
-        disabled={disabled}
-        onClick={() => onChange(o.value)}
-        className={`relative inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold transition ${
-          value === o.value ? 'text-white' : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100'
-        }`}
-      >
-        {value === o.value && (
-          <motion.span
-            layoutId={layoutId}
-            transition={SPRING_SNAPPY}
-            className={`absolute inset-0 rounded-md ${pillClass}`}
-          />
-        )}
-        {o.icon && <span className="relative z-10">{o.icon}</span>}
-        <span className="relative z-10">{o.label}</span>
-      </button>
-    ))}
-  </div>
-);
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();

@@ -289,7 +289,10 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                       <Link
                         to="/departments/$slug"
                         params={{slug: dept.slug}}
-                        className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                        style={dept.accentColor ? {color: dept.accentColor} : undefined}
+                        className={`font-semibold hover:underline ${
+                          dept.accentColor ? '' : 'text-red-600 dark:text-red-400'
+                        }`}
                       >
                         Public desk page &rarr;
                       </Link>
@@ -303,6 +306,11 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                       <Button
                         size="sm"
                         variant="outline"
+                        style={
+                          dept.accentColor
+                            ? {borderColor: dept.accentColor, color: dept.accentColor}
+                            : undefined
+                        }
                         onClick={() =>
                           void navigate({
                             to: '/channels/$channelId',
