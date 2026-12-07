@@ -28,6 +28,7 @@ import {
   Hash,
   Image as ImageIcon,
   Info,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -89,6 +90,8 @@ import {
   type AvailableDepartment,
   type CentreEvent,
   type ChatParticipant,
+  type DataAccessPurpose,
+  type DataAccessScope,
   type DepartmentMentionTarget,
   type FaceVerificationStatus,
   type InquiryPriority,
@@ -1271,6 +1274,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const [transferBusy, setTransferBusy] = useState(false);
   const [requestingFaceCheck, setRequestingFaceCheck] = useState(false);
   const [reviewingFaceId, setReviewingFaceId] = useState<number | null>(null);
+  const [dataAccessModalOpen, setDataAccessModalOpen] = useState(false);
+  const [dataAccessScope, setDataAccessScope] = useState<DataAccessScope>('national_id');
+  const [dataAccessPurpose, setDataAccessPurpose] =
+    useState<DataAccessPurpose>('verify_identity');
+  const [dataAccessReason, setDataAccessReason] = useState('');
+  const [requestingDataAccess, setRequestingDataAccess] = useState(false);
+  const [revokingGrantId, setRevokingGrantId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [draft, setDraft] = usePersistedInput('', {
     storageKey: `huduma-draft-${routeSlug}:${selectedCitizenId ?? 'all'}`,
@@ -1757,8 +1767,11 @@ export const ChatWorkspacePage: React.FC = () => {
       return [
         inq.citizenName,
         inq.citizenPhone,
+        inq.citizenPhoneMasked,
         inq.citizenNationalId,
+        inq.citizenNationalIdMasked,
         inq.citizenEmail,
+        inq.citizenEmailMasked,
         inq.lastMessage,
         inq.assignedOfficerName || '',
       ].some((value) => value?.toLowerCase().includes(q));
@@ -3294,6 +3307,88 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    setDataAccessModalOpen(false);
+  }, [selectedCitizenId, activeChannel?.slug]);
+
+  const DATA_ACCESS_PURPOSE_REASON_DEFAULTS: Record<DataAccessPurpose, string> = {
+    verify_identity: 'Verify citizen identity against official desk records.',
+    process_application: 'Process an active department service application for the citizen.',
+    service_record: 'Review or update an active department service record.',
+    other: '',
+  };
+
+  const openDataAccessDialog = (
+    scope: DataAccessScope = 'national_id',
+    purpose: DataAccessPurpose = 'verify_identity',
+  ) => {
+    setDataAccessScope(scope);
+    setDataAccessPurpose(purpose);
+    setDataAccessReason(DATA_ACCESS_PURPOSE_REASON_DEFAULTS[purpose] || '');
+    setDataAccessModalOpen(true);
+  };
+
+  const handleSubmitDataAccessRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    const trimmedReason = dataAccessReason.trim();
+    if (trimmedReason.length < 5) {
+      toast.error('Please enter a specific reason (at least 5 characters) for the audit log.');
+      return;
+    }
+    setRequestingDataAccess(true);
+    try {
+      const res = await api.requestDepartmentCitizenDataAccess(
+        activeChannel.slug,
+        selectedCitizenId,
+        {
+          scope: dataAccessScope,
+          purpose: dataAccessPurpose,
+          reason: trimmedReason,
+        },
+      );
+      setDataAccessModalOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.success(
+        res.request.decisionNote ||
+          'Data access automatically approved for 4 hours and recorded in the audit log.',
+      );
+    } catch (err) {
+      void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+      toast.error(
+        err instanceof Error ? err.message : 'Automated request denied and recorded in audit log.',
+      );
+    } finally {
+      setRequestingDataAccess(false);
+    }
+  };
+
+  const handleRevokeDataAccessGrant = async (requestId: number) => {
+    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    setRevokingGrantId(requestId);
+    try {
+      await api.revokeDepartmentCitizenDataAccess(
+        activeChannel.slug,
+        selectedCitizenId,
+        requestId,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['inquiries']}),
+        queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      ]);
+      toast.info('Temporary citizen data access revoked and logged.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to revoke data access');
+    } finally {
+      setRevokingGrantId(null);
+    }
+  };
+
   const openRoomMenu = (
     e: React.MouseEvent<HTMLElement>,
     room: CachedChannel,
@@ -4774,6 +4869,8 @@ export const ChatWorkspacePage: React.FC = () => {
 
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
             {(() => {
+              const dataAccess = selectedInquiry.citizenDataAccess;
+              const canAccessFacePhotos = dataAccess ? dataAccess.hasFaceAccess : true;
               const enrolledUrl =
                 inquiryFaceData?.citizenFaceReferenceUrl ||
                 selectedInquiry.citizenFaceReferenceUrl ||
@@ -4902,6 +4999,11 @@ export const ChatWorkspacePage: React.FC = () => {
                               </span>
                             )}
                           </div>
+                        ) : hasAccountFace && !canAccessFacePhotos ? (
+                          <div className="flex h-16 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+                            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Protected photo</span>
+                          </div>
                         ) : (
                           <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
                             No sign-up face
@@ -4942,6 +5044,11 @@ export const ChatWorkspacePage: React.FC = () => {
                               </span>
                             )}
                           </div>
+                        ) : latestCheck && latestCheck.status !== 'pending' && !canAccessFacePhotos ? (
+                          <div className="flex h-16 flex-col items-center justify-center gap-1 rounded bg-neutral-100 px-1 text-[10px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
+                            <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Capture protected</span>
+                          </div>
                         ) : (
                           <div className="flex h-16 items-center justify-center text-[10px] text-neutral-400">
                             {latestCheck?.status === 'pending' ? 'Awaiting capture' : 'No live capture'}
@@ -4952,6 +5059,19 @@ export const ChatWorkspacePage: React.FC = () => {
                         </span>
                       </div>
                     </div>
+
+                    {!canAccessFacePhotos &&
+                      !isReadOnlyManager &&
+                      (hasAccountFace || Boolean(latestCheck && latestCheck.status !== 'pending')) && (
+                        <button
+                          type="button"
+                          onClick={() => openDataAccessDialog('face', 'verify_identity')}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                        >
+                          <KeyRound className="h-3 w-3" />
+                          <span>Request temporary Face photo access</span>
+                        </button>
+                      )}
 
                     {latestCheck && (
                       <div className="rounded-md bg-neutral-50 p-2 text-[11px] dark:bg-neutral-950">
@@ -5044,110 +5164,263 @@ export const ChatWorkspacePage: React.FC = () => {
             )}
           </div>
 
-          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                Identity &amp; Contact
-              </span>
-              <button
-                type="button"
-                onClick={() => setRevealClientContact((v) => !v)}
-                aria-label={revealClientContact ? 'Hide personal details' : 'Reveal personal details'}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-              >
-                {revealClientContact ? (
-                  <>
-                    <EyeOff className="h-3 w-3" />
-                    <span>Hide</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3 w-3" />
-                    <span>Reveal</span>
-                  </>
-                )}
-              </button>
-            </div>
+          {(() => {
+            const dataAccess = selectedInquiry.citizenDataAccess;
+            const isRequestGatedAccess = dataAccess?.mode === 'request_required';
+            const hasContactAccess = dataAccess ? dataAccess.hasContactAccess : true;
+            const hasNationalIdAccess = dataAccess ? dataAccess.hasNationalIdAccess : true;
+            const activeDataGrants = dataAccess?.activeGrants || [];
+            const hasAnyUnlockedPii = Boolean(
+              selectedInquiry.citizenEmail ||
+                selectedInquiry.citizenPhone ||
+                selectedInquiry.citizenNationalId ||
+                selectedInquiry.citizenLocation,
+            );
+            const scopeLabelMap: Record<DataAccessScope, string> = {
+              national_id: 'National ID',
+              face: 'Face Photos',
+              contact: 'Contact Details',
+              all: 'Full Record',
+            };
 
-            <dl className="space-y-3 text-xs">
-              {[
-                {
-                  label: 'Email',
-                  value: selectedInquiry.citizenEmail
-                    ? revealClientContact
-                      ? selectedInquiry.citizenEmail
-                      : maskValue(selectedInquiry.citizenEmail, 'email')
+            const detailRows: Array<{
+              key: 'email' | 'phone' | 'national_id' | 'location';
+              label: string;
+              value: string;
+              isLocked: boolean;
+              requestScope?: DataAccessScope;
+              requestPurpose?: DataAccessPurpose;
+            }> = [
+              {
+                key: 'email',
+                label: 'Email',
+                value: selectedInquiry.citizenEmail
+                  ? revealClientContact
+                    ? selectedInquiry.citizenEmail
+                    : maskValue(selectedInquiry.citizenEmail, 'email')
+                  : selectedInquiry.citizenEmailMasked || '',
+                isLocked: isRequestGatedAccess && !hasContactAccess,
+                requestScope: 'contact',
+                requestPurpose: 'process_application',
+              },
+              {
+                key: 'phone',
+                label: 'Phone',
+                value: selectedInquiry.citizenPhone
+                  ? revealClientContact
+                    ? selectedInquiry.citizenPhone
+                    : maskValue(selectedInquiry.citizenPhone, 'phone')
+                  : selectedInquiry.citizenPhoneMasked || '',
+                isLocked: isRequestGatedAccess && !hasContactAccess,
+                requestScope: 'contact',
+                requestPurpose: 'process_application',
+              },
+              {
+                key: 'national_id',
+                label: 'National ID',
+                value: selectedInquiry.citizenNationalId
+                  ? revealClientContact
+                    ? selectedInquiry.citizenNationalId
+                    : maskValue(selectedInquiry.citizenNationalId, 'id')
+                  : selectedInquiry.citizenNationalIdMasked ||
+                    (selectedInquiry.citizenHasNationalId ? 'On file (locked)' : ''),
+                isLocked: isRequestGatedAccess && !hasNationalIdAccess,
+                requestScope: 'national_id',
+                requestPurpose: 'verify_identity',
+              },
+              {
+                key: 'location',
+                label: 'Location',
+                value: selectedInquiry.citizenLocation
+                  ? selectedInquiry.citizenLocation
+                  : isRequestGatedAccess && !hasContactAccess
+                    ? 'Protected until contact access granted'
                     : '',
-                },
-                {
-                  label: 'Phone',
-                  value: selectedInquiry.citizenPhone
-                    ? revealClientContact
-                      ? selectedInquiry.citizenPhone
-                      : maskValue(selectedInquiry.citizenPhone, 'phone')
-                    : '',
-                },
-                {
-                  label: 'National ID',
-                  value: selectedInquiry.citizenNationalId
-                    ? revealClientContact
-                      ? selectedInquiry.citizenNationalId
-                      : maskValue(selectedInquiry.citizenNationalId, 'id')
-                    : '',
-                },
-                {
-                  label: 'Location',
-                  value: selectedInquiry.citizenLocation,
-                },
-              ]
-                .filter((item) => item.value)
-                .map((item) => (
-                  <div key={item.label}>
-                    <dt className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                      {item.label}
-                    </dt>
-                    <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 break-words font-medium text-black dark:text-neutral-100">
-                      <span>{item.value}</span>
-                      {item.label === 'National ID' &&
-                        selectedInquiry.citizenNationalIdStatus &&
-                        selectedInquiry.citizenNationalIdStatus !== 'unverified' && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              selectedInquiry.citizenNationalIdStatus === 'verified'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                : selectedInquiry.citizenNationalIdStatus === 'pending_review'
-                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                  : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                            }`}
-                          >
-                            {selectedInquiry.citizenNationalIdStatus === 'verified'
-                              ? 'ID Verified'
-                              : selectedInquiry.citizenNationalIdStatus === 'pending_review'
-                                ? 'Pending ID Review'
-                                : 'ID Unmatched'}
-                          </span>
-                        )}
-                    </dd>
+                isLocked: isRequestGatedAccess && !hasContactAccess,
+                requestScope: 'contact',
+                requestPurpose: 'service_record',
+              },
+            ];
+
+            return (
+              <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+                <div className="mb-2 flex items-center justify-between gap-2 border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                      Identity &amp; Contact
+                    </span>
+                    {dataAccess?.mode === 'admin_full' ? (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        Admin full access
+                      </span>
+                    ) : isRequestGatedAccess ? (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        Request-logged
+                      </span>
+                    ) : null}
                   </div>
-                ))}
-            </dl>
-            {selectedInquiry.citizenNationalIdCardUrl && (
-              <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                  <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                  <span>Encrypted ID card on file</span>
+                  {hasAnyUnlockedPii && (
+                    <button
+                      type="button"
+                      onClick={() => setRevealClientContact((v) => !v)}
+                      aria-label={revealClientContact ? 'Hide personal details' : 'Reveal personal details'}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                    >
+                      {revealClientContact ? (
+                        <>
+                          <EyeOff className="h-3 w-3" />
+                          <span>Hide</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3 w-3" />
+                          <span>Reveal</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
-                <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
-                  <MediaImage
-                    src={selectedInquiry.citizenNationalIdCardUrl}
-                    alt={`${selectedInquiry.citizenName} verified National ID front`}
-                    wrapperClassName="aspect-[16/10] w-full"
-                    className="h-full w-full object-contain"
-                  />
-                </div>
+
+                {isRequestGatedAccess && activeDataGrants.length > 0 && (
+                  <div className="mb-3 space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 p-2 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                    <div className="flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-300">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      <span>Active auto-approved access</span>
+                    </div>
+                    {activeDataGrants.map((grant) => (
+                      <div
+                        key={grant.id}
+                        className="flex items-center justify-between gap-2 text-[10px] text-emerald-900 dark:text-emerald-200"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-semibold">{scopeLabelMap[grant.scope]}</span>
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            {' '}
+                            · Until {new Date(grant.expiresAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                          </span>
+                        </div>
+                        {!isReadOnlyManager && (
+                          <button
+                            type="button"
+                            disabled={revokingGrantId === grant.id || !isOnline}
+                            onClick={() => void handleRevokeDataAccessGrant(grant.id)}
+                            className="shrink-0 font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                          >
+                            {revokingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <dl className="space-y-3 text-xs">
+                  {detailRows
+                    .filter((item) => item.value)
+                    .map((item) => (
+                      <div key={item.key}>
+                        <dt className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                          <span>{item.label}</span>
+                          {item.isLocked && !isReadOnlyManager && item.requestScope && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDataAccessDialog(item.requestScope, item.requestPurpose)
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold normal-case text-red-600 hover:underline dark:text-red-400"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              <span>Request</span>
+                            </button>
+                          )}
+                        </dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 break-words font-medium text-black dark:text-neutral-100">
+                          <span className={item.isLocked ? 'text-neutral-500 dark:text-neutral-400' : ''}>
+                            {item.value}
+                          </span>
+                          {item.key === 'national_id' &&
+                            selectedInquiry.citizenNationalIdStatus &&
+                            selectedInquiry.citizenNationalIdStatus !== 'unverified' && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  selectedInquiry.citizenNationalIdStatus === 'verified'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : selectedInquiry.citizenNationalIdStatus === 'pending_review'
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                      : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                }`}
+                              >
+                                {selectedInquiry.citizenNationalIdStatus === 'verified'
+                                  ? 'ID Verified'
+                                  : selectedInquiry.citizenNationalIdStatus === 'pending_review'
+                                    ? 'Pending ID Review'
+                                    : 'ID Unmatched'}
+                              </span>
+                            )}
+                        </dd>
+                      </div>
+                    ))}
+                </dl>
+
+                {selectedInquiry.citizenNationalIdCardUrl ? (
+                  <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                      <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      <span>Encrypted ID card on file</span>
+                    </div>
+                    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-950 dark:border-neutral-800">
+                      <MediaImage
+                        src={selectedInquiry.citizenNationalIdCardUrl}
+                        alt={`${selectedInquiry.citizenName} verified National ID front`}
+                        wrapperClassName="aspect-[16/10] w-full"
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  isRequestGatedAccess &&
+                  !hasNationalIdAccess &&
+                  selectedInquiry.citizenHasNationalIdCard && (
+                    <div className="mt-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-950">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-800 dark:text-neutral-200">
+                        <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                        <span>Encrypted ID card on file</span>
+                      </div>
+                      <p className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400">
+                        Protected by role minimization. Submit an automated National ID access request to view the ID document.
+                      </p>
+                      {!isReadOnlyManager && (
+                        <button
+                          type="button"
+                          onClick={() => openDataAccessDialog('national_id', 'verify_identity')}
+                          className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline dark:text-red-400"
+                        >
+                          <KeyRound className="h-3 w-3" />
+                          <span>Request National ID access</span>
+                        </button>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {!isReadOnlyManager && isRequestGatedAccess && (
+                  <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!isOnline}
+                      onClick={() => openDataAccessDialog('national_id', 'verify_identity')}
+                      className="w-full"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>Request citizen data access…</span>
+                    </Button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {!isReadOnlyManager && (
             <Button
@@ -5406,10 +5679,12 @@ export const ChatWorkspacePage: React.FC = () => {
                           ? revealClientContact
                             ? selectedInquiry.citizenPhone
                             : maskValue(selectedInquiry.citizenPhone, 'phone')
-                          : '',
+                          : selectedInquiry.citizenPhoneMasked || '',
                         selectedInquiry.citizenNationalId
                           ? `ID ${revealClientContact ? selectedInquiry.citizenNationalId : maskValue(selectedInquiry.citizenNationalId, 'id')}`
-                          : '',
+                          : selectedInquiry.citizenNationalIdMasked
+                            ? `ID ${selectedInquiry.citizenNationalIdMasked}`
+                            : '',
                         selectedInquiry.citizenLocation,
                       ]
                         .filter(Boolean)
@@ -8287,6 +8562,112 @@ export const ChatWorkspacePage: React.FC = () => {
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
               <span>{transferBusy ? 'Transferring…' : 'Transfer client'}</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={dataAccessModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !requestingDataAccess) {
+            setDataAccessModalOpen(false);
+          }
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        <form onSubmit={(e) => void handleSubmitDataAccessRequest(e)}>
+          <DialogHeader onClose={() => !requestingDataAccess && setDataAccessModalOpen(false)}>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              <span>Request citizen data access</span>
+            </DialogTitle>
+            <DialogDescription>
+              Automatically checked against desk association and logged for{' '}
+              <span className="font-semibold text-black dark:text-white">
+                {selectedInquiry?.citizenName || 'this citizen'}
+              </span>
+              . Approved grants remain active for 4 hours.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Data scope requested
+              </span>
+              <Select
+                value={dataAccessScope}
+                onChange={(e) => setDataAccessScope(e.target.value as DataAccessScope)}
+              >
+                <option value="national_id">National ID number &amp; ID document</option>
+                <option value="face">Face ID portrait &amp; live captures</option>
+                <option value="contact">Contact details (email, phone, location)</option>
+                <option value="all">Full citizen record (ID, face &amp; contact)</option>
+              </Select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Purpose
+              </span>
+              <Select
+                value={dataAccessPurpose}
+                onChange={(e) => {
+                  const nextPurpose = e.target.value as DataAccessPurpose;
+                  setDataAccessPurpose(nextPurpose);
+                  if (
+                    !dataAccessReason.trim() ||
+                    Object.values(DATA_ACCESS_PURPOSE_REASON_DEFAULTS).includes(
+                      dataAccessReason.trim(),
+                    )
+                  ) {
+                    setDataAccessReason(DATA_ACCESS_PURPOSE_REASON_DEFAULTS[nextPurpose] || '');
+                  }
+                }}
+              >
+                <option value="verify_identity">Verify citizen identity at desk</option>
+                <option value="process_application">Process active service application</option>
+                <option value="service_record">Review or update service record</option>
+                <option value="other">Other documented desk purpose</option>
+              </Select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                Reason recorded in audit log
+              </span>
+              <Textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={500}
+                value={dataAccessReason}
+                onChange={(e) => setDataAccessReason(e.target.value)}
+                placeholder="Describe why this citizen data is required for your desk task."
+              />
+            </label>
+
+            <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+              Every automated approval, denial, document view, and revocation is permanently logged for centre administrators and included in the citizen&apos;s personal data log.
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={requestingDataAccess}
+              onClick={() => setDataAccessModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={requestingDataAccess || dataAccessReason.trim().length < 5 || !isOnline}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{requestingDataAccess ? 'Evaluating…' : 'Submit automated request'}</span>
             </Button>
           </DialogFooter>
         </form>

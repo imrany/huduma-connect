@@ -535,6 +535,28 @@ function initSqliteSchema(sqlite: Database.Database): void {
       downloaded_at TEXT,
       download_count INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS department_data_access_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      requested_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL DEFAULT 'national_id',
+      purpose TEXT NOT NULL DEFAULT 'other',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'approved',
+      decision_mode TEXT NOT NULL DEFAULT 'auto_approved',
+      decision_note TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      access_count INTEGER NOT NULL DEFAULT 0,
+      last_accessed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS dept_data_access_lookup_idx
+      ON department_data_access_requests(channel_id, citizen_id, status);
   `);
 
   ensureSqliteColumn(sqlite, 'departments', 'description', "TEXT NOT NULL DEFAULT ''");
@@ -1059,6 +1081,28 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       downloaded_at TEXT,
       download_count INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS department_data_access_requests (
+      id SERIAL PRIMARY KEY,
+      channel_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      requested_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL DEFAULT 'national_id',
+      purpose TEXT NOT NULL DEFAULT 'other',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'approved',
+      decision_mode TEXT NOT NULL DEFAULT 'auto_approved',
+      decision_note TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      access_count INTEGER NOT NULL DEFAULT 0,
+      last_accessed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS dept_data_access_lookup_idx
+      ON department_data_access_requests(channel_id, citizen_id, status);
 
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
     ALTER TABLE departments ADD COLUMN IF NOT EXISTS room_type TEXT NOT NULL DEFAULT 'department';

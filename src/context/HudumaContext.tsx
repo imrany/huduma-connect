@@ -577,6 +577,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'data-export:updated') {
             void queryClient.invalidateQueries({queryKey: ['my-data-export-requests']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'dept-data-access:updated') {
+            void queryClient.invalidateQueries({queryKey: ['inquiries']});
+            void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           }
         } catch {
           // ignore invalid frame

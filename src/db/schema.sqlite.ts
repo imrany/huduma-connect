@@ -27,6 +27,14 @@ export type EventCategory =
   | 'Announcement';
 export type PhoneChangeStatus = 'pending' | 'approved' | 'rejected';
 export type DataExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'downloaded';
+export type DataAccessScope = 'national_id' | 'face' | 'contact' | 'all';
+export type DataAccessPurpose =
+  | 'verify_identity'
+  | 'process_application'
+  | 'service_record'
+  | 'other';
+export type DepartmentDataAccessStatus = 'approved' | 'denied' | 'revoked';
+export type DepartmentDataAccessDecisionMode = 'auto_approved' | 'auto_denied';
 export type InquiryPriority = 'low' | 'normal' | 'high' | 'urgent';
 export type InquiryQueueLane =
   | 'intake'
@@ -579,4 +587,34 @@ export const dataExportRequests = sqliteTable('data_export_requests', {
   reviewedAt: text('reviewed_at'),
   downloadedAt: text('downloaded_at'),
   downloadCount: integer('download_count').notNull().default(0),
+});
+
+export const departmentDataAccessRequests = sqliteTable('department_data_access_requests', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  channelId: integer('channel_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  requestedById: integer('requested_by_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  citizenId: integer('citizen_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  scope: text('scope').$type<DataAccessScope>().notNull().default('national_id'),
+  purpose: text('purpose').$type<DataAccessPurpose>().notNull().default('other'),
+  reason: encryptedText('reason').notNull().default(''),
+  status: text('status').$type<DepartmentDataAccessStatus>().notNull().default('approved'),
+  decisionMode: text('decision_mode')
+    .$type<DepartmentDataAccessDecisionMode>()
+    .notNull()
+    .default('auto_approved'),
+  decisionNote: encryptedText('decision_note').notNull().default(''),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  revokedById: integer('revoked_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  accessCount: integer('access_count').notNull().default(0),
+  lastAccessedAt: text('last_accessed_at'),
+  createdAt: text('created_at').notNull(),
 });

@@ -191,12 +191,66 @@ export interface DepartmentOfficerItem {
   avatarUrl: string | null;
 }
 
+export type DataAccessScope = 'national_id' | 'face' | 'contact' | 'all';
+export type DataAccessPurpose =
+  | 'verify_identity'
+  | 'process_application'
+  | 'service_record'
+  | 'other';
+export type DepartmentDataAccessStatus = 'approved' | 'denied' | 'revoked';
+export type DepartmentDataAccessDecisionMode = 'auto_approved' | 'auto_denied';
+
+export interface DepartmentDataAccessGrantSummary {
+  id: number;
+  scope: DataAccessScope;
+  purpose: DataAccessPurpose;
+  reason: string;
+  requestedById: number;
+  requestedByName?: string | null;
+  expiresAt: string;
+  createdAt: string;
+  accessCount: number;
+}
+
+export interface DepartmentDataAccessRequestItem {
+  id: number;
+  channelId: number;
+  channelSlug?: string;
+  channelName?: string;
+  channelShortCode?: string;
+  requestedById: number;
+  requestedByName?: string;
+  citizenId: number;
+  citizenName?: string;
+  citizenAvatarColor?: string;
+  citizenAvatarUrl?: string | null;
+  scope: DataAccessScope;
+  purpose: DataAccessPurpose;
+  reason: string;
+  status: DepartmentDataAccessStatus;
+  decisionMode: DepartmentDataAccessDecisionMode;
+  decisionNote: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedById: number | null;
+  revokedByName?: string | null;
+  accessCount: number;
+  lastAccessedAt: string | null;
+  createdAt: string;
+  isActive?: boolean;
+}
+
 export interface InquirySummary {
   citizenId: number;
   citizenName: string;
   citizenEmail: string;
   citizenPhone: string;
   citizenNationalId: string;
+  citizenEmailMasked?: string;
+  citizenPhoneMasked?: string;
+  citizenNationalIdMasked?: string;
+  citizenHasNationalId?: boolean;
+  citizenHasNationalIdCard?: boolean;
   citizenNationalIdStatus?: NationalIdVerificationStatus;
   citizenNationalIdKind?: NationalIdKind | '';
   citizenNationalIdCardUrl?: string | null;
@@ -208,6 +262,14 @@ export interface InquirySummary {
   citizenFaceCapturedAt?: string | null;
   citizenHasVerifiedFaceCheck?: boolean;
   citizenLatestVerifiedFaceAt?: string | null;
+  citizenDataAccess?: {
+    mode: 'admin_full' | 'request_required';
+    hasNationalIdAccess: boolean;
+    hasFaceAccess: boolean;
+    hasContactAccess: boolean;
+    grantedScopes: DataAccessScope[];
+    activeGrants: DepartmentDataAccessGrantSummary[];
+  };
   lastMessage: string;
   lastMessageAt: string;
   messageCount: number;
@@ -421,6 +483,7 @@ export interface AdminOverviewData {
   phoneChangeRequests?: PhoneChangeRequestItem[];
   nationalIdVerifications?: NationalIdVerificationItem[];
   dataExportRequests?: DataExportRequestItem[];
+  departmentDataAccessRequests?: DepartmentDataAccessRequestItem[];
   emailLogs: Array<{
     id: number;
     recipientEmail: string;
@@ -1921,4 +1984,39 @@ export const api = {
     apiFetch<{ok: boolean}>(`/api/admin/events/${id}`, {
       method: 'DELETE',
     }),
+
+  requestDepartmentCitizenDataAccess: (
+    slug: string,
+    citizenId: number,
+    body: {scope: DataAccessScope; purpose?: DataAccessPurpose; reason: string},
+  ) =>
+    apiFetch<{
+      ok: boolean;
+      request: DepartmentDataAccessRequestItem;
+    }>(`/api/channels/${slug}/inquiries/${citizenId}/data-access/request`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  revokeDepartmentCitizenDataAccess: (
+    slug: string,
+    citizenId: number,
+    requestId: number,
+  ) =>
+    apiFetch<{ok: boolean; request: DepartmentDataAccessRequestItem}>(
+      `/api/channels/${slug}/inquiries/${citizenId}/data-access/${requestId}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
+
+  revokeAdminDepartmentDataAccess: (requestId: number) =>
+    apiFetch<{ok: boolean; request: DepartmentDataAccessRequestItem}>(
+      `/api/admin/department-data-access/${requestId}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
 };

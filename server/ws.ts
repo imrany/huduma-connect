@@ -516,6 +516,31 @@ export function broadcastDataExportUpdated(userId: number) {
   }
 }
 
+export function broadcastDepartmentDataAccessUpdated(params: {
+  channelId: number;
+  citizenId: number;
+  requestId?: number;
+}) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'dept-data-access:updated',
+    channelId: params.channelId,
+    citizenId: params.citizenId,
+    ...(typeof params.requestId === 'number' ? {requestId: params.requestId} : {}),
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (
+      c.user.role === 'admin' ||
+      c.user.role === 'manager' ||
+      (c.user.role === 'department' && c.user.departmentId === params.channelId) ||
+      c.user.id === params.citizenId
+    ) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export async function broadcastInquiryTriage(params: {
   channelId: number;
   citizenId: number;

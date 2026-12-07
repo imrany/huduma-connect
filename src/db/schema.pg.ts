@@ -26,7 +26,11 @@ const encryptedText = customType<{data: string; driverData: string}>({
 import type {
   AttachmentKind,
   ComplianceAuditCategory,
+  DataAccessPurpose,
+  DataAccessScope,
   DataExportRequestStatus,
+  DepartmentDataAccessDecisionMode,
+  DepartmentDataAccessStatus,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
   EventCategory,
@@ -539,4 +543,34 @@ export const dataExportRequests = pgTable('data_export_requests', {
   reviewedAt: text('reviewed_at'),
   downloadedAt: text('downloaded_at'),
   downloadCount: integer('download_count').notNull().default(0),
+});
+
+export const departmentDataAccessRequests = pgTable('department_data_access_requests', {
+  id: serial('id').primaryKey(),
+  channelId: integer('channel_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  requestedById: integer('requested_by_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  citizenId: integer('citizen_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  scope: text('scope').$type<DataAccessScope>().notNull().default('national_id'),
+  purpose: text('purpose').$type<DataAccessPurpose>().notNull().default('other'),
+  reason: encryptedText('reason').notNull().default(''),
+  status: text('status').$type<DepartmentDataAccessStatus>().notNull().default('approved'),
+  decisionMode: text('decision_mode')
+    .$type<DepartmentDataAccessDecisionMode>()
+    .notNull()
+    .default('auto_approved'),
+  decisionNote: encryptedText('decision_note').notNull().default(''),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  revokedById: integer('revoked_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  accessCount: integer('access_count').notNull().default(0),
+  lastAccessedAt: text('last_accessed_at'),
+  createdAt: text('created_at').notNull(),
 });

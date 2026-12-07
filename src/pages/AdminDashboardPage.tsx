@@ -37,6 +37,7 @@ import {
   EyeOff,
   History,
   Info,
+  KeyRound,
   Lock,
   Mail,
   Megaphone,
@@ -98,6 +99,7 @@ import {
   type AdminConfig,
   type AdminOverviewData,
   type DataExportRequestItem,
+  type DepartmentDataAccessRequestItem,
   type DepartmentSignupMode,
   type FaceVerificationMode,
   type LookupUserCandidate,
@@ -1187,6 +1189,9 @@ export const AdminDashboardPage: React.FC = () => {
   const pendingDataExportCount =
     pendingDataExportRequests.length || kpis?.pendingDataExports || 0;
 
+  const allDeptDataAccessRequests = data?.departmentDataAccessRequests || [];
+  const activeDeptDataAccessCount = allDeptDataAccessRequests.filter((r) => r.isActive).length;
+
   const userQuery = userSearch.trim().toLowerCase();
   const visibleUsers = allUsers.filter(
     (u) =>
@@ -1841,6 +1846,21 @@ export const AdminDashboardPage: React.FC = () => {
         return `Declined data download request for ${item.userName || 'user'}.`;
       },
       'Failed to decline data download request',
+      'info',
+    );
+
+  const handleRevokeDeptDataAccess = (item: DepartmentDataAccessRequestItem) =>
+    runAction(
+      `dept-data-access-${item.id}`,
+      async () => {
+        await api.revokeAdminDepartmentDataAccess(item.id);
+        await refreshAll();
+        toast.info(
+          `Revoked ${item.channelShortCode || 'department'} access to ${item.citizenName || 'citizen'}'s ${item.scope.replace(/_/g, ' ')}.`,
+        );
+        return `Revoked ${item.channelShortCode || 'department'} temporary access for ${item.citizenName || 'citizen'}.`;
+      },
+      'Failed to revoke department data access',
       'info',
     );
 
@@ -4089,6 +4109,140 @@ export const AdminDashboardPage: React.FC = () => {
                         </ul>
                       </div>
                     )}
+                  </section>
+                )}
+
+                {allDeptDataAccessRequests.length > 0 && (
+                  <section
+                    className={`border-l-2 pl-4 ${
+                      activeDeptDataAccessCount > 0
+                        ? 'border-emerald-600'
+                        : 'border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+                      <KeyRound
+                        className={`h-4 w-4 ${
+                          activeDeptDataAccessCount > 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-neutral-600 dark:text-neutral-400'
+                        }`}
+                        aria-hidden
+                      />
+                      <span>
+                        Department data access log ({activeDeptDataAccessCount} active ·{' '}
+                        {allDeptDataAccessRequests.length} logged)
+                      </span>
+                    </h2>
+                    <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
+                      Admins retain direct access to citizen records. Department desks submit automated, purpose-bound requests (National ID, face photos, or contact records) that expire after 4 hours and are permanently recorded.
+                    </p>
+
+                    <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                      {allDeptDataAccessRequests.slice(0, 20).map((item) => {
+                        const itemBusy = isBusy(`dept-data-access-${item.id}`) || !isOnline;
+                        const scopeLabel =
+                          item.scope === 'national_id'
+                            ? 'National ID'
+                            : item.scope === 'face'
+                              ? 'Face Photos'
+                              : item.scope === 'contact'
+                                ? 'Contact'
+                                : 'Full Record';
+                        const isExpired =
+                          item.status === 'approved' &&
+                          !item.isActive &&
+                          !item.revokedAt &&
+                          new Date(item.expiresAt).getTime() <= Date.now();
+                        const statusLabel = item.isActive
+                          ? 'Auto-approved · Active'
+                          : item.status === 'denied'
+                            ? 'Auto-denied'
+                            : item.status === 'revoked'
+                              ? 'Revoked'
+                              : isExpired
+                                ? 'Expired'
+                                : 'Approved';
+                        const statusTone = item.isActive
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : item.status === 'denied'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300';
+
+                        return (
+                          <li key={item.id} className="space-y-2 py-3 text-xs">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                <UserAvatar
+                                  name={item.citizenName || 'Citizen'}
+                                  color={item.citizenAvatarColor || '#0F766E'}
+                                  src={item.citizenAvatarUrl}
+                                  size="sm"
+                                />
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-bold text-black dark:text-white">
+                                      {item.citizenName || `Citizen #${item.citizenId}`}
+                                    </span>
+                                    <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
+                                      {item.channelShortCode || item.channelName || 'DEPT'}
+                                    </span>
+                                    <span className="rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
+                                      {scopeLabel}
+                                    </span>
+                                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusTone}`}>
+                                      {statusLabel}
+                                    </span>
+                                  </div>
+                                  <p className="text-neutral-700 dark:text-neutral-300">
+                                    Requested by{' '}
+                                    <span className="font-semibold text-black dark:text-white">
+                                      {item.requestedByName || `Staff #${item.requestedById}`}
+                                    </span>{' '}
+                                    · Purpose:{' '}
+                                    <span className="font-medium">
+                                      {item.purpose.replace(/_/g, ' ')}
+                                    </span>
+                                    {item.accessCount > 0 && (
+                                      <span className="text-neutral-500 dark:text-neutral-400">
+                                        {' '}
+                                        · {item.accessCount} view/action{item.accessCount === 1 ? '' : 's'}
+                                      </span>
+                                    )}
+                                  </p>
+                                  {item.reason && (
+                                    <p className="text-neutral-600 dark:text-neutral-400">
+                                      Reason: &ldquo;{item.reason}&rdquo;
+                                    </p>
+                                  )}
+                                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                    Logged {new Date(item.createdAt).toLocaleString()}
+                                    {item.status === 'approved' && (
+                                      <> · Window ends {new Date(item.expiresAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</>
+                                    )}
+                                    {item.revokedAt && (
+                                      <>
+                                        {' '}
+                                        · Revoked {new Date(item.revokedAt).toLocaleString()}
+                                        {item.revokedByName ? ` by ${item.revokedByName}` : ''}
+                                      </>
+                                    )}
+                                  </p>
+                                </div>
+                              </div>
+                              {canManageUsers && item.isActive && (
+                                <ConfirmButton
+                                  label="Revoke access"
+                                  confirmLabel="Confirm revoke"
+                                  disabled={itemBusy}
+                                  onConfirm={() => handleRevokeDeptDataAccess(item)}
+                                />
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </section>
                 )}
 

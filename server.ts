@@ -98,6 +98,7 @@ import {
   attachWebSocketServer,
   broadcastConfigUpdated,
   broadcastDataExportUpdated,
+  broadcastDepartmentDataAccessUpdated,
   broadcastDepartmentUpdated,
   broadcastEventUpdated,
   broadcastFaceVerificationUpdated,
@@ -138,6 +139,7 @@ import {
   centreEvents,
   complianceAuditLogs,
   dataExportRequests,
+  departmentDataAccessRequests,
   departments,
   emailLogs,
   eventRsvps,
@@ -158,6 +160,8 @@ import {
   users,
   type AttachmentKind,
   type ComplianceAuditCategory,
+  type DataAccessPurpose,
+  type DataAccessScope,
   type EventCategory,
   type FaceVerificationPurpose,
   type FaceVerificationStatus,
@@ -207,9 +211,14 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function maskPiiValue(value: string | null | undefined, kind: 'phone' | 'id'): string {
+function maskPiiValue(value: string | null | undefined, kind: 'phone' | 'id' | 'email'): string {
   const clean = (value || '').trim();
   if (!clean) return '';
+  if (kind === 'email') {
+    const atIdx = clean.indexOf('@');
+    if (atIdx <= 1) return '••••';
+    return `${clean.slice(0, 2)}••••${clean.slice(atIdx)}`;
+  }
   if (kind === 'phone') {
     if (clean.length <= 6) return '••••';
     return `${clean.slice(0, 3)}••••${clean.slice(-3)}`;
@@ -500,6 +509,166 @@ async function recordComplianceAudit(params: {
     });
   } catch (err) {
     console.warn('[ComplianceAudit] Failed to record audit event:', err);
+  }
+}
+
+const DEPARTMENT_DATA_ACCESS_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours per automated grant
+const VALID_DATA_ACCESS_SCOPES = new Set<DataAccessScope>(['national_id', 'face', 'contact', 'all']);
+const VALID_DATA_ACCESS_PURPOSES = new Set<DataAccessPurpose>([
+  'verify_identity',
+  'process_application',
+  'service_record',
+  'other',
+]);
+
+function hasFullCitizenDataAccess(user: NonNullable<AuthenticatedRequest['user']>): boolean {
+  return user.role === 'admin' || (user.role === 'manager' && hasAdminRight(user, 'canManageUsers'));
+}
+
+function scopeSatisfies(
+  grantScope: DataAccessScope,
+  neededScope: 'national_id' | 'face' | 'contact',
+): boolean {
+  return grantScope === 'all' || grantScope === neededScope;
+}
+
+async function isCitizenAssociatedWithDepartment(
+  channelId: number,
+  citizenId: number,
+): Promise<boolean> {
+  const [hasThread, hasJoined, hasTicket] = await Promise.all([
+    db
+      .select({id: messages.id})
+      .from(messages)
+      .where(and(eq(messages.channelId, channelId), eq(messages.citizenId, citizenId)))
+      .limit(1),
+    db
+      .select({id: userDepartments.id})
+      .from(userDepartments)
+      .where(and(eq(userDepartments.departmentId, channelId), eq(userDepartments.userId, citizenId)))
+      .limit(1),
+    db
+      .select({id: inquiryTickets.id})
+      .from(inquiryTickets)
+      .where(and(eq(inquiryTickets.channelId, channelId), eq(inquiryTickets.citizenId, citizenId)))
+      .limit(1),
+  ]);
+  return hasThread.length > 0 || hasJoined.length > 0 || hasTicket.length > 0;
+}
+
+async function getActiveDepartmentDataAccessMap(channelId: number, citizenIds: number[]) {
+  const result = new Map<
+    number,
+    {
+      hasNationalIdAccess: boolean;
+      hasFaceAccess: boolean;
+      hasContactAccess: boolean;
+      grantedScopes: DataAccessScope[];
+      activeGrants: Array<{
+        id: number;
+        scope: DataAccessScope;
+        purpose: DataAccessPurpose;
+        reason: string;
+        requestedById: number;
+        requestedByName: string | null;
+        expiresAt: string;
+        createdAt: string;
+        accessCount: number;
+      }>;
+    }
+  >();
+
+  if (citizenIds.length === 0) return result;
+  const nowIso = new Date().toISOString();
+  const rows = await db
+    .select()
+    .from(departmentDataAccessRequests)
+    .where(
+      and(
+        eq(departmentDataAccessRequests.channelId, channelId),
+        inArray(departmentDataAccessRequests.citizenId, citizenIds),
+        eq(departmentDataAccessRequests.status, 'approved'),
+        isNull(departmentDataAccessRequests.revokedAt),
+        gt(departmentDataAccessRequests.expiresAt, nowIso),
+      ),
+    )
+    .orderBy(desc(departmentDataAccessRequests.id));
+
+  const staffIds = Array.from(new Set(rows.map((r) => r.requestedById)));
+  const staffRows =
+    staffIds.length > 0
+      ? await db.select({id: users.id, name: users.name}).from(users).where(inArray(users.id, staffIds))
+      : [];
+  const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));
+
+  for (const row of rows) {
+    let entry = result.get(row.citizenId);
+    if (!entry) {
+      entry = {
+        hasNationalIdAccess: false,
+        hasFaceAccess: false,
+        hasContactAccess: false,
+        grantedScopes: [],
+        activeGrants: [],
+      };
+      result.set(row.citizenId, entry);
+    }
+    if (scopeSatisfies(row.scope, 'national_id')) entry.hasNationalIdAccess = true;
+    if (scopeSatisfies(row.scope, 'face')) entry.hasFaceAccess = true;
+    if (scopeSatisfies(row.scope, 'contact')) entry.hasContactAccess = true;
+    if (!entry.grantedScopes.includes(row.scope)) {
+      entry.grantedScopes.push(row.scope);
+    }
+    entry.activeGrants.push({
+      id: row.id,
+      scope: row.scope,
+      purpose: row.purpose,
+      reason: row.reason,
+      requestedById: row.requestedById,
+      requestedByName: staffMap.get(row.requestedById) || null,
+      expiresAt: row.expiresAt,
+      createdAt: row.createdAt,
+      accessCount: row.accessCount,
+    });
+  }
+  return result;
+}
+
+async function findActiveDepartmentDataAccessGrant(
+  channelId: number,
+  citizenId: number,
+  neededScope: 'national_id' | 'face' | 'contact',
+) {
+  const nowIso = new Date().toISOString();
+  const rows = await db
+    .select()
+    .from(departmentDataAccessRequests)
+    .where(
+      and(
+        eq(departmentDataAccessRequests.channelId, channelId),
+        eq(departmentDataAccessRequests.citizenId, citizenId),
+        eq(departmentDataAccessRequests.status, 'approved'),
+        isNull(departmentDataAccessRequests.revokedAt),
+        gt(departmentDataAccessRequests.expiresAt, nowIso),
+        inArray(departmentDataAccessRequests.scope, [neededScope, 'all']),
+      ),
+    )
+    .orderBy(desc(departmentDataAccessRequests.id))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+async function touchDepartmentDataAccessGrant(grantId: number): Promise<void> {
+  try {
+    await db
+      .update(departmentDataAccessRequests)
+      .set({
+        accessCount: sql`${departmentDataAccessRequests.accessCount} + 1`,
+        lastAccessedAt: new Date().toISOString(),
+      })
+      .where(eq(departmentDataAccessRequests.id, grantId));
+  } catch {
+    // non-fatal telemetry update
   }
 }
 
@@ -1321,6 +1490,7 @@ async function startServer() {
       '/api/auth/national-id/verify',
       '/api/auth/data-export-requests',
       '/api/auth/my-data-export',
+      '/api/channels/:slug/inquiries/:citizenId/data-access/request',
       '/api/users/lookup',
       '/api/auth/transfer-candidates',
     ],
@@ -1480,65 +1650,32 @@ async function startServer() {
     let allowed =
       viewer.id === ownerId ||
       viewer.role === 'admin' ||
-      viewer.role === 'manager';
+      (viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers'));
 
+    let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
-      if (
-        matchedVerification?.channelId === viewer.departmentId ||
-        matchedUser?.departmentId === viewer.departmentId
-      ) {
+      if (matchedUser?.departmentId === viewer.departmentId) {
         allowed = true;
       } else {
-        const [hasThread, hasJoined, hasTicket, hasDeptCheck] = await Promise.all([
-          db
-            .select({id: messages.id})
-            .from(messages)
-            .where(and(eq(messages.channelId, viewer.departmentId), eq(messages.citizenId, ownerId)))
-            .limit(1),
-          db
-            .select({id: userDepartments.id})
-            .from(userDepartments)
-            .where(
-              and(
-                eq(userDepartments.departmentId, viewer.departmentId),
-                eq(userDepartments.userId, ownerId),
-              ),
-            )
-            .limit(1),
-          db
-            .select({id: inquiryTickets.id})
-            .from(inquiryTickets)
-            .where(
-              and(
-                eq(inquiryTickets.channelId, viewer.departmentId),
-                eq(inquiryTickets.citizenId, ownerId),
-              ),
-            )
-            .limit(1),
-          db
-            .select({id: faceVerifications.id})
-            .from(faceVerifications)
-            .where(
-              and(
-                eq(faceVerifications.channelId, viewer.departmentId),
-                eq(faceVerifications.userId, ownerId),
-              ),
-            )
-            .limit(1),
-        ]);
-        if (
-          hasThread.length > 0 ||
-          hasJoined.length > 0 ||
-          hasTicket.length > 0 ||
-          hasDeptCheck.length > 0
-        ) {
+        const activeGrant = await findActiveDepartmentDataAccessGrant(
+          viewer.departmentId,
+          ownerId,
+          'face',
+        );
+        if (activeGrant) {
           allowed = true;
+          matchedDeptGrantId = activeGrant.id;
         }
       }
     }
 
     if (!allowed) {
-      res.status(403).json({error: 'You do not have permission to view this identity image.'});
+      res.status(403).json({
+        error:
+          viewer.role === 'department'
+            ? 'Department access request required before viewing this citizen portrait.'
+            : 'You do not have permission to view this identity image.',
+      });
       return;
     }
 
@@ -1553,6 +1690,9 @@ async function startServer() {
       res.status(404).json({error: 'Face image not found'});
       return;
     }
+    if (matchedDeptGrantId) {
+      void touchDepartmentDataAccessGrant(matchedDeptGrantId);
+    }
     if (viewer.id !== ownerId) {
       void recordComplianceAudit({
         req,
@@ -1560,7 +1700,7 @@ async function startServer() {
         targetUserId: ownerId,
         category: 'identity_access',
         action: 'face_photo_viewed',
-        summary: `Authorized staff (${viewer.role}) viewed encrypted face portrait for account #${ownerId}.`,
+        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) viewed encrypted face portrait for account #${ownerId}.`,
       });
     }
   });
@@ -1606,62 +1746,25 @@ async function startServer() {
       viewer.role === 'admin' ||
       (viewer.role === 'manager' && hasAdminRight(viewer, 'canManageUsers'));
 
+    let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
-      const [hasThread, hasJoined, hasTicket, hasDeptCheck] = await Promise.all([
-        db
-          .select({id: messages.id})
-          .from(messages)
-          .where(
-            and(
-              eq(messages.channelId, viewer.departmentId),
-              or(eq(messages.citizenId, ownerId), eq(messages.senderId, ownerId)),
-            ),
-          )
-          .limit(1),
-        db
-          .select({id: userDepartments.id})
-          .from(userDepartments)
-          .where(
-            and(
-              eq(userDepartments.departmentId, viewer.departmentId),
-              eq(userDepartments.userId, ownerId),
-            ),
-          )
-          .limit(1),
-        db
-          .select({id: inquiryTickets.id})
-          .from(inquiryTickets)
-          .where(
-            and(
-              eq(inquiryTickets.channelId, viewer.departmentId),
-              eq(inquiryTickets.citizenId, ownerId),
-            ),
-          )
-          .limit(1),
-        db
-          .select({id: faceVerifications.id})
-          .from(faceVerifications)
-          .where(
-            and(
-              eq(faceVerifications.channelId, viewer.departmentId),
-              eq(faceVerifications.userId, ownerId),
-            ),
-          )
-          .limit(1),
-      ]);
-      if (
-        hasThread.length > 0 ||
-        hasJoined.length > 0 ||
-        hasTicket.length > 0 ||
-        hasDeptCheck.length > 0
-      ) {
+      const activeGrant = await findActiveDepartmentDataAccessGrant(
+        viewer.departmentId,
+        ownerId,
+        'national_id',
+      );
+      if (activeGrant) {
         allowed = true;
+        matchedDeptGrantId = activeGrant.id;
       }
     }
 
     if (!allowed) {
       res.status(403).json({
-        error: 'You do not have permission to view this encrypted National ID image.',
+        error:
+          viewer.role === 'department'
+            ? 'Department access request required before viewing this encrypted National ID image.'
+            : 'You do not have permission to view this encrypted National ID image.',
       });
       return;
     }
@@ -1677,6 +1780,9 @@ async function startServer() {
       res.status(404).json({error: 'Encrypted ID image not found.'});
       return;
     }
+    if (matchedDeptGrantId) {
+      void touchDepartmentDataAccessGrant(matchedDeptGrantId);
+    }
     if (viewer.id !== ownerId) {
       void recordComplianceAudit({
         req,
@@ -1684,7 +1790,7 @@ async function startServer() {
         targetUserId: ownerId,
         category: 'identity_access',
         action: 'id_document_viewed',
-        summary: `Authorized staff (${viewer.role}) inspected encrypted ID verification image for account #${ownerId}.`,
+        summary: `Authorized staff (${viewer.role}${matchedDeptGrantId ? `, access request #${matchedDeptGrantId}` : ''}) inspected encrypted ID verification image for account #${ownerId}.`,
       });
     }
   });
@@ -6695,6 +6801,9 @@ async function startServer() {
         }
       }
 
+      const callerHasFullAccess = hasFullCitizenDataAccess(user);
+      const activeAccessMap = await getActiveDepartmentDataAccessMap(dept.id, citizenIds);
+
       const priorityRank: Record<InquiryPriority, number> = {
         urgent: 4,
         high: 3,
@@ -6706,6 +6815,10 @@ async function startServer() {
         const profile = profileMap.get(item.citizenId);
         const ticket = ticketMap.get(item.citizenId);
         const latestFv = latestFaceMap.get(item.citizenId);
+        const grantEntry = activeAccessMap.get(item.citizenId);
+        const hasNationalIdAccess = callerHasFullAccess || Boolean(grantEntry?.hasNationalIdAccess);
+        const hasFaceAccess = callerHasFullAccess || Boolean(grantEntry?.hasFaceAccess);
+        const hasContactAccess = callerHasFullAccess || Boolean(grantEntry?.hasContactAccess);
         const effectiveStatus: 'open' | 'resolved' =
           ticket?.status === 'resolved' || item.status === 'resolved' ? 'resolved' : 'open';
         const priority: InquiryPriority = ticket?.priority ?? 'normal';
@@ -6717,20 +6830,33 @@ async function startServer() {
           ...item,
           status: effectiveStatus,
           citizenName: profile?.name || 'Citizen',
-          citizenEmail: profile?.email || '',
-          citizenPhone: profile?.phone || '',
-          citizenNationalId: profile?.nationalId || '',
+          citizenEmail: hasContactAccess ? profile?.email || '' : '',
+          citizenPhone: hasContactAccess ? profile?.phone || '' : '',
+          citizenNationalId: hasNationalIdAccess ? profile?.nationalId || '' : '',
+          citizenEmailMasked: profile?.email ? maskPiiValue(profile.email, 'email') : '',
+          citizenPhoneMasked: profile?.phone ? maskPiiValue(profile.phone, 'phone') : '',
+          citizenNationalIdMasked: profile?.nationalId ? maskPiiValue(profile.nationalId, 'id') : '',
+          citizenHasNationalId: Boolean(profile?.nationalId),
+          citizenHasNationalIdCard: Boolean(profile?.nationalIdCardUrl),
           citizenNationalIdStatus: (profile?.nationalIdStatus || 'unverified') as NationalIdStatus,
           citizenNationalIdKind: (profile?.nationalIdKind || '') as NationalIdKind | '',
-          citizenNationalIdCardUrl: profile?.nationalIdCardUrl || null,
-          citizenLocation: profile?.location || '',
+          citizenNationalIdCardUrl: hasNationalIdAccess ? profile?.nationalIdCardUrl || null : null,
+          citizenLocation: hasContactAccess ? profile?.location || '' : '',
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
           citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
-          citizenFaceReferenceUrl: profile?.faceReferenceUrl || null,
+          citizenFaceReferenceUrl: hasFaceAccess ? profile?.faceReferenceUrl || null : null,
           citizenFaceCapturedAt: profile?.faceCapturedAt || null,
           citizenHasVerifiedFaceCheck: verifiedAccountMap.has(item.citizenId),
           citizenLatestVerifiedFaceAt: verifiedAccountMap.get(item.citizenId) || null,
+          citizenDataAccess: {
+            mode: callerHasFullAccess ? ('admin_full' as const) : ('request_required' as const),
+            hasNationalIdAccess,
+            hasFaceAccess,
+            hasContactAccess,
+            grantedScopes: grantEntry?.grantedScopes || [],
+            activeGrants: grantEntry?.activeGrants || [],
+          },
           citizenBlocked: Boolean(profile?.isBlocked),
           priority,
           priorityOrder: ticket?.priorityOrder ?? 0,
@@ -6747,6 +6873,7 @@ async function startServer() {
           latestFaceVerification: latestFv
             ? {
                 ...latestFv,
+                snapshotUrl: hasFaceAccess ? latestFv.snapshotUrl : null,
                 requestedByName: latestFv.requestedById
                   ? staffNameMap.get(latestFv.requestedById) || null
                   : null,
@@ -8700,10 +8827,15 @@ async function startServer() {
           .then((r) => r[0]),
       ]);
 
+      const canSeeFacePhotos =
+        isSelfCitizen ||
+        hasFullCitizenDataAccess(user) ||
+        Boolean(await findActiveDepartmentDataAccessGrant(dept.id, citizenId, 'face'));
+
       res.json({
         departmentRequiresFaceVerification: Boolean(dept.requiresFaceVerification),
         citizenHasFaceReference: Boolean(citizen?.faceReferenceUrl),
-        citizenFaceReferenceUrl: citizen?.faceReferenceUrl || null,
+        citizenFaceReferenceUrl: canSeeFacePhotos ? citizen?.faceReferenceUrl || null : null,
         citizenFaceCapturedAt: citizen?.faceCapturedAt || null,
         citizenHasVerifiedFaceCheck: Boolean(latestVerifiedAccountRow),
         citizenLatestVerifiedFaceAt: latestVerifiedAccountRow
@@ -8714,12 +8846,255 @@ async function startServer() {
         verifications: rows.map((r) => {
           const item = {
             ...r,
+            snapshotUrl: canSeeFacePhotos ? r.snapshotUrl : null,
             requestedByName: r.requestedById ? staffMap.get(r.requestedById) || null : null,
             reviewedByName: r.reviewedById ? staffMap.get(r.reviewedById) || null : null,
           };
           return isStaff ? item : redactFaceVerificationForCitizen(item);
         }),
       });
+    },
+  );
+
+  // Department officer: Request temporary access to sensitive citizen data (handled automatically & recorded in audit log)
+  app.post(
+    '/api/channels/:slug/inquiries/:citizenId/data-access/request',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      if (
+        !dept ||
+        dept.isGeneral ||
+        getDeptRoomType(dept) === 'custom' ||
+        !dept.isApproved ||
+        !Number.isFinite(citizenId)
+      ) {
+        res.status(400).json({error: 'Invalid department inquiry parameters.'});
+        return;
+      }
+
+      const canRequestFromDesk =
+        user.role === 'admin' ||
+        hasAdminRight(user, 'canManageUsers') ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canRequestFromDesk) {
+        res.status(403).json({
+          error: 'Only assigned department officers can submit citizen data access requests for this desk.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        scope?: DataAccessScope;
+        purpose?: DataAccessPurpose;
+        reason?: string;
+      };
+      const requestedScope: DataAccessScope = VALID_DATA_ACCESS_SCOPES.has(body.scope as DataAccessScope)
+        ? (body.scope as DataAccessScope)
+        : 'national_id';
+      const requestedPurpose: DataAccessPurpose = VALID_DATA_ACCESS_PURPOSES.has(
+        body.purpose as DataAccessPurpose,
+      )
+        ? (body.purpose as DataAccessPurpose)
+        : 'other';
+      const cleanReason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+      if (cleanReason.length < 3) {
+        res.status(400).json({
+          error: 'Please enter a brief, specific reason for requesting citizen data.',
+        });
+        return;
+      }
+
+      const targetCitizen = (await db
+        .select()
+        .from(users)
+        .where(eq(users.id, citizenId))
+        .limit(1))[0];
+      if (!targetCitizen) {
+        res.status(404).json({error: 'Citizen account not found.'});
+        return;
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const associated = await isCitizenAssociatedWithDepartment(dept.id, citizenId);
+
+      let denialReason = '';
+      if (targetCitizen.isBlocked) {
+        denialReason = 'Denied automatically: target citizen account is currently suspended.';
+      } else if (targetCitizen.role === 'admin') {
+        denialReason = 'Denied automatically: administrator accounts cannot be accessed by department requests.';
+      } else if (!associated) {
+        denialReason = 'Denied automatically: citizen has no active inquiry, ticket, or desk membership with this department.';
+      }
+
+      if (denialReason) {
+        const deniedRow = (await db
+          .insert(departmentDataAccessRequests)
+          .values({
+            channelId: dept.id,
+            requestedById: user.id,
+            citizenId,
+            scope: requestedScope,
+            purpose: requestedPurpose,
+            reason: cleanReason,
+            status: 'denied',
+            decisionMode: 'auto_denied',
+            decisionNote: denialReason,
+            expiresAt: nowIso,
+            revokedAt: null,
+            revokedById: null,
+            accessCount: 0,
+            lastAccessedAt: null,
+            createdAt: nowIso,
+          })
+          .returning())[0];
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: user.id,
+          targetUserId: citizenId,
+          category: 'identity_access',
+          action: 'department_data_access_auto_denied',
+          summary: `Department ${dept.name} (${dept.shortCode}) request for ${requestedScope} access on account #${citizenId} was auto-denied (${denialReason}). Reason stated: "${cleanReason}".`,
+        });
+
+        broadcastDepartmentDataAccessUpdated({
+          channelId: dept.id,
+          citizenId,
+          requestId: deniedRow.id,
+        });
+
+        res.status(403).json({
+          error: denialReason,
+          request: deniedRow,
+        });
+        return;
+      }
+
+      const expiresAtIso = new Date(nowMs + DEPARTMENT_DATA_ACCESS_TTL_MS).toISOString();
+      const decisionNote = `Automatically approved for ${dept.name} (${dept.shortCode}): active citizen desk association verified (valid 4 hours).`;
+
+      const approvedRow = (await db
+        .insert(departmentDataAccessRequests)
+        .values({
+          channelId: dept.id,
+          requestedById: user.id,
+          citizenId,
+          scope: requestedScope,
+          purpose: requestedPurpose,
+          reason: cleanReason,
+          status: 'approved',
+          decisionMode: 'auto_approved',
+          decisionNote,
+          expiresAt: expiresAtIso,
+          revokedAt: null,
+          revokedById: null,
+          accessCount: 0,
+          lastAccessedAt: null,
+          createdAt: nowIso,
+        })
+        .returning())[0];
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: citizenId,
+        category: 'identity_access',
+        action: 'department_data_access_auto_approved',
+        summary: `Department ${dept.name} (${dept.shortCode}) auto-approved for ${requestedScope} access on ${targetCitizen.name} (#${citizenId}) for "${cleanReason}" (request #${approvedRow.id}).`,
+      });
+
+      broadcastDepartmentDataAccessUpdated({
+        channelId: dept.id,
+        citizenId,
+        requestId: approvedRow.id,
+      });
+
+      res.status(201).json({
+        ok: true,
+        request: {
+          ...approvedRow,
+          channelName: dept.name,
+          channelShortCode: dept.shortCode,
+          requestedByName: user.name,
+          citizenName: targetCitizen.name,
+          isActive: true,
+        },
+      });
+    },
+  );
+
+  // Department officer or Admin: Revoke an active department citizen data access grant early
+  app.post(
+    '/api/channels/:slug/inquiries/:citizenId/data-access/:requestId/revoke',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      const citizenId = Number(req.params.citizenId);
+      const requestId = Number(req.params.requestId);
+      if (!dept || !Number.isFinite(citizenId) || !Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid access grant parameters.'});
+        return;
+      }
+
+      const canRevoke =
+        hasFullCitizenDataAccess(user) ||
+        (user.role === 'department' && user.departmentId === dept.id);
+      if (!canRevoke) {
+        res.status(403).json({error: 'You do not have permission to revoke this access grant.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(departmentDataAccessRequests)
+        .where(
+          and(
+            eq(departmentDataAccessRequests.id, requestId),
+            eq(departmentDataAccessRequests.channelId, dept.id),
+            eq(departmentDataAccessRequests.citizenId, citizenId),
+          ),
+        ))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Access grant record not found.'});
+        return;
+      }
+      if (existing.status !== 'approved' || existing.revokedAt) {
+        res.json({ok: true, request: existing});
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = (await db
+        .update(departmentDataAccessRequests)
+        .set({
+          status: 'revoked',
+          revokedAt: nowIso,
+          revokedById: user.id,
+        })
+        .where(eq(departmentDataAccessRequests.id, requestId))
+        .returning())[0];
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: citizenId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `${user.name} (${user.role}) closed/revoked department ${dept.name} access grant #${requestId} for account #${citizenId}.`,
+      });
+
+      broadcastDepartmentDataAccessUpdated({
+        channelId: dept.id,
+        citizenId,
+        requestId,
+      });
+
+      res.json({ok: true, request: updated});
     },
   );
 
@@ -9590,6 +9965,34 @@ async function startServer() {
         };
       });
 
+      const rawDeptDataAccess = await db
+        .select()
+        .from(departmentDataAccessRequests)
+        .orderBy(desc(departmentDataAccessRequests.id))
+        .limit(120);
+
+      const overviewNowIso = new Date().toISOString();
+      const enrichedDeptDataAccess = rawDeptDataAccess.map((r) => {
+        const deptRow = deptMap.get(r.channelId);
+        const officer = userMap.get(r.requestedById);
+        const citizen = userMap.get(r.citizenId);
+        const revoker = r.revokedById ? userMap.get(r.revokedById) : null;
+        const isActive =
+          r.status === 'approved' && !r.revokedAt && r.expiresAt > overviewNowIso;
+        return {
+          ...r,
+          channelSlug: deptRow?.slug || '',
+          channelName: deptRow?.name || 'Department',
+          channelShortCode: deptRow?.shortCode || 'DEPT',
+          requestedByName: officer?.name || `Officer #${r.requestedById}`,
+          citizenName: citizen?.name || `Citizen #${r.citizenId}`,
+          citizenAvatarColor: citizen?.avatarColor || '#0284C7',
+          citizenAvatarUrl: citizen?.avatarUrl || null,
+          revokedByName: revoker?.name || null,
+          isActive,
+        };
+      });
+
       const canSeeUsers = caller.role === 'admin' || hasAdminRight(caller, 'canManageUsers');
       const canSeeSettings = caller.role === 'admin' || hasAdminRight(caller, 'canManageSettings');
       const canSeeEmailLogs = canSeeSettings || canSeeUsers;
@@ -9655,6 +10058,7 @@ async function startServer() {
         phoneChangeRequests: canSeeUsers ? enrichedPhoneRequests : [],
         nationalIdVerifications: canSeeUsers ? enrichedNationalIdVerifications : [],
         dataExportRequests: canSeeUsers ? enrichedDataExports : [],
+        departmentDataAccessRequests: canSeeUsers ? enrichedDeptDataAccess : [],
         emailLogs: canSeeEmailLogs ? recentEmails : [],
       });
     },
@@ -10314,6 +10718,61 @@ async function startServer() {
     },
   );
 
+  // Admin & authorized Manager: Revoke an active automated department citizen data access grant
+  app.post(
+    '/api/admin/department-data-access/:id/revoke',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const requestId = Number(req.params.id);
+      if (!Number.isFinite(requestId)) {
+        res.status(400).json({error: 'Invalid department access request ID.'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(departmentDataAccessRequests)
+        .where(eq(departmentDataAccessRequests.id, requestId)))[0];
+      if (!existing) {
+        res.status(404).json({error: 'Department data access record not found.'});
+        return;
+      }
+      if (existing.status !== 'approved' || existing.revokedAt) {
+        res.json({ok: true, request: existing});
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = (await db
+        .update(departmentDataAccessRequests)
+        .set({
+          status: 'revoked',
+          revokedAt: nowIso,
+          revokedById: req.user!.id,
+        })
+        .where(eq(departmentDataAccessRequests.id, requestId))
+        .returning())[0];
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: existing.citizenId,
+        category: 'identity_access',
+        action: 'department_data_access_revoked',
+        summary: `Admin/Manager ${req.user!.name} revoked department data access grant #${requestId} (${existing.scope}) on account #${existing.citizenId}.`,
+      });
+
+      broadcastDepartmentDataAccessUpdated({
+        channelId: existing.channelId,
+        citizenId: existing.citizenId,
+        requestId,
+      });
+
+      res.json({ok: true, request: updated});
+    },
+  );
+
   // Admin & authorized Manager: Upload a centre landing hero image (drag-and-drop on the public page)
   app.post(
     '/api/admin/centre/hero-image',
@@ -10394,11 +10853,12 @@ async function startServer() {
           .from(departments)
           .where(eq(departments.id, target.departmentId)))[0]
       : null;
+    const showUnmaskedEmail = hasFullCitizenDataAccess(user);
     res.json({
       user: {
         id: target.id,
         name: target.name,
-        email: target.email,
+        email: showUnmaskedEmail ? target.email : maskPiiValue(target.email, 'email'),
         phone: maskPiiValue(target.phone, 'phone'),
         nationalId: maskPiiValue(target.nationalId, 'id'),
         role: target.role,
@@ -12074,6 +12534,7 @@ async function startServer() {
       userMessages,
       userMedia,
       exportReqHistory,
+      deptAccessHistory,
     ] = await Promise.all([
       db
         .select({
@@ -12225,6 +12686,26 @@ async function startServer() {
         .where(eq(dataExportRequests.userId, user.id))
         .orderBy(desc(dataExportRequests.id))
         .limit(20),
+      db
+        .select({
+          id: departmentDataAccessRequests.id,
+          departmentName: departments.name,
+          departmentShortCode: departments.shortCode,
+          scope: departmentDataAccessRequests.scope,
+          purpose: departmentDataAccessRequests.purpose,
+          reason: departmentDataAccessRequests.reason,
+          status: departmentDataAccessRequests.status,
+          decisionMode: departmentDataAccessRequests.decisionMode,
+          createdAt: departmentDataAccessRequests.createdAt,
+          expiresAt: departmentDataAccessRequests.expiresAt,
+          revokedAt: departmentDataAccessRequests.revokedAt,
+          accessCount: departmentDataAccessRequests.accessCount,
+        })
+        .from(departmentDataAccessRequests)
+        .innerJoin(departments, eq(departmentDataAccessRequests.channelId, departments.id))
+        .where(eq(departmentDataAccessRequests.citizenId, user.id))
+        .orderBy(desc(departmentDataAccessRequests.id))
+        .limit(50),
     ]);
 
     const branding = await getBrandingPayload();
@@ -12274,6 +12755,7 @@ async function startServer() {
         summary: v.summary ? stripBiometricPercentageText(v.summary) : v.summary,
       })),
       dataExportRequests: exportReqHistory,
+      departmentDataAccessLogs: deptAccessHistory,
       eventRsvps: rsvps,
       messages: userMessages,
       uploadedAttachmentsMetadata: userMedia,
