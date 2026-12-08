@@ -37,6 +37,7 @@ import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
+import {ReleasesPage} from './pages/ReleasesPage.tsx';
 import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
@@ -194,6 +195,12 @@ const termsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/terms',
   component: TermsPage,
+});
+
+const releasesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/releases',
+  component: ReleasesPage,
 });
 
 const departmentPublicRoute = createRoute({
@@ -388,6 +395,7 @@ const routeTree = rootRoute.addChildren([
   centreRoute,
   privacyRoute,
   termsRoute,
+  releasesRoute,
   departmentPublicRoute,
   departmentsDirectoryRoute,
   eventsRoute,

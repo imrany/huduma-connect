@@ -5,6 +5,7 @@ import {fileURLToPath} from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
+const RESTART_EXIT_CODE = 75;
 
 const envPath = path.join(rootDir, '.env');
 const envExamplePath = path.join(rootDir, '.env.example');
@@ -13,8 +14,11 @@ if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
   console.log('Created .env from .env.example');
 }
 
-const distIndexPath = path.join(rootDir, 'dist', 'index.html');
-if (!fs.existsSync(distIndexPath)) {
+function ensureBuiltDist() {
+  const distIndexPath = path.join(rootDir, 'dist', 'index.html');
+  if (fs.existsSync(distIndexPath)) {
+    return;
+  }
   console.log('Building frontend production bundle...');
   const viteBin = path.join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!fs.existsSync(viteBin)) {
@@ -30,28 +34,46 @@ if (!fs.existsSync(distIndexPath)) {
   }
 }
 
-const child = spawn(process.execPath, [path.join(rootDir, 'server.ts')], {
-  cwd: rootDir,
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    NODE_ENV: 'production',
-  },
-});
+let activeChild = null;
+let shuttingDown = false;
 
 const forwardSignal = (signal) => {
-  if (!child.killed) {
-    child.kill(signal);
+  shuttingDown = true;
+  if (activeChild && !activeChild.killed) {
+    activeChild.kill(signal);
   }
 };
 
 process.on('SIGINT', () => forwardSignal('SIGINT'));
 process.on('SIGTERM', () => forwardSignal('SIGTERM'));
 
-child.on('exit', (code, signal) => {
-  if (signal) {
-    process.kill(process.pid, signal);
-  } else {
-    process.exit(code ?? 0);
-  }
-});
+function startSupervisedServer() {
+  ensureBuiltDist();
+
+  const child = spawn(process.execPath, [path.join(rootDir, 'server.ts')], {
+    cwd: rootDir,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      HUDUMA_SUPERVISED: '1',
+    },
+  });
+  activeChild = child;
+
+  child.on('exit', (code, signal) => {
+    activeChild = null;
+    if (!shuttingDown && code === RESTART_EXIT_CODE) {
+      console.log('Huduma Hub updated cleanly — restarting service...');
+      setTimeout(startSupervisedServer, 250);
+      return;
+    }
+    if (signal) {
+      process.kill(process.pid, signal);
+    } else {
+      process.exit(code ?? 0);
+    }
+  });
+}
+
+startSupervisedServer();

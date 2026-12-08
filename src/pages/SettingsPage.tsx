@@ -111,6 +111,7 @@ export const SettingsPage: React.FC = () => {
     themeForced,
     faceVerificationMode,
     faceAuthEnabled,
+    appVersion,
     userThemePreference,
     setUserThemePreference,
     syncOutbox,
@@ -2457,6 +2458,18 @@ export const SettingsPage: React.FC = () => {
               />
             </div>
           </Section>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-6 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+            <span>
+              Huduma Hub <span className="font-mono font-semibold tabular-nums">v{appVersion}</span>
+            </span>
+            <Link
+              to="/releases"
+              className="font-medium text-neutral-700 transition hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+            >
+              System releases &amp; changelog
+            </Link>
+          </div>
         </div>
       </motion.main>
 

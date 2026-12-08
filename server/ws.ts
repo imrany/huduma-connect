@@ -474,6 +474,33 @@ export function broadcastEventUpdated(eventId?: number) {
   }
 }
 
+export function broadcastSystemUpdate(params: {
+  status: string;
+  stage?: string;
+  targetVersion?: string | null;
+  currentVersion?: string;
+  progressPercent?: number;
+  message?: string;
+  paused?: boolean;
+  restarting?: boolean;
+}) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'system:update',
+    status: params.status,
+    stage: params.stage,
+    targetVersion: params.targetVersion ?? null,
+    currentVersion: params.currentVersion,
+    progressPercent: params.progressPercent,
+    message: params.message,
+    paused: params.paused,
+    restarting: Boolean(params.restarting),
+  });
+  for (const c of clients) {
+    safeWsSend(c.ws, payload);
+  }
+}
+
 export function broadcastPhoneChangeUpdated(userId: number) {
   if (clients.size === 0) return;
   const payload = JSON.stringify({

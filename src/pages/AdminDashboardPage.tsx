@@ -35,6 +35,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  GitBranch,
   History,
   Info,
   KeyRound,
@@ -45,8 +46,10 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Palette,
+  PauseCircle,
   Pencil,
   Phone,
+  PlayCircle,
   Plus,
   Printer,
   QrCode,
@@ -56,6 +59,8 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
+  Square,
   Trash2,
   UserCheck,
   Users,
@@ -387,7 +392,7 @@ export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const search = useSearch({from: '/admin'});
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline, emailSupported} = useHuduma();
+  const {user, isAuthLoading, isOnline, emailSupported, appVersion} = useHuduma();
   const toast = useToast();
   const backNav = useGoBack('/channels/general', 'chat', {
     isAuthenticated: Boolean(user),
@@ -614,12 +619,20 @@ export const AdminDashboardPage: React.FC = () => {
     queryFn: () => api.getComplianceAuditLogs(80),
   });
 
+  const releasesQuery = useQuery({
+    queryKey: ['releases', Boolean(user)],
+    enabled: Boolean(user && hasMonitorAccess && isOnline),
+    queryFn: () => api.getReleases(),
+    staleTime: 60_000,
+  });
+
   const refreshAll = async () => {
     await Promise.all([
       refetch(),
       queryClient.invalidateQueries({queryKey: ['channels']}),
       queryClient.invalidateQueries({queryKey: ['participants']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+      queryClient.invalidateQueries({queryKey: ['releases']}),
       ...(canManageSettings ? [queryClient.invalidateQueries({queryKey: ['admin-config']})] : []),
       ...(canManageUsers || canManageSettings
         ? [queryClient.invalidateQueries({queryKey: ['compliance-audit']})]
@@ -992,7 +1005,13 @@ export const AdminDashboardPage: React.FC = () => {
         (configDraft.dpoPhone !== undefined &&
           configDraft.dpoPhone !== (savedConfig.dpoPhone || '')) ||
         (configDraft.odpcRegistrationNumber !== undefined &&
-          configDraft.odpcRegistrationNumber !== (savedConfig.odpcRegistrationNumber || ''))),
+          configDraft.odpcRegistrationNumber !== (savedConfig.odpcRegistrationNumber || '')) ||
+        (configDraft.githubUpdatesRepo !== undefined &&
+          configDraft.githubUpdatesRepo !== (savedConfig.githubUpdatesRepo || '')) ||
+        (configDraft.updatesAutoCheck !== undefined &&
+          configDraft.updatesAutoCheck !== (savedConfig.updatesAutoCheck !== false)) ||
+        (configDraft.updatesIncludePrereleases !== undefined &&
+          configDraft.updatesIncludePrereleases !== Boolean(savedConfig.updatesIncludePrereleases))),
   );
 
   const unsavedSettingSections = [
@@ -1889,11 +1908,15 @@ export const AdminDashboardPage: React.FC = () => {
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
           odpcRegistrationNumber: (configForm.odpcRegistrationNumber || '').trim(),
+          githubUpdatesRepo: (configForm.githubUpdatesRepo || '').trim(),
+          updatesAutoCheck: configForm.updatesAutoCheck !== false,
+          updatesIncludePrereleases: Boolean(configForm.updatesIncludePrereleases),
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
         await Promise.all([
           queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+          queryClient.invalidateQueries({queryKey: ['releases']}),
           queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
         ]);
         return 'Platform settings updated.';
@@ -2075,6 +2098,9 @@ export const AdminDashboardPage: React.FC = () => {
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
           odpcRegistrationNumber: (configForm.odpcRegistrationNumber || '').trim(),
+          githubUpdatesRepo: (configForm.githubUpdatesRepo || '').trim(),
+          updatesAutoCheck: configForm.updatesAutoCheck !== false,
+          updatesIncludePrereleases: Boolean(configForm.updatesIncludePrereleases),
         });
         queryClient.setQueryData(['admin-config'], updated);
         setConfigDraft(null);
@@ -2192,6 +2218,15 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   About system
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<GitBranch className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/releases'});
+                  }}
+                >
+                  Releases &amp; updates (v{releasesQuery.data?.currentVersion || appVersion})
+                </DropdownMenuItem>
                 {canManageDepartments && (
                   <DropdownMenuItem
                     icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
@@ -2220,8 +2255,38 @@ export const AdminDashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight">Admin console</h1>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              {data?.branding?.centerName || 'Huduma Centre'}
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
+              <span>{data?.branding?.centerName || 'Huduma Centre'}</span>
+              <span aria-hidden>·</span>
+              <Link
+                to="/releases"
+                className="font-mono text-xs font-semibold tabular-nums text-neutral-700 hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+              >
+                v{releasesQuery.data?.currentVersion || appVersion}
+              </Link>
+              {releasesQuery.data?.latestRelease && !releasesQuery.data?.updatesPaused && (
+                <>
+                  <span aria-hidden>·</span>
+                  <Link
+                    to="/releases"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>v{releasesQuery.data.latestRelease.version} available</span>
+                  </Link>
+                </>
+              )}
+              {releasesQuery.data?.updatesPaused && (
+                <>
+                  <span aria-hidden>·</span>
+                  <Link
+                    to="/releases"
+                    className="text-xs font-medium text-amber-700 hover:underline dark:text-amber-300"
+                  >
+                    Updates stopped
+                  </Link>
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -2234,6 +2299,17 @@ export const AdminDashboardPage: React.FC = () => {
                 })}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => void navigate({to: '/releases'})}
+              className={ROW_NEUTRAL}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              <span>Releases</span>
+              {releasesQuery.data?.latestRelease && !releasesQuery.data?.updatesPaused && (
+                <span className="h-1.5 w-1.5 rounded-full bg-red-600" aria-hidden />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => void navigate({to: '/admin/chatrooms'})}
@@ -5565,6 +5641,185 @@ export const AdminDashboardPage: React.FC = () => {
                             className={FIELD}
                           />
                         </Field>
+                      </div>
+                    </Section>
+
+                    {/* 6. System Version & GitHub Releases */}
+                    <Section
+                      title="System version & GitHub updates"
+                      description="Connect your GitHub repository to check for new Major, Minor, or Patch releases, review release notes, pull updates safely, or stop updates at any time."
+                      actions={
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-white">
+                            v{configForm.appVersion || appVersion}
+                          </span>
+                          {releasesQuery.data?.updatesPaused ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              <PauseCircle className="h-3 w-3" />
+                              <span>Updates stopped</span>
+                            </span>
+                          ) : releasesQuery.data?.latestRelease ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                              <Sparkles className="h-3 w-3" />
+                              <span>v{releasesQuery.data.latestRelease.version} available</span>
+                            </span>
+                          ) : null}
+                        </div>
+                      }
+                    >
+                      <div className="space-y-4 pt-5">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field
+                            label="GitHub repository (owner/repo)"
+                            hint="Public or private GitHub repository publishing releases. Optional GITHUB_UPDATE_TOKEN is read securely from server environment."
+                            className="sm:col-span-2"
+                          >
+                            <Input
+                              value={configForm.githubUpdatesRepo || ''}
+                              onChange={(e) => editConfig({githubUpdatesRepo: e.target.value})}
+                              placeholder="e.g. huduma-kenya/huduma-hub"
+                              className={`${FIELD} max-w-lg font-mono text-xs`}
+                            />
+                          </Field>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <label className="flex items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                            <input
+                              type="checkbox"
+                              checked={configForm.updatesAutoCheck !== false}
+                              onChange={(e) => editConfig({updatesAutoCheck: e.target.checked})}
+                              className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                            />
+                            <span>Check GitHub automatically every 6 hours for new releases (never restarts without admin action)</span>
+                          </label>
+
+                          <label className="flex items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(configForm.updatesIncludePrereleases)}
+                              onChange={(e) => editConfig({updatesIncludePrereleases: e.target.checked})}
+                              className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                            />
+                            <span>Show pre-releases / release candidates on the Releases page</span>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900/50">
+                          <div className="text-xs text-neutral-600 dark:text-neutral-400">
+                            {releasesQuery.data?.latestRelease ? (
+                              <span>
+                                New release <strong className="text-black dark:text-white">v{releasesQuery.data.latestRelease.version}</strong> is ready to inspect on the Releases page before pulling.
+                              </span>
+                            ) : releasesQuery.data?.updatesPaused ? (
+                              <span>
+                                Automatic checks and release pulls are stopped until resumed by an administrator or authorised manager.
+                              </span>
+                            ) : (
+                              <span>
+                                Every release pull creates an online database snapshot and preserves your data directory and <code className="font-mono">.env</code>.
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!isOnline || isBusy('update-check')}
+                              onClick={() =>
+                                void runAction(
+                                  'update-check',
+                                  async () => {
+                                    const updated = await api.checkUpdates(
+                                      (configForm.githubUpdatesRepo || '').trim() || undefined,
+                                    );
+                                    queryClient.setQueryData(['releases', Boolean(user)], updated);
+                                    await queryClient.invalidateQueries({queryKey: ['admin-config']});
+                                    if (updated.lastCheckError) {
+                                      toast.warning(updated.lastCheckError);
+                                      return updated.lastCheckError;
+                                    }
+                                    toast.success(
+                                      updated.latestRelease
+                                        ? `Found v${updated.latestRelease.version}. View changelog on Releases page.`
+                                        : `Running latest v${updated.currentVersion}.`,
+                                    );
+                                    return 'Checked releases.';
+                                  },
+                                  'Could not check GitHub releases',
+                                )
+                              }
+                            >
+                              <RefreshCw className={`h-3.5 w-3.5 ${isBusy('update-check') ? 'animate-spin' : ''}`} />
+                              <span>{isBusy('update-check') ? 'Checking…' : 'Check now'}</span>
+                            </Button>
+
+                            {releasesQuery.data?.updatesPaused ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!isOnline || isBusy('update-toggle')}
+                                onClick={() =>
+                                  void runAction(
+                                    'update-toggle',
+                                    async () => {
+                                      const updated = await api.resumeUpdates();
+                                      queryClient.setQueryData(['releases', Boolean(user)], updated);
+                                      await Promise.all([
+                                        queryClient.invalidateQueries({queryKey: ['admin-config']}),
+                                        queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+                                      ]);
+                                      toast.success('Updates resumed.');
+                                      return 'Updates resumed.';
+                                    },
+                                    'Could not resume updates',
+                                  )
+                                }
+                              >
+                                <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Resume updates</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!isOnline || isBusy('update-toggle')}
+                                onClick={() =>
+                                  void runAction(
+                                    'update-toggle',
+                                    async () => {
+                                      const updated = await api.stopUpdates();
+                                      queryClient.setQueryData(['releases', Boolean(user)], updated);
+                                      await Promise.all([
+                                        queryClient.invalidateQueries({queryKey: ['admin-config']}),
+                                        queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+                                      ]);
+                                      toast.warning('Updates stopped cleanly.');
+                                      return 'Updates stopped.';
+                                    },
+                                    'Could not stop updates',
+                                  )
+                                }
+                                className="border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/50"
+                              >
+                                <Square className="h-3.5 w-3.5" />
+                                <span>Stop updates</span>
+                              </Button>
+                            )}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void navigate({to: '/releases'})}
+                            >
+                              <GitBranch className="h-3.5 w-3.5" />
+                              <span>Open Releases page</span>
+                            </Button>
+                          </div>
+                        </div>
                       </div>
                     </Section>
 

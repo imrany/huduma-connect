@@ -85,6 +85,7 @@ export interface AppBranding {
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface BootstrapStatus {
+  appVersion?: string;
   hasAdmin: boolean;
   adminPasscodeRequired: boolean;
   departmentSignupMode: DepartmentSignupMode;
@@ -99,6 +100,15 @@ export interface BootstrapStatus {
     faceVerificationMode?: FaceVerificationMode;
     faceVerificationAutoSupported?: boolean;
     faceAuthEnabled?: boolean;
+  };
+  updates?: {
+    currentVersion: string;
+    currentTag: string;
+    repository: string | null;
+    updatesPaused: boolean;
+    hasUpdateAvailable: boolean;
+    latestAvailableVersion: string | null;
+    latestUpdateKind: UpdateKind | null;
   };
   theme?: {
     mode: ThemeMode;
@@ -712,7 +722,103 @@ async function apiFetch<T>(
   return data;
 }
 
+export type UpdateKind = 'major' | 'minor' | 'patch' | 'current' | 'older';
+
+export type UpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'backing_up'
+  | 'downloading'
+  | 'extracting'
+  | 'verifying'
+  | 'building'
+  | 'swapping'
+  | 'restarting'
+  | 'stopped'
+  | 'failed'
+  | 'completed';
+
+export interface ParsedReleaseNotes {
+  majorChanges: string[];
+  features: string[];
+  improvements: string[];
+  fixes: string[];
+  otherNotes: string[];
+  summary: string;
+}
+
+export interface ReleaseEntry {
+  tagName: string;
+  version: string;
+  name: string;
+  body: string;
+  publishedAt: string | null;
+  htmlUrl: string;
+  prerelease: boolean;
+  authorLogin: string | null;
+  hasPrebuiltDistAsset: boolean;
+  updateKind: UpdateKind;
+  isNewer: boolean;
+  isCurrent: boolean;
+  parsedNotes: ParsedReleaseNotes;
+}
+
+export interface UpdateHistoryItem {
+  id: string;
+  fromVersion: string;
+  toVersion: string;
+  tagName: string;
+  updateKind: UpdateKind;
+  status: 'applied' | 'staged_restart_required' | 'stopped' | 'failed';
+  backupFileName: string | null;
+  actorName: string;
+  timestamp: string;
+  note: string;
+}
+
+export interface ReleasesResponse {
+  canManage: boolean;
+  currentVersion: string;
+  currentTag: string;
+  repository: string | null;
+  updatesPaused: boolean;
+  autoCheckEnabled: boolean;
+  includePrereleases: boolean;
+  lastCheckedAt: string | null;
+  lastCheckError: string | null;
+  latestRelease: ReleaseEntry | null;
+  latestMajorRelease: ReleaseEntry | null;
+  latestMinorRelease: ReleaseEntry | null;
+  latestPatchRelease: ReleaseEntry | null;
+  releases: ReleaseEntry[];
+  job: {
+    status: UpdaterStatus;
+    stage: string;
+    targetTag: string | null;
+    targetVersion: string | null;
+    progressPercent: number;
+    message: string;
+    error: string | null;
+    startedAt: string | null;
+    finishedAt: string | null;
+    canStop: boolean;
+    restartRequired: boolean;
+  };
+  hasEnvToken?: boolean;
+  runtime?: {
+    writableWorkspace: boolean;
+    runningInDocker: boolean;
+    hasSupervisor: boolean;
+    restartMode: 'automatic' | 'manual';
+    dbDriver: string;
+    nodeVersion: string;
+  };
+  history?: UpdateHistoryItem[];
+  backupFileName?: string | null;
+}
+
 export type AdminConfig = {
+  appVersion?: string;
   smtpHost: string;
   smtpPort: string;
   smtpUser: string;
@@ -738,6 +844,11 @@ export type AdminConfig = {
   dpoEmail?: string;
   dpoPhone?: string;
   odpcRegistrationNumber?: string;
+  githubUpdatesRepo?: string;
+  updatesAutoCheck?: boolean;
+  updatesIncludePrereleases?: boolean;
+  updatesPaused?: boolean;
+  updatesHasEnvToken?: boolean;
 };
 
 export interface ComplianceAuditItem {
@@ -2019,4 +2130,30 @@ export const api = {
         body: JSON.stringify({}),
       },
     ),
+
+  getReleases: () => apiFetch<ReleasesResponse>('/api/releases'),
+
+  checkUpdates: (repo?: string) =>
+    apiFetch<ReleasesResponse>('/api/admin/updates/check', {
+      method: 'POST',
+      body: JSON.stringify(repo ? {repo} : {}),
+    }),
+
+  pullUpdate: (tagName: string, confirmMajor = false) =>
+    apiFetch<ReleasesResponse>('/api/admin/updates/pull', {
+      method: 'POST',
+      body: JSON.stringify({tagName, confirmMajor}),
+    }),
+
+  stopUpdates: () =>
+    apiFetch<ReleasesResponse>('/api/admin/updates/stop', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  resumeUpdates: () =>
+    apiFetch<ReleasesResponse>('/api/admin/updates/resume', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 };

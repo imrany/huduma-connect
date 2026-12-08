@@ -1654,6 +1654,41 @@ export async function migrateDatabaseTextToEncrypted(): Promise<number> {
   return migratedRows;
 }
 
+export function getResolvedSqliteDbPath(): string | null {
+  if (activeDbDriver !== 'sqlite') return null;
+  const rawDataDir = process.env.DATA_DIR?.trim();
+  const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
+  const rawDbPath = process.env.DB_PATH?.trim();
+  return rawDbPath ? path.resolve(process.cwd(), rawDbPath) : path.resolve(baseDataDir, 'huduma.db');
+}
+
+export async function createOnlineDatabaseBackup(backupFilePath: string): Promise<{
+  driver: DbDriver;
+  backupPath: string | null;
+  sizeBytes: number | null;
+}> {
+  if (activeDbDriver === 'postgres') {
+    await pingDatabase();
+    return {
+      driver: 'postgres',
+      backupPath: null,
+      sizeBytes: null,
+    };
+  }
+  if (!sqliteInstance) {
+    throw new Error('SQLite database connection is not open.');
+  }
+  const resolvedDest = path.resolve(backupFilePath);
+  fs.mkdirSync(path.dirname(resolvedDest), {recursive: true});
+  await sqliteInstance.backup(resolvedDest);
+  const stat = fs.statSync(resolvedDest);
+  return {
+    driver: 'sqlite',
+    backupPath: resolvedDest,
+    sizeBytes: stat.size,
+  };
+}
+
 export async function pingDatabase(): Promise<void> {
   if (activeDbDriver === 'postgres') {
     await pgPoolInstance!.query('SELECT 1');
