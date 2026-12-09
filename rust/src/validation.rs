@@ -18,10 +18,6 @@ static PHONE_MOBILE_RE: Lazy<Regex> =
 static PHONE_LANDLINE_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^(?:\+?254|0)(20\d{7}|[456]\d{7,8})$").unwrap());
 static NATIONAL_ID_DIGITS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d{7,9}$").unwrap());
-static SAFE_HEX_COLOR_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$").unwrap());
-static SAFE_SLUG_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").unwrap());
 static BIOMETRIC_PCT_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"\s*\([^)]*%[^)]*\)").unwrap());
 
@@ -66,19 +62,6 @@ pub struct ManagerPermissions {
 }
 
 impl ManagerPermissions {
-    pub fn all() -> Self {
-        Self {
-            can_participate_in_chat: true,
-            can_moderate_messages: true,
-            can_manage_departments: true,
-            can_manage_chatrooms: true,
-            can_manage_events: true,
-            can_send_broadcasts: true,
-            can_manage_users: true,
-            can_manage_settings: true,
-        }
-    }
-
     pub fn parse_json(raw: &str) -> Self {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -141,10 +124,6 @@ pub fn serialize_permissions(perms: &ManagerPermissions) -> String {
 pub fn is_valid_email(raw: &str) -> bool {
     let trimmed = raw.trim();
     trimmed.len() <= 254 && EMAIL_RE.is_match(trimmed)
-}
-
-pub fn normalize_email(raw: &str) -> String {
-    raw.trim().to_lowercase()
 }
 
 pub fn validate_kenyan_phone(raw: &str) -> Result<String, &'static str> {
@@ -340,20 +319,9 @@ pub fn slugify(raw: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-pub fn is_valid_slug(slug: &str) -> bool {
-    !slug.is_empty() && slug.len() <= 64 && SAFE_SLUG_RE.is_match(slug)
-}
-
 pub fn is_valid_hex_color(raw: &str) -> bool {
     let s = raw.trim();
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
-}
-
-pub fn sanitize_accent_color(raw: Option<&str>, fallback: &str) -> String {
-    match raw.map(str::trim) {
-        Some(v) if SAFE_HEX_COLOR_RE.is_match(v) => v.to_string(),
-        _ => fallback.to_string(),
-    }
 }
 
 pub fn mask_pii_value(value: &str, keep_end: usize) -> String {

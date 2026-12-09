@@ -33,7 +33,6 @@ pub struct S3Config {
 #[derive(Clone, Debug)]
 pub struct AppConfig {
     pub port: u16,
-    pub is_production: bool,
     pub data_dir: PathBuf,
     pub sqlite_db_path: PathBuf,
     pub db_driver: DbDriver,
@@ -43,14 +42,12 @@ pub struct AppConfig {
     pub faces_dir: PathBuf,
     pub id_docs_dir: PathBuf,
     pub s3: Option<S3Config>,
-    pub trust_proxy: bool,
     pub cors_origins: Vec<String>,
     pub max_ws_connections: usize,
     pub default_upload_limit_mb: i64,
     pub max_upload_limit_mb: i64,
     pub github_update_token: Option<String>,
     pub github_updates_repo: Option<String>,
-    pub biometric_sidecar_url: Option<String>,
 }
 
 fn env_trimmed(key: &str) -> Option<String> {
@@ -163,9 +160,6 @@ impl AppConfig {
         let port = env_trimmed("PORT")
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(3000);
-        let is_production = env_trimmed("NODE_ENV")
-            .map(|v| v.eq_ignore_ascii_case("production"))
-            .unwrap_or(false);
 
         let data_dir = match env_trimmed("DATA_DIR") {
             Some(d) => {
@@ -197,10 +191,6 @@ impl AppConfig {
         let db_driver = resolve_db_driver()?;
         let s3 = resolve_s3_config()?;
 
-        let trust_proxy = env_trimmed("TRUST_PROXY")
-            .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
-            .unwrap_or(true);
-
         let cors_origins = env_trimmed("CORS_ORIGINS")
             .map(|raw| {
                 raw.split(',')
@@ -226,7 +216,6 @@ impl AppConfig {
 
         Ok(Self {
             port,
-            is_production,
             data_dir,
             sqlite_db_path,
             db_driver,
@@ -236,14 +225,12 @@ impl AppConfig {
             faces_dir,
             id_docs_dir,
             s3,
-            trust_proxy,
             cors_origins,
             max_ws_connections,
             default_upload_limit_mb,
             max_upload_limit_mb,
             github_update_token: env_trimmed("GITHUB_UPDATE_TOKEN"),
             github_updates_repo: env_trimmed("GITHUB_UPDATES_REPO"),
-            biometric_sidecar_url: env_trimmed("HUDUMA_BIOMETRIC_URL"),
         })
     }
 }

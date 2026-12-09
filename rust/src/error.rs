@@ -15,8 +15,6 @@ pub enum AppError {
     Locked(String),
     TooManyRequests(String),
     PayloadTooLarge(String),
-    Timeout(String),
-    BadGateway(String),
     Internal(String),
     CustomJson(StatusCode, Value),
 }
@@ -66,12 +64,6 @@ impl IntoResponse for AppError {
             }
             AppError::PayloadTooLarge(msg) => {
                 (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "error": msg }))).into_response()
-            }
-            AppError::Timeout(msg) => {
-                (StatusCode::GATEWAY_TIMEOUT, Json(json!({ "error": msg }))).into_response()
-            }
-            AppError::BadGateway(msg) => {
-                (StatusCode::BAD_GATEWAY, Json(json!({ "error": msg }))).into_response()
             }
             AppError::Internal(msg) => {
                 tracing::error!("Internal server error: {}", msg);

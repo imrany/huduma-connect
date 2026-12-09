@@ -901,41 +901,6 @@ pub async fn touch_department_data_access_grant(db: &Database, grant_id: i64) {
         .await;
 }
 
-pub async fn get_active_department_data_access_map(
-    db: &Database,
-    channel_id: i64,
-    citizen_ids: &[i64],
-) -> HashMap<i64, DepartmentDataAccessRequestRow> {
-    let mut map = HashMap::new();
-    if citizen_ids.is_empty() {
-        return map;
-    }
-    let (ph, mut vals) = build_in_clause_i64(citizen_ids, 2);
-    vals.insert(0, DbVal::Int(channel_id));
-    let sql = format!(
-        "SELECT * FROM department_data_access_requests
-         WHERE channel_id = $1 AND citizen_id IN ({}) AND status = 'approved' AND revoked_at IS NULL
-         ORDER BY id DESC",
-        ph
-    );
-    let Ok(rows) = db.query(&sql, &vals).await else {
-        return map;
-    };
-    let now_ms = Utc::now().timestamp_millis();
-    for r in rows {
-        let item = row_to_department_data_access_request(&r);
-        let exp_ms = chrono::DateTime::parse_from_rfc3339(&item.expires_at)
-            .map(|d| d.timestamp_millis())
-            .unwrap_or(0);
-        if exp_ms <= now_ms {
-            continue;
-        }
-        let cid = item.citizen_id;
-        map.entry(cid).or_insert(item);
-    }
-    map
-}
-
 pub async fn is_citizen_associated_with_department(
     db: &Database,
     department_id: i64,

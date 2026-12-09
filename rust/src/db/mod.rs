@@ -26,16 +26,6 @@ pub enum DbVal {
     OptInt(Option<i64>),
     BigInt(i64),
     Bool(bool),
-    Null,
-}
-
-impl DbVal {
-    pub fn opt_str(v: Option<&str>) -> Self {
-        match v {
-            Some(s) => DbVal::Text(s.to_string()),
-            None => DbVal::Null,
-        }
-    }
 }
 
 pub struct DbRow {
@@ -131,27 +121,14 @@ pub struct Database {
     driver: DbDriver,
     sqlite: Option<Arc<Mutex<Connection>>>,
     pg: Option<Pool>,
-    sqlite_path: String,
     config_cache: Arc<RwLock<Option<(i64, HashMap<String, String>)>>>,
 }
 
 impl Database {
-    pub fn driver(&self) -> &DbDriver {
-        &self.driver
-    }
-
     pub fn driver_name(&self) -> &'static str {
         match self.driver {
             DbDriver::Sqlite => "sqlite",
             DbDriver::Postgres => "postgres",
-        }
-    }
-
-    pub fn sqlite_path(&self) -> Option<&str> {
-        if self.driver == DbDriver::Sqlite {
-            Some(&self.sqlite_path)
-        } else {
-            None
         }
     }
 
@@ -162,7 +139,6 @@ impl Database {
                     tokio::fs::create_dir_all(parent).await?;
                 }
                 let path = cfg.sqlite_db_path.clone();
-                let path_str = path.to_string_lossy().to_string();
                 let conn = tokio::task::spawn_blocking(move || -> anyhow::Result<Connection> {
                     let conn = Connection::open(&path)?;
                     conn.execute_batch(
@@ -186,7 +162,6 @@ impl Database {
                     driver: DbDriver::Sqlite,
                     sqlite: Some(Arc::new(Mutex::new(conn))),
                     pg: None,
-                    sqlite_path: path_str,
                     config_cache: Arc::new(RwLock::new(None)),
                 })
             }
@@ -214,7 +189,6 @@ impl Database {
                     driver: DbDriver::Postgres,
                     sqlite: None,
                     pg: Some(pool),
-                    sqlite_path: String::new(),
                     config_cache: Arc::new(RwLock::new(None)),
                 })
             }
@@ -306,14 +280,6 @@ impl Database {
                 Ok(changed)
             }
         }
-    }
-
-    pub async fn insert_returning_id(&self, sql: &str, params: &[DbVal]) -> anyhow::Result<i64> {
-        let row = self
-            .query_one_opt(sql, params)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("Insert did not return id"))?;
-        Ok(row.get_i64("id"))
     }
 
     pub async fn ping(&self) -> anyhow::Result<()> {
@@ -750,7 +716,7 @@ fn to_sqlite_val(v: &DbVal) -> SqliteValue {
     match v {
         DbVal::Text(s) => SqliteValue::Text(s.clone()),
         DbVal::OptText(Some(s)) => SqliteValue::Text(s.clone()),
-        DbVal::OptText(None) | DbVal::Null => SqliteValue::Null,
+        DbVal::OptText(None) => SqliteValue::Null,
         DbVal::Int(n) | DbVal::BigInt(n) => SqliteValue::Integer(*n),
         DbVal::OptInt(Some(n)) => SqliteValue::Integer(*n),
         DbVal::OptInt(None) => SqliteValue::Null,
@@ -780,7 +746,6 @@ impl PgParamVec {
                 DbVal::OptInt(o) => PgOwnedVal::Int4(o.map(|x| x as i32)),
                 DbVal::BigInt(n) => PgOwnedVal::Int8(Some(*n)),
                 DbVal::Bool(b) => PgOwnedVal::Bool(Some(*b)),
-                DbVal::Null => PgOwnedVal::Text(None),
             })
             .collect();
         Self { items }

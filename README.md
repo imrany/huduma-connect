@@ -56,10 +56,11 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 | **Routing & Data** | TanStack Router, TanStack Query, TanStack Table |
 | **Motion & UI** | Motion (`motion/react`), Lucide React, Canvas Confetti |
 | **Offline & PWA** | `vite-plugin-pwa`, Workbox, IndexedDB (`idb`), Web Push |
-| **Backend** | Node.js 22.18+, Express 4, `ws` WebSockets, Multer |
-| **Databases** | Dual-engine via Drizzle ORM: **SQLite** (`better-sqlite3` with WAL/mmap tuning) or **PostgreSQL** (`pg` pooled) |
-| **Media Storage** | Async local disk (`fs/promises`) or **S3-compatible object storage** (AWS S3, Cloudflare R2, GCS S3-interop, MinIO) |
-| **Email & QR** | Nodemailer (SMTP), `web-push` (VAPID), `qrcode` |
+| **Backend (Node.js)** | Node.js 22.18+, Express 4, `ws` WebSockets, Multer |
+| **Backend (Rust)** | Rust (`cargo`), Axum 0.8, Tokio, `rusqlite` / `tokio-postgres`, `rust-embed` (single binary) |
+| **Databases** | Dual-engine: **SQLite** (WAL/mmap tuned, online backup) or **PostgreSQL** (pooled) |
+| **Media Storage** | Encrypted local disk or **S3-compatible object storage** (AWS S3, Cloudflare R2, GCS S3-interop, MinIO) |
+| **Email & QR** | Nodemailer / `lettre` (SMTP), Web Push (VAPID), `qrcode` |
 
 ---
 
@@ -117,10 +118,14 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 │   ├── lib/                   # Typed API client, IndexedDB offline cache, phone/password/permissions/poster helpers
 │   ├── components/            # Reusable UI, avatars, multi-image gallery, event side-sheet, QR preview, dialogs
 │   └── pages/                 # Route page components (including AdminChatroomsPage & AdminEventsPage)
+├── rust/                      # Self-contained Rust backend (Axum 0.8 + SQLite/Postgres + embedded dist/)
+│   ├── Cargo.toml             # Rust crate & release profile (LTO + symbol stripping)
+│   ├── build.rs               # Ensures embedded dist/, docs/, and assets/face-models/ dirs exist
+│   └── src/                   # Auth, encrypted storage, WebSockets, biometrics, updater, REST routes
 ├── deploy/
 │   └── nginx.conf             # Production Nginx reverse proxy (WebSockets, sticky upstream, 105M upload limit)
 ├── scripts/
-│   ├── start-prod.mjs         # Production runner (creates .env, builds dist/ if missing, runs server.ts)
+│   ├── start-prod.mjs         # Production launcher (prefers compiled Rust binary in auto mode or falls back to Node)
 │   ├── start.sh               # Linux/macOS quick-start script
 │   ├── start.bat              # Windows quick-start script
 │   └── generate-pwa-icons.mjs # Script to regenerate PWA icon assets
@@ -132,42 +137,103 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 
 ---
 
-## Getting Started (Local Development)
+## How to Run & Build
 
 ### Prerequisites
-- **Node.js 22.18+** (Node 22 LTS with native TypeScript execution)
-- **npm**
-- C/C++ build tools if prebuilt `better-sqlite3` binaries are unavailable for your OS/architecture
+- **Node.js 22.18+** and **npm** (required for frontend builds and Node.js server mode)
+- **Rust toolchain (`rustup` / `cargo` 1.80+)** *(required only when running or building the Rust backend)*
+- **C/C++ build tools** *(only if prebuilt SQLite native bindings are unavailable for your platform)*
 
-### 1. Install Dependencies
+### 1. Install Frontend & Node Dependencies
 ```bash
 npm install
 ```
 
-### 2. Configure Environment (Optional for Dev)
-Copy `.env.example` to `.env` if you want to customize ports, switch to PostgreSQL, configure S3 storage, or pre-seed SMTP/VAPID credentials:
+### 2. Configure Environment (Optional)
+Copy `.env.example` to `.env` if you want to customize ports, switch to PostgreSQL, configure S3 storage, or set CORS / split-origin options:
 ```bash
 cp .env.example .env
 ```
-By default (`DB_DRIVER=auto`, `STORAGE_DRIVER=auto`), the app starts on port `3000`, creates `huduma.db` and `uploads/` automatically, and persists a generated `SESSION_SECRET` in the database if none is supplied.
+By default (`DB_DRIVER=auto`, `STORAGE_DRIVER=auto`), the server binds port `3000`, creates `huduma.db` and `uploads/` automatically, and persists generated `SESSION_SECRET` / `ENCRYPTION_KEY` values in the database if none are provided.
 
-### 3. Run the Development Server
+---
+
+### Running in Development
+
+#### Option A — Node.js + Vite Dev Server (Single Command)
 ```bash
 npm run dev
 ```
-This runs `tsx server.ts`, mounting Vite's dev middleware alongside the Express API and WebSocket server on **`http://localhost:3000`**.
+Runs `tsx server.ts`, mounting Vite's dev middleware alongside the Express API and WebSocket server on **`http://localhost:3000`**.
 
-### 4. Type-Check & Production Build
+#### Option B — Rust Server + Standalone Vite Dev Server (Hot Frontend + Rust API/WS)
+Run the Rust server on a separate port (e.g. `8080`) in one terminal, and Vite's dev proxy on port `3000` in a second terminal:
 ```bash
-# Run TypeScript check
+# Terminal 1: Start the Rust API & WebSocket server on port 8080
+PORT=8080 cargo run --manifest-path rust/Cargo.toml
+
+# Terminal 2: Start Vite on port 3000 proxying /api and /ws to Rust
+RUST_SERVER_URL=http://127.0.0.1:8080 npm run dev:frontend
+```
+Open **`http://localhost:3000`**. All `/api/*` requests and `/ws` WebSocket connections are proxied automatically to the Rust backend.
+
+---
+
+### Building & Running in Production
+
+#### Type-Check & Build Frontend (`dist/`)
+```bash
+# Verify TypeScript types
 npm run lint
 
-# Build frontend bundle into dist/
+# Build the React PWA bundle into dist/
+npm run build
+```
+> **Important for Rust builds:** The Rust server embeds `dist/` into the binary via `rust-embed`. Always run `npm run build` **before** building the Rust binary so the latest frontend assets are bundled.
+
+#### Option A — Build & Run the Rust Server (Single-Binary Production Server)
+```bash
+# 1. Build the frontend bundle into dist/
 npm run build
 
-# Start production server
+# 2. Compile the optimized Rust release binary (output: rust/target/release/huduma-hub)
+npm run build:rust
+
+# 3. Run directly via Cargo (release mode) or execute the compiled binary
+npm run start:rust
+# Or run the standalone binary directly:
+./rust/target/release/huduma-hub
+```
+This serves both the embedded React PWA and all API/WebSocket endpoints from one process on **`http://localhost:3000`**.
+
+#### Option B — Build & Run the Node.js Server
+```bash
+npm run build
 npm run start
 ```
+
+#### Option C — Supervised Production Launcher (`start:prod`)
+```bash
+npm run start:prod
+```
+`scripts/start-prod.mjs` creates `.env` from `.env.example` if missing, builds `dist/` if missing, restarts automatically on self-update exit code `75`, and selects the backend via `HUDUMA_BACKEND`:
+- `auto` *(default)*: Uses `rust/target/release/huduma-hub` if built, otherwise falls back to `server.ts`.
+- `rust`: Requires the compiled Rust binary (`npm run build && npm run build:rust`).
+- `node`: Forces `server.ts`.
+
+### Quick Command Reference
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Node.js API/WS + Vite dev middleware on port `3000` |
+| `npm run dev:frontend` | Start standalone Vite dev server on port `3000` (set `RUST_SERVER_URL` to proxy `/api` & `/ws` to Rust) |
+| `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm run build` | Build production React PWA into `dist/` |
+| `npm run build:rust` | Compile optimized Rust release binary (`rust/target/release/huduma-hub`) |
+| `npm run start:rust` | Run the Rust server in release mode (`cargo run --release`) |
+| `npm run start` | Start Node.js production server (`node server.ts`, requires `npm run build` first) |
+| `npm run start:prod` | Supervised production runner (auto-builds `dist/` and prefers Rust binary if present) |
+| `npm run preview` | Preview the built `dist/` bundle statically |
 
 ---
 
@@ -199,9 +265,14 @@ When starting with an empty database (no administrator account yet):
 | `UPLOADS_DIR` | `<DATA_DIR>/uploads` | Override path for local file uploads when `STORAGE_DRIVER=local` |
 | `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_KEY_PREFIX` | `us-east-1` / `huduma` | S3-compatible object storage credentials (AWS S3, Cloudflare R2, GCS S3-interop, MinIO) |
 | `SESSION_SECRET` | *(auto-generated)* | Secret key for signing tokens and upload URLs (required to match across scaled replicas) |
+| `ENCRYPTION_KEY` | *(auto-generated)* | Secret key for AES-256-GCM encryption of sensitive fields and local storage files at rest |
 | `ADMIN_PASSCODE` | *(blank)* | Optional passcode required to claim the initial administrator account |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | `587` | Optional SMTP credentials for email notifications & password resets |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | *(blank)* | Optional Web Push VAPID keys |
+| `HUDUMA_BACKEND` | `auto` | Backend selector for `npm run start:prod`: `auto`, `rust`, or `node` |
+| `RUST_SERVER_URL` | *(blank)* | Proxy target (e.g. `http://127.0.0.1:8080`) for `npm run dev:frontend` when running Vite against Rust |
+| `VITE_API_BASE_URL` | *(blank)* | Optional split-origin backend URL embedded at frontend build time (leave blank for same-origin/Rust) |
+| `CORS_ORIGINS` | *(blank)* | Comma-separated allowed browser origins for cross-origin API & WebSocket requests to Rust |
 
 > **Note:** SMTP settings, VAPID keys, and the chat multimedia upload limit (`1–100 MB`) can also be configured at runtime inside **Admin Console → Settings** without editing `.env`.
 

@@ -1133,10 +1133,7 @@ pub async fn record_compliance_audit(
 
 pub struct AuthContext {
     pub user: AuthUser,
-    pub token: String,
     pub token_hash: Option<String>,
-    pub client_ip: String,
-    pub headers: HeaderMap,
 }
 
 impl<S> FromRequestParts<S> for AuthContext
@@ -1148,11 +1145,6 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app_state = AppState::from_ref(state);
-        let remote_ip = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string());
-        let client_ip = extract_client_ip(&parts.headers, remote_ip.as_deref());
 
         let Some((token, source)) = extract_request_token(&parts.headers) else {
             return Err(AppError::unauthorized("Authentication required"));
@@ -1210,20 +1202,12 @@ where
             None
         };
 
-        Ok(AuthContext {
-            user,
-            token,
-            token_hash,
-            client_ip,
-            headers: parts.headers.clone(),
-        })
+        Ok(AuthContext { user, token_hash })
     }
 }
 
 pub struct OptionalAuthContext {
     pub user: Option<AuthUser>,
-    pub client_ip: String,
-    pub headers: HeaderMap,
 }
 
 impl<S> FromRequestParts<S> for OptionalAuthContext
@@ -1235,11 +1219,6 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app_state = AppState::from_ref(state);
-        let remote_ip = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string());
-        let client_ip = extract_client_ip(&parts.headers, remote_ip.as_deref());
 
         let user = if let Some((token, _)) = extract_request_token(&parts.headers) {
             if let Some((uid, _)) = app_state
@@ -1255,11 +1234,7 @@ where
             None
         };
 
-        Ok(OptionalAuthContext {
-            user,
-            client_ip,
-            headers: parts.headers.clone(),
-        })
+        Ok(OptionalAuthContext { user })
     }
 }
 

@@ -158,78 +158,6 @@ pub struct MediaAssetRow {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReactionRow {
-    pub id: i64,
-    pub message_id: i64,
-    pub user_id: i64,
-    pub emoji: String,
-    pub created_at: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PushSubscriptionRow {
-    pub id: i64,
-    pub user_id: i64,
-    pub endpoint: String,
-    pub p256dh: String,
-    pub auth: String,
-    pub created_at: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserSessionRow {
-    pub id: i64,
-    pub token_hash: String,
-    pub user_id: i64,
-    pub device_id: String,
-    pub device_name: String,
-    pub browser: String,
-    pub os: String,
-    pub ip_address: String,
-    pub last_active_at: Option<String>,
-    pub revoked_reason: String,
-    pub expires_at: i64,
-    pub revoked_at: Option<String>,
-    pub created_at: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserDeviceRow {
-    pub id: i64,
-    pub user_id: i64,
-    pub device_id: String,
-    pub device_name: String,
-    pub browser: String,
-    pub os: String,
-    pub ip_address: String,
-    pub verified_via: String,
-    pub first_seen_at: String,
-    pub last_seen_at: String,
-    pub last_verified_at: Option<String>,
-    pub revoked_at: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PhoneChangeRequestRow {
-    pub id: i64,
-    pub user_id: i64,
-    pub current_phone: String,
-    pub new_phone: String,
-    pub reason: String,
-    pub status: String,
-    pub reviewed_by_id: Option<i64>,
-    pub review_note: String,
-    pub face_verification_id: Option<i64>,
-    pub created_at: String,
-    pub reviewed_at: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CentreEventRow {
     pub id: i64,
     pub title: String,
@@ -318,34 +246,6 @@ pub struct NationalIdVerificationRow {
     pub expires_at: String,
     pub created_at: String,
     pub completed_at: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComplianceAuditRow {
-    pub id: i64,
-    pub actor_user_id: Option<i64>,
-    pub target_user_id: Option<i64>,
-    pub category: String,
-    pub action: String,
-    pub summary: String,
-    pub ip_address: String,
-    pub created_at: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DataExportRequestRow {
-    pub id: i64,
-    pub user_id: i64,
-    pub reason: String,
-    pub status: String,
-    pub reviewed_by_id: Option<i64>,
-    pub review_note: String,
-    pub created_at: String,
-    pub reviewed_at: Option<String>,
-    pub downloaded_at: Option<String>,
-    pub download_count: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

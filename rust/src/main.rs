@@ -283,7 +283,7 @@ async fn main() -> anyhow::Result<()> {
         http.clone(),
         config.github_update_token.clone(),
         config.github_updates_repo.clone(),
-        shutdown_tx.clone(),
+        shutdown_tx,
     );
 
     if init_web_push(&db).await.is_some() {
@@ -306,7 +306,6 @@ async fn main() -> anyhow::Result<()> {
         global_limiter: global_limiter.clone(),
         auth_limiter: auth_limiter.clone(),
         heavy_limiter: heavy_limiter.clone(),
-        shutdown_tx,
     };
 
     // Background auth/rate-limiter cleanup every 15 minutes

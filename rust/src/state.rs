@@ -1,5 +1,4 @@
 use reqwest::Client;
-use tokio::sync::watch;
 
 use crate::auth::AuthService;
 use crate::config::AppConfig;
@@ -23,5 +22,4 @@ pub struct AppState {
     pub global_limiter: RateLimiter,
     pub auth_limiter: RateLimiter,
     pub heavy_limiter: RateLimiter,
-    pub shutdown_tx: watch::Sender<Option<i32>>,
 }

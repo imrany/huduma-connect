@@ -317,7 +317,6 @@ pub fn decrypt_storage_buffer(data: &[u8]) -> anyhow::Result<Vec<u8>> {
 pub struct EncryptedChunkSpan {
     pub disk_offset: usize,
     pub frame_len: usize,
-    pub plain_len: usize,
 }
 
 pub fn get_encrypted_chunk_disk_span(
@@ -334,7 +333,6 @@ pub fn get_encrypted_chunk_disk_span(
     EncryptedChunkSpan {
         disk_offset,
         frame_len,
-        plain_len,
     }
 }
 
@@ -415,19 +413,6 @@ pub fn verify_password(password: &str, stored_hash: &str) -> bool {
     }
     bool::from(derived.ct_eq(&expected))
 }
-
-pub static DUMMY_PASSWORD_HASH: Lazy<String> = Lazy::new(|| {
-    let params = ScryptParams::new(14, 8, 1, 64).unwrap();
-    let mut derived = [0u8; 64];
-    scrypt(
-        b"__huduma_dummy_timing_pad__",
-        b"huduma-dummy-salt-v1",
-        &params,
-        &mut derived,
-    )
-    .unwrap();
-    format!("huduma-dummy-salt-v1:{}", hex::encode(derived))
-});
 
 #[cfg(test)]
 mod tests {

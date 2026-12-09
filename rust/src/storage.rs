@@ -65,10 +65,6 @@ impl StorageService {
         }
     }
 
-    pub fn is_s3(&self) -> bool {
-        self.s3.is_some()
-    }
-
     pub fn driver_name(&self) -> &'static str {
         if self.s3.is_some() {
             "s3"
