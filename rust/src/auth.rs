@@ -1262,3 +1262,31 @@ where
         })
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct MaybeConnectInfo(pub Option<ConnectInfo<SocketAddr>>);
+
+impl std::ops::Deref for MaybeConnectInfo {
+    type Target = Option<ConnectInfo<SocketAddr>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<S> FromRequestParts<S> for MaybeConnectInfo
+where
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(MaybeConnectInfo(
+            parts.extensions.get::<ConnectInfo<SocketAddr>>().cloned(),
+        ))
+    }
+}
+

@@ -1,13 +1,12 @@
 use axum::{
-    extract::{ConnectInfo, Path, Query, Request, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::net::SocketAddr;
 
-use crate::auth::{record_compliance_audit, AuthContext, OptionalAuthContext};
+use crate::auth::{record_compliance_audit, AuthContext, MaybeConnectInfo, OptionalAuthContext};
 use crate::crypto::encrypt_text;
 use crate::db::{
     helpers::{
@@ -26,8 +25,8 @@ use crate::storage::StorageCategory;
 use crate::updater::UpdaterService;
 use crate::validation::{is_valid_hex_color, permission_label};
 
-fn client_ip_from(headers: &HeaderMap, remote: Option<ConnectInfo<SocketAddr>>) -> String {
-    let r = remote.map(|c| c.0.ip().to_string());
+fn client_ip_from(headers: &HeaderMap, remote: MaybeConnectInfo) -> String {
+    let r = remote.0.map(|c| c.0.ip().to_string());
     extract_client_ip(headers, r.as_deref())
 }
 
@@ -92,7 +91,7 @@ pub async fn admin_check_updates(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     body: Option<Json<CheckUpdatesBody>>,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageSettings")?;
@@ -151,7 +150,7 @@ pub async fn admin_pull_update(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<PullUpdateBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require_right(&auth, "canManageSettings")?;
@@ -198,7 +197,7 @@ pub async fn admin_stop_updates(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageSettings")?;
     let payload = state
@@ -228,7 +227,7 @@ pub async fn admin_resume_updates(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageSettings")?;
     let payload = state.updater.resume_updates(&state.db, &state.ws).await;

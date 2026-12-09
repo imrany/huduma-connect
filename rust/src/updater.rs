@@ -5,6 +5,7 @@ use regex::Regex;
 use reqwest::Client;
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
@@ -414,7 +415,7 @@ impl UpdaterService {
         refresh_if_stale: bool,
     ) -> PublicReleasesPayload {
         let cfg = db.get_app_config_map().await.unwrap_or_default();
-        let (repo, paused, auto_check, include_pre, last_checked, last_err) =
+        let (repo, paused, _auto_check, include_pre, last_checked, last_err) =
             self.resolve_settings(&cfg);
         let mut releases = read_cached_releases(&cfg, APP_VERSION, include_pre);
         let mut err = last_err;

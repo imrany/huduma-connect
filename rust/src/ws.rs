@@ -104,7 +104,7 @@ impl WsHub {
         let _ = client.tx.send(WsCommand::Text(payload.to_string()));
     }
 
-    fn schedule_presence_flush(self: &Arc<Self>) {
+    fn schedule_presence_flush(&self) {
         if self
             .presence_timer_armed
             .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
@@ -112,7 +112,7 @@ impl WsHub {
         {
             return;
         }
-        let hub = Arc::clone(self);
+        let hub = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
             hub.presence_timer_armed.store(0, Ordering::SeqCst);
@@ -135,7 +135,7 @@ impl WsHub {
         });
     }
 
-    fn register_socket(self: &Arc<Self>, user: AuthUser, token_hash: Option<String>, tx: mpsc::UnboundedSender<WsCommand>) -> u64 {
+    fn register_socket(&self, user: AuthUser, token_hash: Option<String>, tx: mpsc::UnboundedSender<WsCommand>) -> u64 {
         let conn_id = self.next_conn_id.fetch_add(1, Ordering::SeqCst);
         let uid = user.id;
         self.clients.insert(
@@ -158,7 +158,7 @@ impl WsHub {
         conn_id
     }
 
-    fn unregister_socket(self: &Arc<Self>, conn_id: u64) -> Option<(i64, usize)> {
+    fn unregister_socket(&self, conn_id: u64) -> Option<(i64, usize)> {
         let (_, removed) = self.clients.remove(&conn_id)?;
         let uid = removed.user.id;
         let mut remaining = 0usize;

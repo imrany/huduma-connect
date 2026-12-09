@@ -1,0 +1,1495 @@
+cargo run           
+   Compiling huduma-hub v0.1.0 (/Users/matano/Desktop/dev/huduma-connect/rust)
+error: #[derive(RustEmbed)] folder '/Users/matano/Desktop/dev/huduma-connect/rust/../dist' does not exist. cwd: '/Users/matano/Desktop/dev/huduma-connect/rust'
+  --> src/routes/static_assets.rs:12:1
+   |
+12 | / #[folder = "../dist"]
+13 | | pub struct DistAssets;
+   | |______________________^
+
+error[E0432]: unresolved import `crate::db::models::FaceMatchAssessment`
+  --> src/routes/channels.rs:31:56
+   |
+31 |         DepartmentDataAccessRequestRow, DepartmentRow, FaceMatchAssessment, InquiryTicketRow,
+   |                                                        ^^^^^^^^^^^^^^^^^^^ no `FaceMatchAssessment` in `db::models`
+   |
+   = help: consider importing this struct instead:
+           crate::biometrics::FaceMatchAssessment
+
+error: cannot find macro `json` in this scope
+   --> src/updater.rs:895:32
+    |
+895 |     ws.broadcast_system_update(json!({
+    |                                ^^^^
+
+error: cannot find macro `json` in this scope
+   --> src/updater.rs:559:36
+    |
+559 |         ws.broadcast_system_update(json!({
+    |                                    ^^^^
+
+error: cannot find macro `json` in this scope
+   --> src/updater.rs:531:36
+    |
+531 |         ws.broadcast_system_update(json!({
+    |                                    ^^^^
+
+warning: unused import: `strip_biometric_percentage_text`
+  --> src/routes/admin.rs:48:55
+   |
+48 |     permission_label, serialize_permissions, slugify, strip_biometric_percentage_text,
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0597]: `rows` does not live long enough
+   --> src/db/mod.rs:282:12
+    |
+281 |         let mut rows = self.query(sql, params).await?;
+    |             -------- binding `rows` declared here
+282 |         Ok(rows.drain(..).next())
+    |            ^^^^----------
+    |            |
+    |            borrowed value does not live long enough
+    |            a temporary with access to the borrow is created here ...
+283 |     }
+    |     -
+    |     |
+    |     `rows` dropped here while still borrowed
+    |     ... and the borrow might be used here, when that temporary is dropped and runs the `Drop` code for type `std::vec::Drain`
+    |
+    = note: the temporary is part of an expression at the end of a block;
+            consider forcing this temporary to be dropped sooner, before the block's local variables are dropped
+help: for example, you could save the expression's value in a new local variable `x` and then make `x` be the expression at the end of the block
+    |
+282 |         let x = Ok(rows.drain(..).next()); x
+    |         +++++++                          +++
+
+error[E0505]: cannot move out of `dest_conn` because it is borrowed
+   --> src/db/mod.rs:349:18
+    |
+346 |             let mut dest_conn = Connection::open(&dest)?;
+    |                 ------------- binding `dest_conn` declared here
+347 |             let backup = rusqlite::backup::Backup::new(&conn, &mut dest_conn)?;
+    |                                                               -------------- borrow of `dest_conn` occurs here
+348 |             backup.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
+349 |             drop(dest_conn);
+    |                  ^^^^^^^^^ move out of `dest_conn` occurs here
+...
+352 |         })
+    |         - borrow might be used here, when `backup` is dropped and runs the `Drop` code for type `Backup`
+
+error[E0382]: use of partially moved value
+    --> src/routes/admin.rs:3826:24
+     |
+3815 |         Some(Value::Number(n)) => n.as_i64(),
+     |                            - value partially moved here
+...
+3826 |     } else if matches!(body.smtp_port, Some(Value::String(ref s)) if !s.trim().is_empty()) {
+     |                        ^^^^^^^^^^^^^^ value used here after partial move
+     |
+     = note: partial move occurs because value has type `serde_json::Number`, which does not implement the `Copy` trait
+help: borrow this binding in the pattern to avoid moving the value
+     |
+3815 |         Some(Value::Number(ref n)) => n.as_i64(),
+     |                            +++
+
+error[E0382]: borrow of moved value: `user_row`
+    --> src/routes/auth.rs:1288:21
+     |
+1275 |     let user_row = state
+     |         -------- move occurs because `user_row` has type `std::option::Option<models::UserRow>`, which does not implement the `Copy` trait
+...
+1287 |     let Some(u) = user_row.filter(|_| valid) else {
+     |                            ----------------- `user_row` moved due to this method call
+1288 |         if let Some(ref existing) = user_row {
+     |                     ^^^^^^^^^^^^ value borrowed here after move
+     |
+help: consider calling `.as_ref()` to borrow the value's contents
+     |
+1287 |     let Some(u) = user_row.as_ref().filter(|_| valid) else {
+     |                           +++++++++
+help: consider calling `.as_mut()` to mutably borrow the value's contents
+     |
+1287 |     let Some(u) = user_row.as_mut().filter(|_| valid) else {
+     |                           +++++++++
+help: you can `clone` the value and consume it, but this might not be your desired behavior
+     |
+1287 |     let Some(u) = user_row.clone().filter(|_| valid) else {
+     |                           ++++++++
+
+error[E0382]: borrow of moved value: `user_row`
+    --> src/routes/auth.rs:1387:21
+     |
+1375 |     let user_row = find_user_by_identifier(&state.db, &ident).await;
+     |         -------- move occurs because `user_row` has type `std::option::Option<models::UserRow>`, which does not implement the `Copy` trait
+...
+1385 |     let Some(u) = user_row.filter(|_| valid) else {
+     |                            ----------------- `user_row` moved due to this method call
+1386 |         state.auth.record_passcode_failure(&ident.to_lowercase(), &ip);
+1387 |         if let Some(ref existing) = user_row {
+     |                     ^^^^^^^^^^^^ value borrowed here after move
+     |
+help: consider calling `.as_ref()` to borrow the value's contents
+     |
+1385 |     let Some(u) = user_row.as_ref().filter(|_| valid) else {
+     |                           +++++++++
+help: consider calling `.as_mut()` to mutably borrow the value's contents
+     |
+1385 |     let Some(u) = user_row.as_mut().filter(|_| valid) else {
+     |                           +++++++++
+help: you can `clone` the value and consume it, but this might not be your desired behavior
+     |
+1385 |     let Some(u) = user_row.clone().filter(|_| valid) else {
+     |                           ++++++++
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:3083:14
+     |
+3080 |       let (sessions_res, devices_res) = tokio::join!(
+     |  _______________________________________-
+3081 | |         state.db.query(
+3082 | |             "SELECT * FROM user_sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 25",
+3083 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+3088 | |         ),
+3089 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:3087:14
+     |
+3080 |       let (sessions_res, devices_res) = tokio::join!(
+     |  _______________________________________-
+3081 | |         state.db.query(
+3082 | |             "SELECT * FROM user_sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 25",
+3083 | |             &[DbVal::Int(auth.user.id)]
+...    |
+3087 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+3088 | |         ),
+3089 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4609:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+4609 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4613:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4613 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4617:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4617 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4621:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4621 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4625:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4625 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4629:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4629 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4634:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4634 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4641:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4641 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4646:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4646 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4650:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4650 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+...    |
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0716]: temporary value dropped while borrowed
+    --> src/routes/auth.rs:4656:14
+     |
+4605 |       ) = tokio::join!(
+     |  _________-
+4606 | |         state.db.query(
+4607 | |             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slu...
+4608 | |              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud...
+...    |
+4656 | |             &[DbVal::Int(auth.user.id)]
+     | |              ^^^^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+4657 | |         ),
+4658 | |         get_branding_payload(&state.db),
+4659 | |     );
+     | |     -
+     | |     |
+     | |_____temporary value is freed at the end of this statement
+     |       borrow later used here
+     |
+     = note: consider using a `let` binding to create a longer lived value
+
+error[E0599]: no associated function or constant named `get` found for struct `DistAssets` in the current scope
+  --> src/routes/static_assets.rs:96:37
+   |
+13 | pub struct DistAssets;
+   | --------------------- associated function or constant `get` not found for this struct
+...
+96 |     if let Some(file) = DistAssets::get(candidate) {
+   |                                     ^^^ associated function or constant not found in `DistAssets`
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following traits define an item `get`, perhaps you need to implement one of them:
+           candidate #1: `DynRustEmbed`
+           candidate #2: `Embed`
+           candidate #3: `SliceIndex`
+           candidate #4: `fallible_streaming_iterator::FallibleStreamingIterator`
+           candidate #5: `icu_collections::codepointtrie::cptrie::TypedCodePointTrie`
+           candidate #6: `icu_properties::names::PropertyEnumToValueNameLookup`
+           candidate #7: `icu_provider::baked::DataStore`
+           candidate #8: `rustls::server::server_conn::StoresServerSessions`
+
+error[E0599]: no associated function or constant named `get` found for struct `DistAssets` in the current scope
+   --> src/routes/static_assets.rs:121:38
+    |
+ 13 | pub struct DistAssets;
+    | --------------------- associated function or constant `get` not found for this struct
+...
+121 |     if let Some(index) = DistAssets::get("index.html") {
+    |                                      ^^^ associated function or constant not found in `DistAssets`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following traits define an item `get`, perhaps you need to implement one of them:
+            candidate #1: `DynRustEmbed`
+            candidate #2: `Embed`
+            candidate #3: `SliceIndex`
+            candidate #4: `fallible_streaming_iterator::FallibleStreamingIterator`
+            candidate #5: `icu_collections::codepointtrie::cptrie::TypedCodePointTrie`
+            candidate #6: `icu_properties::names::PropertyEnumToValueNameLookup`
+            candidate #7: `icu_provider::baked::DataStore`
+            candidate #8: `rustls::server::server_conn::StoresServerSessions`
+
+error[E0382]: use of moved value: `header`
+   --> src/storage.rs:449:45
+    |
+400 |         let header = parse_encrypted_file_header(&hdr_buf).ok()?;
+    |             ------ move occurs because `header` has type `EncryptedFileHeader`, which does not implement the `Copy` trait
+...
+432 |             let stream = async_stream_chunks(file, header, first_chunk, last_chunk, start_byte, end_b...
+    |                                                    ------ value moved here
+...
+449 |                 Some((start_byte, end_byte, header.plaintext_length))
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^ value used here after move
+    |
+note: consider changing this parameter type in function `async_stream_chunks` to borrow instead if owning the value isn't necessary
+   --> src/storage.rs:570:13
+    |
+568 | fn async_stream_chunks(
+    |    ------------------- in this function
+569 |     file: tokio::fs::File,
+570 |     header: crate::crypto::EncryptedFileHeader,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this parameter takes ownership of the value
+help: consider cloning the value if the performance cost is acceptable
+    |
+432 |             let stream = async_stream_chunks(file, header.clone(), first_chunk, last_chunk, start_byte, end_byte);
+    |                                                          ++++++++
+
+error[E0507]: cannot move out of `header`, a captured variable in an `FnMut` closure
+   --> src/storage.rs:578:38
+    |
+570 |     header: crate::crypto::EncryptedFileHeader,
+    |     ------  ---------------------------------- move occurs because `header` has type `EncryptedFileHeader`, which does not implement the `Copy` trait
+    |     |
+    |     captured outer variable
+...
+578 |         move |(mut file, chunk_idx)| async move {
+    |         ---------------------------- ^^^^^^^^^^ `header` is moved here
+    |         |
+    |         captured by this `FnMut` closure
+...
+582 |             let span = get_encrypted_chunk_disk_span(&header, chunk_idx);
+    |                                                       ------ variable moved due to use in coroutine
+    |
+help: `Fn` and `FnMut` closures require captured values to be able to be consumed multiple times, but `FnOnce` closures may consume them only once
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-util-0.3.34/src/stream/unfold.rs:52:8
+    |
+ 52 |     F: FnMut(T) -> Fut,
+    |        ^^^^^^^^^^^^^^^
+help: consider cloning the value before moving it into the closure
+    |
+578 ~         move |(mut file, chunk_idx)| {
+579 +         let value = header.clone();
+580 ~         async move {
+581 |             if chunk_idx > last_chunk {
+582 |                 return None;
+583 |             }
+584 ~             let span = get_encrypted_chunk_disk_span(&value, chunk_idx);
+585 |             if file
+...
+629 |             Some((Ok(out), (file, chunk_idx + 1)))
+630 ~         }
+631 ~         },
+    |
+
+error[E0599]: no method named `register_socket` found for struct `WsHub` in the current scope
+   --> src/ws.rs:841:28
+    |
+ 59 | pub struct WsHub {
+    | ---------------- method `register_socket` not found for this struct
+...
+138 |     fn register_socket(self: &Arc<Self>, user: AuthUser, token_hash: Option<String>, tx: mpsc::Unboun...
+    |        --------------- the method is available for `Arc<WsHub>` here
+...
+841 |     let conn_id = state.ws.register_socket(user.clone(), token_hash, tx.clone());
+    |                            ^^^^^^^^^^^^^^^ method not found in `WsHub`
+    |
+help: consider wrapping the receiver expression with the appropriate type
+    |
+841 |     let conn_id = Arc::new(state.ws).register_socket(user.clone(), token_hash, tx.clone());
+    |                   +++++++++        +
+
+error[E0599]: no method named `unregister_socket` found for struct `WsHub` in the current scope
+   --> src/ws.rs:947:46
+    |
+ 59 | pub struct WsHub {
+    | ---------------- method `unregister_socket` not found for this struct
+...
+161 |     fn unregister_socket(self: &Arc<Self>, conn_id: u64) -> Option<(i64, usize)> {
+    |        ----------------- the method is available for `Arc<WsHub>` here
+...
+947 |     if let Some((uid, remaining)) = state.ws.unregister_socket(conn_id) {
+    |                                              ^^^^^^^^^^^^^^^^^ method not found in `WsHub`
+    |
+help: consider wrapping the receiver expression with the appropriate type
+    |
+947 |     if let Some((uid, remaining)) = Arc::new(state.ws).unregister_socket(conn_id) {
+    |                                     +++++++++        +
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {claim_admin}: Handler<_, _>` is not satisfied
+   --> src/main.rs:383:46
+    |
+383 |         .route("/api/auth/claim-admin", post(auth_routes::claim_admin))
+    |                                         ---- ^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                         |
+    |                                         required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<AppState>, ..., ..., ...) -> ... {claim_admin}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-10682133587593411284.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {register_citizen}: Handler<_, _>` is not satisfied
+   --> src/main.rs:384:43
+    |
+384 |         .route("/api/auth/register", post(auth_routes::register_citizen))
+    |                                      ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                      |
+    |                                      required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<...>, ..., ..., ...) -> ... {register_citizen}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-11900088467075078836.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {verify_department_account}: Handler<_, _>` is not satisfied
+   --> src/main.rs:387:18
+    |
+387 |             post(auth_routes::verify_department_account),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ...) -> ... {verify_department_account}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-3760722787924013544.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {register_department}: Handler<_, _>` is not satisfied
+   --> src/main.rs:391:18
+    |
+391 |             post(auth_routes::register_department),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ...) -> ... {register_department}`
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-6612295996081256081.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {login}: Handler<_, _>` is not satisfied
+   --> src/main.rs:393:40
+    |
+393 |         .route("/api/auth/login", post(auth_routes::login))
+    |                                   ---- ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                   |
+    |                                   required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<AppState>, HeaderMap, ..., ...) -> ... {login}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-5635840306511537369.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {login_passcode}: Handler<_, _>` is not satisfied
+   --> src/main.rs:394:49
+    |
+394 |         .route("/api/auth/login-passcode", post(auth_routes::login_passcode))
+    |                                            ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                            |
+    |                                            required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<...>, ..., ..., ...) -> ... {login_passcode}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-14453683482163776450.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {login_face}: Handler<_, _>` is not satisfied
+   --> src/main.rs:396:45
+    |
+396 |         .route("/api/auth/login-face", post(auth_routes::login_face))
+    |                                        ---- ^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                        |
+    |                                        required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<AppState>, ..., ..., ...) -> ... {login_face}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-1733502949371746505.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {verify_device_email_code}: Handler<_, _>` is not satisfied
+   --> src/main.rs:399:18
+    |
+399 |             post(auth_routes::verify_device_email_code),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ...) -> ... {verify_device_email_code}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-10801834525503080294.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {verify_device}: Handler<_, _>` is not satisfied
+   --> src/main.rs:401:48
+    |
+401 |         .route("/api/auth/verify-device", post(auth_routes::verify_device))
+    |                                           ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                           |
+    |                                           required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<...>, ..., ..., ...) -> ... {verify_device}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-15792029932315260140.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ...) -> ... {get_session}: Handler<_, _>` is not satisfied
+   --> src/main.rs:423:41
+    |
+423 |         .route("/api/auth/session", get(auth_routes::get_session))
+    |                                     --- ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Handler<_, _>` is not implemented for fn item `fn(State<AppState>, ..., ...) -> ... {get_session}`
+    |                                     |
+    |                                     required by a bound introduced by this call
+    |
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `axum::routing::get`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `get`
+...
+441 | top_level_handler_fn!(get, GET);
+    | -------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-698375213960236831.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {set_face_reference}: Handler<_, _>` is not satisfied
+   --> src/main.rs:435:18
+    |
+435 |             post(auth_routes::set_face_reference).delete(auth_routes::delete_face_reference),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {set_face_reference}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-184370668486824030.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {delete_face_reference}: Handler<_, _>` is not satisfied
+   --> src/main.rs:435:58
+    |
+435 |             post(auth_routes::set_face_reference).delete(auth_routes::delete_face_reference),
+    |                                                   ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                                   |
+    |                                                   required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {delete_face_reference}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `MethodRouter::<S>::delete`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:326:16
+    |
+326 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `MethodRouter::<S>::delete`
+...
+644 |     chained_handler_fn!(delete, DELETE);
+    |     -----------------------------------
+    |     |                   |
+    |     |                   required by a bound in this associated function
+    |     in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-5312358169657932605.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `chained_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {list_sessions}: Handler<_, _>` is not satisfied
+   --> src/main.rs:443:42
+    |
+443 |         .route("/api/auth/sessions", get(auth_routes::list_sessions))
+    |                                      --- ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                      |
+    |                                      required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<...>, ..., ..., ...) -> ... {list_sessions}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `axum::routing::get`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `get`
+...
+441 | top_level_handler_fn!(get, GET);
+    | -------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-10102102220850248217.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {link_current_device}: Handler<_, _>` is not satisfied
+   --> src/main.rs:446:18
+    |
+446 |             post(auth_routes::link_current_device),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {link_current_device}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-17032392582019956572.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {unlink_device}: Handler<_, _>` is not satisfied
+   --> src/main.rs:453:49
+    |
+453 |         .route("/api/auth/devices/{id}", delete(auth_routes::unlink_device))
+    |                                          ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {unlink_device}`
+    |                                          |
+    |                                          required by a bound introduced by this call
+    |
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `delete`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `delete`
+...
+440 | top_level_handler_fn!(delete, DELETE);
+    | -------------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-2235903622384103232.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {panic_lock_account}: Handler<_, _>` is not satisfied
+   --> src/main.rs:456:18
+    |
+456 |             post(auth_routes::panic_lock_account),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {panic_lock_account}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-3548836867225142336.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {verify_national_id}: Handler<_, _>` is not satisfied
+   --> src/main.rs:500:18
+    |
+500 |             post(auth_routes::verify_national_id),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {verify_national_id}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-11683632868554952331.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {cancel_national_id_request}: Handler<_, _>` is not satisfied
+   --> src/main.rs:504:20
+    |
+504 |             delete(auth_routes::cancel_national_id_request),
+    |             ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {cancel_national_id_request}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `delete`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `delete`
+...
+440 | top_level_handler_fn!(delete, DELETE);
+    | -------------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-6609051592688096778.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {delete_own_account}: Handler<_, _>` is not satisfied
+   --> src/main.rs:510:44
+    |
+510 |         .route("/api/auth/account", delete(auth_routes::delete_own_account))
+    |                                     ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                     |
+    |                                     required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {delete_own_account}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `delete`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `delete`
+...
+440 | top_level_handler_fn!(delete, DELETE);
+    | -------------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-4410046505685116937.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {create_data_export_request}: Handler<_, ...>` is not satisfied
+   --> src/main.rs:514:23
+    |
+514 |                 .post(auth_routes::create_data_export_request),
+    |                  ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                  |
+    |                  required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, AppState>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {create_data_export_request}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `MethodRouter::<S>::post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:326:16
+    |
+326 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `MethodRouter::<S>::post`
+...
+649 |     chained_handler_fn!(post, POST);
+    |     -------------------------------
+    |     |                   |
+    |     |                   required by a bound in this associated function
+    |     in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-11966544549809814833.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `chained_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {download_my_data_export}: Handler<_, _>` is not satisfied
+   --> src/main.rs:522:17
+    |
+522 |             get(auth_routes::download_my_data_export),
+    |             --- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {download_my_data_export}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `axum::routing::get`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `get`
+...
+441 | top_level_handler_fn!(get, GET);
+    | -------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-3369832484438554457.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {request_citizen_data_access}: Handler<_, _>` is not satisfied
+   --> src/main.rs:593:18
+    |
+593 |             post(channels::request_citizen_data_access),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {request_citizen_data_access}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-9376127959199877049.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {revoke_citizen_data_access}: Handler<_, _>` is not satisfied
+   --> src/main.rs:597:18
+    |
+597 |             post(channels::revoke_citizen_data_access),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {revoke_citizen_data_access}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-8610203667718710173.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {approve_phone_change}: Handler<_, _>` is not satisfied
+   --> src/main.rs:642:18
+    |
+642 |             post(admin::approve_phone_change),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {approve_phone_change}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-10299240884763797049.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {deny_phone_change}: Handler<_, _>` is not satisfied
+   --> src/main.rs:646:18
+    |
+646 |             post(admin::deny_phone_change),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {deny_phone_change}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-11692203282416886358.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {approve_national_id}: Handler<_, _>` is not satisfied
+   --> src/main.rs:650:18
+    |
+650 |             post(admin::approve_national_id),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {approve_national_id}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-13406747605487590973.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {reject_national_id}: Handler<_, _>` is not satisfied
+   --> src/main.rs:654:18
+    |
+654 |             post(admin::reject_national_id),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {reject_national_id}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-16231057534195233437.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {approve_data_export}: Handler<_, _>` is not satisfied
+   --> src/main.rs:658:18
+    |
+658 |             post(admin::approve_data_export),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {approve_data_export}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-6379939208363814639.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {reject_data_export}: Handler<_, _>` is not satisfied
+   --> src/main.rs:662:18
+    |
+662 |             post(admin::reject_data_export),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {reject_data_export}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-6161136450046543522.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {revoke_department_data_access}: Handler<_, _>` is not satisfied
+   --> src/main.rs:666:18
+    |
+666 |             post(admin::revoke_department_data_access),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {revoke_department_data_access}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-2419159946031154833.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ..., ...) -> ... {update_user}: Handler<_, _>` is not satisfied
+   --> src/main.rs:685:19
+    |
+685 |             patch(admin::update_user).delete(admin::delete_user),
+    |             ----- ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ..., ...) -> ... {update_user}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `patch`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `patch`
+...
+444 | top_level_handler_fn!(patch, PATCH);
+    | -----------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-52722850685226736.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {delete_user}: Handler<_, _>` is not satisfied
+   --> src/main.rs:685:46
+    |
+685 |             patch(admin::update_user).delete(admin::delete_user),
+    |                                       ------ ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                       |
+    |                                       required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(State<...>, ..., ..., ..., ...) -> ... {delete_user}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `MethodRouter::<S>::delete`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:326:16
+    |
+326 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `MethodRouter::<S>::delete`
+...
+644 |     chained_handler_fn!(delete, DELETE);
+    |     -----------------------------------
+    |     |                   |
+    |     |                   required by a bound in this associated function
+    |     in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-14497840595275883418.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `chained_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {patch_config}: Handler<_, ...>` is not satisfied
+   --> src/main.rs:698:42
+    |
+698 |             get(admin::get_config).patch(admin::patch_config),
+    |                                    ----- ^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                    |
+    |                                    required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, AppState>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {patch_config}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `MethodRouter::<S>::patch`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:326:16
+    |
+326 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `MethodRouter::<S>::patch`
+...
+648 |     chained_handler_fn!(patch, PATCH);
+    |     ---------------------------------
+    |     |                   |
+    |     |                   required by a bound in this associated function
+    |     in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-1327794495124423827.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `chained_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {admin_check_updates}: Handler<_, _>` is not satisfied
+   --> src/main.rs:717:18
+    |
+717 |             post(community::admin_check_updates),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {admin_check_updates}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-17046262118823336483.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ..., ...) -> ... {admin_pull_update}: Handler<_, _>` is not satisfied
+   --> src/main.rs:719:48
+    |
+719 |         .route("/api/admin/updates/pull", post(community::admin_pull_update))
+    |                                           ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |                                           |
+    |                                           required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ..., ...) -> ... {admin_pull_update}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-12974735251310706420.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {admin_stop_updates}: Handler<_, _>` is not satisfied
+   --> src/main.rs:720:48
+    |
+720 |         .route("/api/admin/updates/stop", post(community::admin_stop_updates))
+    |                                           ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ...) -> ... {admin_stop_updates}`
+    |                                           |
+    |                                           required by a bound introduced by this call
+    |
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-2705090874155796738.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `fn(..., ..., ..., ...) -> ... {admin_resume_updates}: Handler<_, _>` is not satisfied
+   --> src/main.rs:723:18
+    |
+723 |             post(community::admin_resume_updates),
+    |             ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: the trait `Handler<_, _>` is not implemented for fn item `fn(..., ..., ..., ...) -> ... {admin_resume_updates}`
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+note: required by a bound in `post`
+   --> /Users/matano/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/axum-0.8.9/src/routing/method_routing.rs:167:16
+    |
+167 |             H: Handler<T, S>,
+    |                ^^^^^^^^^^^^^ required by this bound in `post`
+...
+445 | top_level_handler_fn!(post, POST);
+    | ---------------------------------
+    | |                     |
+    | |                     required by a bound in this function
+    | in this macro invocation
+    = note: the full name for the type has been written to '/Users/matano/Desktop/dev/huduma-connect/rust/target/debug/deps/huduma_hub-1347d792844a289a.long-type-11111325937247222407.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the macro `top_level_handler_fn` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused variable: `auto_check`
+   --> src/updater.rs:417:28
+    |
+417 |         let (repo, paused, auto_check, include_pre, last_checked, last_err) =
+    |                            ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_auto_check`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `msg_count` is never read
+   --> src/routes/channels.rs:423:33
+    |
+423 |             let mut msg_count = 0i64;
+    |                                 ^^^^ this value is reassigned later and never used
+...
+435 |                 msg_count = *channel_msg_counts.get(&dept.id).unwrap_or(&0);
+    |                 ----------------------------------------------------------- `msg_count` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+Some errors have detailed explanations: E0277, E0382, E0432, E0505, E0507, E0597, E0599, E0716.
+For more information about an error, try `rustc --explain E0277`.
+warning: `huduma-hub` (bin "huduma-hub") generated 3 warnings
+error: could not compile `huduma-hub` (bin "huduma-hub") due to 66 previous errors; 3 warnings emitted
+matano@Macbook-Air rust % 

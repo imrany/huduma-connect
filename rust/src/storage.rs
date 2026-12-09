@@ -429,7 +429,14 @@ impl StorageService {
         } else {
             let first_chunk = start_byte / header.chunk_size;
             let last_chunk = end_byte / header.chunk_size;
-            let stream = async_stream_chunks(file, header, first_chunk, last_chunk, start_byte, end_byte);
+            let stream = async_stream_chunks(
+                file,
+                header.clone(),
+                first_chunk,
+                last_chunk,
+                start_byte,
+                end_byte,
+            );
             Body::from_stream(stream)
         };
 
@@ -573,9 +580,9 @@ fn async_stream_chunks(
     start_byte: usize,
     end_byte: usize,
 ) -> impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send {
-    futures_util::stream::unfold(
-        (file, first_chunk),
-        move |(mut file, chunk_idx)| async move {
+    futures_util::stream::unfold((file, first_chunk), move |(mut file, chunk_idx)| {
+        let header = header.clone();
+        async move {
             if chunk_idx > last_chunk {
                 return None;
             }
@@ -625,8 +632,8 @@ fn async_stream_chunks(
             };
             let out = Bytes::copy_from_slice(&plain[slice_start..slice_end]);
             Some((Ok(out), (file, chunk_idx + 1)))
-        },
-    )
+        }
+    })
     .boxed()
 }
 

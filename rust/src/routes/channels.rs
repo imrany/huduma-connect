@@ -1,19 +1,19 @@
 use axum::{
-    extract::{ConnectInfo, Path, Query, Request, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
 use uuid::Uuid;
 
 use crate::auth::{
-    record_compliance_audit, serialize_user, AuthContext, OptionalAuthContext,
+    record_compliance_audit, serialize_user, AuthContext, MaybeConnectInfo, OptionalAuthContext,
 };
 use crate::biometrics::{
     delete_face_file, store_face_snapshot_data_url, verify_live_face_against_reference,
+    FaceMatchAssessment,
 };
 use crate::crypto::{encrypt_text, hash_password};
 use crate::db::{
@@ -27,9 +27,7 @@ use crate::db::{
         serialize_channel, serialize_face_verification, unlink_media_for_message,
         DEPARTMENT_DATA_ACCESS_TTL_MS,
     },
-    models::{
-        DepartmentDataAccessRequestRow, DepartmentRow, FaceMatchAssessment, InquiryTicketRow,
-    },
+    models::{DepartmentDataAccessRequestRow, DepartmentRow, InquiryTicketRow},
     row_to_department, row_to_media_asset, row_to_message, row_to_user, DbRow, DbVal,
 };
 use crate::error::{AppError, AppResult};
@@ -70,8 +68,8 @@ const VALID_DATA_ACCESS_PURPOSES: &[&str] = &[
     "other",
 ];
 
-fn client_ip_from(headers: &HeaderMap, remote: Option<ConnectInfo<SocketAddr>>) -> String {
-    let r = remote.map(|c| c.0.ip().to_string());
+fn client_ip_from(headers: &HeaderMap, remote: MaybeConnectInfo) -> String {
+    let r = remote.0.map(|c| c.0.ip().to_string());
     extract_client_ip(headers, r.as_deref())
 }
 
@@ -420,7 +418,7 @@ pub async fn list_channels(
         .iter()
         .map(|dept| {
             let rt = get_dept_room_type(dept);
-            let mut msg_count = 0i64;
+            let msg_count;
             let mut open_inquiries = 0usize;
             let mut client_count = 0usize;
             let mut member_count = 0usize;
@@ -3880,7 +3878,7 @@ pub async fn request_citizen_data_access(
     auth: AuthContext,
     Path((slug, citizen_id)): Path<(String, i64)>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<DataAccessRequestBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let Some(dept) = get_department_by_slug(&state.db, &slug).await else {
@@ -4062,7 +4060,7 @@ pub async fn revoke_citizen_data_access(
     auth: AuthContext,
     Path((slug, citizen_id, request_id)): Path<(String, i64, i64)>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
 ) -> AppResult<Json<Value>> {
     let Some(dept) = get_department_by_slug(&state.db, &slug).await else {
         return Err(AppError::bad_request("Invalid access grant parameters."));

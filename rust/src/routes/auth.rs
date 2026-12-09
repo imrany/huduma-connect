@@ -1,5 +1,5 @@
 use axum::{
-    extract::{ConnectInfo, Multipart, Path, Query, State},
+    extract::{Multipart, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -8,12 +8,12 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
 
 use crate::auth::{
     build_clear_session_cookie, build_session_cookie, extract_device_metadata,
     extract_request_token, is_same_origin_safe_for_cookie_mutation, is_user_account_locked,
     record_compliance_audit, serialize_user, user_row_to_auth_user, AuthContext,
+    MaybeConnectInfo,
 };
 use crate::biometrics::{
     delete_face_file, delete_id_doc_files, extract_front_id_details, parse_base64_image_data_url,
@@ -58,8 +58,8 @@ fn get_dummy_hash() -> &'static str {
     })
 }
 
-fn client_ip_from(headers: &HeaderMap, remote: Option<ConnectInfo<SocketAddr>>) -> String {
-    let r = remote.map(|c| c.0.ip().to_string());
+fn client_ip_from(headers: &HeaderMap, remote: MaybeConnectInfo) -> String {
+    let r = remote.0.map(|c| c.0.ip().to_string());
     extract_client_ip(headers, r.as_deref())
 }
 
@@ -106,7 +106,7 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
 pub async fn claim_admin(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     multipart: Multipart,
 ) -> AppResult<Response> {
     let existing_admin = state
@@ -359,7 +359,7 @@ pub struct RegisterBody {
 pub async fn register_citizen(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<RegisterBody>,
 ) -> AppResult<Response> {
     if !body.accepted_terms.as_ref().is_some_and(is_accepted_terms) {
@@ -557,7 +557,7 @@ pub struct VerifyDeptAccountBody {
 pub async fn verify_department_account(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<VerifyDeptAccountBody>,
 ) -> AppResult<Json<Value>> {
     let policy = get_department_signup_policy(&state.db).await;
@@ -667,7 +667,7 @@ pub async fn verify_department_account(
 pub async fn register_department(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     multipart: Multipart,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let policy = get_department_signup_policy(&state.db).await;
@@ -1258,7 +1258,7 @@ pub struct LoginBody {
 pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<LoginBody>,
 ) -> AppResult<Response> {
     if !body.accepted_terms.as_ref().is_some_and(is_accepted_terms) {
@@ -1284,7 +1284,9 @@ pub async fn login(
         .unwrap_or_else(|| get_dummy_hash());
     let valid = verify_password(password, hash_target);
 
-    let Some(u) = user_row.filter(|_| valid) else {
+    let u = if valid {
+        user_row.unwrap()
+    } else {
         if let Some(ref existing) = user_row {
             if !existing.is_blocked {
                 let _ = record_failed_login_attempt(&state.db, existing).await;
@@ -1346,7 +1348,7 @@ pub struct LoginPasscodeBody {
 pub async fn login_passcode(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<LoginPasscodeBody>,
 ) -> AppResult<Response> {
     if !body.accepted_terms.as_ref().is_some_and(is_accepted_terms) {
@@ -1382,7 +1384,9 @@ pub async fn login_passcode(
         .as_ref()
         .is_some_and(|u| u.passcode_hash.is_some() && matched);
 
-    let Some(u) = user_row.filter(|_| valid) else {
+    let u = if valid {
+        user_row.unwrap()
+    } else {
         state.auth.record_passcode_failure(&ident.to_lowercase(), &ip);
         if let Some(ref existing) = user_row {
             if !existing.is_blocked {
@@ -1475,7 +1479,7 @@ pub struct LoginFaceBody {
 pub async fn login_face(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<LoginFaceBody>,
 ) -> AppResult<Response> {
     if !get_face_auth_enabled(&state.db).await {
@@ -1612,7 +1616,7 @@ pub struct DeviceEmailCodeBody {
 pub async fn verify_device_email_code(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<DeviceEmailCodeBody>,
 ) -> AppResult<Json<Value>> {
     let challenge = state
@@ -1704,7 +1708,7 @@ pub struct VerifyDeviceBody {
 pub async fn verify_device(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<VerifyDeviceBody>,
 ) -> AppResult<Response> {
     let raw_challenge = body.challenge_token.as_deref().unwrap_or("");
@@ -2452,7 +2456,7 @@ pub async fn reset_password_recovery_code(
 pub async fn get_session(
     State(state): State<AppState>,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
 ) -> Response {
     let Some((token, source)) = extract_request_token(&headers) else {
         return (StatusCode::OK, Json(json!({ "authenticated": false, "user": null }))).into_response();
@@ -2725,7 +2729,7 @@ pub async fn set_face_reference(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<FacePayloadBody>,
 ) -> AppResult<Json<Value>> {
     if body.source.as_deref() == Some("upload") {
@@ -2804,7 +2808,7 @@ pub async fn delete_face_reference(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     body: Option<Json<DeleteFaceRefBody>>,
 ) -> AppResult<Json<Value>> {
     let pw = body
@@ -3070,21 +3074,22 @@ pub async fn list_sessions(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
 ) -> AppResult<Json<Value>> {
     let remote_ip = remote.as_ref().map(|c| c.0.ip().to_string());
     let current_device = extract_device_metadata(&headers, remote_ip.as_deref(), None);
     let current_hash = auth.token_hash.as_deref().unwrap_or("");
     let now_sec = Utc::now().timestamp();
 
+    let uid_params = [DbVal::Int(auth.user.id)];
     let (sessions_res, devices_res) = tokio::join!(
         state.db.query(
             "SELECT * FROM user_sessions WHERE user_id = $1 ORDER BY id DESC LIMIT 25",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT * FROM user_devices WHERE user_id = $1 ORDER BY last_seen_at DESC LIMIT 25",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
     );
 
@@ -3158,7 +3163,7 @@ pub async fn link_current_device(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<LinkDeviceBody>,
 ) -> AppResult<Json<Value>> {
     let user_row = state
@@ -3347,7 +3352,7 @@ pub async fn unlink_device(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     if id <= 0 {
@@ -3413,7 +3418,7 @@ pub async fn panic_lock_account(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     body: Option<Json<LockAccountBody>>,
 ) -> AppResult<Response> {
     let lock_until = future_iso_millis(24 * 60 * 60 * 1000);
@@ -3864,7 +3869,7 @@ pub async fn verify_national_id(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<NationalIdVerifyBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     if body.source.as_deref() == Some("upload") {
@@ -4152,7 +4157,7 @@ pub async fn delete_own_account(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<DeleteAccountBody>,
 ) -> AppResult<Response> {
     let pw = body.current_password.as_deref().unwrap_or("");
@@ -4358,7 +4363,7 @@ pub async fn create_data_export_request(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     body: Option<Json<CreateDataExportBody>>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     if let Some(existing) = state.db.query_one_opt(
@@ -4523,7 +4528,7 @@ pub async fn download_my_data_export(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Query(q): Query<MyDataExportQuery>,
 ) -> AppResult<Response> {
     let user_row = state
@@ -4589,6 +4594,7 @@ pub async fn download_my_data_export(
     };
     let claimed_id = claimed.get_i64("id");
 
+    let uid_params = [DbVal::Int(auth.user.id)];
     let (
         joined_depts,
         devices,
@@ -4606,54 +4612,54 @@ pub async fn download_my_data_export(
         state.db.query(
             "SELECT ud.department_id, ud.created_at AS joined_at, d.name AS department_name, d.slug AS department_slug, d.short_code
              FROM user_departments ud INNER JOIN departments d ON ud.department_id = d.id WHERE ud.user_id = $1",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT id, device_name, browser, os, verified_via, first_seen_at, last_seen_at, last_verified_at, revoked_at FROM user_devices WHERE user_id = $1 ORDER BY last_seen_at DESC",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT id, device_name, browser, os, ip_address, last_active_at, revoked_at, revoked_reason, created_at FROM user_sessions WHERE user_id = $1 ORDER BY id DESC",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT * FROM phone_change_requests WHERE user_id = $1 ORDER BY id DESC",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT * FROM national_id_verifications WHERE user_id = $1 ORDER BY id DESC",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT * FROM face_verifications WHERE user_id = $1 ORDER BY id DESC",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT r.event_id, r.created_at AS rsvp_at, e.title, e.event_date, e.location
              FROM event_rsvps r INNER JOIN centre_events e ON r.event_id = e.id WHERE r.user_id = $1",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT m.id, m.channel_id, d.name AS channel_name, d.slug AS channel_slug, m.sender_id, m.citizen_id,
                     m.content, m.attachment_type, m.attachment_name, m.attachment_size, m.status, m.created_at, m.edited_at
              FROM messages m INNER JOIN departments d ON m.channel_id = d.id
              WHERE m.sender_id = $1 OR m.citizen_id = $1 ORDER BY m.id DESC LIMIT 1000",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT id, message_id, media_kind, original_name, mime_type, size_bytes, created_at
              FROM media_assets WHERE sender_id = $1 OR citizen_id = $1 ORDER BY id DESC LIMIT 500",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT * FROM data_export_requests WHERE user_id = $1 ORDER BY id DESC LIMIT 20",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         state.db.query(
             "SELECT a.*, d.name AS department_name, d.short_code AS department_short_code
              FROM department_data_access_requests a INNER JOIN departments d ON a.channel_id = d.id
              WHERE a.citizen_id = $1 ORDER BY a.id DESC LIMIT 50",
-            &[DbVal::Int(auth.user.id)]
+            &uid_params
         ),
         get_branding_payload(&state.db),
     );
@@ -4947,7 +4953,7 @@ pub async fn cancel_national_id_request(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
 ) -> AppResult<Json<Value>> {
     if id <= 0 {

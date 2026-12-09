@@ -278,8 +278,8 @@ impl Database {
     }
 
     pub async fn query_one_opt(&self, sql: &str, params: &[DbVal]) -> anyhow::Result<Option<DbRow>> {
-        let mut rows = self.query(sql, params).await?;
-        Ok(rows.drain(..).next())
+        let rows = self.query(sql, params).await?;
+        Ok(rows.into_iter().next())
     }
 
     pub async fn execute(&self, sql: &str, params: &[DbVal]) -> anyhow::Result<u64> {
@@ -346,6 +346,7 @@ impl Database {
             let mut dest_conn = Connection::open(&dest)?;
             let backup = rusqlite::backup::Backup::new(&conn, &mut dest_conn)?;
             backup.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
+            drop(backup);
             drop(dest_conn);
             let meta = std::fs::metadata(&dest)?;
             Ok(meta.len())

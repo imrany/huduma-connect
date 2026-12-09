@@ -1,16 +1,15 @@
 use axum::{
-    extract::{ConnectInfo, Multipart, Path, Query, Request, State},
+    extract::{Multipart, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
 
 use crate::auth::{
     is_user_account_locked, record_compliance_audit, serialize_user, user_row_to_auth_user,
-    AuthContext,
+    AuthContext, MaybeConnectInfo,
 };
 use crate::config::APP_VERSION;
 use crate::crypto::{decrypt_text, encrypt_text, hash_password, random_hex};
@@ -45,13 +44,13 @@ use crate::updater::UpdaterService;
 use crate::validation::{
     derive_department_short_code, escape_html, evaluate_password_strength,
     format_kenyan_id_kind, is_valid_email, is_valid_hex_color, mask_pii_value, parse_permissions,
-    permission_label, serialize_permissions, slugify, strip_biometric_percentage_text,
+    permission_label, serialize_permissions, slugify,
     validate_kenyan_national_id, validate_kenyan_phone, validate_kenyan_support_phone,
     ManagerPermissions,
 };
 
-fn client_ip_from(headers: &HeaderMap, remote: Option<ConnectInfo<SocketAddr>>) -> String {
-    let r = remote.map(|c| c.0.ip().to_string());
+fn client_ip_from(headers: &HeaderMap, remote: MaybeConnectInfo) -> String {
+    let r = remote.0.map(|c| c.0.ip().to_string());
     extract_client_ip(headers, r.as_deref())
 }
 
@@ -1047,7 +1046,7 @@ pub async fn approve_phone_change(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1183,7 +1182,7 @@ pub async fn deny_phone_change(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1269,7 +1268,7 @@ pub async fn approve_national_id(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1416,7 +1415,7 @@ pub async fn reject_national_id(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1555,7 +1554,7 @@ pub async fn approve_data_export(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1691,7 +1690,7 @@ pub async fn reject_data_export(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
     body: Option<Json<ReviewNoteBody>>,
 ) -> AppResult<Json<Value>> {
@@ -1828,7 +1827,7 @@ pub async fn revoke_department_data_access(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(id): Path<i64>,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageUsers")?;
@@ -2954,7 +2953,7 @@ pub async fn update_user(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(target_id): Path<i64>,
     Json(body): Json<UpdateUserBody>,
 ) -> AppResult<Json<Value>> {
@@ -3339,7 +3338,7 @@ pub async fn delete_user(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Path(target_id): Path<i64>,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageUsers")?;
@@ -3797,7 +3796,7 @@ pub async fn patch_config(
     State(state): State<AppState>,
     auth: AuthContext,
     headers: HeaderMap,
-    remote: Option<ConnectInfo<SocketAddr>>,
+    remote: MaybeConnectInfo,
     Json(body): Json<PatchConfigBody>,
 ) -> AppResult<Json<Value>> {
     require_right(&auth, "canManageSettings")?;
@@ -3812,7 +3811,7 @@ pub async fn patch_config(
             .is_empty();
 
     let smtp_port_num: Option<i64> = match body.smtp_port {
-        Some(Value::Number(n)) => n.as_i64(),
+        Some(Value::Number(ref n)) => n.as_i64(),
         Some(Value::String(ref s)) if !s.trim().is_empty() => s.trim().parse::<i64>().ok(),
         Some(Value::String(_)) | None => None,
         _ => Some(-1),
