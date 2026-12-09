@@ -183,9 +183,8 @@ pub async fn claim_admin(
         .map_err(AppError::bad_request)?;
     let id_check = validate_kenyan_national_id(&national_id)
         .map_err(AppError::bad_request)?;
-    let strength = evaluate_password_strength(password);
-    if !strength.valid {
-        return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+    if let Err(err) = evaluate_password_strength(password) {
+        return Err(AppError::bad_request(err));
     }
     if !passcode.is_empty() && (passcode.len() < 4 || passcode.len() > 12) {
         return Err(AppError::bad_request(
@@ -397,9 +396,8 @@ pub async fn register_citizen(
 
     let phone = validate_kenyan_phone(&raw_phone).map_err(AppError::bad_request)?;
     let id_check = validate_kenyan_national_id(&raw_nid).map_err(AppError::bad_request)?;
-    let strength = evaluate_password_strength(password);
-    if !strength.valid {
-        return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+    if let Err(err) = evaluate_password_strength(password) {
+        return Err(AppError::bad_request(err));
     }
     if !passcode.is_empty() && (passcode.len() < 4 || passcode.len() > 12) {
         return Err(AppError::bad_request(
@@ -1027,10 +1025,9 @@ pub async fn register_department(
                 return Err(AppError::bad_request(format!("Officer National ID: {}", e)));
             }
         };
-        let strength = evaluate_password_strength(opass);
-        if !strength.valid {
+        if let Err(err) = evaluate_password_strength(opass) {
             cleanup_uploaded_logo().await;
-            return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+            return Err(AppError::bad_request(err));
         }
         if !opasscode.is_empty() && (opasscode.len() < 4 || opasscode.len() > 12) {
             cleanup_uploaded_logo().await;
@@ -2218,9 +2215,8 @@ pub async fn reset_password_face(
             "Account identifier, verified face recovery token, and a new password are required.",
         ));
     }
-    let strength = evaluate_password_strength(new_pw);
-    if !strength.valid {
-        return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+    if let Err(err) = evaluate_password_strength(new_pw) {
+        return Err(AppError::bad_request(err));
     }
 
     let Some(user_row) = find_user_by_identifier(&state.db, &ident).await.filter(|u| !u.is_blocked) else {
@@ -2353,9 +2349,8 @@ pub async fn reset_password_email(
             "Account email, 6-digit reset code, and a new password are required.",
         ));
     }
-    let strength = evaluate_password_strength(new_pw);
-    if !strength.valid {
-        return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+    if let Err(err) = evaluate_password_strength(new_pw) {
+        return Err(AppError::bad_request(err));
     }
     let Some(r) = state.db.query_one_opt(
         "SELECT * FROM users WHERE email = $1 OR recovery_email = $2 LIMIT 1",
@@ -2421,9 +2416,8 @@ pub async fn reset_password_recovery_code(
             "Account email, recovery code, and a new password are required.",
         ));
     }
-    let strength = evaluate_password_strength(new_pw);
-    if !strength.valid {
-        return Err(AppError::bad_request(strength.error.unwrap_or_default()));
+    if let Err(err) = evaluate_password_strength(new_pw) {
+        return Err(AppError::bad_request(err));
     }
     let Some(r) = state.db.query_one_opt(
         "SELECT * FROM users WHERE email = $1 OR recovery_email = $2 LIMIT 1",
@@ -4839,4 +4833,216 @@ pub async fn download_my_data_export(
         HeaderValue::from_static("attachment; filename=\"huduma-hub-personal-data.json\""),
     );
     Ok(resp)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePasswordBody {
+    pub current_password: Option<String>,
+    pub new_password: Option<String>,
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Json(body): Json<ChangePasswordBody>,
+) -> AppResult<Json<Value>> {
+    if auth.user.role == "manager" {
+        let p = &auth.user.permissions;
+        let has_any = p.can_participate_in_chat
+            || p.can_moderate_messages
+            || p.can_manage_departments
+            || p.can_manage_chatrooms
+            || p.can_manage_events
+            || p.can_send_broadcasts
+            || p.can_manage_users
+            || p.can_manage_settings;
+        if !has_any {
+            return Err(AppError::forbidden(
+                "Read-only monitor accounts cannot modify security settings.",
+            ));
+        }
+    }
+
+    let current_pw = body.current_password.as_deref().unwrap_or("");
+    let new_pw = body.new_password.as_deref().unwrap_or("");
+    if current_pw.is_empty() || new_pw.is_empty() {
+        return Err(AppError::bad_request(
+            "Current password and a new password are required.",
+        ));
+    }
+    if let Err(err) = evaluate_password_strength(new_pw) {
+        return Err(AppError::bad_request(err));
+    }
+
+    let row = state
+        .db
+        .query_one_opt(
+            "SELECT * FROM users WHERE id = $1 LIMIT 1",
+            &[DbVal::Int(auth.user.id)],
+        )
+        .await?
+        .map(|r| row_to_user(&r))
+        .ok_or_else(|| AppError::not_found("Account not found."))?;
+
+    if !verify_password(current_pw, &row.password_hash) {
+        return Err(AppError::unauthorized("Current password is incorrect."));
+    }
+
+    let next_hash = hash_password(new_pw).map_err(|e| AppError::internal(e.to_string()))?;
+    state
+        .db
+        .execute(
+            "UPDATE users SET password_hash = $1 WHERE id = $2",
+            &[DbVal::Text(next_hash), DbVal::Int(auth.user.id)],
+        )
+        .await?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "message": "Password updated successfully."
+    })))
+}
+
+pub async fn cancel_phone_change_request(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path(id): Path<i64>,
+) -> AppResult<Json<Value>> {
+    if id <= 0 {
+        return Err(AppError::bad_request("Invalid request ID"));
+    }
+    let Some(existing) = state
+        .db
+        .query_one_opt(
+            "SELECT id, user_id, status FROM phone_change_requests WHERE id = $1 LIMIT 1",
+            &[DbVal::Int(id)],
+        )
+        .await?
+    else {
+        return Err(AppError::not_found("Phone change request not found."));
+    };
+    if existing.get_i64("user_id") != auth.user.id {
+        return Err(AppError::not_found("Phone change request not found."));
+    }
+    if existing.get_string("status") != "pending" {
+        return Err(AppError::bad_request(
+            "Only pending requests can be cancelled.",
+        ));
+    }
+    state
+        .db
+        .execute(
+            "DELETE FROM phone_change_requests WHERE id = $1",
+            &[DbVal::Int(id)],
+        )
+        .await?;
+    state.ws.broadcast_phone_change_updated(auth.user.id);
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn cancel_national_id_request(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    headers: HeaderMap,
+    remote: Option<ConnectInfo<SocketAddr>>,
+    Path(id): Path<i64>,
+) -> AppResult<Json<Value>> {
+    if id <= 0 {
+        return Err(AppError::bad_request("Invalid verification request ID"));
+    }
+    let Some(existing) = state
+        .db
+        .query_one_opt(
+            "SELECT * FROM national_id_verifications WHERE id = $1 LIMIT 1",
+            &[DbVal::Int(id)],
+        )
+        .await?
+    else {
+        return Err(AppError::not_found(
+            "National ID verification request not found.",
+        ));
+    };
+    if existing.get_i64("user_id") != auth.user.id {
+        return Err(AppError::not_found(
+            "National ID verification request not found.",
+        ));
+    }
+    if existing.get_string("status") != "pending_review" {
+        return Err(AppError::bad_request(
+            "Only pending review requests can be cancelled.",
+        ));
+    }
+
+    let id_card_url = existing.get_opt_string("id_card_image_url");
+    let selfie_url = existing.get_opt_string("selfie_snapshot_url");
+    delete_id_doc_files(
+        &state.storage,
+        &[id_card_url.as_deref(), selfie_url.as_deref()],
+    )
+    .await;
+
+    let now = now_iso();
+    let photo_deleted_at = existing
+        .get_opt_string("photo_deleted_at")
+        .unwrap_or_else(|| now.clone());
+
+    state
+        .db
+        .execute(
+            "UPDATE national_id_verifications
+             SET status = 'cancelled',
+                 decision_mode = 'cancelled',
+                 id_card_image_url = NULL,
+                 selfie_snapshot_url = NULL,
+                 photo_deleted_at = $1,
+                 photo_deletion_reason = 'cancelled',
+                 completed_at = $2
+             WHERE id = $3",
+            &[DbVal::Text(photo_deleted_at), DbVal::Text(now), DbVal::Int(id)],
+        )
+        .await?;
+
+    state
+        .db
+        .execute(
+            "UPDATE users SET national_id_status = 'unverified' WHERE id = $1 AND national_id_status = 'pending_review'",
+            &[DbVal::Int(auth.user.id)],
+        )
+        .await?;
+
+    state.auth.invalidate_auth_user_cache(Some(auth.user.id));
+    state.ws.broadcast_national_id_updated(auth.user.id);
+
+    let ip = client_ip_from(&headers, remote);
+    record_compliance_audit(
+        &state.db,
+        Some(auth.user.id),
+        Some(auth.user.id),
+        "erasure",
+        "national_id_request_cancelled",
+        &format!(
+            "Cancelled pending National ID submission #{} and erased its encrypted photos.",
+            id
+        ),
+        &ip,
+    )
+    .await;
+
+    let updated = state
+        .db
+        .query_one_opt(
+            "SELECT * FROM users WHERE id = $1 LIMIT 1",
+            &[DbVal::Int(auth.user.id)],
+        )
+        .await?
+        .map(|r| row_to_user(&r))
+        .ok_or_else(|| AppError::not_found("Account not found."))?;
+    let primary_admin_id = state.auth.get_primary_admin_id(&state.db).await;
+    let auth_u = user_row_to_auth_user(&updated, primary_admin_id);
+
+    Ok(Json(json!({
+        "ok": true,
+        "user": serialize_user(&auth_u)
+    })))
 }

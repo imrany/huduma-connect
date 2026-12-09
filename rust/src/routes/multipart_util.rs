@@ -1,4 +1,7 @@
-use axum::extract::Multipart;
+use axum::body::to_bytes;
+use axum::extract::{FromRequest, Multipart, Request};
+use axum::http::header;
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -95,6 +98,69 @@ pub async fn parse_multipart(
     }
 
     Ok(ParsedMultipart { fields, files })
+}
+
+pub async fn parse_multipart_or_json(
+    req: Request,
+    max_file_bytes: usize,
+    max_files: usize,
+) -> AppResult<(Value, Vec<UploadedFile>)> {
+    let ct = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+
+    if ct.starts_with("multipart/form-data") {
+        let mp = Multipart::from_request(req, &())
+            .await
+            .map_err(|e| AppError::bad_request(format!("Invalid multipart payload: {}", e)))?;
+        let parsed = parse_multipart(mp, max_file_bytes, max_files).await?;
+        let mut map = Map::new();
+        for (k, v) in parsed.fields {
+            map.insert(k, Value::String(v));
+        }
+        Ok((Value::Object(map), parsed.files))
+    } else {
+        let bytes = to_bytes(req.into_body(), 2 * 1024 * 1024)
+            .await
+            .map_err(|_| AppError::PayloadTooLarge("Request payload exceeds size limit.".to_string()))?;
+        if bytes.is_empty() {
+            return Ok((Value::Object(Map::new()), Vec::new()));
+        }
+        let val: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| AppError::bad_request("Invalid JSON request body."))?;
+        Ok((val, Vec::new()))
+    }
+}
+
+pub fn json_str(v: &Value, key: &str) -> Option<String> {
+    match v.get(key) {
+        Some(Value::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+pub fn json_i64(v: &Value, key: &str) -> Option<i64> {
+    match v.get(key) {
+        Some(Value::Number(n)) => n.as_i64(),
+        Some(Value::String(s)) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn json_bool(v: &Value, key: &str) -> Option<bool> {
+    match v.get(key) {
+        Some(Value::Bool(b)) => Some(*b),
+        Some(Value::String(s)) => match s.trim().to_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => Some(true),
+            "false" | "0" | "no" | "off" => Some(false),
+            _ => None,
+        },
+        Some(Value::Number(n)) => n.as_i64().map(|x| x != 0),
+        _ => None,
+    }
 }
 
 pub fn infer_safe_raster_image_ext(buf: &[u8], declared_mime: &str) -> Option<(&'static str, &'static str)> {

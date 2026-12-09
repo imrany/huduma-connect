@@ -30,15 +30,16 @@ pub struct LinkPreviewPayload {
     pub image_url: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct LinkPreviewService {
-    cache: DashMap<String, (Instant, LinkPreviewPayload)>,
+    cache: std::sync::Arc<DashMap<String, (Instant, LinkPreviewPayload)>>,
     http: Client,
 }
 
 impl LinkPreviewService {
     pub fn new(http: Client) -> Self {
         Self {
-            cache: DashMap::new(),
+            cache: std::sync::Arc::new(DashMap::new()),
             http,
         }
     }

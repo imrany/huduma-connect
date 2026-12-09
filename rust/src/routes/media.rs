@@ -326,15 +326,45 @@ pub async fn serve_upload_file(
         }
     }
 
-    let mime = asset
+    let guessed_mime = mime_guess::from_path(&filename)
+        .first_or_octet_stream()
+        .essence_str()
+        .to_string();
+    let raw_mime = asset
         .as_ref()
         .map(|a| a.mime_type.as_str())
-        .filter(|m| !m.is_empty());
+        .filter(|m| !m.is_empty())
+        .unwrap_or(guessed_mime.as_str());
+    let lower_mime = raw_mime.to_lowercase();
+    let lower_name = filename.to_lowercase();
+    let is_active_content = lower_mime.contains("svg")
+        || lower_mime.contains("html")
+        || lower_mime.contains("javascript")
+        || lower_mime.contains("ecmascript")
+        || lower_mime.contains("xml")
+        || [".svg", ".svgz", ".html", ".htm", ".xhtml", ".js", ".mjs", ".cjs", ".xml"]
+            .iter()
+            .any(|ext| lower_name.ends_with(ext));
+
+    let effective_mime = if is_active_content {
+        "application/octet-stream"
+    } else {
+        raw_mime
+    };
+    let is_safe_inline = !is_active_content
+        && (lower_mime.starts_with("image/")
+            || lower_mime.starts_with("audio/")
+            || lower_mime.starts_with("video/"));
+
     let disp_name = asset
         .as_ref()
         .map(|a| a.original_name.replace(['"', '\r', '\n', '\\'], "_"))
         .unwrap_or_else(|| filename.replace(['"', '\r', '\n', '\\'], "_"));
-    let disp = format!("inline; filename=\"{}\"", disp_name);
+    let disp = format!(
+        "{}; filename=\"{}\"",
+        if is_safe_inline { "inline" } else { "attachment" },
+        disp_name
+    );
 
     state
         .storage
@@ -342,7 +372,7 @@ pub async fn serve_upload_file(
             StorageCategory::Uploads,
             &filename,
             &headers,
-            mime,
+            Some(effective_mime),
             Some("private, max-age=3600"),
             &[
                 ("Content-Disposition", &disp),

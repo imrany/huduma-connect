@@ -622,11 +622,10 @@ pub async fn store_face_snapshot_data_url(
 
     let filename = format!("face-{}{}", Uuid::new_v4(), parsed.ext);
     storage
-        .put_file(
+        .put_stored_file(
             StorageCategory::Faces,
             &filename,
             &parsed.buffer,
-            parsed.mime_type,
         )
         .await
         .map_err(|_| AppError::internal("Failed to encrypt and save face capture."))?;
@@ -640,7 +639,7 @@ pub async fn delete_face_file(storage: &StorageService, face_url: Option<&str>) 
         return false;
     };
     storage
-        .delete_file(StorageCategory::Faces, &safe_name)
+        .delete_stored_file(StorageCategory::Faces, &safe_name)
         .await
 }
 
@@ -696,7 +695,7 @@ pub async fn verify_live_face_against_reference(
     };
 
     let Some(ref_buffer) = storage
-        .read_file_buffer(StorageCategory::Faces, &ref_filename)
+        .read_stored_file_buffer(StorageCategory::Faces, &ref_filename)
         .await
         .filter(|b| !b.is_empty())
     else {
@@ -785,17 +784,15 @@ pub async fn store_encrypted_id_doc_pair(
     let selfie_name = format!("idselfie-{}{}", Uuid::new_v4(), selfie.ext);
 
     let (r1, r2) = tokio::join!(
-        storage.put_file(
+        storage.put_stored_file(
             StorageCategory::IdDocs,
             &id_card_name,
             &id_card.buffer,
-            id_card.mime_type
         ),
-        storage.put_file(
+        storage.put_stored_file(
             StorageCategory::IdDocs,
             &selfie_name,
             &selfie.buffer,
-            selfie.mime_type
         ),
     );
     r1.map_err(|_| AppError::internal("Failed to store encrypted ID document."))?;
@@ -819,7 +816,7 @@ pub async fn delete_id_doc_files(
     }
     let mut count = 0;
     for name in names {
-        if storage.delete_file(StorageCategory::IdDocs, &name).await {
+        if storage.delete_stored_file(StorageCategory::IdDocs, &name).await {
             count += 1;
         }
     }

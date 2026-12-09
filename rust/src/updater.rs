@@ -13,7 +13,7 @@ use std::sync::{
     Arc,
 };
 use tar::Archive;
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{watch, RwLock};
 use url::Url;
 
 use crate::config::APP_VERSION;
@@ -180,7 +180,7 @@ pub struct UpdaterService {
     http: Client,
     github_token: Option<String>,
     env_repo: Option<String>,
-    shutdown_tx: broadcast::Sender<i32>,
+    shutdown_tx: watch::Sender<Option<i32>>,
 }
 
 impl UpdaterService {
@@ -189,7 +189,7 @@ impl UpdaterService {
         http: Client,
         github_token: Option<String>,
         env_repo: Option<String>,
-        shutdown_tx: broadcast::Sender<i32>,
+        shutdown_tx: watch::Sender<Option<i32>>,
     ) -> Self {
         Self {
             job: Arc::new(RwLock::new(UpdaterJobState {
@@ -813,7 +813,7 @@ impl UpdaterService {
                     let tx = self.shutdown_tx.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-                        let _ = tx.send(HUDUMA_RESTART_EXIT_CODE);
+                        let _ = tx.send(Some(HUDUMA_RESTART_EXIT_CODE));
                     });
                 } else {
                     append_update_history(

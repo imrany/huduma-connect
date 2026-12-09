@@ -372,6 +372,20 @@ pub fn random_b64url(num_bytes: usize) -> String {
     URL_SAFE_NO_PAD.encode(buf)
 }
 
+pub fn random_six_digit_code() -> String {
+    const RANGE: u32 = 900_000;
+    let limit = (u32::MAX / RANGE) * RANGE;
+    let mut rng = rand::thread_rng();
+    loop {
+        let mut buf = [0u8; 4];
+        rng.fill_bytes(&mut buf);
+        let n = u32::from_be_bytes(buf);
+        if n < limit {
+            return format!("{:06}", 100_000 + (n % RANGE));
+        }
+    }
+}
+
 /// Node `crypto.scrypt` compatible defaults: N=16384 (log_n=14), r=8, p=1, dk_len=64
 pub fn hash_password(password: &str) -> anyhow::Result<String> {
     let salt = random_hex(16);

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CONSENT_POLICY_VERSION: &str = "2026-06";
+pub const CONSENT_POLICY_VERSION: &str = "2026-12-05";
 pub const SESSION_COOKIE_NAME: &str = "huduma_session";
 pub const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24 * 7;
 

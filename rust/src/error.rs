@@ -40,6 +40,12 @@ impl AppError {
     pub fn internal(msg: impl Into<String>) -> Self {
         Self::Internal(msg.into())
     }
+    pub fn service_unavailable(msg: impl Into<String>) -> Self {
+        Self::CustomJson(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": msg.into() }),
+        )
+    }
 }
 
 impl IntoResponse for AppError {

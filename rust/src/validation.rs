@@ -130,6 +130,14 @@ pub fn has_admin_right(role: &str, perms: &ManagerPermissions, key: &str) -> boo
     perms.has_key(key)
 }
 
+pub fn parse_permissions(raw: &str) -> ManagerPermissions {
+    ManagerPermissions::parse_json(raw)
+}
+
+pub fn serialize_permissions(perms: &ManagerPermissions) -> String {
+    perms.to_json()
+}
+
 pub fn is_valid_email(raw: &str) -> bool {
     let trimmed = raw.trim();
     trimmed.len() <= 254 && EMAIL_RE.is_match(trimmed)
@@ -334,6 +342,11 @@ pub fn slugify(raw: &str) -> String {
 
 pub fn is_valid_slug(slug: &str) -> bool {
     !slug.is_empty() && slug.len() <= 64 && SAFE_SLUG_RE.is_match(slug)
+}
+
+pub fn is_valid_hex_color(raw: &str) -> bool {
+    let s = raw.trim();
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 pub fn sanitize_accent_color(raw: Option<&str>, fallback: &str) -> String {
