@@ -1809,7 +1809,7 @@ pub async fn list_channel_messages(
         .collect();
     page_rows.reverse();
 
-    let hydrated_messages = hydrate_messages(&state.db, &state.auth, &page_rows, Some(&dept.slug)).await;
+    let hydrated_messages = hydrate_messages(&state.db, &state.auth, &page_rows, Some(&dept.slug)).await?;
 
     let pinned_messages = if before_id.is_none() {
         let pin_vals = if rt == "general" || rt == "custom" {
@@ -1837,7 +1837,7 @@ pub async fn list_channel_messages(
         if pin_rows.is_empty() {
             Some(Vec::new())
         } else {
-            Some(hydrate_messages(&state.db, &state.auth, &pin_rows, Some(&dept.slug)).await)
+            Some(hydrate_messages(&state.db, &state.auth, &pin_rows, Some(&dept.slug)).await?)
         }
     } else {
         None
@@ -1971,7 +1971,7 @@ pub async fn post_channel_message(
             .await?
         {
             let msg = row_to_message(&existing_row);
-            let hydrated = hydrate_messages(&state.db, &state.auth, &[msg], Some(&dept.slug)).await;
+            let hydrated = hydrate_messages(&state.db, &state.auth, &[msg], Some(&dept.slug)).await?;
             if let Some(h) = hydrated.into_iter().next() {
                 return Ok((
                     StatusCode::OK,
@@ -2272,7 +2272,7 @@ pub async fn post_channel_message(
         }
     }
 
-    let hydrated_vec = hydrate_messages(&state.db, &state.auth, &[inserted_row.clone()], Some(&dept.slug)).await;
+    let hydrated_vec = hydrate_messages(&state.db, &state.auth, &[inserted_row.clone()], Some(&dept.slug)).await?;
     let Some(hydrated) = hydrated_vec.into_iter().next() else {
         return Err(AppError::internal("Failed to hydrate sent message"));
     };
@@ -2855,7 +2855,7 @@ pub async fn delete_message_media(
                 &[updated_row],
                 dept.as_ref().map(|d| d.slug.as_str()),
             )
-            .await
+            .await?
             .into_iter()
             .next();
             if let (Some(ref d), Some(ref h)) = (&dept, &hydrated) {
@@ -2890,7 +2890,7 @@ pub async fn delete_message_media(
             &[updated_row],
             dept.as_ref().map(|d| d.slug.as_str()),
         )
-        .await
+        .await?
         .into_iter()
         .next();
         if let (Some(ref d), Some(ref h)) = (&dept, &hydrated) {
@@ -3000,7 +3000,7 @@ pub async fn edit_message(
 
     if next_content == msg.content {
         let hydrated = hydrate_messages(&state.db, &state.auth, &[msg], Some(&dept.slug))
-            .await
+            .await?
             .into_iter()
             .next();
         return Ok(Json(json!({ "message": hydrated })));
@@ -3022,7 +3022,7 @@ pub async fn edit_message(
         .ok_or_else(|| AppError::not_found("Message not found"))?;
 
     let hydrated = hydrate_messages(&state.db, &state.auth, &[updated], Some(&dept.slug))
-        .await
+        .await?
         .into_iter()
         .next();
     if let Some(ref h) = hydrated {
@@ -3143,7 +3143,7 @@ pub async fn toggle_pin_message(
         .ok_or_else(|| AppError::not_found("Message not found"))?;
 
     let hydrated = hydrate_messages(&state.db, &state.auth, &[updated], Some(&dept.slug))
-        .await
+        .await?
         .into_iter()
         .next();
     if let Some(ref h) = hydrated {
@@ -3672,7 +3672,7 @@ pub async fn triage_inquiry(
 
         if let Some(sr) = src_row {
             if let Some(h) = hydrate_messages(&state.db, &state.auth, &[sr], Some(&dept.slug))
-                .await
+                .await?
                 .into_iter()
                 .next()
             {
@@ -3681,7 +3681,7 @@ pub async fn triage_inquiry(
         }
         if let Some(tr) = tgt_row {
             if let Some(h) = hydrate_messages(&state.db, &state.auth, &[tr], Some(&target_dept.slug))
-                .await
+                .await?
                 .into_iter()
                 .next()
             {

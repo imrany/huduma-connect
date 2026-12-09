@@ -167,9 +167,9 @@ pub async fn admin_pull_update(
         .start_pull_and_apply(
             &state.db,
             &state.ws,
-            tag_name.clone(),
+            &tag_name,
             body.confirm_major.unwrap_or(false),
-            auth.user.name.clone(),
+            &auth.user.name,
         )
         .await
         .map_err(|e| AppError::bad_request(e.to_string()))?;
@@ -203,7 +203,7 @@ pub async fn admin_stop_updates(
     require_right(&auth, "canManageSettings")?;
     let payload = state
         .updater
-        .stop_updates(&state.db, &state.ws, auth.user.name.clone())
+        .stop_updates(&state.db, &state.ws, &auth.user.name)
         .await;
     state.ws.broadcast_config_updated();
 
@@ -454,7 +454,7 @@ pub async fn toggle_event_rsvp(
         .map(|r| r.get_i64("cnt"))
         .unwrap_or(0);
 
-    state.ws.broadcast_event_updated(ev.id);
+    state.ws.broadcast_event_updated(Some(ev.id));
     Ok(Json(json!({
         "ok": true,
         "isRsvped": is_rsvped,
@@ -703,13 +703,13 @@ pub async fn create_event(
                 let mut hlist =
                     hydrate_messages(&state.db, &state.auth, &[m], Some(&general.slug)).await?;
                 if let Some(h) = hlist.pop() {
-                    state.ws.broadcast_new_message(&h, true).await;
+                    state.ws.broadcast_new_message(&state.db, &h, true).await;
                 }
             }
         }
     }
 
-    state.ws.broadcast_event_updated(created_id);
+    state.ws.broadcast_event_updated(Some(created_id));
     let all = serialize_events_list(&state.db, Some(auth.user.id), true).await?;
     let serialized = all
         .into_iter()
@@ -896,7 +896,7 @@ pub async fn update_event(
         )
         .await?;
 
-    state.ws.broadcast_event_updated(existing.id);
+    state.ws.broadcast_event_updated(Some(existing.id));
     let all = serialize_events_list(&state.db, Some(auth.user.id), true).await?;
     let serialized = all
         .into_iter()
@@ -932,6 +932,6 @@ pub async fn delete_event(
             &[DbVal::Int(existing.id)],
         )
         .await?;
-    state.ws.broadcast_event_updated(existing.id);
+    state.ws.broadcast_event_updated(Some(existing.id));
     Ok(Json(json!({ "ok": true })))
 }

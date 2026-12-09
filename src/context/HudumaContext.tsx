@@ -3,6 +3,7 @@ import React, {createContext, useCallback, useContext, useEffect, useRef, useSta
 import {
   api,
   getAuthToken,
+  resolveWsUrl,
   setAuthToken,
   type FaceVerificationMode,
   type ThemeMode,
@@ -320,8 +321,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
     const connect = () => {
       if (cancelled) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+      const wsUrl = resolveWsUrl('/ws', {token});
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

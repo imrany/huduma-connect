@@ -924,10 +924,7 @@ pub fn parse_cookies(headers: &HeaderMap) -> HashMap<String, String> {
             if key.is_empty() {
                 continue;
             }
-            let val = url::form_urlencoded::parse(v.trim().as_bytes())
-                .map(|(a, b)| if b.is_empty() { a.into_owned() } else { format!("{}={}", a, b) })
-                .next()
-                .unwrap_or_else(|| v.trim().to_string());
+            let val = crate::db::helpers::percent_decode_path_segment(v.trim());
             out.insert(key.to_string(), val);
         }
     }
@@ -952,7 +949,10 @@ pub fn extract_request_token(headers: &HeaderMap) -> Option<(String, &'static st
     None
 }
 
-pub fn is_same_origin_safe_for_cookie_mutation(headers: &HeaderMap) -> bool {
+pub fn is_same_origin_safe_for_cookie_mutation(
+    headers: &HeaderMap,
+    allowed_cors_origins: &[String],
+) -> bool {
     let target_host = headers
         .get("x-forwarded-host")
         .and_then(|v| v.to_str().ok())
@@ -961,32 +961,37 @@ pub fn is_same_origin_safe_for_cookie_mutation(headers: &HeaderMap) -> bool {
         .map(str::trim)
         .unwrap_or("");
 
+    let is_allowed_origin = |candidate_url: &str| -> bool {
+        let trimmed = candidate_url.trim().trim_end_matches('/');
+        if allowed_cors_origins
+            .iter()
+            .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(trimmed))
+        {
+            return true;
+        }
+        if target_host.is_empty() {
+            return false;
+        }
+        if let Ok(u) = url::Url::parse(candidate_url) {
+            let h = match u.port() {
+                Some(p) => format!("{}:{}", u.host_str().unwrap_or(""), p),
+                None => u.host_str().unwrap_or("").to_string(),
+            };
+            return h == target_host;
+        }
+        false
+    };
+
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         if !origin.is_empty() {
-            if target_host.is_empty() {
-                return false;
-            }
-            if let Ok(u) = url::Url::parse(origin) {
-                let h = match u.port() {
-                    Some(p) => format!("{}:{}", u.host_str().unwrap_or(""), p),
-                    None => u.host_str().unwrap_or("").to_string(),
-                };
-                return h == target_host;
-            }
-            return false;
+            return is_allowed_origin(origin);
         }
     }
     if let Some(referer) = headers.get(header::REFERER).and_then(|v| v.to_str().ok()) {
         if !referer.is_empty() {
-            if target_host.is_empty() {
-                return false;
-            }
             if let Ok(u) = url::Url::parse(referer) {
-                let h = match u.port() {
-                    Some(p) => format!("{}:{}", u.host_str().unwrap_or(""), p),
-                    None => u.host_str().unwrap_or("").to_string(),
-                };
-                return h == target_host;
+                let ref_origin = u.origin().ascii_serialization();
+                return is_allowed_origin(&ref_origin);
             }
             return false;
         }
@@ -1158,7 +1163,10 @@ where
                 parts.method.as_str(),
                 "POST" | "PUT" | "PATCH" | "DELETE"
             )
-            && !is_same_origin_safe_for_cookie_mutation(&parts.headers)
+            && !is_same_origin_safe_for_cookie_mutation(
+                &parts.headers,
+                &app_state.config.cors_origins,
+            )
         {
             return Err(AppError::forbidden("Cross-site request validation failed"));
         }

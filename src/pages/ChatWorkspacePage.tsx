@@ -90,7 +90,10 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
+  getAuthToken,
+  isCrossOriginApi,
   maskValue,
+  resolveApiUrl,
   type AppBranding,
   type AvailableDepartment,
   type CentreEvent,
@@ -1800,8 +1803,13 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const downloadAttachment = async (url: string, filename: string) => {
+    const resolvedUrl = resolveApiUrl(url);
     try {
-      const res = await fetch(url, {credentials: 'same-origin'});
+      const token = getAuthToken();
+      const res = await fetch(resolvedUrl, {
+        credentials: isCrossOriginApi() ? 'include' : 'same-origin',
+        headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+      });
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       const objUrl = URL.createObjectURL(blob);

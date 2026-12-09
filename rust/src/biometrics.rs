@@ -6,7 +6,6 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Cursor;
-use std::path::Path;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -200,24 +199,7 @@ pub fn parse_id_card_image_data_url(raw: &str) -> AppResult<ParsedDataUrlImage> 
 }
 
 pub fn extract_face_filename(face_url: Option<&str>) -> Option<String> {
-    let raw = face_url?.strip_prefix("/api/faces/")?;
-    let without_query = raw.split('?').next().unwrap_or("");
-    let decoded = url::form_urlencoded::parse(without_query.as_bytes())
-        .map(|(k, v)| {
-            if v.is_empty() {
-                k.into_owned()
-            } else {
-                format!("{}={}", k, v)
-            }
-        })
-        .next()
-        .unwrap_or_else(|| without_query.to_string());
-    let base = Path::new(&decoded).file_name()?.to_str()?;
-    if base.is_empty() || base == "." || base == ".." {
-        None
-    } else {
-        Some(base.to_string())
-    }
+    crate::db::helpers::extract_filename_from_route(face_url, "/api/faces/")
 }
 
 pub fn infer_face_mime_from_filename(filename: &str) -> &'static str {
@@ -232,24 +214,7 @@ pub fn infer_face_mime_from_filename(filename: &str) -> &'static str {
 }
 
 pub fn extract_id_doc_filename(doc_url: Option<&str>) -> Option<String> {
-    let raw = doc_url?.strip_prefix("/api/id-docs/")?;
-    let without_query = raw.split('?').next().unwrap_or("");
-    let decoded = url::form_urlencoded::parse(without_query.as_bytes())
-        .map(|(k, v)| {
-            if v.is_empty() {
-                k.into_owned()
-            } else {
-                format!("{}={}", k, v)
-            }
-        })
-        .next()
-        .unwrap_or_else(|| without_query.to_string());
-    let base = Path::new(&decoded).file_name()?.to_str()?;
-    if base.is_empty() || base == "." || base == ".." {
-        None
-    } else {
-        Some(base.to_string())
-    }
+    crate::db::helpers::extract_filename_from_route(doc_url, "/api/id-docs/")
 }
 
 pub fn infer_id_doc_mime_from_filename(filename: &str) -> &'static str {

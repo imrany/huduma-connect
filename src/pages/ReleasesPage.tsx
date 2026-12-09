@@ -35,7 +35,14 @@ import {
 } from '../components/ui/dialog.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api, type ReleaseEntry, type ReleasesResponse, type UpdateKind} from '../lib/api.ts';
+import {
+  api,
+  isCrossOriginApi,
+  resolveApiUrl,
+  type ReleaseEntry,
+  type ReleasesResponse,
+  type UpdateKind,
+} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 
@@ -220,7 +227,10 @@ export const ReleasesPage: React.FC = () => {
     let cancelled = false;
     const expectedVersion = activeJob.targetVersion;
     const timer = window.setInterval(() => {
-      void fetch('/api/health', {cache: 'no-store'})
+      void fetch(resolveApiUrl('/api/health'), {
+        cache: 'no-store',
+        credentials: isCrossOriginApi() ? 'include' : 'same-origin',
+      })
         .then(async (r) => {
           if (!r.ok || cancelled) return;
           const body = (await r.json().catch(() => null)) as {ok?: boolean; version?: string} | null;

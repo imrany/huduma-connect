@@ -85,14 +85,32 @@ pub fn build_in_clause_i64(ids: &[i64], start_idx: usize) -> (String, Vec<DbVal>
     (placeholders.join(", "), vals)
 }
 
+pub fn percent_decode_path_segment(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn extract_filename_from_route(url: Option<&str>, prefix: &str) -> Option<String> {
     let raw = url?.trim();
     let without_query = raw.split('?').next().unwrap_or(raw);
     let tail = without_query.strip_prefix(prefix)?;
-    let decoded = url::form_urlencoded::parse(format!("v={}", tail).as_bytes())
-        .find(|(k, _)| k == "v")
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_else(|| tail.to_string());
+    let decoded = percent_decode_path_segment(tail);
     let clean = std::path::Path::new(&decoded)
         .file_name()
         .and_then(|s| s.to_str())?
@@ -866,7 +884,7 @@ pub async fn find_active_department_data_access_grant(
         if exp_ms <= now_ms {
             continue;
         }
-        if req.scope == "full_profile" || req.scope == scope {
+        if req.scope == "all" || req.scope == "full_profile" || req.scope == scope {
             return Some(req);
         }
     }

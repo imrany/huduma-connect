@@ -742,6 +742,12 @@ pub async fn ws_handler(
                 .and_then(|s| s.split(',').next())
                 .map(str::trim)
                 .unwrap_or("");
+            let origin_trimmed = origin.trim().trim_end_matches('/');
+            let origin_allowed_cors = state
+                .config
+                .cors_origins
+                .iter()
+                .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(origin_trimmed));
             let origin_host = url::Url::parse(origin)
                 .ok()
                 .map(|u| match u.port() {
@@ -749,7 +755,9 @@ pub async fn ws_handler(
                     None => u.host_str().unwrap_or("").to_string(),
                 })
                 .unwrap_or_default();
-            if target_host.is_empty() || origin_host.is_empty() || origin_host != target_host {
+            if !origin_allowed_cors
+                && (target_host.is_empty() || origin_host.is_empty() || origin_host != target_host)
+            {
                 return (StatusCode::FORBIDDEN, "Forbidden").into_response();
             }
         }

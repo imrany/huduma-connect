@@ -2520,7 +2520,9 @@ pub async fn get_session(
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some((token, source)) = extract_request_token(&headers) {
-        if source == "cookie" && !is_same_origin_safe_for_cookie_mutation(&headers) {
+        if source == "cookie"
+            && !is_same_origin_safe_for_cookie_mutation(&headers, &state.config.cors_origins)
+        {
             return (
                 StatusCode::FORBIDDEN,
                 Json(json!({ "error": "Cross-site request blocked." })),

@@ -92,6 +92,27 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
+      ...(() => {
+        const proxyTarget = (
+          process.env.RUST_SERVER_URL ||
+          process.env.API_PROXY_TARGET ||
+          ''
+        ).trim();
+        if (!proxyTarget) return {};
+        return {
+          proxy: {
+            '/api': {
+              target: proxyTarget,
+              changeOrigin: true,
+            },
+            '/ws': {
+              target: proxyTarget,
+              ws: true,
+              changeOrigin: true,
+            },
+          },
+        };
+      })(),
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

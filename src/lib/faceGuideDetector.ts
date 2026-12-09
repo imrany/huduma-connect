@@ -1,3 +1,4 @@
+import {resolveApiUrl} from './api.ts';
 import {
   RAD_TO_DEG,
   evaluateFaceQuality,
@@ -50,8 +51,8 @@ export async function getBrowserFaceGuideDetector(): Promise<BrowserHumanInstanc
       try {
         const instance = new HumanCtor({
           backend,
-          wasmPath: '/api/face-models/',
-          modelBasePath: '/api/face-models/',
+          wasmPath: resolveApiUrl('/api/face-models/'),
+          modelBasePath: resolveApiUrl('/api/face-models/'),
           cacheModels: true,
           validateModels: false,
           warmup: 'none',

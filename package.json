@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:frontend": "vite --port 3000",
     "build": "vite build",
+    "build:rust": "cargo build --manifest-path rust/Cargo.toml --release",
     "start": "node server.ts",
+    "start:rust": "cargo run --manifest-path rust/Cargo.toml --release",
     "start:prod": "node scripts/start-prod.mjs",
     "preview": "vite preview",
     "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true})})\"",

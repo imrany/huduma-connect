@@ -363,7 +363,10 @@ async fn main() -> anyhow::Result<()> {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            header::CACHE_CONTROL,
+            header::PRAGMA,
             HeaderName::from_static("x-device-id"),
+            HeaderName::from_static("x-requested-with"),
         ]);
 
     let api_router = Router::new()

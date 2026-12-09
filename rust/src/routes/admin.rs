@@ -1884,7 +1884,7 @@ pub async fn revoke_department_data_access(
 
     state
         .ws
-        .broadcast_dept_data_access_updated(existing.channel_id, existing.citizen_id, id);
+        .broadcast_dept_data_access_updated(existing.channel_id, existing.citizen_id, Some(id));
 
     Ok(Json(json!({ "ok": true, "request": updated })))
 }
@@ -3459,7 +3459,7 @@ pub async fn delete_admin_message(
     if let Some(d) = dept {
         state
             .ws
-            .broadcast_message_deleted(msg.id, d.id, d.is_general, msg.citizen_id)
+            .broadcast_message_deleted(&state.db, msg.id, d.id, d.is_general, msg.citizen_id)
             .await;
     }
 
@@ -3523,7 +3523,7 @@ pub async fn broadcast_announcement(
             let m = row_to_message(&inserted_row);
             let mut list = hydrate_messages(&state.db, &state.auth, &[m], Some(&gen_dept.slug)).await?;
             if let Some(h) = list.pop() {
-                state.ws.broadcast_new_message(&h, true).await;
+                state.ws.broadcast_new_message(&state.db, &h, true).await;
                 hydrated_msg = Some(h);
             }
         }
@@ -3630,7 +3630,7 @@ pub async fn get_compliance_audit(
         .db
         .query(
             "SELECT * FROM compliance_audit_logs ORDER BY id DESC LIMIT $1",
-            &[DbVal::Int(limit)],
+            &[DbVal::BigInt(limit)],
         )
         .await?;
 

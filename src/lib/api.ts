@@ -644,6 +644,88 @@ export function getAuthToken(): string | null {
   return inMemoryToken;
 }
 
+const RAW_API_BASE = (import.meta.env?.VITE_API_BASE_URL as string | undefined) || '';
+
+export function getApiBaseUrl(): string {
+  return RAW_API_BASE.trim().replace(/\/+$/, '');
+}
+
+export function isCrossOriginApi(): boolean {
+  const base = getApiBaseUrl();
+  if (!base || typeof window === 'undefined') return false;
+  try {
+    return new URL(base, window.location.origin).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveApiUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return pathOrUrl;
+  const base = getApiBaseUrl();
+  if (!base) return pathOrUrl;
+  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith('data:') || pathOrUrl.startsWith('blob:')) {
+    return pathOrUrl;
+  }
+  if (pathOrUrl.startsWith('/api/') || pathOrUrl === '/api' || pathOrUrl.startsWith('/api?')) {
+    return `${base}${pathOrUrl}`;
+  }
+  return pathOrUrl;
+}
+
+export function resolveWsUrl(
+  path = '/ws',
+  params?: Record<string, string | undefined>,
+): string {
+  const base = getApiBaseUrl();
+  const originUrl =
+    base && typeof window !== 'undefined'
+      ? new URL(base, window.location.origin)
+      : typeof window !== 'undefined'
+        ? new URL(window.location.origin)
+        : new URL('http://127.0.0.1:3000');
+  const wsProtocol = originUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = new URL(`${wsProtocol}//${originUrl.host}${normalizedPath}`);
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '') {
+        url.searchParams.set(key, value);
+      }
+    }
+  }
+  return url.toString();
+}
+
+function rewriteApiAssetUrls<V>(value: V): V {
+  const base = getApiBaseUrl();
+  if (!base || value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    if (
+      value.startsWith('/api/uploads/') ||
+      value.startsWith('/api/logos/') ||
+      value.startsWith('/api/avatars/') ||
+      value.startsWith('/api/faces/') ||
+      value.startsWith('/api/id-docs/') ||
+      value.startsWith('/api/face-models/')
+    ) {
+      return `${base}${value}` as unknown as V;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => rewriteApiAssetUrls(item)) as unknown as V;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = rewriteApiAssetUrls(v);
+    }
+    return out as V;
+  }
+  return value;
+}
+
 async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -659,9 +741,9 @@ async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     ...init,
-    credentials: 'same-origin',
+    credentials: isCrossOriginApi() ? 'include' : 'same-origin',
     headers,
   });
 
@@ -673,7 +755,7 @@ async function apiFetch<T>(
   let data: ({error?: string} & T) | null = null;
   if (rawText.trim()) {
     try {
-      data = JSON.parse(rawText) as {error?: string} & T;
+      data = rewriteApiAssetUrls(JSON.parse(rawText) as {error?: string} & T);
     } catch {
       data = null;
     }
@@ -1553,7 +1635,7 @@ export const api = {
     if (params.onUploadProgress && typeof XMLHttpRequest !== 'undefined') {
       return new Promise<{message: ChatMessage; deduplicated?: boolean}>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `/api/channels/${params.slug}/messages`, true);
+        xhr.open('POST', resolveApiUrl(`/api/channels/${params.slug}/messages`), true);
         xhr.withCredentials = true;
         xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
         xhr.setRequestHeader('X-Device-Id', getClientDeviceId());
@@ -1577,11 +1659,13 @@ export const api = {
             null;
           if (xhr.responseText?.trim()) {
             try {
-              parsed = JSON.parse(xhr.responseText) as {
-                error?: string;
-                message: ChatMessage;
-                deduplicated?: boolean;
-              };
+              parsed = rewriteApiAssetUrls(
+                JSON.parse(xhr.responseText) as {
+                  error?: string;
+                  message: ChatMessage;
+                  deduplicated?: boolean;
+                },
+              );
             } catch {
               parsed = null;
             }

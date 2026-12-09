@@ -34,6 +34,25 @@ function ensureBuiltDist() {
   }
 }
 
+function resolveBackendTarget() {
+  const requested = (process.env.HUDUMA_BACKEND || 'auto').trim().toLowerCase();
+  const exeSuffix = process.platform === 'win32' ? '.exe' : '';
+  const rustBin = path.join(rootDir, 'rust', 'target', 'release', `huduma-hub${exeSuffix}`);
+  if (requested === 'rust') {
+    if (!fs.existsSync(rustBin)) {
+      console.error(
+        `HUDUMA_BACKEND=rust requested, but compiled binary was not found at ${rustBin}. Build dist + Rust first (npm run build && npm run build:rust).`,
+      );
+      process.exit(1);
+    }
+    return {kind: 'rust', command: rustBin, args: []};
+  }
+  if (requested === 'auto' && fs.existsSync(rustBin)) {
+    return {kind: 'rust', command: rustBin, args: []};
+  }
+  return {kind: 'node', command: process.execPath, args: [path.join(rootDir, 'server.ts')]};
+}
+
 let activeChild = null;
 let shuttingDown = false;
 
@@ -49,8 +68,10 @@ process.on('SIGTERM', () => forwardSignal('SIGTERM'));
 
 function startSupervisedServer() {
   ensureBuiltDist();
+  const target = resolveBackendTarget();
+  console.log(`Starting Huduma Hub (${target.kind} backend)...`);
 
-  const child = spawn(process.execPath, [path.join(rootDir, 'server.ts')], {
+  const child = spawn(target.command, target.args, {
     cwd: rootDir,
     stdio: 'inherit',
     env: {
