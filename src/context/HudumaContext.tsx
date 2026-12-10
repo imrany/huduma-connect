@@ -200,13 +200,22 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       setOutboxCount(0);
       return;
     }
-    const items = await getOutboxMessages(user.id);
-    setOutboxCount(items.length);
+    try {
+      const items = await getOutboxMessages(user.id);
+      setOutboxCount(items.length);
+    } catch {
+      setOutboxCount(0);
+    }
   }, [user]);
 
   const syncOutbox = useCallback(async () => {
     if (!user || !isOnline || isSyncingOutbox) return;
-    const items = await getOutboxMessages(user.id);
+    let items: Awaited<ReturnType<typeof getOutboxMessages>> = [];
+    try {
+      items = await getOutboxMessages(user.id);
+    } catch {
+      return;
+    }
     if (items.length === 0) {
       setOutboxCount(0);
       return;

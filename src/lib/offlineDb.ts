@@ -131,40 +131,103 @@ export interface OutboxItem {
 }
 
 const DB_NAME = 'huduma-offline-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const REQUIRED_STORES = ['channels', 'messages', 'outbox'] as const;
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
-function getOfflineDb() {
-  if (!dbPromise) {
-    dbPromise = openDB(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains('channels')) {
-          db.createObjectStore('channels', {keyPath: 'key'});
-        }
-        if (!db.objectStoreNames.contains('messages')) {
-          db.createObjectStore('messages', {keyPath: 'key'});
-        }
-        if (!db.objectStoreNames.contains('outbox')) {
-          db.createObjectStore('outbox', {keyPath: 'clientTempId'});
-        }
+function ensureObjectStores(db: IDBPDatabase) {
+  if (!db.objectStoreNames.contains('channels')) {
+    db.createObjectStore('channels', {keyPath: 'key'});
+  }
+  if (!db.objectStoreNames.contains('messages')) {
+    db.createObjectStore('messages', {keyPath: 'key'});
+  }
+  if (!db.objectStoreNames.contains('outbox')) {
+    db.createObjectStore('outbox', {keyPath: 'clientTempId'});
+  }
+}
+
+function hasMissingStores(db: IDBPDatabase): boolean {
+  return REQUIRED_STORES.some((store) => !db.objectStoreNames.contains(store));
+}
+
+function attachVersionChangeHandler(db: IDBPDatabase): IDBPDatabase {
+  db.addEventListener('versionchange', () => {
+    db.close();
+    dbPromise = null;
+  });
+  return db;
+}
+
+async function openOfflineDb(): Promise<IDBPDatabase> {
+  let db: IDBPDatabase;
+  try {
+    db = await openDB(DB_NAME, DB_VERSION, {
+      upgrade(upgradeDb) {
+        ensureObjectStores(upgradeDb);
       },
+      terminated() {
+        dbPromise = null;
+      },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'VersionError') {
+      db = await openDB(DB_NAME, undefined, {
+        terminated() {
+          dbPromise = null;
+        },
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  if (hasMissingStores(db)) {
+    const nextVersion = db.version + 1;
+    db.close();
+    db = await openDB(DB_NAME, nextVersion, {
+      upgrade(upgradeDb) {
+        ensureObjectStores(upgradeDb);
+      },
+      terminated() {
+        dbPromise = null;
+      },
+    });
+  }
+
+  return attachVersionChangeHandler(db);
+}
+
+function getOfflineDb(): Promise<IDBPDatabase> {
+  if (!dbPromise) {
+    dbPromise = openOfflineDb().catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
 }
 
 export async function cacheChannels(userId: number, channels: CachedChannel[]) {
-  const db = await getOfflineDb();
-  await db.put('channels', {key: `user:${userId}`, channels, updatedAt: Date.now()});
+  try {
+    const db = await getOfflineDb();
+    await db.put('channels', {key: `user:${userId}`, channels, updatedAt: Date.now()});
+  } catch {
+    // Ignore IDB failures when caching channels
+  }
 }
 
 export async function getCachedChannels(userId: number): Promise<CachedChannel[]> {
-  const db = await getOfflineDb();
-  const row = (await db.get('channels', `user:${userId}`)) as
-    | {channels: CachedChannel[]}
-    | undefined;
-  return row?.channels || [];
+  try {
+    const db = await getOfflineDb();
+    const row = (await db.get('channels', `user:${userId}`)) as
+      | {channels: CachedChannel[]}
+      | undefined;
+    return row?.channels || [];
+  } catch {
+    return [];
+  }
 }
 
 export async function cacheChannelMessages(
@@ -173,9 +236,13 @@ export async function cacheChannelMessages(
   citizenId: number | null,
   msgs: ChatMessage[],
 ) {
-  const db = await getOfflineDb();
-  const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
-  await db.put('messages', {key, messages: msgs.slice(-150), updatedAt: Date.now()});
+  try {
+    const db = await getOfflineDb();
+    const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
+    await db.put('messages', {key, messages: msgs.slice(-150), updatedAt: Date.now()});
+  } catch {
+    // Ignore IDB failures when caching messages
+  }
 }
 
 export async function getCachedChannelMessages(
@@ -183,10 +250,14 @@ export async function getCachedChannelMessages(
   slug: string,
   citizenId: number | null,
 ): Promise<ChatMessage[]> {
-  const db = await getOfflineDb();
-  const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
-  const row = (await db.get('messages', key)) as {messages: ChatMessage[]} | undefined;
-  return row?.messages || [];
+  try {
+    const db = await getOfflineDb();
+    const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
+    const row = (await db.get('messages', key)) as {messages: ChatMessage[]} | undefined;
+    return row?.messages || [];
+  } catch {
+    return [];
+  }
 }
 
 export async function enqueueOutboxMessage(item: OutboxItem) {
@@ -195,12 +266,16 @@ export async function enqueueOutboxMessage(item: OutboxItem) {
 }
 
 export async function getOutboxMessages(senderId?: number): Promise<OutboxItem[]> {
-  const db = await getOfflineDb();
-  const all = (await db.getAll('outbox')) as OutboxItem[];
-  const sorted = all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return typeof senderId === 'number'
-    ? sorted.filter((i) => i.senderId === senderId)
-    : sorted;
+  try {
+    const db = await getOfflineDb();
+    const all = (await db.getAll('outbox')) as OutboxItem[];
+    const sorted = all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return typeof senderId === 'number'
+      ? sorted.filter((i) => i.senderId === senderId)
+      : sorted;
+  } catch {
+    return [];
+  }
 }
 
 export async function removeOutboxMessage(clientTempId: string) {
@@ -209,17 +284,25 @@ export async function removeOutboxMessage(clientTempId: string) {
 }
 
 export async function clearUserOutbox(senderId: number) {
-  const db = await getOfflineDb();
-  const all = (await db.getAll('outbox')) as OutboxItem[];
-  await Promise.all(
-    all
-      .filter((item) => item.senderId === senderId)
-      .map((item) => db.delete('outbox', item.clientTempId)),
-  );
+  try {
+    const db = await getOfflineDb();
+    const all = (await db.getAll('outbox')) as OutboxItem[];
+    await Promise.all(
+      all
+        .filter((item) => item.senderId === senderId)
+        .map((item) => db.delete('outbox', item.clientTempId)),
+    );
+  } catch {
+    // Ignore IDB failures when clearing outbox
+  }
 }
 
 export async function clearAllOfflineCache() {
-  const db = await getOfflineDb();
-  await db.clear('channels');
-  await db.clear('messages');
+  try {
+    const db = await getOfflineDb();
+    await db.clear('channels');
+    await db.clear('messages');
+  } catch {
+    // Ignore IDB failures when clearing offline cache
+  }
 }
