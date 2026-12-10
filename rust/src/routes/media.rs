@@ -30,6 +30,10 @@ pub async fn health(State(state): State<AppState>) -> Result<Json<serde_json::Va
     match state.db.ping().await {
         Ok(()) => Ok(Json(json!({
             "ok": true,
+            "product": crate::metadata::PRODUCT_NAME,
+            "publisher": crate::metadata::PUBLISHER_NAME,
+            "version": crate::metadata::APP_VERSION,
+            "buildTarget": crate::metadata::BUILD_TARGET,
             "runtime": "rust",
             "db": state.db.driver_name(),
             "storage": state.storage.driver_name(),

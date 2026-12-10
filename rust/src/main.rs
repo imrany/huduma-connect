@@ -5,6 +5,7 @@ mod crypto;
 mod db;
 mod error;
 mod link_preview;
+mod metadata;
 mod notifications;
 mod ocr;
 mod rate_limit;
@@ -226,6 +227,10 @@ async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
+
+    if crate::metadata::handle_cli_flags()? {
+        return Ok(());
+    }
 
     tracing_subscriber::registry()
         .with(
@@ -710,7 +715,12 @@ async fn main() -> anyhow::Result<()> {
     let bind_addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let listener = TcpListener::bind(bind_addr).await?;
     tracing::info!(
-        "Huduma Hub Rust server listening on http://0.0.0.0:{} (db={}, storage={})",
+        "{} v{} (publisher={}, target={}, profile={}) listening on http://0.0.0.0:{} (db={}, storage={})",
+        crate::metadata::PRODUCT_NAME,
+        crate::metadata::APP_VERSION,
+        crate::metadata::PUBLISHER_NAME,
+        crate::metadata::BUILD_TARGET,
+        crate::metadata::BUILD_PROFILE,
         config.port,
         db.driver_name(),
         config.s3.as_ref().map(|_| "s3").unwrap_or("local")

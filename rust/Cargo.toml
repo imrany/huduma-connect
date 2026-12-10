@@ -2,8 +2,23 @@
 name = "huduma-hub"
 version = "0.1.0"
 edition = "2021"
+authors = ["Huduma Hub <imranmat254@gmail.com>"]
 description = "Self-hostable single-binary Rust server for Huduma Hub with embedded PWA frontend"
+keywords = ["huduma-hub", "citizen-services", "pwa", "axum", "websocket"]
+categories = ["web-programming::http-server"]
 default-run = "huduma-hub"
+
+[package.metadata.winresource]
+ProductName = "Huduma Hub"
+FileDescription = "Huduma Hub — Self-Hostable Citizen Service Server"
+CompanyName = "Huduma Hub"
+LegalCopyright = "Copyright (c) 2026 Huduma Hub. All rights reserved."
+OriginalFilename = "huduma-hub.exe"
+InternalName = "huduma-hub"
+Comments = "Publisher: Huduma Hub | Contact: imranmat254@gmail.com"
+
+[build-dependencies]
+winresource = "0.1"
 
 [dependencies]
 anyhow = "1.0"
