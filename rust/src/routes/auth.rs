@@ -31,16 +31,18 @@ use crate::db::{
         delete_old_avatar_file, delete_old_logo_file, find_duplicate_user,
         find_user_by_identifier, future_iso_millis, get_branding_payload,
         get_department_signup_policy, get_dept_room_type, get_face_auth_enabled,
-        get_face_verification_mode, get_theme_payload, is_accepted_terms,
-        now_iso, pick_avatar_color, record_failed_login_attempt,
-        row_to_national_id_verification, serialize_channel,
-        serialize_face_verification, serialize_national_id_verification,
-        row_to_face_verification, unlink_media_for_message, build_account_locked_error,
+        get_face_verification_mode, get_message_media_limit_mb, get_theme_payload,
+        is_accepted_terms, now_iso, pick_avatar_color, record_failed_login_attempt,
+        row_to_national_id_verification, serialize_channel, serialize_face_verification,
+        serialize_national_id_verification, row_to_face_verification, unlink_media_for_message,
+        build_account_locked_error,
     },
     row_to_department, row_to_user, DbVal,
 };
 use crate::error::{AppError, AppResult};
-use crate::notifications::{is_email_configured, send_email_notification, send_push_to_users};
+use crate::notifications::{
+    is_email_configured, is_web_push_configured, send_email_notification, send_push_to_users,
+};
 use crate::rate_limit::extract_client_ip;
 use crate::routes::multipart_util::{parse_multipart, validate_and_store_image};
 use crate::state::AppState;
@@ -86,20 +88,168 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
         )
         .await?;
     let has_admin = admin_row.map(|r| r.get_i64("cnt") > 0).unwrap_or(false);
-    let (branding, theme, dept_policy, face_mode, face_auth) = tokio::join!(
+
+    let all_active_rows = state
+        .db
+        .query("SELECT * FROM departments ORDER BY name ASC", &[])
+        .await?
+        .into_iter()
+        .map(|r| row_to_department(&r))
+        .collect::<Vec<_>>();
+
+    let dept_rows: Vec<&_> = all_active_rows
+        .iter()
+        .filter(|d| {
+            if d.is_blocked {
+                return false;
+            }
+            let rt = get_dept_room_type(d);
+            if rt == "general" {
+                d.is_public
+            } else if rt == "department" {
+                d.is_approved && d.is_public
+            } else {
+                false
+            }
+        })
+        .collect();
+
+    let public_rooms: Vec<&_> = all_active_rows
+        .iter()
+        .filter(|d| {
+            if d.is_blocked {
+                return false;
+            }
+            let rt = get_dept_room_type(d);
+            (rt == "general" || rt == "custom") && d.is_public
+        })
+        .collect();
+
+    let public_room_ids: Vec<i64> = public_rooms.iter().map(|r| r.id).collect();
+    let mut public_msg_map: HashMap<i64, i64> = HashMap::new();
+    let mut public_member_map: HashMap<i64, i64> = HashMap::new();
+
+    if !public_room_ids.is_empty() {
+        let (ph, vals) = build_in_clause_i64(&public_room_ids, 1);
+        let msg_sql = format!(
+            "SELECT channel_id, count(*) AS cnt FROM messages WHERE channel_id IN ({}) GROUP BY channel_id",
+            ph
+        );
+        let mem_sql = format!(
+            "SELECT channel_id, count(*) AS cnt FROM room_members WHERE channel_id IN ({}) GROUP BY channel_id",
+            ph
+        );
+        let (msg_res, mem_res) = tokio::join!(
+            state.db.query(&msg_sql, &vals),
+            state.db.query(&mem_sql, &vals),
+        );
+        if let Ok(rows) = msg_res {
+            for r in rows {
+                public_msg_map.insert(r.get_i64("channel_id"), r.get_i64("cnt"));
+            }
+        }
+        if let Ok(rows) = mem_res {
+            for r in rows {
+                public_member_map.insert(r.get_i64("channel_id"), r.get_i64("cnt"));
+            }
+        }
+    }
+
+    let public_chatrooms: Vec<Value> = public_rooms
+        .iter()
+        .map(|room| {
+            let mut obj = serialize_channel(room);
+            obj["roomType"] = json!(get_dept_room_type(room));
+            obj["isPublic"] = json!(true);
+            obj["messageCount"] = json!(public_msg_map.get(&room.id).copied().unwrap_or(0));
+            obj["openInquiries"] = json!(0);
+            obj["memberCount"] = json!(public_member_map.get(&room.id).copied().unwrap_or(0));
+            obj
+        })
+        .collect();
+
+    let citizen_params = [DbVal::Bool(false)];
+    let (
+        citizen_row_res,
+        message_row_res,
+        branding,
+        theme,
+        dept_policy,
+        face_mode,
+        face_auth,
+        max_media_mb,
+        email_supported,
+        webpush_supported,
+        cached_updates,
+    ) = tokio::join!(
+        state.db.query_one_opt(
+            "SELECT count(*) AS cnt FROM users WHERE role = 'citizen' AND is_blocked = $1",
+            &citizen_params
+        ),
+        state.db.query_one_opt("SELECT count(*) AS cnt FROM messages", &[]),
         get_branding_payload(&state.db),
         get_theme_payload(&state.db),
         get_department_signup_policy(&state.db),
         get_face_verification_mode(&state.db),
         get_face_auth_enabled(&state.db),
+        get_message_media_limit_mb(&state.db, &state.config),
+        is_email_configured(&state.db),
+        is_web_push_configured(&state.db),
+        state.updater.get_public_payload(&state.db, false),
     );
+
+    let citizen_count = citizen_row_res
+        .ok()
+        .flatten()
+        .map(|r| r.get_i64("cnt"))
+        .unwrap_or(0);
+    let message_count = message_row_res
+        .ok()
+        .flatten()
+        .map(|r| r.get_i64("cnt"))
+        .unwrap_or(0);
+    let admin_passcode_required = !std::env::var("ADMIN_PASSCODE")
+        .unwrap_or_default()
+        .trim()
+        .is_empty();
+    let department_count = dept_rows.iter().filter(|d| !d.is_general).count();
+    let public_chatroom_count = public_chatrooms.len();
+    let serialized_departments: Vec<Value> =
+        dept_rows.into_iter().map(serialize_channel).collect();
+
     Ok(Json(json!({
+        "appVersion": cached_updates.current_version,
         "hasAdmin": has_admin,
-        "branding": branding,
-        "theme": theme,
+        "adminPasscodeRequired": admin_passcode_required,
         "departmentSignupMode": dept_policy.mode,
-        "faceVerificationMode": face_mode,
-        "faceAuthEnabled": face_auth,
+        "departmentSignupRestricted": dept_policy.mode == "restricted",
+        "branding": branding,
+        "departments": serialized_departments,
+        "publicChatrooms": public_chatrooms,
+        "capabilities": {
+            "emailSupported": email_supported,
+            "webpushSupported": webpush_supported,
+            "maxMessageMediaMb": max_media_mb,
+            "faceVerificationMode": face_mode,
+            "faceVerificationAutoSupported": true,
+            "faceAuthEnabled": face_auth,
+        },
+        "updates": {
+            "currentVersion": cached_updates.current_version,
+            "currentTag": cached_updates.current_tag,
+            "repository": cached_updates.repository,
+            "updatesPaused": cached_updates.updates_paused,
+            "hasUpdateAvailable": cached_updates.latest_release.is_some(),
+            "latestAvailableVersion": cached_updates.latest_release.as_ref().map(|r| r.version.as_str()),
+            "latestUpdateKind": cached_updates.latest_release.as_ref().map(|r| r.update_kind.as_str()),
+        },
+        "theme": theme,
+        "stats": {
+            "departmentCount": department_count,
+            "publicChatroomCount": public_chatroom_count,
+            "citizenCount": citizen_count,
+            "messageCount": message_count,
+        },
     })))
 }
 

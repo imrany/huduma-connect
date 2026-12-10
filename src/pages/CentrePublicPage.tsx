@@ -610,13 +610,16 @@ export const CentrePublicPage: React.FC = () => {
           ) : bootstrap?.hasAdmin ? (
             <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-4 dark:border-neutral-800">
               {[
-                {label: 'Listed desks', value: bootstrap.stats.departmentCount},
+                {
+                  label: 'Listed desks',
+                  value: bootstrap.stats?.departmentCount ?? liveDepts.length,
+                },
                 {
                   label: 'Public chatrooms',
-                  value: bootstrap.stats.publicChatroomCount ?? publicChatrooms.length,
+                  value: bootstrap.stats?.publicChatroomCount ?? publicChatrooms.length,
                 },
-                {label: 'Citizens', value: bootstrap.stats.citizenCount},
-                {label: 'Messages', value: bootstrap.stats.messageCount},
+                {label: 'Citizens', value: bootstrap.stats?.citizenCount ?? 0},
+                {label: 'Messages', value: bootstrap.stats?.messageCount ?? 0},
               ].map((m) => (
                 <div key={m.label}>
                   <dd className="order-1 text-2xl font-bold text-black dark:text-white sm:text-3xl">
