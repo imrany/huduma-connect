@@ -74,8 +74,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -85,7 +85,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
@@ -99,16 +99,21 @@ export default defineConfig(() => {
           ''
         ).trim();
         if (!proxyTarget) return {};
+        const isLocalProxy = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(
+          proxyTarget,
+        );
         return {
           proxy: {
             '/api': {
               target: proxyTarget,
-              changeOrigin: true,
+              changeOrigin: !isLocalProxy,
+              xfwd: true,
             },
             '/ws': {
               target: proxyTarget,
               ws: true,
-              changeOrigin: true,
+              changeOrigin: !isLocalProxy,
+              xfwd: true,
             },
           },
         };
