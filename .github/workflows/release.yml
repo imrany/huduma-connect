@@ -185,14 +185,12 @@ jobs:
           grep -n '^version' rust/Cargo.toml | head -n 1
 
       - name: Build Rust release binary
-        shell: bash
         env:
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
           CXX_aarch64_unknown_linux_gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
-        run: |
-          cargo build --manifest-path rust/Cargo.toml --release --target ${{ matrix.target }}
+        run: cargo build --manifest-path rust/Cargo.toml --release --target ${{ matrix.target }}
 
       - name: Smoke test compiled binary metadata
         if: matrix.run_smoke
