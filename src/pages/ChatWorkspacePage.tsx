@@ -1455,6 +1455,33 @@ export const ChatWorkspacePage: React.FC = () => {
     setDraft,
   ]);
 
+  useConsumeFaceCaptureResults(['chat_inquiry'], (capture) => {
+    if (capture.purpose !== 'chat_inquiry' || capture.status !== 'completed') return;
+    void Promise.all([
+      refreshUser(),
+      queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+      queryClient.invalidateQueries({queryKey: ['my-face-verifications']}),
+      queryClient.invalidateQueries({queryKey: ['inquiries']}),
+      queryClient.invalidateQueries({queryKey: ['messages']}),
+      queryClient.invalidateQueries({queryKey: ['channels']}),
+    ]);
+    if (capture.verification.status === 'verified') {
+      toast.success(capture.verification.summary || 'Identity matched and verified.');
+    } else if (capture.verification.status === 'mismatch') {
+      toast.error(
+        capture.verification.summary || 'Live capture did not match enrolled portrait.',
+      );
+    } else {
+      toast.info(
+        capture.verification.summary || 'Live capture sent to desk officers for confirmation.',
+      );
+    }
+  });
+
+  useEffect(() => {
+    setDataAccessModalOpen(false);
+  }, [selectedCitizenId, activeChannel?.slug]);
+
   if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
@@ -2498,29 +2525,6 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  useConsumeFaceCaptureResults(['chat_inquiry'], (capture) => {
-    if (capture.purpose !== 'chat_inquiry' || capture.status !== 'completed') return;
-    void Promise.all([
-      refreshUser(),
-      queryClient.invalidateQueries({queryKey: ['face-verifications']}),
-      queryClient.invalidateQueries({queryKey: ['my-face-verifications']}),
-      queryClient.invalidateQueries({queryKey: ['inquiries']}),
-      queryClient.invalidateQueries({queryKey: ['messages']}),
-      queryClient.invalidateQueries({queryKey: ['channels']}),
-    ]);
-    if (capture.verification.status === 'verified') {
-      toast.success(capture.verification.summary || 'Identity matched and verified.');
-    } else if (capture.verification.status === 'mismatch') {
-      toast.error(
-        capture.verification.summary || 'Live capture did not match enrolled portrait.',
-      );
-    } else {
-      toast.info(
-        capture.verification.summary || 'Live capture sent to desk officers for confirmation.',
-      );
-    }
-  });
-
   const handleOpenCitizenFaceCapture = () => {
     if (!activeChannel || !user || !isOnline) return;
     const pendingCheck = (inquiryFaceData?.verifications || []).find(
@@ -2577,10 +2581,6 @@ export const ChatWorkspacePage: React.FC = () => {
       setReviewingFaceId(null);
     }
   };
-
-  useEffect(() => {
-    setDataAccessModalOpen(false);
-  }, [selectedCitizenId, activeChannel?.slug]);
 
   const DATA_ACCESS_PURPOSE_REASON_DEFAULTS: Record<DataAccessPurpose, string> = {
     verify_identity: 'Verify citizen identity against official desk records.',
