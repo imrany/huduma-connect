@@ -2707,17 +2707,21 @@ pub async fn link_preview(
 ) -> AppResult<Json<Value>> {
     let raw_url = query.url.as_deref().unwrap_or("").trim();
     if raw_url.is_empty() {
-        return Err(AppError::bad_request("Missing URL"));
+        return Ok(Json(Value::Null));
     }
 
-    let parsed = url::Url::parse(raw_url)
-        .map_err(|_| AppError::bad_request("Invalid URL"))?;
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return Ok(Json(Value::Null));
+    };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Ok(Json(Value::Null));
+    }
 
     let req_host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_lowercase();
+        .map(|s| s.trim().to_lowercase())
+        .unwrap_or_default();
     let fwd_host = headers
         .get("x-forwarded-host")
         .and_then(|v| v.to_str().ok())
@@ -2746,17 +2750,15 @@ pub async fn link_preview(
                             || ((rt == "general" || rt == "custom") && dept.is_public));
                     if public_ok {
                         return Ok(Json(json!({
-                            "preview": {
-                                "url": parsed.as_str(),
-                                "title": if dept.is_general {
-                                    format!("#general — {}", branding.center_name)
-                                } else {
-                                    format!("{} ({})", dept.name, dept.short_code)
-                                },
-                                "description": if dept.description.is_empty() { branding.center_description } else { dept.description },
-                                "siteName": branding.center_name,
-                                "imageUrl": dept.logo_url.or(branding.logo_url),
-                            }
+                            "url": parsed.as_str(),
+                            "title": if dept.is_general {
+                                format!("#general — {}", branding.center_name)
+                            } else {
+                                format!("{} ({})", dept.name, dept.short_code)
+                            },
+                            "description": if dept.description.is_empty() { branding.center_description } else { dept.description },
+                            "siteName": branding.center_name,
+                            "imageUrl": dept.logo_url.or(branding.logo_url),
                         })));
                     }
                 }
@@ -2764,19 +2766,18 @@ pub async fn link_preview(
         }
         if p == "/" || p.starts_with("/centre") || p.starts_with("/info") {
             return Ok(Json(json!({
-                "preview": {
-                    "url": parsed.as_str(),
-                    "title": branding.center_name,
-                    "description": if branding.center_description.is_empty() { branding.center_location } else { branding.center_description },
-                    "siteName": "Huduma Hub",
-                    "imageUrl": branding.hero_image_url.or(branding.logo_url),
-                }
+                "url": parsed.as_str(),
+                "title": branding.center_name,
+                "description": if branding.center_description.is_empty() { branding.center_location } else { branding.center_description },
+                "siteName": "Huduma Hub",
+                "imageUrl": branding.hero_image_url.or(branding.logo_url),
             })));
         }
+        return Ok(Json(Value::Null));
     }
 
     let preview = state.link_preview.fetch_preview(raw_url).await;
-    Ok(Json(json!({ "preview": preview })))
+    Ok(Json(json!(preview)))
 }
 
 pub async fn upload_avatar(

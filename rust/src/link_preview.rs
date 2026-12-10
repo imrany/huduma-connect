@@ -1,6 +1,6 @@
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
-use regex::Regex;
+use regex::{Captures, Regex};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -10,15 +10,24 @@ use url::Url;
 
 const MAX_BYTES: usize = 1280 * 1024;
 const MAX_REDIRECTS: usize = 5;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const TTL: Duration = Duration::from_secs(3600);
+const DEFAULT_UA: &str = "Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)";
+const BROWSER_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
 static META_TAG_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?is)<meta\b[^>]*>").unwrap());
 static TITLE_TAG_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap());
+static HEAD_END_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)</head>").unwrap());
 static ATTR_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"([a-zA-Z_:][-a-zA-Z0-9_.:]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#)
         .unwrap()
 });
+static NAMED_ENTITY_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)&(amp|lt|gt|quot|apos|nbsp);").unwrap());
+static DEC_ENTITY_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"&#(\d+);").unwrap());
+static HEX_ENTITY_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)&#x([0-9a-f]+);").unwrap());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,14 +65,16 @@ impl LinkPreviewService {
             }
         }
 
+        let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
+
         if is_youtube_url(&url) {
-            if let Some(yt) = self.fetch_youtube_oembed(&url).await {
+            if let Some(yt) = self.fetch_youtube_oembed(&url, deadline).await {
                 self.store_cache(&cache_key, yt.clone());
                 return Some(yt);
             }
         }
 
-        let (resp, final_url) = self.fetch_with_safe_redirects(url).await?;
+        let (mut resp, final_url) = self.fetch_html_with_fallback(&url, deadline).await?;
         let ct = resp
             .headers()
             .get("content-type")
@@ -76,12 +87,27 @@ impl LinkPreviewService {
             return None;
         }
 
-        let bytes = resp.bytes().await.ok()?;
-        let capped = &bytes[..bytes.len().min(MAX_BYTES)];
-        let html = String::from_utf8_lossy(capped);
-        let head_end = html.find("</head>").or_else(|| html.find("</HEAD>"));
-        let head_html = match head_end {
-            Some(idx) => &html[..idx + 7],
+        let mut buf: Vec<u8> = Vec::with_capacity(16 * 1024);
+        while buf.len() < MAX_BYTES {
+            let chunk_res = match tokio::time::timeout_at(deadline, resp.chunk()).await {
+                Ok(r) => r,
+                Err(_) => break,
+            };
+            let Ok(Some(chunk)) = chunk_res else {
+                break;
+            };
+            let remaining = MAX_BYTES.saturating_sub(buf.len());
+            let take = chunk.len().min(remaining);
+            buf.extend_from_slice(&chunk[..take]);
+            let partial = String::from_utf8_lossy(&buf);
+            if HEAD_END_RE.is_match(&partial) {
+                break;
+            }
+        }
+
+        let html = String::from_utf8_lossy(&buf);
+        let head_html = match HEAD_END_RE.find(&html) {
+            Some(m) => &html[..m.end()],
             None => &html,
         };
 
@@ -148,7 +174,15 @@ impl LinkPreviewService {
         self.cache.insert(key.to_string(), (Instant::now(), payload));
     }
 
-    async fn fetch_youtube_oembed(&self, target: &Url) -> Option<LinkPreviewPayload> {
+    async fn fetch_youtube_oembed(
+        &self,
+        target: &Url,
+        deadline: tokio::time::Instant,
+    ) -> Option<LinkPreviewPayload> {
+        let now = tokio::time::Instant::now();
+        if deadline <= now + Duration::from_millis(400) {
+            return None;
+        }
         let mut oembed = Url::parse("https://www.youtube.com/oembed").ok()?;
         oembed
             .query_pairs_mut()
@@ -157,11 +191,13 @@ impl LinkPreviewService {
         if !assert_public_url(&oembed).await {
             return None;
         }
+        let timeout_dur = (deadline - now).min(Duration::from_millis(4500));
         let resp = self
             .http
             .get(oembed)
-            .header("User-Agent", "Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)")
-            .timeout(Duration::from_millis(4500))
+            .header("User-Agent", DEFAULT_UA)
+            .header("Accept", "application/json")
+            .timeout(timeout_dur)
             .send()
             .await
             .ok()?;
@@ -169,7 +205,11 @@ impl LinkPreviewService {
             return None;
         }
         let val: serde_json::Value = resp.json().await.ok()?;
-        let title = val.get("title").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
+        let title = val
+            .get("title")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let thumb = val
             .get("thumbnail_url")
             .and_then(|v| v.as_str())
@@ -187,6 +227,7 @@ impl LinkPreviewService {
             .get("provider_name")
             .and_then(|v| v.as_str())
             .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "YouTube".to_string());
 
         Some(LinkPreviewPayload {
@@ -198,18 +239,65 @@ impl LinkPreviewService {
         })
     }
 
-    async fn fetch_with_safe_redirects(&self, initial: Url) -> Option<(reqwest::Response, Url)> {
+    async fn fetch_html_with_fallback(
+        &self,
+        url: &Url,
+        deadline: tokio::time::Instant,
+    ) -> Option<(reqwest::Response, Url)> {
+        if let Some((resp, final_url)) = self
+            .fetch_with_safe_redirects(url.clone(), DEFAULT_UA, deadline)
+            .await
+        {
+            let status = resp.status().as_u16();
+            if status == 403 || status == 406 {
+                drop(resp);
+                return self
+                    .fetch_with_safe_redirects(url.clone(), BROWSER_UA, deadline)
+                    .await;
+            }
+            return Some((resp, final_url));
+        }
+
+        // Retry bare apex domains with www. when TLS cert only matches *.domain or www.domain
+        if let Some(host) = url.host_str() {
+            if !host.starts_with("www.") && host.contains('.') && host.parse::<IpAddr>().is_err() {
+                let mut www_url = url.clone();
+                if www_url.set_host(Some(&format!("www.{}", host))).is_ok() {
+                    return self
+                        .fetch_with_safe_redirects(www_url, BROWSER_UA, deadline)
+                        .await;
+                }
+            }
+        }
+
+        None
+    }
+
+    async fn fetch_with_safe_redirects(
+        &self,
+        initial: Url,
+        user_agent: &str,
+        deadline: tokio::time::Instant,
+    ) -> Option<(reqwest::Response, Url)> {
         let mut current = initial;
         for _ in 0..=MAX_REDIRECTS {
             if !assert_public_url(&current).await {
                 return None;
             }
+            let now = tokio::time::Instant::now();
+            if deadline <= now + Duration::from_millis(200) {
+                return None;
+            }
             let resp = self
                 .http
                 .get(current.clone())
-                .header("User-Agent", "Mozilla/5.0 (compatible; HudumaHubLinkPreview/1.0)")
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .timeout(Duration::from_secs(6))
+                .header("User-Agent", user_agent)
+                .header(
+                    "Accept",
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                )
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .timeout(deadline - now)
                 .send()
                 .await
                 .ok()?;
@@ -262,6 +350,9 @@ async fn assert_public_url(url: &Url) -> bool {
         return false;
     };
     let clean_host = host.trim_matches(|c| c == '[' || c == ']');
+    if clean_host.is_empty() {
+        return false;
+    }
     if let Ok(ip) = clean_host.parse::<IpAddr>() {
         return !is_private_ip(ip);
     }
@@ -274,10 +365,7 @@ async fn assert_public_url(url: &Url) -> bool {
 }
 
 fn is_youtube_url(url: &Url) -> bool {
-    let host = url
-        .host_str()
-        .unwrap_or("")
-        .to_lowercase();
+    let host = url.host_str().unwrap_or("").to_lowercase();
     let trimmed = host.trim_start_matches("www.").trim_start_matches("m.");
     matches!(
         trimmed,
@@ -286,17 +374,35 @@ fn is_youtube_url(url: &Url) -> bool {
 }
 
 fn decode_html_entities(raw: &str) -> String {
-    raw.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&#039;", "'")
-        .replace("&apos;", "'")
-        .replace("&nbsp;", " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let named = NAMED_ENTITY_RE.replace_all(raw, |caps: &Captures| {
+        match caps[1].to_ascii_lowercase().as_str() {
+            "amp" => "&",
+            "lt" => "<",
+            "gt" => ">",
+            "quot" => "\"",
+            "apos" => "'",
+            "nbsp" => " ",
+            _ => "",
+        }
+    });
+    let dec = DEC_ENTITY_RE.replace_all(&named, |caps: &Captures| {
+        caps[1]
+            .parse::<u32>()
+            .ok()
+            .filter(|&c| c > 0)
+            .and_then(char::from_u32)
+            .map(|ch| ch.to_string())
+            .unwrap_or_default()
+    });
+    let hex = HEX_ENTITY_RE.replace_all(&dec, |caps: &Captures| {
+        u32::from_str_radix(&caps[1], 16)
+            .ok()
+            .filter(|&c| c > 0)
+            .and_then(char::from_u32)
+            .map(|ch| ch.to_string())
+            .unwrap_or_default()
+    });
+    hex.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn extract_meta_map(html: &str) -> std::collections::HashMap<String, String> {
