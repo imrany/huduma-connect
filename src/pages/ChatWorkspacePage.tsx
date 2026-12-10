@@ -1065,7 +1065,24 @@ export const ChatWorkspacePage: React.FC = () => {
     },
   });
 
-  const channelParticipants = participantsData?.participants || [];
+  const liveOnlineSet = useMemo(() => new Set(onlineUserIds), [onlineUserIds]);
+  const channelParticipants = useMemo(() => {
+    const raw = participantsData?.participants || [];
+    if (!wsConnected && liveOnlineSet.size === 0) return raw;
+    const hasAuthoritativeWsPresence = wsConnected && liveOnlineSet.size > 0;
+    const updated = raw.map((p) => {
+      const liveOnline = hasAuthoritativeWsPresence
+        ? liveOnlineSet.has(p.id) || (user ? p.id === user.id : false)
+        : p.isOnline ||
+          liveOnlineSet.has(p.id) ||
+          Boolean(wsConnected && user && p.id === user.id);
+      return liveOnline === p.isOnline ? p : {...p, isOnline: liveOnline};
+    });
+    return updated.sort((a, b) => {
+      if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+    });
+  }, [participantsData?.participants, wsConnected, liveOnlineSet, user]);
   const departmentMentions = participantsData?.departmentMentions || [];
   const participantNames = useMemo(
     () => channelParticipants.map((p) => p.name),
