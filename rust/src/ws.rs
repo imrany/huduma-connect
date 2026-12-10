@@ -52,6 +52,7 @@ struct WsClient {
 
 enum WsCommand {
     Text(String),
+    Pong(Vec<u8>),
     Close(u16, String),
 }
 
@@ -118,8 +119,12 @@ impl WsHub {
             hub.presence_timer_armed.store(0, Ordering::SeqCst);
             let joined: Vec<i64> = hub.pending_joined.iter().map(|v| *v).collect();
             let left: Vec<i64> = hub.pending_left.iter().map(|v| *v).collect();
-            hub.pending_joined.clear();
-            hub.pending_left.clear();
+            for id in &joined {
+                hub.pending_joined.remove(id);
+            }
+            for id in &left {
+                hub.pending_left.remove(id);
+            }
             if (joined.is_empty() && left.is_empty()) || hub.clients.is_empty() {
                 return;
             }
@@ -727,37 +732,91 @@ pub struct WsQuery {
     token: Option<String>,
 }
 
+fn normalize_host_header(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_suffix(":80") {
+        return rest.to_ascii_lowercase();
+    }
+    if let Some(rest) = trimmed.strip_suffix(":443") {
+        return rest.to_ascii_lowercase();
+    }
+    trimmed.to_ascii_lowercase()
+}
+
+fn hostname_from_host_header(host: &str) -> &str {
+    let h = host.trim();
+    if h.starts_with('[') {
+        if let Some(end) = h.find(']') {
+            return &h[1..end];
+        }
+    }
+    h.split(':').next().unwrap_or(h)
+}
+
+fn is_loopback_hostname(host: &str) -> bool {
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1" | "[::1]"
+    )
+}
+
 pub async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<WsQuery>,
 ) -> Response {
+    let query_token = query.token.filter(|s| !s.is_empty());
+
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         if !origin.is_empty() {
-            let target_host = headers
+            let target_host_raw = headers
                 .get("x-forwarded-host")
                 .and_then(|v| v.to_str().ok())
                 .or_else(|| headers.get(header::HOST).and_then(|v| v.to_str().ok()))
                 .and_then(|s| s.split(',').next())
                 .map(str::trim)
                 .unwrap_or("");
+            let target_host = normalize_host_header(target_host_raw);
             let origin_trimmed = origin.trim().trim_end_matches('/');
             let origin_allowed_cors = state
                 .config
                 .cors_origins
                 .iter()
                 .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(origin_trimmed));
-            let origin_host = url::Url::parse(origin)
-                .ok()
+
+            let parsed_origin = url::Url::parse(origin).ok();
+            let origin_hostname = parsed_origin
+                .as_ref()
+                .and_then(|u| u.host_str())
+                .unwrap_or("")
+                .to_string();
+            let origin_host = parsed_origin
+                .as_ref()
                 .map(|u| match u.port() {
                     Some(p) => format!("{}:{}", u.host_str().unwrap_or(""), p),
                     None => u.host_str().unwrap_or("").to_string(),
                 })
+                .map(|h| normalize_host_header(&h))
                 .unwrap_or_default();
-            if !origin_allowed_cors
-                && (target_host.is_empty() || origin_host.is_empty() || origin_host != target_host)
-            {
+
+            let same_host = !target_host.is_empty()
+                && !origin_host.is_empty()
+                && origin_host.eq_ignore_ascii_case(&target_host);
+
+            // Allow local cross-port dev connections (e.g. localhost:3000 -> 127.0.0.1:8080)
+            // when an explicit bearer/query token is presented rather than relying solely on cookies.
+            let target_hostname = hostname_from_host_header(&target_host);
+            let dev_loopback_token_ws = query_token.is_some()
+                && is_loopback_hostname(&origin_hostname)
+                && is_loopback_hostname(target_hostname);
+
+            if !origin_allowed_cors && !same_host && !dev_loopback_token_ws {
+                tracing::warn!(
+                    origin = %origin,
+                    target_host = %target_host_raw,
+                    "Rejected WebSocket upgrade due to Origin mismatch"
+                );
                 return (StatusCode::FORBIDDEN, "Forbidden").into_response();
             }
         }
@@ -768,9 +827,7 @@ pub async fn ws_handler(
     }
 
     let cookies = parse_cookies(&headers);
-    let token = query
-        .token
-        .filter(|s| !s.is_empty())
+    let token = query_token
         .or_else(|| cookies.get(SESSION_COOKIE_NAME).cloned())
         .unwrap_or_default();
 
@@ -846,10 +903,15 @@ async fn handle_ws_connection(mut socket: WebSocket, state: AppState, token: Str
     .to_string();
     let _ = tx.send(WsCommand::Text(initial_presence));
 
+    let connected_at = Instant::now();
+    let last_activity_secs = Arc::new(AtomicU64::new(0));
+    let last_activity_writer = last_activity_secs.clone();
+
     let (mut ws_sender, mut ws_receiver) = socket.split();
 
-    let writer_task = tokio::spawn(async move {
-        let mut ping_interval = tokio::time::interval(Duration::from_secs(30));
+    let mut writer_task = tokio::spawn(async move {
+        let first_ping = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut ping_interval = tokio::time::interval_at(first_ping, Duration::from_secs(30));
         ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -860,17 +922,29 @@ async fn handle_ws_connection(mut socket: WebSocket, state: AppState, token: Str
                                 break;
                             }
                         }
+                        Some(WsCommand::Pong(data)) => {
+                            if ws_sender.send(Message::Pong(data.into())).await.is_err() {
+                                break;
+                            }
+                        }
                         Some(WsCommand::Close(code, reason)) => {
                             let _ = ws_sender.send(Message::Close(Some(axum::extract::ws::CloseFrame {
                                 code,
                                 reason: reason.into(),
                             }))).await;
+                            let _ = ws_sender.flush().await;
                             break;
                         }
                         None => break,
                     }
                 }
                 _ = ping_interval.tick() => {
+                    let elapsed = connected_at.elapsed().as_secs();
+                    let last = last_activity_writer.load(Ordering::Relaxed);
+                    if elapsed.saturating_sub(last) > 75 {
+                        let _ = ws_sender.close().await;
+                        break;
+                    }
                     if ws_sender.send(Message::Ping(Vec::new().into())).await.is_err() {
                         break;
                     }
@@ -879,71 +953,87 @@ async fn handle_ws_connection(mut socket: WebSocket, state: AppState, token: Str
         }
     });
 
-    while let Some(Ok(frame)) = ws_receiver.next().await {
-        match frame {
-            Message::Text(txt) => {
-                if let Ok(parsed) = serde_json::from_str::<Value>(&txt) {
-                    let msg_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                    if (msg_type == "typing:start" || msg_type == "typing:stop")
-                        && parsed.get("channelId").and_then(|v| v.as_i64()).is_some()
-                    {
-                        let channel_id = parsed["channelId"].as_i64().unwrap();
-                        let is_general = parsed
-                            .get("channelIsGeneral")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false);
-                        let citizen_hint = parsed.get("citizenId").and_then(|v| v.as_i64());
-
-                        let (meta, members) = state
-                            .ws
-                            .ensure_room_cache(&state.db, channel_id, is_general, None)
-                            .await;
-                        if !can_user_emit_typing_from_cached_room(&user, &meta, &members, channel_id)
+    let read_loop = async {
+        while let Some(frame_res) = ws_receiver.next().await {
+            let frame = match frame_res {
+                Ok(f) => f,
+                Err(_) => break,
+            };
+            last_activity_secs.store(connected_at.elapsed().as_secs(), Ordering::Relaxed);
+            match frame {
+                Message::Text(txt) => {
+                    if let Ok(parsed) = serde_json::from_str::<Value>(&txt) {
+                        let msg_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                        if (msg_type == "typing:start" || msg_type == "typing:stop")
+                            && parsed.get("channelId").and_then(|v| v.as_i64()).is_some()
                         {
-                            continue;
-                        }
-                        let target_citizen_id =
-                            if meta.room_type == "general" || meta.room_type == "custom" {
-                                None
-                            } else if user.role == "citizen" {
-                                Some(user.id)
-                            } else {
-                                citizen_hint
-                            };
+                            let channel_id = parsed["channelId"].as_i64().unwrap();
+                            let is_general = parsed
+                                .get("channelIsGeneral")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let citizen_hint = parsed.get("citizenId").and_then(|v| v.as_i64());
 
-                        let typing_payload = json!({
-                            "type": msg_type,
-                            "channelId": channel_id,
-                            "userId": user.id,
-                            "userName": user.name,
-                            "userRole": user.role,
-                            "citizenId": target_citizen_id,
-                        })
-                        .to_string();
-
-                        for entry in state.ws.clients.iter() {
-                            if entry.user.id == user.id {
+                            let (meta, members) = state
+                                .ws
+                                .ensure_room_cache(&state.db, channel_id, is_general, None)
+                                .await;
+                            if !can_user_emit_typing_from_cached_room(&user, &meta, &members, channel_id)
+                            {
                                 continue;
                             }
-                            if can_user_receive_from_cached_room(
-                                &entry.user,
-                                &meta,
-                                &members,
-                                channel_id,
-                                target_citizen_id,
-                            ) {
-                                WsHub::send_to_client(entry.value(), &typing_payload);
+                            let target_citizen_id =
+                                if meta.room_type == "general" || meta.room_type == "custom" {
+                                    None
+                                } else if user.role == "citizen" {
+                                    Some(user.id)
+                                } else {
+                                    citizen_hint
+                                };
+
+                            let typing_payload = json!({
+                                "type": msg_type,
+                                "channelId": channel_id,
+                                "userId": user.id,
+                                "userName": user.name,
+                                "userRole": user.role,
+                                "citizenId": target_citizen_id,
+                            })
+                            .to_string();
+
+                            for entry in state.ws.clients.iter() {
+                                if entry.user.id == user.id {
+                                    continue;
+                                }
+                                if can_user_receive_from_cached_room(
+                                    &entry.user,
+                                    &meta,
+                                    &members,
+                                    channel_id,
+                                    target_citizen_id,
+                                ) {
+                                    WsHub::send_to_client(entry.value(), &typing_payload);
+                                }
                             }
                         }
                     }
                 }
+                Message::Ping(data) => {
+                    let _ = tx.send(WsCommand::Pong(data.to_vec()));
+                }
+                Message::Close(_) => break,
+                _ => {}
             }
-            Message::Close(_) => break,
-            _ => {}
         }
+    };
+
+    tokio::select! {
+        _ = read_loop => {
+            writer_task.abort();
+        }
+        _ = &mut writer_task => {}
     }
 
-    writer_task.abort();
     if let Some((uid, remaining)) = state.ws.unregister_socket(conn_id) {
         if remaining == 0 && !state.ws.clients.is_empty() {
             let stop_payload = json!({ "type": "typing:stop", "userId": uid }).to_string();

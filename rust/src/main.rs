@@ -742,9 +742,8 @@ async fn main() -> anyhow::Result<()> {
             rate_limit_middleware,
         ));
 
-    let app = Router::new()
+    let http_router = Router::new()
         .merge(api_router)
-        .route("/ws", get(ws::ws_handler))
         .route("/docs", get(static_assets::serve_docs_root))
         .route("/docs/", get(static_assets::serve_docs_root))
         .route("/docs/{*path}", get(static_assets::serve_docs_wildcard))
@@ -752,7 +751,11 @@ async fn main() -> anyhow::Result<()> {
         .layer(DefaultBodyLimit::max(260 * 1024 * 1024))
         .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new());
+
+    let app = Router::new()
+        .route("/ws", get(ws::ws_handler))
+        .merge(http_router)
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 

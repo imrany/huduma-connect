@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type ProxyOptions} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
@@ -102,21 +102,36 @@ export default defineConfig(() => {
         const isLocalProxy = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(
           proxyTarget,
         );
-        return {
-          proxy: {
-            '/api': {
-              target: proxyTarget,
-              changeOrigin: !isLocalProxy,
-              xfwd: true,
+        const proxy: Record<string, ProxyOptions> = {
+          '/api': {
+            target: proxyTarget,
+            changeOrigin: !isLocalProxy,
+            xfwd: true,
+            configure: (proxyServer) => {
+              proxyServer.on('proxyReq', (proxyReq, req) => {
+                const hostHeader = req.headers.host;
+                if (hostHeader && !proxyReq.getHeader('x-forwarded-host')) {
+                  proxyReq.setHeader('x-forwarded-host', hostHeader);
+                }
+              });
             },
-            '/ws': {
-              target: proxyTarget,
-              ws: true,
-              changeOrigin: !isLocalProxy,
-              xfwd: true,
+          },
+          '/ws': {
+            target: proxyTarget,
+            ws: true,
+            changeOrigin: !isLocalProxy,
+            xfwd: true,
+            configure: (proxyServer) => {
+              proxyServer.on('proxyReqWs', (proxyReq, req) => {
+                const hostHeader = req.headers.host;
+                if (hostHeader && !proxyReq.getHeader('x-forwarded-host')) {
+                  proxyReq.setHeader('x-forwarded-host', hostHeader);
+                }
+              });
             },
           },
         };
+        return {proxy};
       })(),
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

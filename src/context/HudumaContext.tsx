@@ -307,7 +307,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   // WebSocket Lifecycle
   useEffect(() => {
     const token = getAuthToken();
-    if (!user || !token || !isOnline) {
+    if (!user || !isOnline) {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -321,7 +321,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
     const connect = () => {
       if (cancelled) return;
-      const wsUrl = resolveWsUrl('/ws', {token});
+      const wsUrl = resolveWsUrl('/ws', token ? {token} : undefined);
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -393,9 +393,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             }
           } else if (payload.type === 'message:created' && payload.message) {
             const incoming = payload.message;
-            queryClient.setQueriesData<CachedMessagesPayload>(
-              {queryKey: ['messages']},
-              (old) => {
+            for (const q of queryClient.getQueryCache().findAll({queryKey: ['messages']})) {
+              const qSelectedCitizen = q.queryKey[2];
+              if (
+                typeof qSelectedCitizen === 'number' &&
+                typeof incoming.citizenId === 'number' &&
+                qSelectedCitizen !== incoming.citizenId
+              ) {
+                continue;
+              }
+              queryClient.setQueryData<CachedMessagesPayload>(q.queryKey, (old) => {
                 if (!old) return old;
                 const firstChannelId =
                   (old.channel as {id?: number} | undefined)?.id ?? incoming.channelId;
@@ -419,8 +426,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                   ...old,
                   messages: [...old.messages, incoming],
                 };
-              },
-            );
+              });
+            }
             if (incoming.senderId !== user.id && incoming.senderRole !== 'system') {
               const preview =
                 incoming.content?.trim() ||
