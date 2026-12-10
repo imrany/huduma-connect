@@ -20,7 +20,7 @@ use crate::biometrics::{
     store_encrypted_id_doc_pair, store_face_snapshot_data_url, validate_and_analyze_face_buffer,
     verify_id_card_against_selfie, verify_live_face_against_reference,
 };
-use crate::config::{APP_VERSION, CONSENT_POLICY_VERSION, SESSION_TTL_SECONDS};
+use crate::config::{CONSENT_POLICY_VERSION, SESSION_TTL_SECONDS};
 use crate::crypto::{
     encrypt_text, hash_password, random_b64url, random_six_digit_code, sha256_hex, verify_password,
 };
@@ -180,7 +180,6 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
         max_media_mb,
         email_supported,
         webpush_supported,
-        cached_updates,
     ) = tokio::join!(
         state.db.query_one_opt(
             "SELECT count(*) AS cnt FROM users WHERE role = 'citizen' AND is_blocked = $1",
@@ -195,7 +194,6 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
         get_message_media_limit_mb(&state.db, &state.config),
         is_email_configured(&state.db),
         is_web_push_configured(&state.db),
-        state.updater.get_public_payload(&state.db, false),
     );
 
     let citizen_count = citizen_row_res
@@ -218,7 +216,7 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
         dept_rows.into_iter().map(serialize_channel).collect();
 
     Ok(Json(json!({
-        "appVersion": cached_updates.current_version,
+        "developerEmail": "imranmat254@gmail.com",
         "hasAdmin": has_admin,
         "adminPasscodeRequired": admin_passcode_required,
         "departmentSignupMode": dept_policy.mode,
@@ -233,15 +231,6 @@ pub async fn bootstrap_status(State(state): State<AppState>) -> AppResult<Json<V
             "faceVerificationMode": face_mode,
             "faceVerificationAutoSupported": true,
             "faceAuthEnabled": face_auth,
-        },
-        "updates": {
-            "currentVersion": cached_updates.current_version,
-            "currentTag": cached_updates.current_tag,
-            "repository": cached_updates.repository,
-            "updatesPaused": cached_updates.updates_paused,
-            "hasUpdateAvailable": cached_updates.latest_release.is_some(),
-            "latestAvailableVersion": cached_updates.latest_release.as_ref().map(|r| r.version.as_str()),
-            "latestUpdateKind": cached_updates.latest_release.as_ref().map(|r| r.update_kind.as_str()),
         },
         "theme": theme,
         "stats": {
@@ -4843,7 +4832,6 @@ pub async fn download_my_data_export(
     let payload = json!({
         "exportedAt": now,
         "exportRequestId": claimed_id,
-        "appVersion": APP_VERSION,
         "legalBasis": "Kenya Data Protection Act, 2019 — Section 26 (Right of Access) & Section 38 (Data Portability)",
         "centre": {
             "name": branding.center_name,

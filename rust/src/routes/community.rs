@@ -1,12 +1,12 @@
 use axum::{
     extract::{Path, Query, Request, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{record_compliance_audit, AuthContext, MaybeConnectInfo, OptionalAuthContext};
+use crate::auth::{AuthContext, OptionalAuthContext};
 use crate::crypto::encrypt_text;
 use crate::db::{
     helpers::{
@@ -16,19 +16,12 @@ use crate::db::{
     row_to_event, row_to_message, DbVal,
 };
 use crate::error::{AppError, AppResult};
-use crate::rate_limit::extract_client_ip;
 use crate::routes::multipart_util::{
     json_bool, json_i64, json_str, parse_multipart_or_json, validate_and_store_image,
 };
 use crate::state::AppState;
 use crate::storage::StorageCategory;
-use crate::updater::UpdaterService;
 use crate::validation::{is_valid_hex_color, permission_label};
-
-fn client_ip_from(headers: &HeaderMap, remote: MaybeConnectInfo) -> String {
-    let r = remote.0.map(|c| c.0.ip().to_string());
-    extract_client_ip(headers, r.as_deref())
-}
 
 fn require_monitor_access(auth: &AuthContext) -> AppResult<()> {
     if !auth.user.is_admin_or_manager() {
@@ -58,196 +51,6 @@ fn is_valid_event_date(date_str: &str) -> bool {
         && bytes[5..7].iter().all(u8::is_ascii_digit)
         && bytes[7] == b'-'
         && bytes[8..10].iter().all(u8::is_ascii_digit)
-}
-
-pub async fn get_releases(
-    State(state): State<AppState>,
-    opt_auth: OptionalAuthContext,
-) -> AppResult<Json<Value>> {
-    let can_manage = opt_auth
-        .user
-        .as_ref()
-        .is_some_and(|u| !u.is_blocked && !u.is_locked && u.has_right("canManageSettings"));
-
-    if can_manage {
-        let payload = state.updater.get_admin_payload(&state.db, true).await;
-        let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-        val["canManage"] = json!(true);
-        Ok(Json(val))
-    } else {
-        let payload = state.updater.get_public_payload(&state.db, true).await;
-        let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-        val["canManage"] = json!(false);
-        Ok(Json(val))
-    }
-}
-
-#[derive(Deserialize)]
-pub struct CheckUpdatesBody {
-    pub repo: Option<String>,
-}
-
-pub async fn admin_check_updates(
-    State(state): State<AppState>,
-    auth: AuthContext,
-    headers: HeaderMap,
-    remote: MaybeConnectInfo,
-    body: Option<Json<CheckUpdatesBody>>,
-) -> AppResult<Json<Value>> {
-    require_right(&auth, "canManageSettings")?;
-    if let Some(repo_raw) = body.and_then(|b| b.0.repo) {
-        if !repo_raw.trim().is_empty() {
-            let clean_repo =
-                UpdaterService::normalize_repo_input(&repo_raw).map_err(AppError::bad_request)?;
-            state
-                .db
-                .set_app_config_value("github_updates_repo", &clean_repo)
-                .await?;
-        }
-    }
-
-    state
-        .updater
-        .refresh_releases(&state.db, None, true)
-        .await
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
-
-    let payload = state.updater.get_admin_payload(&state.db, false).await;
-    let ip = client_ip_from(&headers, remote);
-    let repo_note = payload
-        .public
-        .repository
-        .as_deref()
-        .map(|r| format!(" for {}", r))
-        .unwrap_or_default();
-    record_compliance_audit(
-        &state.db,
-        Some(auth.user.id),
-        None,
-        "governance",
-        "updates_checked",
-        &format!(
-            "Checked GitHub releases{} (installed v{}).",
-            repo_note, payload.public.current_version
-        ),
-        &ip,
-    )
-    .await;
-
-    let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-    val["canManage"] = json!(true);
-    Ok(Json(val))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullUpdateBody {
-    pub tag_name: Option<String>,
-    pub confirm_major: Option<bool>,
-}
-
-pub async fn admin_pull_update(
-    State(state): State<AppState>,
-    auth: AuthContext,
-    headers: HeaderMap,
-    remote: MaybeConnectInfo,
-    Json(body): Json<PullUpdateBody>,
-) -> AppResult<(StatusCode, Json<Value>)> {
-    require_right(&auth, "canManageSettings")?;
-    let tag_name = body.tag_name.unwrap_or_default().trim().to_string();
-    if tag_name.is_empty() {
-        return Err(AppError::bad_request(
-            "Select a target GitHub release tag to pull.",
-        ));
-    }
-
-    let payload = state
-        .updater
-        .start_pull_and_apply(
-            &state.db,
-            &state.ws,
-            &tag_name,
-            body.confirm_major.unwrap_or(false),
-            &auth.user.name,
-        )
-        .await
-        .map_err(|e| AppError::bad_request(e.to_string()))?;
-
-    let ip = client_ip_from(&headers, remote);
-    record_compliance_audit(
-        &state.db,
-        Some(auth.user.id),
-        None,
-        "governance",
-        "update_pull_started",
-        &format!(
-            "Initiated release update pull for {} from v{}.",
-            tag_name, payload.public.current_version
-        ),
-        &ip,
-    )
-    .await;
-
-    let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-    val["canManage"] = json!(true);
-    Ok((StatusCode::ACCEPTED, Json(val)))
-}
-
-pub async fn admin_stop_updates(
-    State(state): State<AppState>,
-    auth: AuthContext,
-    headers: HeaderMap,
-    remote: MaybeConnectInfo,
-) -> AppResult<Json<Value>> {
-    require_right(&auth, "canManageSettings")?;
-    let payload = state
-        .updater
-        .stop_updates(&state.db, &state.ws, &auth.user.name)
-        .await;
-    state.ws.broadcast_config_updated();
-
-    let ip = client_ip_from(&headers, remote);
-    record_compliance_audit(
-        &state.db,
-        Some(auth.user.id),
-        None,
-        "governance",
-        "updates_stopped",
-        "Stopped active/automatic GitHub release updates cleanly.",
-        &ip,
-    )
-    .await;
-
-    let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-    val["canManage"] = json!(true);
-    Ok(Json(val))
-}
-
-pub async fn admin_resume_updates(
-    State(state): State<AppState>,
-    auth: AuthContext,
-    headers: HeaderMap,
-    remote: MaybeConnectInfo,
-) -> AppResult<Json<Value>> {
-    require_right(&auth, "canManageSettings")?;
-    let payload = state.updater.resume_updates(&state.db, &state.ws).await;
-    state.ws.broadcast_config_updated();
-
-    let ip = client_ip_from(&headers, remote);
-    record_compliance_audit(
-        &state.db,
-        Some(auth.user.id),
-        None,
-        "governance",
-        "updates_resumed",
-        "Resumed GitHub release update checks and pull capability.",
-        &ip,
-    )
-    .await;
-
-    let mut val = serde_json::to_value(payload).unwrap_or_else(|_| json!({}));
-    val["canManage"] = json!(true);
-    Ok(Json(val))
 }
 
 #[derive(Deserialize)]

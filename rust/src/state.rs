@@ -6,7 +6,6 @@ use crate::db::Database;
 use crate::link_preview::LinkPreviewService;
 use crate::rate_limit::RateLimiter;
 use crate::storage::StorageService;
-use crate::updater::UpdaterService;
 use crate::ws::WsHub;
 
 #[derive(Clone)]
@@ -17,7 +16,6 @@ pub struct AppState {
     pub auth: AuthService,
     pub ws: WsHub,
     pub link_preview: LinkPreviewService,
-    pub updater: UpdaterService,
     pub http: Client,
     pub global_limiter: RateLimiter,
     pub auth_limiter: RateLimiter,

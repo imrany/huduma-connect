@@ -111,7 +111,7 @@ export const SettingsPage: React.FC = () => {
     themeForced,
     faceVerificationMode,
     faceAuthEnabled,
-    appVersion,
+    developerEmail,
     userThemePreference,
     setUserThemePreference,
     syncOutbox,
@@ -2461,14 +2461,15 @@ export const SettingsPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-6 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
             <span>
-              Huduma Hub <span className="font-mono font-semibold tabular-nums">v{appVersion}</span>
+              Huduma Hub · Need support or custom assistance?
             </span>
-            <Link
-              to="/releases"
-              className="font-medium text-neutral-700 transition hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
+            <a
+              href={`mailto:${developerEmail}`}
+              className="inline-flex items-center gap-1.5 font-medium text-neutral-700 transition hover:text-black hover:underline dark:text-neutral-300 dark:hover:text-white"
             >
-              System releases &amp; changelog
-            </Link>
+              <Mail className="h-3.5 w-3.5" />
+              <span>Contact developer ({developerEmail})</span>
+            </a>
           </div>
         </div>
       </motion.main>

@@ -11,7 +11,6 @@ use crate::auth::{
     is_user_account_locked, record_compliance_audit, serialize_user, user_row_to_auth_user,
     AuthContext, MaybeConnectInfo,
 };
-use crate::config::APP_VERSION;
 use crate::crypto::{decrypt_text, encrypt_text, hash_password, random_hex};
 use crate::db::{
     helpers::{
@@ -40,7 +39,6 @@ use crate::routes::multipart_util::{
 };
 use crate::state::AppState;
 use crate::storage::StorageCategory;
-use crate::updater::UpdaterService;
 use crate::validation::{
     derive_department_short_code, escape_html, evaluate_password_strength,
     format_kenyan_id_kind, is_valid_email, is_valid_hex_color, mask_pii_value, parse_permissions,
@@ -3704,7 +3702,6 @@ async fn build_admin_config_response(state: &AppState) -> Value {
         is_email_configured(&state.db),
         is_web_push_configured(&state.db),
     );
-    let admin_payload = state.updater.get_admin_payload(&state.db, false).await;
 
     let env_smtp_host = std::env::var("SMTP_HOST").unwrap_or_default().trim().to_string();
     let env_smtp_pass = std::env::var("SMTP_PASS").unwrap_or_default().trim().to_string();
@@ -3726,7 +3723,6 @@ async fn build_admin_config_response(state: &AppState) -> Value {
     };
 
     json!({
-        "appVersion": APP_VERSION,
         "smtpHost": cfg.get("smtp_host").cloned().unwrap_or_default(),
         "smtpPort": cfg.get("smtp_port").cloned().unwrap_or_else(|| "587".to_string()),
         "smtpUser": cfg.get("smtp_user").cloned().unwrap_or_default(),
@@ -3747,11 +3743,6 @@ async fn build_admin_config_response(state: &AppState) -> Value {
         "dpoEmail": cfg.get("dpo_email").cloned().unwrap_or_default(),
         "dpoPhone": cfg.get("dpo_phone").cloned().unwrap_or_default(),
         "odpcRegistrationNumber": cfg.get("odpc_registration_number").cloned().unwrap_or_default(),
-        "githubUpdatesRepo": admin_payload.public.repository.unwrap_or_default(),
-        "updatesAutoCheck": admin_payload.public.auto_check_enabled,
-        "updatesIncludePrereleases": admin_payload.public.include_prereleases,
-        "updatesPaused": admin_payload.public.updates_paused,
-        "updatesHasEnvToken": admin_payload.has_env_token,
         "vapidKeysConfigured": webpush_status.vapid_keys_configured,
         "vapidKeySource": webpush_status.vapid_key_source,
         "vapidPublicKeyPreview": webpush_status.vapid_public_key_preview,
@@ -3787,9 +3778,6 @@ pub struct PatchConfigBody {
     pub dpo_email: Option<String>,
     pub dpo_phone: Option<String>,
     pub odpc_registration_number: Option<String>,
-    pub github_updates_repo: Option<String>,
-    pub updates_auto_check: Option<bool>,
-    pub updates_include_prereleases: Option<bool>,
 }
 
 pub async fn patch_config(
@@ -3848,14 +3836,6 @@ pub async fn patch_config(
                         .map_err(|e| AppError::bad_request(format!("DPO phone: {}", e)))?,
                 )
             }
-        }
-        None => None,
-    };
-
-    let norm_github_repo: Option<String> = match body.github_updates_repo {
-        Some(ref raw) => {
-            let repo = UpdaterService::normalize_repo_input(raw).map_err(AppError::bad_request)?;
-            Some(repo)
         }
         None => None,
     };
@@ -3984,62 +3964,12 @@ pub async fn patch_config(
             .await?;
     }
 
-    let mut clear_release_cache = false;
-    if let Some(ref repo) = norm_github_repo {
-        if existing_cfg
-            .get("github_updates_repo")
-            .map(|s| s.as_str())
-            .unwrap_or("")
-            != repo.as_str()
-        {
-            clear_release_cache = true;
-        }
-        state
-            .db
-            .set_app_config_value("github_updates_repo", repo)
-            .await?;
-    }
-    if let Some(b) = body.updates_auto_check {
-        state
-            .db
-            .set_app_config_value("updates_auto_check", if b { "true" } else { "false" })
-            .await?;
-    }
-    if let Some(b) = body.updates_include_prereleases {
-        state
-            .db
-            .set_app_config_value(
-                "updates_include_prereleases",
-                if b { "true" } else { "false" },
-            )
-            .await?;
-    }
-    if clear_release_cache {
-        state.db.set_app_config_value("updates_cache_json", "").await?;
-        state
-            .db
-            .set_app_config_value("updates_last_checked_at", "")
-            .await?;
-        state.db.set_app_config_value("updates_last_error", "").await?;
-        if norm_github_repo.as_deref().is_some_and(|r| !r.is_empty()) {
-            let upd = state.updater.clone();
-            let db_c = state.db.clone();
-            tokio::spawn(async move {
-                let _ = upd.refresh_releases(&db_c, None, true).await;
-            });
-        }
-    }
-
     reset_notification_transporter();
     if next_webpush_enabled && (is_valid_vapid_subject(&next_subject) || has_env_vapid) {
         let _ = init_web_push(&state.db).await;
     }
 
     state.ws.broadcast_config_updated();
-    state.ws.broadcast_system_update(json!({
-        "status": "config_updated",
-        "currentVersion": APP_VERSION,
-    }));
 
     let ip = client_ip_from(&headers, remote);
     record_compliance_audit(
@@ -4048,7 +3978,7 @@ pub async fn patch_config(
         None,
         "governance",
         "platform_config_updated",
-        "Updated platform configuration, self-hosted update source, and Kenya Data Protection governance settings.",
+        "Updated platform configuration and Kenya Data Protection governance settings.",
         &ip,
     )
     .await;

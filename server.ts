@@ -110,7 +110,6 @@ import {
   broadcastNewMessage,
   broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
-  broadcastSystemUpdate,
   canUserReceiveChannelMessage,
   closeWebSocketServer,
   disconnectDepartmentSockets,
@@ -121,19 +120,6 @@ import {
   type MessageAttachment,
   type ReplyPreview,
 } from './server/ws.ts';
-import {
-  getAdminReleasesPayload,
-  getInstalledAppVersion,
-  getPublicReleasesPayload,
-  getResolvedUpdateSettings,
-  normalizeGithubRepoInput,
-  refreshReleasesFromGithub,
-  registerUpdaterRestartHandler,
-  resumeUpdates,
-  startPullAndApplyUpdate,
-  stopUpdates,
-  triggerBackgroundUpdateCheck,
-} from './server/updater.ts';
 import {
   closeDatabase,
   db,
@@ -1507,10 +1493,6 @@ async function startServer() {
       '/api/channels/:slug/inquiries/:citizenId/data-access/request',
       '/api/users/lookup',
       '/api/auth/transfer-candidates',
-      '/api/admin/updates/check',
-      '/api/admin/updates/pull',
-      '/api/admin/updates/stop',
-      '/api/admin/updates/resume',
     ],
     heavyActionLimiter,
   );
@@ -1521,7 +1503,6 @@ async function startServer() {
       res.json({
         ok: true,
         service: 'huduma-hub',
-        version: getInstalledAppVersion(),
         storage: activeStorageDriver,
       });
     } catch {
@@ -1884,10 +1865,9 @@ async function startServer() {
       .select({count: sql<number>`cast(count(*) as integer)`})
       .from(messages))[0];
     const signupPolicy = await getDepartmentSignupPolicy();
-    const cachedUpdateOverview = await getPublicReleasesPayload({refreshIfStale: false});
 
     res.json({
-      appVersion: cachedUpdateOverview.currentVersion,
+      developerEmail: 'imranmat254@gmail.com',
       hasAdmin: (adminRow?.count || 0) > 0,
       adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
       departmentSignupMode: signupPolicy.mode,
@@ -1905,15 +1885,6 @@ async function startServer() {
         faceVerificationMode: await getFaceVerificationMode(),
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         faceAuthEnabled: await getFaceAuthEnabled(),
-      },
-      updates: {
-        currentVersion: cachedUpdateOverview.currentVersion,
-        currentTag: cachedUpdateOverview.currentTag,
-        repository: cachedUpdateOverview.repository,
-        updatesPaused: cachedUpdateOverview.updatesPaused,
-        hasUpdateAvailable: Boolean(cachedUpdateOverview.latestRelease),
-        latestAvailableVersion: cachedUpdateOverview.latestRelease?.version ?? null,
-        latestUpdateKind: cachedUpdateOverview.latestRelease?.updateKind ?? null,
       },
       theme: await getThemePayload(),
       stats: {
@@ -12863,9 +12834,7 @@ async function startServer() {
     const hasEnvVapid = Boolean(
       process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
     );
-    const updateSettings = getResolvedUpdateSettings(cfg);
     res.json({
-      appVersion: getInstalledAppVersion(),
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
       smtpUser: cfg.smtp_user || '',
@@ -12886,11 +12855,6 @@ async function startServer() {
       dpoEmail: cfg.dpo_email || '',
       dpoPhone: cfg.dpo_phone || '',
       odpcRegistrationNumber: cfg.odpc_registration_number || '',
-      githubUpdatesRepo: updateSettings.repo || '',
-      updatesAutoCheck: updateSettings.autoCheckEnabled,
-      updatesIncludePrereleases: updateSettings.includePrereleases,
-      updatesPaused: updateSettings.updatesPaused,
-      updatesHasEnvToken: Boolean(process.env.GITHUB_UPDATE_TOKEN?.trim()),
       ...webpushStatus,
     });
   });
@@ -12919,9 +12883,6 @@ async function startServer() {
         dpoEmail?: string;
         dpoPhone?: string;
         odpcRegistrationNumber?: string;
-        githubUpdatesRepo?: string;
-        updatesAutoCheck?: boolean;
-        updatesIncludePrereleases?: boolean;
       };
 
       const existingCfg = await getAppConfigMap();
@@ -12957,16 +12918,6 @@ async function startServer() {
         } else {
           normalizedDpoPhone = '';
         }
-      }
-
-      let normalizedGithubRepo: string | undefined;
-      if (typeof body.githubUpdatesRepo === 'string') {
-        const check = normalizeGithubRepoInput(body.githubUpdatesRepo);
-        if (!check.valid) {
-          res.status(400).json({error: check.error || 'Enter a valid GitHub repository (owner/repo).'});
-          return;
-        }
-        normalizedGithubRepo = check.repo;
       }
 
       const nextSubject =
@@ -13040,47 +12991,19 @@ async function startServer() {
           body.odpcRegistrationNumber.trim().slice(0, 80),
         );
       }
-      let shouldClearReleaseCache = false;
-      if (normalizedGithubRepo !== undefined) {
-        if ((existingCfg.github_updates_repo || '') !== normalizedGithubRepo) {
-          shouldClearReleaseCache = true;
-        }
-        await setAppConfigValue('github_updates_repo', normalizedGithubRepo);
-      }
-      if (typeof body.updatesAutoCheck === 'boolean') {
-        await setAppConfigValue('updates_auto_check', body.updatesAutoCheck ? 'true' : 'false');
-      }
-      if (typeof body.updatesIncludePrereleases === 'boolean') {
-        await setAppConfigValue(
-          'updates_include_prereleases',
-          body.updatesIncludePrereleases ? 'true' : 'false',
-        );
-      }
-      if (shouldClearReleaseCache) {
-        await setAppConfigValue('updates_cache_json', '');
-        await setAppConfigValue('updates_last_checked_at', '');
-        await setAppConfigValue('updates_last_error', '');
-        if (normalizedGithubRepo) {
-          void refreshReleasesFromGithub({force: true}).catch(() => {});
-        }
-      }
 
       resetNotificationTransporter();
       if (nextWebpushEnabled && (isValidVapidSubject(nextSubject) || hasEnvVapid)) {
         await initWebPush();
       }
       broadcastConfigUpdated();
-      broadcastSystemUpdate({
-        status: 'config_updated',
-        currentVersion: getInstalledAppVersion(),
-      });
       void recordComplianceAudit({
         req,
         actorUserId: req.user!.id,
         targetUserId: null,
         category: 'governance',
         action: 'platform_config_updated',
-        summary: 'Updated platform configuration, self-hosted update source, and Kenya Data Protection governance settings.',
+        summary: 'Updated platform configuration and Kenya Data Protection governance settings.',
       });
 
       const cfg = await getAppConfigMap();
@@ -13088,9 +13011,7 @@ async function startServer() {
       const faceVerificationMode = await getFaceVerificationMode();
       const faceAuthEnabled = await getFaceAuthEnabled();
       const webpushStatus = await getWebPushAdminStatus();
-      const updateSettings = getResolvedUpdateSettings(cfg);
       res.json({
-        appVersion: getInstalledAppVersion(),
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
         smtpUser: cfg.smtp_user || '',
@@ -13111,148 +13032,8 @@ async function startServer() {
         dpoEmail: cfg.dpo_email || '',
         dpoPhone: cfg.dpo_phone || '',
         odpcRegistrationNumber: cfg.odpc_registration_number || '',
-        githubUpdatesRepo: updateSettings.repo || '',
-        updatesAutoCheck: updateSettings.autoCheckEnabled,
-        updatesIncludePrereleases: updateSettings.includePrereleases,
-        updatesPaused: updateSettings.updatesPaused,
-        updatesHasEnvToken: Boolean(process.env.GITHUB_UPDATE_TOKEN?.trim()),
         ...webpushStatus,
       });
-    },
-  );
-
-  // Public & authenticated Releases view + Admin/Manager update controls
-  app.get('/api/releases', async (req: Request, res: Response) => {
-    let canManageUpdates = false;
-    try {
-      const {token} = extractRequestToken(req);
-      if (token) {
-        const tokenPayload = await verifyAccessToken(token);
-        if (tokenPayload) {
-          const viewer = await loadUserById(tokenPayload.uid);
-          if (viewer && !viewer.isBlocked && !viewer.isLocked && hasAdminRight(viewer, 'canManageSettings')) {
-            canManageUpdates = true;
-          }
-        }
-      }
-    } catch {
-      canManageUpdates = false;
-    }
-
-    if (canManageUpdates) {
-      const payload = await getAdminReleasesPayload({refreshIfStale: true});
-      res.json({canManage: true, ...payload});
-      return;
-    }
-    const payload = await getPublicReleasesPayload({refreshIfStale: true});
-    res.json({canManage: false, ...payload});
-  });
-
-  app.post(
-    '/api/admin/updates/check',
-    requireAuth,
-    requireRight('canManageSettings'),
-    async (req: AuthenticatedRequest, res: Response) => {
-      try {
-        const body = (req.body || {}) as {repo?: string};
-        if (typeof body.repo === 'string' && body.repo.trim()) {
-          const norm = normalizeGithubRepoInput(body.repo);
-          if (!norm.valid || !norm.repo) {
-            res.status(400).json({error: norm.error || 'Invalid GitHub repository format.'});
-            return;
-          }
-          await setAppConfigValue('github_updates_repo', norm.repo);
-        }
-        await refreshReleasesFromGithub({force: true});
-        const payload = await getAdminReleasesPayload({refreshIfStale: false});
-        void recordComplianceAudit({
-          req,
-          actorUserId: req.user!.id,
-          targetUserId: null,
-          category: 'governance',
-          action: 'updates_checked',
-          summary: `Checked GitHub releases${payload.repository ? ` for ${payload.repository}` : ''} (installed v${payload.currentVersion}).`,
-        });
-        res.json({canManage: true, ...payload});
-      } catch (err) {
-        res.status(400).json({
-          error: err instanceof Error ? err.message : 'Unable to check GitHub releases.',
-        });
-      }
-    },
-  );
-
-  app.post(
-    '/api/admin/updates/pull',
-    requireAuth,
-    requireRight('canManageSettings'),
-    async (req: AuthenticatedRequest, res: Response) => {
-      const {tagName, confirmMajor} = (req.body || {}) as {
-        tagName?: string;
-        confirmMajor?: boolean;
-      };
-      if (typeof tagName !== 'string' || !tagName.trim()) {
-        res.status(400).json({error: 'Select a target GitHub release tag to pull.'});
-        return;
-      }
-      try {
-        const result = await startPullAndApplyUpdate({
-          tagName: tagName.trim(),
-          confirmMajor: Boolean(confirmMajor),
-          actorName: req.user!.name,
-        });
-        void recordComplianceAudit({
-          req,
-          actorUserId: req.user!.id,
-          targetUserId: null,
-          category: 'governance',
-          action: 'update_pull_started',
-          summary: `Initiated release update pull for ${tagName.trim()} from v${result.payload.currentVersion}.`,
-        });
-        res.status(202).json({canManage: true, ...result.payload});
-      } catch (err) {
-        res.status(400).json({
-          error: err instanceof Error ? err.message : 'Could not start update pull.',
-        });
-      }
-    },
-  );
-
-  app.post(
-    '/api/admin/updates/stop',
-    requireAuth,
-    requireRight('canManageSettings'),
-    async (req: AuthenticatedRequest, res: Response) => {
-      const payload = await stopUpdates(req.user!.name);
-      broadcastConfigUpdated();
-      void recordComplianceAudit({
-        req,
-        actorUserId: req.user!.id,
-        targetUserId: null,
-        category: 'governance',
-        action: 'updates_stopped',
-        summary: 'Stopped active/automatic GitHub release updates cleanly.',
-      });
-      res.json({canManage: true, ...payload});
-    },
-  );
-
-  app.post(
-    '/api/admin/updates/resume',
-    requireAuth,
-    requireRight('canManageSettings'),
-    async (req: AuthenticatedRequest, res: Response) => {
-      const payload = await resumeUpdates();
-      broadcastConfigUpdated();
-      void recordComplianceAudit({
-        req,
-        actorUserId: req.user!.id,
-        targetUserId: null,
-        category: 'governance',
-        action: 'updates_resumed',
-        summary: 'Resumed GitHub release update checks and pull capability.',
-      });
-      res.json({canManage: true, ...payload});
     },
   );
 
@@ -14587,14 +14368,9 @@ async function startServer() {
   }
 
   let shuttingDown = false;
-  let updateCheckTimer: NodeJS.Timeout | null = null;
   const shutdown = async (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    if (updateCheckTimer) {
-      clearInterval(updateCheckTimer);
-      updateCheckTimer = null;
-    }
     console.log(`Received ${signal}, closing Huduma Hub server gracefully...`);
     try {
       await closeWebSocketServer();
@@ -14612,13 +14388,12 @@ async function startServer() {
     }
     process.exit(exitCode);
   };
-  registerUpdaterRestartHandler((exitCode) => shutdown('SELF_UPDATE_RESTART', exitCode));
   process.once('SIGINT', () => void shutdown('SIGINT', 0));
   process.once('SIGTERM', () => void shutdown('SIGTERM', 0));
 
   httpServer.listen(PORT, HOST, () => {
     console.log(
-      `Huduma Hub server running v${getInstalledAppVersion()} on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
+      `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
     );
     void warmBiometricEngine().catch((err) => {
       console.warn('Biometric warmup skipped:', err instanceof Error ? err.message : err);
@@ -14626,13 +14401,6 @@ async function startServer() {
     void warmOcrEngine().catch((err) => {
       console.warn('ID OCR warmup skipped:', err instanceof Error ? err.message : err);
     });
-    setTimeout(() => {
-      triggerBackgroundUpdateCheck();
-    }, 15_000).unref();
-    updateCheckTimer = setInterval(() => {
-      triggerBackgroundUpdateCheck();
-    }, 6 * 60 * 60 * 1000);
-    updateCheckTimer.unref();
   });
 }
 

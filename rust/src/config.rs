@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CONSENT_POLICY_VERSION: &str = "2026-12-05";
 pub const SESSION_COOKIE_NAME: &str = "huduma_session";
 pub const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24 * 7;
@@ -46,8 +45,6 @@ pub struct AppConfig {
     pub max_ws_connections: usize,
     pub default_upload_limit_mb: i64,
     pub max_upload_limit_mb: i64,
-    pub github_update_token: Option<String>,
-    pub github_updates_repo: Option<String>,
 }
 
 fn env_trimmed(key: &str) -> Option<String> {
@@ -229,8 +226,6 @@ impl AppConfig {
             max_ws_connections,
             default_upload_limit_mb,
             max_upload_limit_mb,
-            github_update_token: env_trimmed("GITHUB_UPDATE_TOKEN"),
-            github_updates_repo: env_trimmed("GITHUB_UPDATES_REPO"),
         })
     }
 }

@@ -11,6 +11,7 @@ import {
   Hash,
   KeyRound,
   Lock,
+  Mail,
   Mic,
   RefreshCw,
   ScanFace,
@@ -174,7 +175,7 @@ const SYSTEM_FAQS = [
 
 export const InfoPage: React.FC = () => {
   const navigate = useNavigate();
-  const {user, appVersion} = useHuduma();
+  const {user, developerEmail: ctxDeveloperEmail} = useHuduma();
   const prefersReducedMotion = useReducedMotion();
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>('lobby');
@@ -191,7 +192,7 @@ export const InfoPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const centreDisplayName = branding?.centerName?.trim() || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
-  const displayVersion = bootstrap?.appVersion || appVersion || '0.1.0';
+  const developerEmail = bootstrap?.developerEmail || ctxDeveloperEmail;
 
   const triggerOutboxSimulation = () => {
     if (outboxStep === 'syncing') return;
@@ -220,7 +221,7 @@ export const InfoPage: React.FC = () => {
         >
           <div className="lg:col-span-7">
             <div className="text-xs font-semibold tracking-wide text-red-600 dark:text-red-400">
-              Huduma Hub Architecture · v{displayVersion} · Governed Citizen Service Workspace
+              Huduma Hub Architecture · Governed Citizen Service Workspace
             </div>
             <h1
               className="mt-3 font-display text-3xl font-bold tracking-tight text-black dark:text-white sm:text-5xl"
@@ -262,11 +263,12 @@ export const InfoPage: React.FC = () => {
                   </Button>
                 </Link>
               )}
-              <Link to="/releases">
+              <a href={`mailto:${developerEmail}`}>
                 <Button variant="outline" size="lg">
-                  <span>Releases (v{displayVersion})</span>
+                  <Mail className="h-4 w-4" />
+                  <span>Contact Developer</span>
                 </Button>
-              </Link>
+              </a>
             </div>
           </div>
 

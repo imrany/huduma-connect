@@ -11,7 +11,6 @@ mod rate_limit;
 mod routes;
 mod state;
 mod storage;
-mod updater;
 mod validation;
 mod ws;
 
@@ -27,7 +26,6 @@ use reqwest::Client;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::watch;
 use tower_http::{
     compression::CompressionLayer,
     cors::{AllowOrigin, CorsLayer},
@@ -45,7 +43,6 @@ use crate::rate_limit::{extract_client_ip, RateLimiter};
 use crate::routes::{admin, auth as auth_routes, channels, community, media, push, static_assets};
 use crate::state::AppState;
 use crate::storage::StorageService;
-use crate::updater::{UpdaterService, HUDUMA_RESTART_EXIT_CODE};
 use crate::ws::WsHub;
 
 fn derive_rate_limit_subject(req: &Request) -> String {
@@ -119,10 +116,6 @@ fn is_heavy_action_route(matched_or_path: &str, method: &Method) -> bool {
             | "/api/channels/{slug}/inquiries/{citizenId}/data-access/request"
             | "/api/users/lookup"
             | "/api/auth/transfer-candidates"
-            | "/api/admin/updates/check"
-            | "/api/admin/updates/pull"
-            | "/api/admin/updates/stop"
-            | "/api/admin/updates/resume"
     )
 }
 
@@ -205,7 +198,7 @@ async fn rate_limit_middleware(
     resp
 }
 
-async fn shutdown_signal(mut shutdown_rx: watch::Receiver<Option<i32>>) -> Option<i32> {
+async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -224,19 +217,9 @@ async fn shutdown_signal(mut shutdown_rx: watch::Receiver<Option<i32>>) -> Optio
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
 
-    let updater_restart = async {
-        while shutdown_rx.changed().await.is_ok() {
-            if let Some(code) = *shutdown_rx.borrow() {
-                return Some(code);
-            }
-        }
-        None
-    };
-
     tokio::select! {
-        _ = ctrl_c => None,
-        _ = terminate => None,
-        code = updater_restart => code,
+        _ = ctrl_c => {},
+        _ = terminate => {},
     }
 }
 
@@ -277,14 +260,6 @@ async fn main() -> anyhow::Result<()> {
 
     let ws = WsHub::new(config.max_ws_connections);
     let link_preview = LinkPreviewService::new(http.clone());
-    let (shutdown_tx, shutdown_rx) = watch::channel::<Option<i32>>(None);
-    let updater = UpdaterService::new(
-        config.data_dir.clone(),
-        http.clone(),
-        config.github_update_token.clone(),
-        config.github_updates_repo.clone(),
-        shutdown_tx,
-    );
 
     if init_web_push(&db).await.is_some() {
         tracing::info!("Web Push notifications ready.");
@@ -301,7 +276,6 @@ async fn main() -> anyhow::Result<()> {
         auth,
         ws: ws.clone(),
         link_preview,
-        updater: updater.clone(),
         http,
         global_limiter: global_limiter.clone(),
         auth_limiter: auth_limiter.clone(),
@@ -323,21 +297,6 @@ async fn main() -> anyhow::Result<()> {
                 g_lim.sweep_expired();
                 a_lim.sweep_expired();
                 h_lim.sweep_expired();
-            }
-        });
-    }
-
-    // Background GitHub release check every 6 hours
-    {
-        let db_upd = db.clone();
-        let upd = updater.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(20)).await;
-            let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                interval.tick().await;
-                upd.trigger_background_check(&db_upd).await;
             }
         });
     }
@@ -709,18 +668,7 @@ async fn main() -> anyhow::Result<()> {
             "/api/admin/chatrooms/{id}/members/{userId}",
             delete(admin::remove_chatroom_member),
         )
-        // Releases, self-updater, posters & community events
-        .route("/api/releases", get(community::get_releases))
-        .route(
-            "/api/admin/updates/check",
-            post(community::admin_check_updates),
-        )
-        .route("/api/admin/updates/pull", post(community::admin_pull_update))
-        .route("/api/admin/updates/stop", post(community::admin_stop_updates))
-        .route(
-            "/api/admin/updates/resume",
-            post(community::admin_resume_updates),
-        )
+        // Posters & community events
         .route(
             "/api/posters/config",
             get(community::get_poster_config)
@@ -768,34 +716,15 @@ async fn main() -> anyhow::Result<()> {
         config.s3.as_ref().map(|_| "s3").unwrap_or("local")
     );
 
-    let mut exit_code: Option<i32> = None;
-    let shutdown_code = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let shutdown_code_cb = shutdown_code.clone();
-
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async move {
-        let code = shutdown_signal(shutdown_rx).await;
-        if let Ok(mut guard) = shutdown_code_cb.lock() {
-            *guard = code;
-        }
-    })
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
 
     ws.close_all();
     db.close().await;
-
-    if let Ok(guard) = shutdown_code.lock() {
-        exit_code = *guard;
-    }
-    if let Some(code) = exit_code {
-        if code == HUDUMA_RESTART_EXIT_CODE {
-            tracing::info!("Exiting with restart code {} for supervisor.", code);
-            std::process::exit(code);
-        }
-    }
 
     Ok(())
 }

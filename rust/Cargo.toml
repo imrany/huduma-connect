@@ -47,7 +47,7 @@ rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 tokio-postgres = "0.7"
 deadpool-postgres = "0.14"
 
-# Outbound HTTP (S3 SigV4, GitHub updater, Link Preview, Web Push)
+# Outbound HTTP (S3 SigV4, Link Preview, Web Push)
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
 
 # Email & Web Push (P-256 ECDSA + ECDH)
@@ -56,11 +56,6 @@ p256 = { version = "0.13", features = ["ecdsa", "ecdh", "pkcs8", "pem"] }
 
 # Embedded SPA & models
 rust-embed = "8.5"
-
-# Self-updater archive & semver handling
-flate2 = "1.0"
-tar = "0.4"
-semver = "1.0"
 
 # Pure-Rust image decoding & face quality evaluation
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }

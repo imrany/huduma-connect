@@ -522,16 +522,6 @@ impl WsHub {
         }
     }
 
-    pub fn broadcast_system_update(&self, payload: Value) {
-        if self.clients.is_empty() {
-            return;
-        }
-        let text = payload.to_string();
-        for entry in self.clients.iter() {
-            Self::send_to_client(entry.value(), &text);
-        }
-    }
-
     pub fn broadcast_phone_change_updated(&self, user_id: i64) {
         self.broadcast_user_or_monitors(
             user_id,

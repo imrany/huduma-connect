@@ -46,10 +46,7 @@ interface HudumaContextValue {
   faceVerificationMode: FaceVerificationMode;
   faceVerificationAutoSupported: boolean;
   faceAuthEnabled: boolean;
-  appVersion: string;
-  hasUpdateAvailable: boolean;
-  latestAvailableVersion: string | null;
-  updatesPaused: boolean;
+  developerEmail: string;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -124,11 +121,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     bootstrap?.capabilities?.faceVerificationAutoSupported,
   );
   const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
-  const appVersion =
-    bootstrap?.appVersion || bootstrap?.updates?.currentVersion || '0.1.0';
-  const hasUpdateAvailable = Boolean(bootstrap?.updates?.hasUpdateAvailable);
-  const latestAvailableVersion = bootstrap?.updates?.latestAvailableVersion ?? null;
-  const updatesPaused = Boolean(bootstrap?.updates?.updatesPaused);
+  const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
   const themeForced = Boolean(bootstrap?.theme?.forced);
 
@@ -608,19 +601,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
-          } else if (payload.type === 'system:update') {
-            void queryClient.invalidateQueries({queryKey: ['releases']});
-            void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-            void queryClient.invalidateQueries({queryKey: ['admin-config']});
-            if (payload.restarting) {
-              toastRef.current.info(
-                `Huduma Hub is updating to v${payload.targetVersion || 'latest'} and reconnecting automatically.`,
-                {title: 'System Update'},
-              );
-              window.setTimeout(() => {
-                window.location.reload();
-              }, 3500);
-            }
           }
         } catch {
           // ignore invalid frame
@@ -735,10 +715,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceVerificationMode,
         faceVerificationAutoSupported,
         faceAuthEnabled,
-        appVersion,
-        hasUpdateAvailable,
-        latestAvailableVersion,
-        updatesPaused,
+        developerEmail,
         themeMode,
         themeForced,
         userThemePreference,

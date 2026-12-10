@@ -5,7 +5,6 @@ import {fileURLToPath} from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const RESTART_EXIT_CODE = 75;
 
 const envPath = path.join(rootDir, '.env');
 const envExamplePath = path.join(rootDir, '.env.example');
@@ -84,11 +83,6 @@ function startSupervisedServer() {
 
   child.on('exit', (code, signal) => {
     activeChild = null;
-    if (!shuttingDown && code === RESTART_EXIT_CODE) {
-      console.log('Huduma Hub updated cleanly — restarting service...');
-      setTimeout(startSupervisedServer, 250);
-      return;
-    }
     if (signal) {
       process.kill(process.pid, signal);
     } else {

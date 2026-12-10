@@ -10,7 +10,6 @@ use serde_json::json;
 
 use crate::auth::{AuthContext, OptionalAuthContext};
 use crate::biometrics::{infer_face_mime_from_filename, infer_id_doc_mime_from_filename};
-use crate::config::APP_VERSION;
 use crate::db::{
     helpers::{find_active_department_data_access_grant, touch_department_data_access_grant},
     row_to_media_asset, DbVal,
@@ -31,7 +30,6 @@ pub async fn health(State(state): State<AppState>) -> Result<Json<serde_json::Va
     match state.db.ping().await {
         Ok(()) => Ok(Json(json!({
             "ok": true,
-            "version": APP_VERSION,
             "runtime": "rust",
             "db": state.db.driver_name(),
             "storage": state.storage.driver_name(),

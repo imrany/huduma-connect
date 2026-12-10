@@ -121,7 +121,7 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 ├── rust/                      # Self-contained Rust backend (Axum 0.8 + SQLite/Postgres + embedded dist/)
 │   ├── Cargo.toml             # Rust crate & release profile (LTO + symbol stripping)
 │   ├── build.rs               # Ensures embedded dist/, docs/, and assets/face-models/ dirs exist
-│   └── src/                   # Auth, encrypted storage, WebSockets, biometrics, updater, REST routes
+│   └── src/                   # Auth, encrypted storage, WebSockets, biometrics, REST routes
 ├── deploy/
 │   └── nginx.conf             # Production Nginx reverse proxy (WebSockets, sticky upstream, 105M upload limit)
 ├── scripts/
