@@ -1,7 +1,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
 import React from 'react';
-import {api, DEVELOPER_CONTACT_EMAIL, type AppBranding} from '../lib/api.ts';
+import {api, type AppBranding} from '../lib/api.ts';
 
 interface SiteFooterProps {
   branding?: AppBranding;
@@ -18,7 +18,6 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
   });
 
   const centreIsConfigured = Boolean(bootstrap?.hasAdmin);
-  const developerEmail = bootstrap?.developerEmail || DEVELOPER_CONTACT_EMAIL;
 
   return (
     <footer className="border-t border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
@@ -57,12 +56,6 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
           >
             About System
           </Link>
-          <a
-            href={`mailto:${developerEmail}`}
-            className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
-          >
-            Contact Developer
-          </a>
           <Link
             to="/privacy"
             className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"

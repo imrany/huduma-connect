@@ -11,7 +11,6 @@ import {
   Hash,
   KeyRound,
   Lock,
-  Mail,
   Mic,
   RefreshCw,
   ScanFace,
@@ -175,7 +174,7 @@ const SYSTEM_FAQS = [
 
 export const InfoPage: React.FC = () => {
   const navigate = useNavigate();
-  const {user, developerEmail: ctxDeveloperEmail} = useHuduma();
+  const {user} = useHuduma();
   const prefersReducedMotion = useReducedMotion();
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>('lobby');
@@ -192,7 +191,6 @@ export const InfoPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const centreDisplayName = branding?.centerName?.trim() || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
-  const developerEmail = bootstrap?.developerEmail || ctxDeveloperEmail;
 
   const triggerOutboxSimulation = () => {
     if (outboxStep === 'syncing') return;
@@ -263,12 +261,6 @@ export const InfoPage: React.FC = () => {
                   </Button>
                 </Link>
               )}
-              <a href={`mailto:${developerEmail}`}>
-                <Button variant="outline" size="lg">
-                  <Mail className="h-4 w-4" />
-                  <span>Contact Developer</span>
-                </Button>
-              </a>
             </div>
           </div>
 
