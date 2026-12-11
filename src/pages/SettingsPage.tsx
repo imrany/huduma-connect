@@ -405,7 +405,6 @@ export const SettingsPage: React.FC = () => {
 
   const nationalIdStatus =
     myNationalIdQuery.data?.nationalIdStatus || user.nationalIdStatus || 'unverified';
-  const nationalIdKind = myNationalIdQuery.data?.nationalIdKind || user.nationalIdKind || '';
   const nationalIdVerifiedAt =
     myNationalIdQuery.data?.nationalIdVerifiedAt ?? user.nationalIdVerifiedAt ?? null;
   const nationalIdVerifiedMethod =
@@ -1119,7 +1118,8 @@ export const SettingsPage: React.FC = () => {
                   </div>
                   <div role="radiogroup" aria-labelledby="avatar-color-label" className="flex flex-wrap gap-2.5">
                     {AVATAR_SWATCHES.map(({value, label}) => {
-                      const selected = avatarColor === value;
+                      const selected = avatarColor.toUpperCase() === value.toUpperCase();
+                      const isMono = value.toUpperCase() === '#0A0A0A';
                       return (
                         <button
                           key={value}
@@ -1128,8 +1128,12 @@ export const SettingsPage: React.FC = () => {
                           aria-checked={selected}
                           aria-label={label}
                           onClick={() => setAvatarColor(value)}
-                          style={{backgroundColor: value}}
-                          className={`flex h-9 w-9 items-center justify-center rounded-full text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
+                          style={isMono ? undefined : {backgroundColor: value}}
+                          className={`flex h-9 w-9 items-center justify-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
+                            isMono
+                              ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-neutral-950'
+                              : 'text-white'
+                          } ${
                             selected ? 'ring-2 ring-neutral-900 ring-offset-2 dark:ring-white dark:ring-offset-neutral-950' : 'hover:scale-105'
                           }`}
                         >
@@ -1157,44 +1161,38 @@ export const SettingsPage: React.FC = () => {
             </form>
 
             <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
+                  <CreditCard className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                  <span>Kenya National ID verification</span>
+                </h3>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                    nationalIdStatus === 'verified'
+                      ? 'bg-emerald-600 text-white'
+                      : nationalIdStatus === 'pending_review'
+                        ? 'bg-amber-600 text-white'
+                        : nationalIdStatus === 'rejected'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                  }`}
+                >
+                  {nationalIdStatus === 'verified'
+                    ? 'Verified'
+                    : nationalIdStatus === 'pending_review'
+                      ? 'Pending admin review'
+                      : nationalIdStatus === 'rejected'
+                        ? 'Not matched'
+                        : 'Unverified'}
+                </span>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
-                      <CreditCard className="h-4 w-4 text-red-600" />
-                      <span>Kenya National ID verification</span>
-                    </h3>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                        nationalIdStatus === 'verified'
-                          ? 'bg-emerald-600 text-white'
-                          : nationalIdStatus === 'pending_review'
-                            ? 'bg-amber-600 text-white'
-                            : nationalIdStatus === 'rejected'
-                              ? 'bg-red-600 text-white'
-                              : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                      }`}
-                    >
-                      {nationalIdStatus === 'verified'
-                        ? 'Verified'
-                        : nationalIdStatus === 'pending_review'
-                          ? 'Pending admin review'
-                          : nationalIdStatus === 'rejected'
-                            ? 'Not matched'
-                            : 'Unverified'}
-                    </span>
-                    {nationalIdKind && (
-                      <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                        {formatKenyanNationalIdKind(nationalIdKind)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {nationalIdStatus === 'verified'
-                      ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
-                      : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
-                  </p>
-                </div>
+                <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-600 dark:text-neutral-400">
+                  {nationalIdStatus === 'verified'
+                    ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
+                    : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
+                </p>
 
                 {!isReadOnly && nationalIdStatus !== 'verified' && (
                   <div className="flex flex-wrap items-center gap-2">

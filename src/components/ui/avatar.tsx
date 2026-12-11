@@ -55,13 +55,21 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
 
   const showImage = Boolean(src && imgState !== 'error');
   const isImgLoaded = showImage && imgState === 'loaded';
+  const normalizedColor = (color || '').trim().toLowerCase();
+  const isAdaptiveMono =
+    normalizedColor === '#0a0a0a' ||
+    normalizedColor === '#000000' ||
+    normalizedColor === '#ffffff';
 
   return (
     <div className={cn('relative inline-flex shrink-0', className)}>
       <div
-        style={{backgroundColor: isImgLoaded ? undefined : color}}
+        style={{backgroundColor: isImgLoaded || isAdaptiveMono ? undefined : color}}
         className={cn(
-          'relative flex items-center justify-center overflow-hidden rounded-full font-bold text-white',
+          'relative flex items-center justify-center overflow-hidden rounded-full font-bold',
+          !isImgLoaded && isAdaptiveMono
+            ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-neutral-950'
+            : 'text-white',
           showImage && 'border border-neutral-200 dark:border-neutral-700',
           isImgLoaded && 'bg-neutral-100 dark:bg-neutral-800',
           SIZE_MAP[size],
