@@ -80,7 +80,7 @@ export const WorkspaceSplashScreen: React.FC<WorkspaceSplashScreenProps> = ({
                       },
                     }
               }
-              className="mb-6 flex h-24 w-24 items-center justify-center rounded-3xl border border-neutral-200/90 bg-white p-3.5 shadow-xl shadow-black/5 dark:border-white/10 dark:bg-[#2b2d31] dark:shadow-black/40"
+              className="mb-6"
             >
               <HudumaLogoMark className="h-full w-full" />
             </motion.div>
