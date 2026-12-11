@@ -148,14 +148,19 @@ jobs:
           EOF
           node -p "require('./package.json').version"
 
-      - name: Configure modern node-gyp on Windows
+      - name: Upgrade npm on Windows (node-gyp VS 2026 support)
         if: runner.os == 'Windows' && matrix.include_node_modules
         shell: bash
         run: |
-          npm install -g node-gyp@latest --no-audit --no-fund
-          GYP_BIN=$(node -e "const path = require('path'); const {execSync} = require('child_process'); const root = execSync('npm root -g', {encoding:'utf8'}).trim(); console.log(path.join(root, 'node-gyp', 'bin', 'node-gyp.js').split(path.sep).join('/'));")
-          echo "npm_config_node_gyp=${GYP_BIN}" >> "$GITHUB_ENV"
-          node "${GYP_BIN}" --version
+          NPM_GLOBAL_PREFIX="$(npm prefix -g | tr -d '\r')"
+          npm install -g npm@latest --no-audit --no-fund
+          echo "${NPM_GLOBAL_PREFIX}" >> "$GITHUB_PATH"
+          echo "Prepending ${NPM_GLOBAL_PREFIX} to PATH"
+          NPM_GLOBAL_UNIX="${NPM_GLOBAL_PREFIX}"
+          if command -v cygpath >/dev/null 2>&1; then
+            NPM_GLOBAL_UNIX="$(cygpath -u "${NPM_GLOBAL_PREFIX}")"
+          fi
+          "${NPM_GLOBAL_UNIX}/npm" --version
 
       - name: Stage Node.js production bundle
         shell: bash
@@ -193,6 +198,7 @@ jobs:
           if [ "${INCLUDE_NODE_MODULES}" = "true" ]; then
             (
               cd "${STAGE_DIR}"
+              echo "Using npm $(npm --version) ($(command -v npm))"
               if [ -f package-lock.json ]; then
                 npm ci --omit=dev --no-audit --no-fund
               else
