@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.2.0). Defaults to v<Cargo.toml version> when run on a branch.'
+        description: 'Release tag (e.g. v0.2.0). Defaults to v<package.json version> when run on a branch.'
         required: false
         type: string
 
@@ -18,16 +18,13 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   prepare:
-    name: Build Frontend & Resolve Version
+    name: Type-Check & Build Frontend
     runs-on: ubuntu-22.04
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
-      crate_version: ${{ steps.meta.outputs.crate_version }}
+      app_version: ${{ steps.meta.outputs.app_version }}
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
     steps:
       - name: Checkout repository
@@ -42,21 +39,15 @@ jobs:
             if [[ "${{ github.ref }}" == refs/tags/* ]]; then
               RAW_TAG="${{ github.ref_name }}"
             else
-              CARGO_VER=$(node <<'EOF'
-          const fs = require('fs');
-          const toml = fs.readFileSync('rust/Cargo.toml', 'utf8');
-          const m = toml.match(/^version\s*=\s*"([^"]+)"/m);
-          console.log(m ? m[1] : '0.1.0');
-          EOF
-          )
-              RAW_TAG="v${CARGO_VER}"
+              PKG_VER=$(node -p "require('./package.json').version || '0.1.0'")
+              RAW_TAG="v${PKG_VER}"
             fi
           fi
 
-          CRATE_VER="${RAW_TAG#v}"
-          if ! [[ "$CRATE_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Warning: '${RAW_TAG}' is not strict SemVer; keeping rust/Cargo.toml version."
-            CRATE_VER=""
+          APP_VER="${RAW_TAG#v}"
+          if ! [[ "$APP_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Warning: '${RAW_TAG}' is not strict SemVer; keeping package.json version."
+            APP_VER=""
           fi
 
           IS_PRERELEASE="false"
@@ -65,14 +56,15 @@ jobs:
           fi
 
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
-          echo "crate_version=${CRATE_VER}" >> "$GITHUB_OUTPUT"
+          echo "app_version=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
-          echo "Release tag: ${RAW_TAG} | Crate version: ${CRATE_VER:-unchanged} | Prerelease: ${IS_PRERELEASE}"
+          echo "Release tag: ${RAW_TAG} | App version: ${APP_VER:-unchanged} | Prerelease: ${IS_PRERELEASE}"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
       - name: Install Node dependencies
         shell: bash
@@ -83,7 +75,7 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
-      - name: Type-check frontend
+      - name: Type-check application
         run: npm run lint
 
       - name: Build production frontend bundle (dist/)
@@ -97,48 +89,44 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  build-package:
-    name: Build & Package (${{ matrix.platform }})
+  package-platform:
+    name: Package Node.js Release (${{ matrix.platform }})
     needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: linux-x86_64
+          - platform: linux-x64
             os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bin_name: huduma-hub
             archive_ext: tar.gz
+            include_node_modules: true
             run_smoke: true
-          - platform: linux-arm64
-            os: ubuntu-22.04
-            target: aarch64-unknown-linux-gnu
-            bin_name: huduma-hub
-            archive_ext: tar.gz
-            run_smoke: false
           - platform: macos-arm64
             os: macos-latest
-            target: aarch64-apple-darwin
-            bin_name: huduma-hub
             archive_ext: tar.gz
+            include_node_modules: true
             run_smoke: true
-          - platform: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            bin_name: huduma-hub
-            archive_ext: tar.gz
-            run_smoke: false
           - platform: windows-x64
             os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bin_name: huduma-hub.exe
             archive_ext: zip
+            include_node_modules: true
             run_smoke: true
+          - platform: portable
+            os: ubuntu-22.04
+            archive_ext: tar.gz
+            include_node_modules: false
+            run_smoke: false
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
 
       - name: Download built frontend bundle into dist/
         uses: actions/download-artifact@v4
@@ -146,98 +134,112 @@ jobs:
           name: huduma-hub-frontend-dist
           path: dist
 
-      - name: Install Linux ARM64 cross-compiler
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-
-      - name: Setup MSVC developer environment (Windows)
-        if: matrix.os == 'windows-latest'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Cache Cargo dependencies and target artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-          key: ${{ matrix.platform }}-${{ matrix.target }}
-
-      - name: Sync crate version to release tag
-        if: needs.prepare.outputs.crate_version != ''
+      - name: Sync package.json version to release tag
+        if: needs.prepare.outputs.app_version != ''
         shell: bash
         env:
-          CRATE_VERSION: ${{ needs.prepare.outputs.crate_version }}
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
         run: |
           node <<'EOF'
           const fs = require('fs');
-          const path = 'rust/Cargo.toml';
-          const ver = process.env.CRATE_VERSION;
-          let content = fs.readFileSync(path, 'utf8');
-          content = content.replace(/^version\s*=\s*"[^"]+"/m, `version = "${ver}"`);
-          fs.writeFileSync(path, content, 'utf8');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          pkg.version = process.env.APP_VERSION;
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n', 'utf8');
           EOF
-          grep -n '^version' rust/Cargo.toml | head -n 1
+          node -p "require('./package.json').version"
 
-      - name: Build Rust release binary
-        env:
-          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
-          CXX_aarch64_unknown_linux_gnu: aarch64-linux-gnu-g++
-          AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
-        run: cargo build --manifest-path rust/Cargo.toml --release --target ${{ matrix.target }}
-
-      - name: Smoke test compiled binary metadata
-        if: matrix.run_smoke
-        shell: bash
-        run: |
-          BIN_PATH="rust/target/${{ matrix.target }}/release/${{ matrix.bin_name }}"
-          chmod +x "$BIN_PATH" || true
-          "$BIN_PATH" --version
-          "$BIN_PATH" --metadata --json
-
-      - name: Package platform archive and SHA-256 checksum
+      - name: Stage Node.js production bundle
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           PLATFORM: ${{ matrix.platform }}
-          TARGET: ${{ matrix.target }}
-          BIN_NAME: ${{ matrix.bin_name }}
-          ARCHIVE_EXT: ${{ matrix.archive_ext }}
+          INCLUDE_NODE_MODULES: ${{ matrix.include_node_modules }}
         run: |
-          BIN_PATH="rust/target/${TARGET}/release/${BIN_NAME}"
-          if [ ! -f "$BIN_PATH" ]; then
-            echo "Expected binary not found at $BIN_PATH"
-            exit 1
-          fi
-
           PKG_DIR="huduma-hub-${RELEASE_TAG}-${PLATFORM}"
-          ARCHIVE_NAME="${PKG_DIR}.${ARCHIVE_EXT}"
-          STANDALONE_NAME=""
-          if [ "${ARCHIVE_EXT}" = "zip" ]; then
-            STANDALONE_NAME="huduma-hub-${RELEASE_TAG}-${PLATFORM}.exe"
-          fi
+          STAGE_DIR="release-staging/${PKG_DIR}"
 
           rm -rf release-staging release-out
-          mkdir -p "release-staging/${PKG_DIR}" release-out
+          mkdir -p "${STAGE_DIR}/src" release-out
 
-          cp "$BIN_PATH" "release-staging/${PKG_DIR}/${BIN_NAME}"
-          if [ "${ARCHIVE_EXT}" = "tar.gz" ]; then
-            chmod +x "release-staging/${PKG_DIR}/${BIN_NAME}"
+          cp -R dist "${STAGE_DIR}/dist"
+          cp server.ts "${STAGE_DIR}/server.ts"
+          cp -R server "${STAGE_DIR}/server"
+          cp -R src/db "${STAGE_DIR}/src/db"
+          cp -R src/lib "${STAGE_DIR}/src/lib"
+          cp -R scripts "${STAGE_DIR}/scripts"
+          cp -R deploy "${STAGE_DIR}/deploy"
+          cp package.json "${STAGE_DIR}/package.json"
+          if [ -f package-lock.json ]; then
+            cp package-lock.json "${STAGE_DIR}/package-lock.json"
           fi
-          if [ -n "${STANDALONE_NAME}" ]; then
-            cp "$BIN_PATH" "release-out/${STANDALONE_NAME}"
+          cp Dockerfile "${STAGE_DIR}/Dockerfile"
+          cp docker-compose.yml "${STAGE_DIR}/docker-compose.yml"
+          cp .env.example "${STAGE_DIR}/.env.example"
+          cp README.md "${STAGE_DIR}/README.md"
+          cp SELF_HOSTING.md "${STAGE_DIR}/SELF_HOSTING.md"
+          cp LICENSE "${STAGE_DIR}/LICENSE"
+
+          chmod +x "${STAGE_DIR}/scripts/start.sh" || true
+
+          if [ "${INCLUDE_NODE_MODULES}" = "true" ]; then
+            (
+              cd "${STAGE_DIR}"
+              if [ -f package-lock.json ]; then
+                npm ci --omit=dev --no-audit --no-fund
+              else
+                npm install --omit=dev --no-audit --no-fund
+              fi
+            )
           fi
 
-          cp .env.example "release-staging/${PKG_DIR}/.env.example"
-          cp README.md "release-staging/${PKG_DIR}/README.md"
-          cp SELF_HOSTING.md "release-staging/${PKG_DIR}/SELF_HOSTING.md"
-          cp LICENSE "release-staging/${PKG_DIR}/LICENSE"
+      - name: Smoke test Node.js production server (/api/health)
+        if: matrix.run_smoke
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          PKG_DIR="huduma-hub-${RELEASE_TAG}-${PLATFORM}"
+          STAGE_DIR="release-staging/${PKG_DIR}"
+          SMOKE_DATA_DIR="$(pwd)/smoke-data"
+          rm -rf "${SMOKE_DATA_DIR}"
+          mkdir -p "${SMOKE_DATA_DIR}"
+
+          (
+            cd "${STAGE_DIR}"
+            NODE_ENV=production PORT=3199 HOST=127.0.0.1 DATA_DIR="${SMOKE_DATA_DIR}" \
+              node server.ts > "${SMOKE_DATA_DIR}/server.log" 2>&1 &
+            SERVER_PID=$!
+            trap 'kill "${SERVER_PID}" >/dev/null 2>&1 || true; wait "${SERVER_PID}" >/dev/null 2>&1 || true' EXIT
+
+            HEALTH_OK=false
+            for _ in $(seq 1 30); do
+              if RESPONSE=$(node -e "fetch('http://127.0.0.1:3199/api/health').then(async r => { const body = await r.text(); if (!r.ok) process.exit(1); console.log(body); }).catch(() => process.exit(1))" 2>/dev/null); then
+                echo "Health check passed: ${RESPONSE}"
+                HEALTH_OK=true
+                break
+              fi
+              sleep 1
+            done
+
+            if [ "${HEALTH_OK}" != "true" ]; then
+              echo "Smoke test failed. Server logs:"
+              cat "${SMOKE_DATA_DIR}/server.log" || true
+              exit 1
+            fi
+          )
+
+          rm -rf "${SMOKE_DATA_DIR}"
+
+      - name: Create archive and SHA-256 checksum
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCHIVE_EXT: ${{ matrix.archive_ext }}
+        run: |
+          PKG_DIR="huduma-hub-${RELEASE_TAG}-${PLATFORM}"
+          ARCHIVE_NAME="${PKG_DIR}.${ARCHIVE_EXT}"
 
           if [ "${ARCHIVE_EXT}" = "tar.gz" ]; then
             tar -C release-staging -czf "release-out/${ARCHIVE_NAME}" "${PKG_DIR}"
@@ -249,26 +251,17 @@ jobs:
             fi
           fi
 
-          write_sha256() {
-            local file="$1"
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum "${file}" > "${file}.sha256"
-            elif command -v shasum >/dev/null 2>&1; then
-              shasum -a 256 "${file}" > "${file}.sha256"
-            else
-              local hash
-              hash=$(pwsh -NoProfile -Command "(Get-FileHash '${file}' -Algorithm SHA256).Hash.ToLower()")
-              echo "${hash}  ${file}" > "${file}.sha256"
-            fi
-            cat "${file}.sha256"
-          }
-
           (
             cd release-out
-            write_sha256 "${ARCHIVE_NAME}"
-            if [ -n "${STANDALONE_NAME}" ] && [ -f "${STANDALONE_NAME}" ]; then
-              write_sha256 "${STANDALONE_NAME}"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
+            elif command -v shasum >/dev/null 2>&1; then
+              shasum -a 256 "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
+            else
+              HASH=$(pwsh -NoProfile -Command "(Get-FileHash '${ARCHIVE_NAME}' -Algorithm SHA256).Hash.ToLower()")
+              echo "${HASH}  ${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
             fi
+            cat "${ARCHIVE_NAME}.sha256"
           )
 
       - name: Upload packaged release artifact
@@ -281,7 +274,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [prepare, build-package]
+    needs: [prepare, package-platform]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -313,5 +306,4 @@ jobs:
           files: |
             release-assets/*.tar.gz
             release-assets/*.zip
-            release-assets/*.exe
             release-assets/SHA256SUMS.txt

@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig, type ProxyOptions} from 'vite';
+import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
@@ -92,47 +92,6 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      ...(() => {
-        const proxyTarget = (
-          process.env.RUST_SERVER_URL ||
-          process.env.API_PROXY_TARGET ||
-          ''
-        ).trim();
-        if (!proxyTarget) return {};
-        const isLocalProxy = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(
-          proxyTarget,
-        );
-        const proxy: Record<string, ProxyOptions> = {
-          '/api': {
-            target: proxyTarget,
-            changeOrigin: !isLocalProxy,
-            xfwd: true,
-            configure: (proxyServer) => {
-              proxyServer.on('proxyReq', (proxyReq, req) => {
-                const hostHeader = req.headers.host;
-                if (hostHeader && !proxyReq.getHeader('x-forwarded-host')) {
-                  proxyReq.setHeader('x-forwarded-host', hostHeader);
-                }
-              });
-            },
-          },
-          '/ws': {
-            target: proxyTarget,
-            ws: true,
-            changeOrigin: !isLocalProxy,
-            xfwd: true,
-            configure: (proxyServer) => {
-              proxyServer.on('proxyReqWs', (proxyReq, req) => {
-                const hostHeader = req.headers.host;
-                if (hostHeader && !proxyReq.getHeader('x-forwarded-host')) {
-                  proxyReq.setHeader('x-forwarded-host', hostHeader);
-                }
-              });
-            },
-          },
-        };
-        return {proxy};
-      })(),
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

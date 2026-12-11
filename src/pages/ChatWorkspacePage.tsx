@@ -1938,6 +1938,67 @@ export const ChatWorkspacePage: React.FC = () => {
     completeWorkspaceBoot,
   ]);
 
+  const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
+    setDeptMenu({x, y, dept: item});
+  });
+
+  const inquiryLongPress = useTouchLongPress<InquirySummary>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setDeptMenu(null);
+    setUserMenu(null);
+    setInquiryMenu({x, y, inquiry: item});
+  });
+
+  const mainSwipe = useHorizontalSwipe({
+    enabled:
+      !mobileDrawerOpen &&
+      !mobileRightDrawerOpen &&
+      !rulesDrawerChannel &&
+      !lightboxImage &&
+      !contextMenu &&
+      !deptMenu &&
+      !workspaceContextMenu &&
+      !inquiryMenu &&
+      !userMenu,
+    allowRight: true,
+    allowLeft: Boolean(activeChannel),
+    onSwipeRight: () => setMobileDrawerOpen(true),
+    onSwipeLeft: () => setMobileRightDrawerOpen(true),
+  });
+
+  const leftDrawerSwipe = useHorizontalSwipe({
+    enabled: mobileDrawerOpen,
+    allowLeft: true,
+    allowRight: false,
+    onSwipeLeft: () => setMobileDrawerOpen(false),
+  });
+
+  const rightDrawerSwipe = useHorizontalSwipe({
+    enabled: mobileRightDrawerOpen,
+    allowLeft: false,
+    allowRight: true,
+    onSwipeRight: () => setMobileRightDrawerOpen(false),
+  });
+
+  const inquiryFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (clientStatusFilter !== 'all') {
+      parts.push(clientStatusFilter === 'open' ? 'Open' : 'Resolved');
+    }
+    if (clientAssignFilter === 'mine') parts.push('Mine');
+    else if (clientAssignFilter === 'unassigned') parts.push('Unassigned');
+    else if (clientAssignFilter === 'priority') parts.push('Urgent/High');
+    if (clientLaneFilter !== 'all') {
+      parts.push(QUEUE_LANE_LABELS[clientLaneFilter]);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'All queue';
+  }, [clientAssignFilter, clientLaneFilter, clientStatusFilter]);
+
   if (isAuthLoading || !user) return null;
 
   const typingInChannel = typingUsers.filter(
@@ -3123,22 +3184,6 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
-    setContextMenu(null);
-    setWorkspaceContextMenu(null);
-    setInquiryMenu(null);
-    setUserMenu(null);
-    setDeptMenu({x, y, dept: item});
-  });
-
-  const inquiryLongPress = useTouchLongPress<InquirySummary>(({x, y, item}) => {
-    setContextMenu(null);
-    setWorkspaceContextMenu(null);
-    setDeptMenu(null);
-    setUserMenu(null);
-    setInquiryMenu({x, y, inquiry: item});
-  });
-
   const openRoomMenu = (
     e: React.MouseEvent<HTMLElement>,
     room: CachedChannel,
@@ -3231,37 +3276,6 @@ export const ChatWorkspacePage: React.FC = () => {
     }
     setUserMenu({x: e.clientX, y: e.clientY});
   };
-
-  const mainSwipe = useHorizontalSwipe({
-    enabled:
-      !mobileDrawerOpen &&
-      !mobileRightDrawerOpen &&
-      !rulesDrawerChannel &&
-      !lightboxImage &&
-      !contextMenu &&
-      !deptMenu &&
-      !workspaceContextMenu &&
-      !inquiryMenu &&
-      !userMenu,
-    allowRight: true,
-    allowLeft: Boolean(activeChannel),
-    onSwipeRight: () => setMobileDrawerOpen(true),
-    onSwipeLeft: () => setMobileRightDrawerOpen(true),
-  });
-
-  const leftDrawerSwipe = useHorizontalSwipe({
-    enabled: mobileDrawerOpen,
-    allowLeft: true,
-    allowRight: false,
-    onSwipeLeft: () => setMobileDrawerOpen(false),
-  });
-
-  const rightDrawerSwipe = useHorizontalSwipe({
-    enabled: mobileRightDrawerOpen,
-    allowLeft: false,
-    allowRight: true,
-    onSwipeRight: () => setMobileRightDrawerOpen(false),
-  });
 
   const handleConfirmDeptAction = async () => {
     if (!deptActionConfirm || deptActionBusy || !isOnline) return;
@@ -3588,20 +3602,6 @@ export const ChatWorkspacePage: React.FC = () => {
     (clientStatusFilter !== 'all' ? 1 : 0) +
     (clientAssignFilter !== 'all' ? 1 : 0) +
     (clientLaneFilter !== 'all' ? 1 : 0);
-
-  const inquiryFilterSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (clientStatusFilter !== 'all') {
-      parts.push(clientStatusFilter === 'open' ? 'Open' : 'Resolved');
-    }
-    if (clientAssignFilter === 'mine') parts.push('Mine');
-    else if (clientAssignFilter === 'unassigned') parts.push('Unassigned');
-    else if (clientAssignFilter === 'priority') parts.push('Urgent/High');
-    if (clientLaneFilter !== 'all') {
-      parts.push(QUEUE_LANE_LABELS[clientLaneFilter]);
-    }
-    return parts.length > 0 ? parts.join(' · ') : 'All queue';
-  }, [clientAssignFilter, clientLaneFilter, clientStatusFilter]);
 
   const conversationsPanel =
     canManageInquiries && activeChannel ? (

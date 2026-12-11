@@ -13,6 +13,23 @@ if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
   console.log('Created .env from .env.example');
 }
 
+function getNodeServerArgs() {
+  const [majorStr, minorStr] = process.versions.node.split('.');
+  const major = Number(majorStr);
+  const minor = Number(minorStr);
+  if (major < 22 || (major === 22 && minor < 6)) {
+    console.error(
+      `Node.js 22.18+ is required to run Huduma Hub (found v${process.versions.node}).`,
+    );
+    process.exit(1);
+  }
+  const serverEntry = path.join(rootDir, 'server.ts');
+  if (major === 22 && minor < 18) {
+    return ['--experimental-strip-types', serverEntry];
+  }
+  return [serverEntry];
+}
+
 function ensureBuiltDist() {
   const distIndexPath = path.join(rootDir, 'dist', 'index.html');
   if (fs.existsSync(distIndexPath)) {
@@ -33,30 +50,9 @@ function ensureBuiltDist() {
   }
 }
 
-function resolveBackendTarget() {
-  const requested = (process.env.HUDUMA_BACKEND || 'auto').trim().toLowerCase();
-  const exeSuffix = process.platform === 'win32' ? '.exe' : '';
-  const rustBin = path.join(rootDir, 'rust', 'target', 'release', `huduma-hub${exeSuffix}`);
-  if (requested === 'rust') {
-    if (!fs.existsSync(rustBin)) {
-      console.error(
-        `HUDUMA_BACKEND=rust requested, but compiled binary was not found at ${rustBin}. Build dist + Rust first (npm run build && npm run build:rust).`,
-      );
-      process.exit(1);
-    }
-    return {kind: 'rust', command: rustBin, args: []};
-  }
-  if (requested === 'auto' && fs.existsSync(rustBin)) {
-    return {kind: 'rust', command: rustBin, args: []};
-  }
-  return {kind: 'node', command: process.execPath, args: [path.join(rootDir, 'server.ts')]};
-}
-
 let activeChild = null;
-let shuttingDown = false;
 
 const forwardSignal = (signal) => {
-  shuttingDown = true;
   if (activeChild && !activeChild.killed) {
     activeChild.kill(signal);
   }
@@ -65,18 +61,17 @@ const forwardSignal = (signal) => {
 process.on('SIGINT', () => forwardSignal('SIGINT'));
 process.on('SIGTERM', () => forwardSignal('SIGTERM'));
 
-function startSupervisedServer() {
+function startNodeServer() {
   ensureBuiltDist();
-  const target = resolveBackendTarget();
-  console.log(`Starting Huduma Hub (${target.kind} backend)...`);
+  const nodeArgs = getNodeServerArgs();
+  console.log('Starting Huduma Hub (Node.js server)...');
 
-  const child = spawn(target.command, target.args, {
+  const child = spawn(process.execPath, nodeArgs, {
     cwd: rootDir,
     stdio: 'inherit',
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      HUDUMA_SUPERVISED: '1',
     },
   });
   activeChild = child;
@@ -91,4 +86,4 @@ function startSupervisedServer() {
   });
 }
 
-startSupervisedServer();
+startNodeServer();
