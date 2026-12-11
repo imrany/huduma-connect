@@ -148,6 +148,15 @@ jobs:
           EOF
           node -p "require('./package.json').version"
 
+      - name: Configure modern node-gyp on Windows
+        if: runner.os == 'Windows' && matrix.include_node_modules
+        shell: bash
+        run: |
+          npm install -g node-gyp@latest --no-audit --no-fund
+          GYP_BIN=$(node -e "const path = require('path'); const {execSync} = require('child_process'); const root = execSync('npm root -g', {encoding:'utf8'}).trim(); console.log(path.join(root, 'node-gyp', 'bin', 'node-gyp.js').split(path.sep).join('/'));")
+          echo "npm_config_node_gyp=${GYP_BIN}" >> "$GITHUB_ENV"
+          node "${GYP_BIN}" --version
+
       - name: Stage Node.js production bundle
         shell: bash
         env:
@@ -202,12 +211,16 @@ jobs:
           PKG_DIR="huduma-hub-${RELEASE_TAG}-${PLATFORM}"
           STAGE_DIR="release-staging/${PKG_DIR}"
           SMOKE_DATA_DIR="$(pwd)/smoke-data"
+          NODE_SMOKE_DATA_DIR="${SMOKE_DATA_DIR}"
+          if command -v cygpath >/dev/null 2>&1; then
+            NODE_SMOKE_DATA_DIR="$(cygpath -m "${SMOKE_DATA_DIR}")"
+          fi
           rm -rf "${SMOKE_DATA_DIR}"
           mkdir -p "${SMOKE_DATA_DIR}"
 
           (
             cd "${STAGE_DIR}"
-            NODE_ENV=production PORT=3199 HOST=127.0.0.1 DATA_DIR="${SMOKE_DATA_DIR}" \
+            NODE_ENV=production PORT=3199 HOST=127.0.0.1 DATA_DIR="${NODE_SMOKE_DATA_DIR}" \
               node server.ts > "${SMOKE_DATA_DIR}/server.log" 2>&1 &
             SERVER_PID=$!
             trap 'kill "${SERVER_PID}" >/dev/null 2>&1 || true; wait "${SERVER_PID}" >/dev/null 2>&1 || true' EXIT
@@ -229,7 +242,7 @@ jobs:
             fi
           )
 
-          rm -rf "${SMOKE_DATA_DIR}"
+          rm -rf "${SMOKE_DATA_DIR}" || true
 
       - name: Create archive and SHA-256 checksum
         shell: bash
