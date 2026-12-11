@@ -18,6 +18,13 @@ import {
   type ChatMessage,
   type ChatReaction,
 } from '../lib/offlineDb.ts';
+import {
+  clearAllPwaCache,
+  readCachedBootstrap,
+  readCachedSessionUser,
+  writeCachedBootstrap,
+  writeCachedSessionUser,
+} from '../lib/pwaCache.ts';
 import {useOnlineStatus} from '../lib/useOnlineStatus.ts';
 import {useToast} from './ToastContext.tsx';
 
@@ -48,11 +55,6 @@ interface HudumaContextValue {
   faceAuthEnabled: boolean;
   developerEmail: string;
   centerName: string | null;
-  workspaceBooted: boolean;
-  splashStage: string;
-  splashProgress: number;
-  setWorkspaceBootStatus: (stage: string, progress: number) => void;
-  completeWorkspaceBoot: () => void;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -85,18 +87,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const isOnline = useOnlineStatus();
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [user, setUser] = useState<UserProfile | null>(() => readCachedSessionUser());
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => !readCachedSessionUser());
   const [wsConnected, setWsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
-  const [workspaceBooted, setWorkspaceBooted] = useState(false);
-  const [splashStage, setSplashStage] = useState('Restoring your session…');
-  const [splashProgress, setSplashProgress] = useState(0.2);
-  const splashMinUntilRef = useRef<number>(0);
-  const splashFinishTimerRef = useRef<number | null>(null);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -111,18 +108,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     toastRef.current = toast;
   }, [toast]);
 
-  const clearSplashTimer = useCallback(() => {
-    if (splashFinishTimerRef.current !== null) {
-      window.clearTimeout(splashFinishTimerRef.current);
-      splashFinishTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearSplashTimer(), [clearSplashTimer]);
-
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
-    queryFn: () => api.getBootstrapStatus(),
+    initialData: () => readCachedBootstrap(),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const res = await api.getBootstrapStatus();
+      writeCachedBootstrap(res);
+      return res;
+    },
     staleTime: 60_000,
     retry: false,
   });
@@ -193,13 +187,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         if (res.authenticated && res.token && res.user) {
           setAuthToken(res.token);
           setUser(res.user);
+          writeCachedSessionUser(res.user);
         } else {
           setAuthToken(null);
           setUser(null);
+          queryClient.clear();
+          clearAllPwaCache();
+          void clearAllOfflineCache().catch(() => {});
         }
       })
       .catch(() => {
-        // Keep current in-memory state on transient offline network error
+        // Keep current in-memory / PWA-cached state on transient offline network error
       })
       .finally(() => {
         if (active) setIsAuthLoading(false);
@@ -207,7 +205,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [queryClient]);
 
   const refreshOutboxCount = useCallback(async () => {
     if (!user) {
@@ -312,16 +310,14 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     const handleSessionRevoked = (event: Event) => {
       const detail = (event as CustomEvent<string | undefined>).detail;
-      clearSplashTimer();
-      setWorkspaceBooted(false);
-      setSplashStage('Restoring your session…');
-      setSplashProgress(0.2);
       setAuthToken(null);
       setUser(null);
       setIsAuthLoading(false);
       setOnlineUserIds([]);
       setTypingUsers([]);
       queryClient.clear();
+      clearAllPwaCache();
+      void clearAllOfflineCache().catch(() => {});
       toastRef.current.warning(
         detail || 'Your session ended or was replaced on another verified device.',
         {title: 'Session Ended'},
@@ -329,22 +325,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     };
     window.addEventListener('huduma:session-revoked', handleSessionRevoked);
     return () => window.removeEventListener('huduma:session-revoked', handleSessionRevoked);
-  }, [queryClient, clearSplashTimer]);
-
-  // Safety timeout so an unusually slow secondary query never locks the user on the boot splash
-  useEffect(() => {
-    if (!user || workspaceBooted) return;
-    const timer = window.setTimeout(() => {
-      clearSplashTimer();
-      setWorkspaceBooted(true);
-    }, 8000);
-    return () => window.clearTimeout(timer);
-  }, [user, workspaceBooted, clearSplashTimer]);
+  }, [queryClient]);
 
   // WebSocket Lifecycle
+  const wsUserId = user?.id ?? null;
   useEffect(() => {
     const token = getAuthToken();
-    if (!user || !isOnline) {
+    if (!wsUserId || !isOnline) {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -374,6 +361,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           setOnlineUserIds([]);
           setTypingUsers([]);
           queryClient.clear();
+          clearAllPwaCache();
+          void clearAllOfflineCache().catch(() => {});
           setWsConnected(false);
           toastRef.current.warning(
             ev.reason || 'Your session ended or was revoked. Please sign in again.',
@@ -465,7 +454,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 };
               });
             }
-            if (incoming.senderId !== user.id && incoming.senderRole !== 'system') {
+            if (incoming.senderId !== wsUserId && incoming.senderRole !== 'system') {
               const preview =
                 incoming.content?.trim() ||
                 (incoming.attachments && incoming.attachments.length > 1
@@ -603,7 +592,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'phone-change:updated') {
             void queryClient.invalidateQueries({queryKey: ['phone-change-requests']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
-            if (payload.userId === user.id) {
+            if (payload.userId === wsUserId) {
               void api
                 .me()
                 .then((res) => setUser(res.user))
@@ -623,7 +612,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['my-national-id-status']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
-            if (payload.userId === user.id) {
+            if (payload.userId === wsUserId) {
               void api
                 .me()
                 .then((res) => setUser(res.user))
@@ -654,55 +643,30 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       }
       setWsConnected(false);
     };
-  }, [user, isOnline, queryClient]);
+  }, [wsUserId, isOnline, queryClient]);
 
-  const setWorkspaceBootStatus = useCallback((stage: string, progress: number) => {
-    setSplashStage(stage);
-    setSplashProgress((prev) => Math.max(prev, Math.min(0.95, progress)));
+  const signInWithSession = useCallback((token: string, profile: UserProfile) => {
+    setAuthToken(token);
+    setUser(profile);
+    writeCachedSessionUser(profile);
+    setIsAuthLoading(false);
   }, []);
-
-  const completeWorkspaceBoot = useCallback(() => {
-    if (workspaceBooted || splashFinishTimerRef.current !== null) return;
-    setSplashStage('Workspace ready');
-    setSplashProgress(1);
-    const remaining = Math.max(180, splashMinUntilRef.current - Date.now());
-    splashFinishTimerRef.current = window.setTimeout(() => {
-      splashFinishTimerRef.current = null;
-      setWorkspaceBooted(true);
-    }, remaining);
-  }, [workspaceBooted]);
-
-  const signInWithSession = useCallback(
-    (token: string, profile: UserProfile) => {
-      clearSplashTimer();
-      splashMinUntilRef.current = Date.now() + 700;
-      setWorkspaceBooted(false);
-      setSplashStage('Signing in and preparing your workspace…');
-      setSplashProgress(0.32);
-      setAuthToken(token);
-      setUser(profile);
-      setIsAuthLoading(false);
-    },
-    [clearSplashTimer],
-  );
 
   const refreshUser = useCallback(async () => {
     const res = await api.me();
     setUser(res.user);
+    writeCachedSessionUser(res.user);
   }, []);
 
   const logout = useCallback(() => {
     void api.logoutSession().catch(() => {});
-    clearSplashTimer();
-    setWorkspaceBooted(false);
-    setSplashStage('Restoring your session…');
-    setSplashProgress(0.2);
     setAuthToken(null);
     setUser(null);
     setIsAuthLoading(false);
     setOnlineUserIds([]);
     setTypingUsers([]);
     queryClient.clear();
+    clearAllPwaCache();
     clearAllFaceCaptureBridgeState();
     void clearAllOfflineCache().catch(() => {});
     if (typeof window !== 'undefined') {
@@ -780,11 +744,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceAuthEnabled,
         developerEmail,
         centerName,
-        workspaceBooted,
-        splashStage,
-        splashProgress,
-        setWorkspaceBootStatus,
-        completeWorkspaceBoot,
         themeMode,
         themeForced,
         userThemePreference,

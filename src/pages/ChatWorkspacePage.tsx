@@ -133,7 +133,7 @@ import {
   cacheChannelMessages,
   cacheChannels,
   enqueueOutboxMessage,
-  getCachedChannelMessages,
+  getCachedChannelMessageSnapshot,
   getCachedChannels,
   getOutboxMessages,
   type CachedChannel,
@@ -142,6 +142,20 @@ import {
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
+import {
+  readCachedChannelsPayload,
+  readCachedEventsPayload,
+  readCachedInquiriesPayload,
+  readCachedMessagesPayload,
+  readCachedOfficersPayload,
+  readCachedParticipantsPayload,
+  writeCachedChannelsPayload,
+  writeCachedEventsPayload,
+  writeCachedInquiriesPayload,
+  writeCachedMessagesPayload,
+  writeCachedOfficersPayload,
+  writeCachedParticipantsPayload,
+} from '../lib/pwaCache.ts';
 import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
@@ -560,9 +574,6 @@ export const ChatWorkspacePage: React.FC = () => {
   const {
     user,
     isAuthLoading,
-    workspaceBooted,
-    setWorkspaceBootStatus,
-    completeWorkspaceBoot,
     isOnline,
     wsConnected,
     onlineUserIds,
@@ -973,6 +984,8 @@ export const ChatWorkspacePage: React.FC = () => {
     queryKey: ['channels', user?.id],
     enabled: Boolean(user),
     networkMode: 'always', // falls back to the local cache when offline
+    initialData: () => readCachedChannelsPayload(user?.id),
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!user) {
         return {
@@ -984,17 +997,29 @@ export const ChatWorkspacePage: React.FC = () => {
       }
       try {
         const res = await api.getChannels();
+        const normalized = {
+          channels: res.channels,
+          availableDepartments: res.availableDepartments || ([] as AvailableDepartment[]),
+          branding: res.branding,
+          onlineUserIds: res.onlineUserIds,
+        };
         await cacheChannels(user.id, res.channels);
-        return res;
+        writeCachedChannelsPayload(user.id, normalized);
+        return normalized;
       } catch (err) {
+        const pwaSnapshot = readCachedChannelsPayload(user.id);
         const cached = await getCachedChannels(user.id);
         if (cached.length > 0) {
           return {
             channels: cached,
-            availableDepartments: [] as AvailableDepartment[],
-            branding: undefined,
-            onlineUserIds: [],
+            availableDepartments:
+              pwaSnapshot?.availableDepartments || ([] as AvailableDepartment[]),
+            branding: pwaSnapshot?.branding,
+            onlineUserIds: [] as number[],
           };
+        }
+        if (pwaSnapshot) {
+          return pwaSnapshot;
         }
         throw err;
       }
@@ -1023,7 +1048,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const {data: eventsData, isLoading: loadingEvents} = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
     enabled: Boolean(user && isOnline),
-    queryFn: () => api.getEvents(),
+    initialData: () => readCachedEventsPayload(user?.id ?? 'anon'),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const res = await api.getEvents();
+      writeCachedEventsPayload(user?.id ?? 'anon', res);
+      return res;
+    },
   });
   const allEvents = eventsData?.events || [];
   const todayStr = todayIsoDate();
@@ -1057,18 +1088,30 @@ export const ChatWorkspacePage: React.FC = () => {
   const {data: inquiriesData, isLoading: loadingInquiries} = useQuery({
     queryKey: ['inquiries', activeChannel?.slug, user?.id],
     enabled: Boolean(canManageInquiries && activeChannel && isOnline),
+    initialData: () =>
+      canManageInquiries ? readCachedInquiriesPayload(user?.id, activeChannel?.slug) : undefined,
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!activeChannel) return {inquiries: []};
-      return api.getInquiries(activeChannel.slug);
+      const res = await api.getInquiries(activeChannel.slug);
+      if (user) {
+        writeCachedInquiriesPayload(user.id, activeChannel.slug, res);
+      }
+      return res;
     },
   });
 
   const {data: officersData, isLoading: loadingOfficers} = useQuery({
     queryKey: ['channel-officers', activeChannel?.slug],
     enabled: Boolean(canManageInquiries && activeChannel && isOnline),
+    initialData: () =>
+      canManageInquiries ? readCachedOfficersPayload(activeChannel?.slug) : undefined,
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!activeChannel) return {officers: []};
-      return api.getChannelOfficers(activeChannel.slug);
+      const res = await api.getChannelOfficers(activeChannel.slug);
+      writeCachedOfficersPayload(activeChannel.slug, res);
+      return res;
     },
   });
 
@@ -1171,6 +1214,9 @@ export const ChatWorkspacePage: React.FC = () => {
   const {data: participantsData, isLoading: loadingParticipants} = useQuery({
     queryKey: ['participants', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel && isOnline),
+    initialData: () =>
+      readCachedParticipantsPayload(user?.id, activeChannel?.slug, selectedCitizenId),
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!activeChannel) {
         return {
@@ -1178,7 +1224,15 @@ export const ChatWorkspacePage: React.FC = () => {
           departmentMentions: [] as DepartmentMentionTarget[],
         };
       }
-      return api.getChannelParticipants(activeChannel.slug, selectedCitizenId);
+      const res = await api.getChannelParticipants(activeChannel.slug, selectedCitizenId);
+      const normalized = {
+        participants: res.participants,
+        departmentMentions: res.departmentMentions || ([] as DepartmentMentionTarget[]),
+      };
+      if (user) {
+        writeCachedParticipantsPayload(user.id, activeChannel.slug, selectedCitizenId, normalized);
+      }
+      return normalized;
     },
   });
 
@@ -1249,6 +1303,9 @@ export const ChatWorkspacePage: React.FC = () => {
     queryKey: ['messages', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel),
     networkMode: 'always', // shows cached and queued messages when offline
+    initialData: () =>
+      readCachedMessagesPayload(user?.id, activeChannel?.slug, selectedCitizenId),
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       if (!user || !activeChannel) {
         return {
@@ -1280,13 +1337,41 @@ export const ChatWorkspacePage: React.FC = () => {
           activeChannel.slug,
           targetCitizenFilter,
           fetched,
+          pinnedMessagesFromServer,
+          paginationMeta,
         );
+        writeCachedMessagesPayload(user.id, activeChannel.slug, selectedCitizenId, {
+          channel: activeChannel,
+          messages: fetched,
+          pinnedMessages: pinnedMessagesFromServer,
+          pagination: paginationMeta,
+        });
       } catch {
-        fetched = await getCachedChannelMessages(
+        const snap = await getCachedChannelMessageSnapshot(
           user.id,
           activeChannel.slug,
           targetCitizenFilter,
         );
+        if (snap.messages.length > 0) {
+          fetched = snap.messages;
+          pinnedMessagesFromServer = snap.pinnedMessages;
+          if (snap.pagination) {
+            paginationMeta = snap.pagination;
+          }
+        } else {
+          const fallback = readCachedMessagesPayload(
+            user.id,
+            activeChannel.slug,
+            selectedCitizenId,
+          );
+          if (fallback) {
+            fetched = fallback.messages;
+            pinnedMessagesFromServer = fallback.pinnedMessages || [];
+            if (fallback.pagination) {
+              paginationMeta = fallback.pagination;
+            }
+          }
+        }
       }
 
       const outbox = await getOutboxMessages(user.id);
@@ -1365,6 +1450,20 @@ export const ChatWorkspacePage: React.FC = () => {
       };
     },
   });
+
+  // Keep synchronous PWA message cache current after live WebSocket updates, edits, pins, or deletions.
+  useEffect(() => {
+    if (!user || !activeChannel || !messagesData || loadingMessages) return;
+    const persistedMessages = messagesData.messages.filter(
+      (m) => !m.pendingOffline && m.id > 0,
+    );
+    writeCachedMessagesPayload(user.id, activeChannel.slug, selectedCitizenId, {
+      channel: messagesData.channel || activeChannel,
+      messages: persistedMessages,
+      pinnedMessages: messagesData.pinnedMessages,
+      pagination: messagesData.pagination,
+    });
+  }, [user, activeChannel, selectedCitizenId, messagesData, loadingMessages]);
 
   const allMessages = messagesData?.messages || [];
   const hasMoreMessages = Boolean(messagesData?.pagination?.hasMore);
@@ -1886,57 +1985,6 @@ export const ChatWorkspacePage: React.FC = () => {
   useEffect(() => {
     setDataAccessModalOpen(false);
   }, [selectedCitizenId, activeChannel?.slug]);
-
-  useEffect(() => {
-    if (!user || isAuthLoading || workspaceBooted) return;
-    if (loadingChannels || !channelsData) {
-      setWorkspaceBootStatus('Loading service rooms & channels…', 0.45);
-      return;
-    }
-    const hasTargetChannel =
-      channels.length === 0 || channels.some((c) => c.slug === routeSlug);
-    if (!hasTargetChannel && activeChannel) {
-      setWorkspaceBootStatus('Opening your service room…', 0.58);
-      return;
-    }
-    if (activeChannel && (loadingMessages || !messagesData)) {
-      setWorkspaceBootStatus('Loading channel messages…', 0.74);
-      return;
-    }
-    const waitingOnlineExtras =
-      isOnline &&
-      (loadingEvents ||
-        (Boolean(activeChannel) && loadingParticipants) ||
-        (canManageInquiries && (loadingInquiries || loadingOfficers)) ||
-        (Boolean(faceCitizenTargetId) && isDepartmentRoom && loadingInquiryFaceData));
-    if (waitingOnlineExtras) {
-      setWorkspaceBootStatus('Syncing participants, events & inquiries…', 0.9);
-      return;
-    }
-    completeWorkspaceBoot();
-  }, [
-    user,
-    isAuthLoading,
-    workspaceBooted,
-    loadingChannels,
-    channelsData,
-    channels,
-    routeSlug,
-    activeChannel,
-    loadingMessages,
-    messagesData,
-    isOnline,
-    loadingEvents,
-    loadingParticipants,
-    canManageInquiries,
-    loadingInquiries,
-    loadingOfficers,
-    faceCitizenTargetId,
-    isDepartmentRoom,
-    loadingInquiryFaceData,
-    setWorkspaceBootStatus,
-    completeWorkspaceBoot,
-  ]);
 
   const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
     setContextMenu(null);

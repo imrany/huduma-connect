@@ -230,18 +230,57 @@ export async function getCachedChannels(userId: number): Promise<CachedChannel[]
   }
 }
 
+export interface OfflineMessageSnapshot {
+  messages: ChatMessage[];
+  pinnedMessages: ChatMessage[];
+  pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+}
+
 export async function cacheChannelMessages(
   userId: number,
   slug: string,
   citizenId: number | null,
   msgs: ChatMessage[],
+  pinnedMessages: ChatMessage[] = [],
+  pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number},
 ) {
   try {
     const db = await getOfflineDb();
     const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
-    await db.put('messages', {key, messages: msgs.slice(-150), updatedAt: Date.now()});
+    await db.put('messages', {
+      key,
+      messages: msgs.slice(-150),
+      pinnedMessages: pinnedMessages.slice(0, 30),
+      pagination,
+      updatedAt: Date.now(),
+    });
   } catch {
     // Ignore IDB failures when caching messages
+  }
+}
+
+export async function getCachedChannelMessageSnapshot(
+  userId: number,
+  slug: string,
+  citizenId: number | null,
+): Promise<OfflineMessageSnapshot> {
+  try {
+    const db = await getOfflineDb();
+    const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
+    const row = (await db.get('messages', key)) as
+      | {
+          messages?: ChatMessage[];
+          pinnedMessages?: ChatMessage[];
+          pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+        }
+      | undefined;
+    return {
+      messages: row?.messages || [],
+      pinnedMessages: row?.pinnedMessages || [],
+      pagination: row?.pagination,
+    };
+  } catch {
+    return {messages: [], pinnedMessages: []};
   }
 }
 
@@ -250,14 +289,8 @@ export async function getCachedChannelMessages(
   slug: string,
   citizenId: number | null,
 ): Promise<ChatMessage[]> {
-  try {
-    const db = await getOfflineDb();
-    const key = `u:${userId}:c:${slug}:t:${citizenId ?? 'all'}`;
-    const row = (await db.get('messages', key)) as {messages: ChatMessage[]} | undefined;
-    return row?.messages || [];
-  } catch {
-    return [];
-  }
+  const snap = await getCachedChannelMessageSnapshot(userId, slug, citizenId);
+  return snap.messages;
 }
 
 export async function enqueueOutboxMessage(item: OutboxItem) {

@@ -1,16 +1,22 @@
 /// <reference lib="webworker" />
 import {CacheableResponsePlugin} from 'workbox-cacheable-response';
 import {ExpirationPlugin} from 'workbox-expiration';
-import {cleanupOutdatedCaches, precacheAndRoute} from 'workbox-precaching';
-import {registerRoute} from 'workbox-routing';
-import {CacheFirst, NetworkFirst, StaleWhileRevalidate} from 'workbox-strategies';
+import {cleanupOutdatedCaches, matchPrecache, precacheAndRoute} from 'workbox-precaching';
+import {NavigationRoute, registerRoute} from 'workbox-routing';
+import {
+  CacheFirst,
+  NetworkFirst,
+  NetworkOnly,
+  StaleWhileRevalidate,
+} from 'workbox-strategies';
 
 declare let self: ServiceWorkerGlobalScope & {
-  __WB_MANIFEST: Array<{url: string; revision: string | null}>;
+  __WB_MANIFEST: Array<string | {url: string; revision: string | null}>;
 };
 
 cleanupOutdatedCaches();
-precacheAndRoute(self.__WB_MANIFEST || []);
+const precacheManifest = self.__WB_MANIFEST || [];
+precacheAndRoute(precacheManifest);
 
 self.addEventListener('install', () => {
   void self.skipWaiting();
@@ -19,6 +25,41 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
+
+// Serve the precached SPA shell immediately for app routes (e.g. /channels/general)
+// when offline or when precache contains index.html, while keeping /api/* and /ws on network.
+const hasPrecachedAppShell = precacheManifest.some((entry) => {
+  const entryUrl = typeof entry === 'string' ? entry : entry.url;
+  return entryUrl === 'index.html' || entryUrl === '/index.html';
+});
+if (hasPrecachedAppShell) {
+  registerRoute(
+    new NavigationRoute(
+      async ({request}) => {
+        try {
+          const networkResponse = await fetch(request);
+          if (networkResponse && networkResponse.ok) {
+            return networkResponse;
+          }
+        } catch {
+          // Offline or transient network error — serve stored PWA shell immediately
+        }
+        const cachedShell =
+          (await matchPrecache('/index.html')) || (await matchPrecache('index.html'));
+        return cachedShell || Response.error();
+      },
+      {
+        denylist: [/^\/api\//, /^\/ws(?:\b|\/|\?)/],
+      },
+    ),
+  );
+}
+
+// Never cache live auth session / login endpoints in the Service Worker
+registerRoute(
+  ({url}) => url.pathname.startsWith('/api/auth/'),
+  new NetworkOnly(),
+);
 
 // Cache Google Fonts
 registerRoute(
@@ -52,17 +93,37 @@ registerRoute(
   }),
 );
 
-// Network-first for channel metadata
+// Instant stale-while-revalidate for avatars, centre emblems, and department logos
 registerRoute(
   ({url, request}) =>
-    request.method === 'GET' && url.pathname.startsWith('/api/channels'),
+    request.method === 'GET' &&
+    (url.pathname.startsWith('/api/avatars/') || url.pathname.startsWith('/api/logos/')),
+  new StaleWhileRevalidate({
+    cacheName: 'huduma-identity-images',
+    plugins: [
+      new CacheableResponsePlugin({statuses: [0, 200]}),
+      new ExpirationPlugin({
+        maxEntries: 120,
+        maxAgeSeconds: 60 * 60 * 24 * 14,
+      }),
+    ],
+  }),
+);
+
+// Network-first fallback for channels, events, and public bootstrap metadata
+registerRoute(
+  ({url, request}) =>
+    request.method === 'GET' &&
+    (url.pathname.startsWith('/api/channels') ||
+      url.pathname.startsWith('/api/events') ||
+      url.pathname === '/api/bootstrap-status'),
   new NetworkFirst({
     cacheName: 'huduma-api-channels',
     networkTimeoutSeconds: 4,
     plugins: [
       new CacheableResponsePlugin({statuses: [200]}),
       new ExpirationPlugin({
-        maxEntries: 40,
+        maxEntries: 60,
         maxAgeSeconds: 60 * 60 * 24 * 7,
       }),
     ],

@@ -246,39 +246,68 @@ export const SettingsPage: React.FC = () => {
     queryFn: () => api.getMySessions(),
   });
 
-  useEffect(() => {
-    if (user?.role === 'citizen' && user.phone) {
-      setPhone(user.phone);
-    }
-  }, [user?.role, user?.phone]);
+  const hydratedPiiRef = useRef<{
+    userId: number;
+    phone: boolean;
+    nationalId: boolean;
+    recoveryEmail: boolean;
+  }>({userId: 0, phone: false, nationalId: false, recoveryEmail: false});
 
-  // Sync local form state once per signed-in user, so background refreshes
-  // (e.g. after a photo upload) never wipe edits the person hasn't saved yet.
+  // Sync local form state once per signed-in user, while allowing background session
+  // restoration to fill stripped PII fields (phone, nationalId, recoveryEmail) on initial reload.
   useEffect(() => {
     if (isAuthLoading) return;
     if (!user) {
       void navigate({to: '/login'});
       return;
     }
-    if (syncedUserId.current === user.id) return;
-    syncedUserId.current = user.id;
-    setName(user.name);
-    setPhone(user.phone || '');
-    setNationalId(user.nationalId || '');
-    setLocation(user.location || '');
-    setAvatarColor(user.avatarColor);
-    setEmailNotifications(user.emailNotifications);
-    setRecoveryEmail(user.recoveryEmail || '');
-    setHasPasscode(Boolean(user.hasPasscode));
-    void isPushSubscribed().then(setPushSubscribed);
-    void api
-      .getSecurityStatus()
-      .then((sec) => {
-        setRecoveryEmail(sec.recoveryEmail || '');
-        setRemainingCodes(sec.remainingRecoveryCodes);
-        setHasPasscode(sec.hasPasscode);
-      })
-      .catch(() => {});
+    if (syncedUserId.current !== user.id) {
+      syncedUserId.current = user.id;
+      hydratedPiiRef.current = {
+        userId: user.id,
+        phone: Boolean(user.phone),
+        nationalId: Boolean(user.nationalId),
+        recoveryEmail: Boolean(user.recoveryEmail),
+      };
+      setName(user.name);
+      setPhone(user.phone || '');
+      setNationalId(user.nationalId || '');
+      setLocation(user.location || '');
+      setAvatarColor(user.avatarColor);
+      setEmailNotifications(user.emailNotifications);
+      setRecoveryEmail(user.recoveryEmail || '');
+      setHasPasscode(Boolean(user.hasPasscode));
+      void isPushSubscribed().then(setPushSubscribed);
+      void api
+        .getSecurityStatus()
+        .then((sec) => {
+          if (sec.recoveryEmail) {
+            hydratedPiiRef.current.recoveryEmail = true;
+            setRecoveryEmail(sec.recoveryEmail);
+          }
+          setRemainingCodes(sec.remainingRecoveryCodes);
+          setHasPasscode(sec.hasPasscode);
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (!hydratedPiiRef.current.phone && user.phone) {
+      hydratedPiiRef.current.phone = true;
+      setPhone((prev) => prev || user.phone || '');
+    } else if (user.role === 'citizen' && user.phone) {
+      setPhone(user.phone);
+    }
+
+    if (!hydratedPiiRef.current.nationalId && user.nationalId) {
+      hydratedPiiRef.current.nationalId = true;
+      setNationalId((prev) => prev || user.nationalId || '');
+    }
+
+    if (!hydratedPiiRef.current.recoveryEmail && user.recoveryEmail) {
+      hydratedPiiRef.current.recoveryEmail = true;
+      setRecoveryEmail((prev) => prev || user.recoveryEmail || '');
+    }
   }, [user, isAuthLoading, navigate]);
 
   const handledCaptureBridgeRef = useRef(false);

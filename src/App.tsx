@@ -9,16 +9,20 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import {motion, MotionConfig} from 'motion/react';
-import {useRef} from 'react';
+import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
-import {WorkspaceSplashScreen} from './components/WorkspaceSplashScreen.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {recordVisitedRoute} from './lib/navigationHistory.ts';
+import {
+  hydrateQueryClientFromPwaCache,
+  readCachedBootstrap,
+  writeCachedBootstrap,
+} from './lib/pwaCache.ts';
 import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
@@ -53,11 +57,19 @@ const queryClient = new QueryClient({
   },
 });
 
+hydrateQueryClientFromPwaCache(queryClient);
+
 function IndexRedirect() {
   const {user, isAuthLoading} = useHuduma();
   const {data: bootstrap, isLoading: isBootstrapLoading} = useQuery({
     queryKey: ['bootstrap-status'],
-    queryFn: () => api.getBootstrapStatus(),
+    initialData: () => readCachedBootstrap(),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const res = await api.getBootstrapStatus();
+      writeCachedBootstrap(res);
+      return res;
+    },
     retry: 1,
   });
 
@@ -74,16 +86,12 @@ function IndexRedirect() {
 }
 
 function AnimatedRootShell() {
-  const {
-    user,
-    isAuthLoading,
-    workspaceBooted,
-    splashStage,
-    splashProgress,
-    centerName,
-  } = useHuduma();
   const pathname = useRouterState({select: (s) => s.location.pathname});
   const href = useRouterState({select: (s) => s.location.href});
+  const hasMountedRef = useRef(false);
+  useEffect(() => {
+    hasMountedRef.current = true;
+  }, []);
   const lastRecordedHrefRef = useRef<string | null>(null);
   if (lastRecordedHrefRef.current !== href) {
     recordVisitedRoute(href);
@@ -95,30 +103,21 @@ function AnimatedRootShell() {
       ? '/channels'
       : pathname;
 
-  const isWorkspaceRoute = pathname.startsWith('/channels');
-  const showWorkspaceSplash =
-    (isAuthLoading && (isWorkspaceRoute || pathname === '/')) ||
-    (Boolean(user) && isWorkspaceRoute && !workspaceBooted);
-
   return (
     <>
-      <WorkspaceSplashScreen
-        visible={showWorkspaceSplash}
-        stage={splashStage}
-        progress={splashProgress}
-        centerName={centerName}
-      />
-      <motion.div
-        key={`route-bar-${pathname}`}
-        initial={{scaleX: 0, opacity: 0.9}}
-        animate={{scaleX: 1, opacity: 0}}
-        transition={{duration: 0.32, ease: [0.16, 1, 0.3, 1]}}
-        style={{transformOrigin: 'left center'}}
-        className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-0.5 bg-red-600 print:hidden"
-      />
+      {hasMountedRef.current && (
+        <motion.div
+          key={`route-bar-${pathname}`}
+          initial={{scaleX: 0, opacity: 0.9}}
+          animate={{scaleX: 1, opacity: 0}}
+          transition={{duration: 0.32, ease: [0.16, 1, 0.3, 1]}}
+          style={{transformOrigin: 'left center'}}
+          className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-0.5 bg-red-600 print:hidden"
+        />
+      )}
       <motion.div
         key={topRouteKey}
-        initial={{opacity: 0, y: 10}}
+        initial={hasMountedRef.current ? {opacity: 0, y: 10} : false}
         animate={{opacity: 1, y: 0}}
         transition={PAGE_TRANSITION}
         className="print:transform-none print:opacity-100"
