@@ -7462,7 +7462,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={jumpToBottom}
-                        className={`pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-md backdrop-blur-sm transition hover:bg-neutral-50 hover:text-black dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-100 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
+                        className={`pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-md backdrop-blur-sm transition hover:bg-neutral-50 hover:text-black dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-100 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
                       >
                         <ArrowDown
                           className="h-3.5 w-3.5 text-red-600 dark:text-red-400"
