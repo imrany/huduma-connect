@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
@@ -254,8 +253,6 @@ export const PosterEditPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <main className="mx-auto max-w-3xl px-6 py-8 sm:py-10">
         {/* Top Navigation: Back to Poster */}
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">

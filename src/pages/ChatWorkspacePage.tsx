@@ -76,7 +76,6 @@ import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -5642,8 +5641,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Desktop sidebar */}
         <aside className="hidden h-full shrink-0 lg:flex">{sidebarContent}</aside>

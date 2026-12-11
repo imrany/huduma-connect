@@ -19,7 +19,6 @@ import {
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -215,8 +214,6 @@ export const CentreEventsPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <header className="shrink-0 border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
         <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -24,7 +24,6 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
@@ -390,8 +389,6 @@ export const DepartmentSettingsPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8 sm:py-10">
         {/* Back button at top, followed by title and desk actions */}
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">

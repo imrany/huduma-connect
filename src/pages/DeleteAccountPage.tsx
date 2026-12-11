@@ -1,7 +1,6 @@
 import {useNavigate} from '@tanstack/react-router';
 import {ArrowLeft, ShieldAlert, Trash2} from 'lucide-react';
 import React, {useEffect, useState} from 'react';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {FormField} from '../components/ui/form-field.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
@@ -128,8 +127,6 @@ export const DeleteAccountPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <main className="mx-auto max-w-2xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           <Button variant="ghost" size="sm" onClick={backNav.goBack} disabled={deleting}>

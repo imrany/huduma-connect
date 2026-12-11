@@ -18,7 +18,6 @@ import {
   AdminEmptyState,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
@@ -199,8 +198,6 @@ export const ChatroomMembersPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" size="sm" onClick={backNav.goBack}>

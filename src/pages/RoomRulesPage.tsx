@@ -18,7 +18,6 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {RoomRulesContent, canEditRoomRules} from '../components/RoomRulesView.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
@@ -261,8 +260,6 @@ export const RoomRulesPage: React.FC = () => {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <OfflineBanner />
-
         {isLoading ? (
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="h-96 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-50 lg:col-span-7 dark:border-neutral-800 dark:bg-neutral-900" />

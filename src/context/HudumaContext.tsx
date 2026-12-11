@@ -102,6 +102,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   );
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const syncingOutboxRef = useRef(false);
   const toastRef = useRef(toast);
 
   useEffect(() => {
@@ -221,7 +222,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   }, [user]);
 
   const syncOutbox = useCallback(async () => {
-    if (!user || !isOnline || isSyncingOutbox) return;
+    if (!user || !isOnline || syncingOutboxRef.current) return;
     let items: Awaited<ReturnType<typeof getOutboxMessages>> = [];
     try {
       items = await getOutboxMessages(user.id);
@@ -232,6 +233,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       setOutboxCount(0);
       return;
     }
+    syncingOutboxRef.current = true;
     setIsSyncingOutbox(true);
     let syncedCount = 0;
     try {
@@ -266,19 +268,40 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         );
       }
     } finally {
+      syncingOutboxRef.current = false;
       setIsSyncingOutbox(false);
     }
-  }, [user, isOnline, isSyncingOutbox, refreshOutboxCount, queryClient]);
+  }, [user, isOnline, refreshOutboxCount, queryClient]);
 
   useEffect(() => {
     void refreshOutboxCount();
   }, [refreshOutboxCount]);
 
   useEffect(() => {
-    if (isOnline && user) {
+    if (!isOnline || !user) return;
+    void syncOutbox();
+    void queryClient.invalidateQueries({refetchType: 'active'});
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void syncOutbox();
+      }
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+    return () => {
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [isOnline, user, syncOutbox, queryClient]);
+
+  useEffect(() => {
+    if (!isOnline || !user || outboxCount === 0) return;
+    const retryTimer = window.setInterval(() => {
       void syncOutbox();
-    }
-  }, [isOnline, user, syncOutbox]);
+    }, 15_000);
+    return () => window.clearInterval(retryTimer);
+  }, [isOnline, user, outboxCount, syncOutbox]);
 
   // Clean expired typing indicators every 1s
   useEffect(() => {

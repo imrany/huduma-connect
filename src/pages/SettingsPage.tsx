@@ -35,7 +35,6 @@ import {
 import {motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {
@@ -857,8 +856,6 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <OfflineBanner />
-
       <motion.main
         variants={staggerContainer}
         initial="hidden"

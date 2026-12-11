@@ -12,6 +12,7 @@ import {motion, MotionConfig} from 'motion/react';
 import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
+import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
@@ -444,6 +445,7 @@ export default function App() {
           <HudumaProvider>
             <RouterProvider router={router} />
             <FaceCaptureModal />
+            <OfflineNoticeDialog />
             <Toaster />
           </HudumaProvider>
         </ToastProvider>

@@ -9,7 +9,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
-import {OfflineBanner} from '../components/OfflineBanner.tsx';
 import {PosterPreviewCard} from '../components/PosterPreviewCard.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Card} from '../components/ui/card.tsx';
@@ -180,10 +179,6 @@ export const PosterStudioPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100 print:bg-white print:text-black">
-      <div className="print:hidden">
-        <OfflineBanner />
-      </div>
-
       <main className="mx-auto max-w-5xl px-6 py-8 sm:py-10 print:max-w-none print:p-0">
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800 print:hidden">
           <div>
