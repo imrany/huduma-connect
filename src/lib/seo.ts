@@ -1,0 +1,416 @@
+import {useEffect, useId} from 'react';
+
+export interface SeoMeta {
+  title: string;
+  description: string;
+  path?: string;
+  canonicalUrl?: string;
+  ogType?: 'website' | 'article' | 'profile';
+  image?: string | null;
+  imageAlt?: string;
+  siteName?: string;
+  noindex?: boolean;
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>> | null;
+}
+
+export interface RouteBrandingHint {
+  centerName?: string;
+  centerLocation?: string;
+  centerDescription?: string;
+  serviceHours?: string;
+  supportEmail?: string;
+  supportPhone?: string;
+  logoUrl?: string | null;
+  heroImageUrl?: string | null;
+}
+
+const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
+const DEFAULT_SITE_NAME = 'Huduma Hub';
+const DEFAULT_DESCRIPTION =
+  'Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.';
+
+const activePageSeoRegistry = new Map<symbol, string>();
+
+export function hasRegisteredPageSeo(pathname: string): boolean {
+  for (const registeredPath of activePageSeoRegistry.values()) {
+    if (registeredPath === pathname) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function truncateSeoText(text: string | null | undefined, maxLen = 160): string {
+  const normalized = (text || '').replace(/\s+/g, ' ').trim();
+  if (!normalized) return DEFAULT_DESCRIPTION;
+  if (normalized.length <= maxLen) return normalized;
+  return `${normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+
+export function resolveSeoUrl(
+  pathOrUrl: string | null | undefined,
+  fallbackPath = DEFAULT_OG_IMAGE_PATH,
+  origin?: string,
+): string {
+  const baseOrigin =
+    origin || (typeof window !== 'undefined' && window.location ? window.location.origin : '');
+  const raw = (pathOrUrl || '').trim();
+
+  if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) {
+    const cleanFallback = fallbackPath.startsWith('/') ? fallbackPath : `/${fallbackPath}`;
+    return baseOrigin ? `${baseOrigin}${cleanFallback}` : cleanFallback;
+  }
+
+  if (/^https?:\/\//i.test(raw)) {
+    return raw;
+  }
+
+  const normalized = raw.startsWith('/') ? raw : `/${raw}`;
+  return baseOrigin ? `${baseOrigin}${normalized}` : normalized;
+}
+
+function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content: string): void {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attrName}="${attrValue}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attrName, attrValue);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function upsertLinkTag(rel: string, href: string): void {
+  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+  if (!el) {
+    el = document.createElement('link');
+    el.setAttribute('rel', rel);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('href', href);
+}
+
+function upsertJsonLd(jsonLd: SeoMeta['jsonLd']): void {
+  const existing = document.getElementById('huduma-jsonld') as HTMLScriptElement | null;
+  if (!jsonLd) {
+    if (existing) existing.remove();
+    return;
+  }
+  const script = existing || document.createElement('script');
+  script.id = 'huduma-jsonld';
+  script.type = 'application/ld+json';
+  script.textContent = JSON.stringify(jsonLd);
+  if (!existing) {
+    document.head.appendChild(script);
+  }
+}
+
+export function applyDocumentSeo(meta: SeoMeta): void {
+  if (typeof document === 'undefined') return;
+
+  const siteName = (meta.siteName || DEFAULT_SITE_NAME).trim() || DEFAULT_SITE_NAME;
+  const title = (meta.title || siteName).trim();
+  const description = truncateSeoText(meta.description, 165);
+  const currentPath =
+    meta.path || (typeof window !== 'undefined' ? window.location.pathname : '/');
+  const canonicalUrl =
+    meta.canonicalUrl || resolveSeoUrl(currentPath, currentPath || '/');
+  const imageUrl = resolveSeoUrl(meta.image, DEFAULT_OG_IMAGE_PATH);
+  const imageAlt = meta.imageAlt || title;
+  const robots = meta.noindex ? 'noindex, nofollow' : 'index, follow';
+
+  document.title = title;
+
+  upsertMetaTag('name', 'description', description);
+  upsertMetaTag('name', 'robots', robots);
+  upsertMetaTag('name', 'apple-mobile-web-app-title', siteName);
+  upsertLinkTag('canonical', canonicalUrl);
+
+  upsertMetaTag('property', 'og:type', meta.ogType || 'website');
+  upsertMetaTag('property', 'og:locale', 'en_KE');
+  upsertMetaTag('property', 'og:site_name', siteName);
+  upsertMetaTag('property', 'og:title', title);
+  upsertMetaTag('property', 'og:description', description);
+  upsertMetaTag('property', 'og:url', canonicalUrl);
+  upsertMetaTag('property', 'og:image', imageUrl);
+  upsertMetaTag('property', 'og:image:alt', imageAlt);
+
+  upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+  upsertMetaTag('name', 'twitter:title', title);
+  upsertMetaTag('name', 'twitter:description', description);
+  upsertMetaTag('name', 'twitter:image', imageUrl);
+  upsertMetaTag('name', 'twitter:image:alt', imageAlt);
+
+  upsertJsonLd(meta.jsonLd ?? null);
+}
+
+export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHint): SeoMeta {
+  const centreName = branding?.centerName?.trim() || 'Huduma Centre';
+  const locationSuffix = branding?.centerLocation?.trim()
+    ? ` in ${branding.centerLocation.trim()}`
+    : '';
+  const heroOrLogo = branding?.heroImageUrl || branding?.logoUrl || DEFAULT_OG_IMAGE_PATH;
+
+  if (pathname === '/centre' || pathname === '/') {
+    return {
+      title: `${centreName} — Huduma Hub Citizen Service Directory`,
+      description:
+        branding?.centerDescription?.trim() ||
+        `Browse live department service desks, public #chatrooms, and upcoming citizen events at ${centreName}${locationSuffix}.`,
+      path: pathname === '/' ? '/centre' : pathname,
+      image: heroOrLogo,
+      imageAlt: `${centreName} — Huduma Hub Citizen Service Directory`,
+      siteName: 'Huduma Hub',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'GovernmentOffice',
+        name: centreName,
+        description:
+          branding?.centerDescription?.trim() ||
+          `Real-time citizen service rooms and department desks at ${centreName}.`,
+        url: resolveSeoUrl('/centre', '/centre'),
+        image: resolveSeoUrl(heroOrLogo, DEFAULT_OG_IMAGE_PATH),
+        ...(branding?.centerLocation ? {address: branding.centerLocation} : {}),
+        ...(branding?.serviceHours ? {openingHours: branding.serviceHours} : {}),
+        ...(branding?.supportPhone ? {telephone: branding.supportPhone} : {}),
+        ...(branding?.supportEmail ? {email: branding.supportEmail} : {}),
+      },
+    };
+  }
+
+  if (pathname === '/info') {
+    return {
+      title: 'About Huduma Hub — Real-Time Citizen Service & Department Hub',
+      description:
+        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, and private 1-to-1 government department desks with offline-first PWA access.',
+      path: '/info',
+      image: DEFAULT_OG_IMAGE_PATH,
+      imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
+      siteName: 'Huduma Hub',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        name: 'Huduma Hub',
+        applicationCategory: 'GovernmentService',
+        operatingSystem: 'All',
+        description: DEFAULT_DESCRIPTION,
+        url: resolveSeoUrl('/info', '/info'),
+      },
+    };
+  }
+
+  if (pathname === '/privacy') {
+    return {
+      title: `Privacy Policy — Huduma Hub (${centreName})`,
+      description: `How Huduma Hub at ${centreName} collects, encrypts, and protects citizen data under the Kenya Data Protection Act, 2019.`,
+      path: '/privacy',
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/terms') {
+    return {
+      title: `Terms & Conditions — Huduma Hub (${centreName})`,
+      description: `Rules and service terms for citizens and government officers using Huduma Hub at ${centreName} under Kenyan law.`,
+      path: '/terms',
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/login') {
+    return {
+      title: `Sign In — ${centreName} | Huduma Hub`,
+      description: `Sign in to your Huduma Hub citizen or department officer account at ${centreName} using your password, quick passcode, or face check.`,
+      path: '/login',
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/register') {
+    return {
+      title: `Create Account — ${centreName} | Huduma Hub`,
+      description: `Register as a citizen or request an official agency desk at ${centreName} on Huduma Hub.`,
+      path: '/register',
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/departments/')) {
+    const slug = pathname.slice('/departments/'.length).split('/')[0] || 'department';
+    return {
+      title: `${slug.toUpperCase()} Desk — ${centreName} | Huduma Hub`,
+      description: `View services, counter location, service hours, and room guidelines for ${slug} at ${centreName}.`,
+      path: pathname,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/departments') {
+    return {
+      title: `Department Desks Directory — ${centreName} | Huduma Hub`,
+      description: `Browse and join active Huduma Centre department service desks at ${centreName}.`,
+      path: '/departments',
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/events') {
+    return {
+      title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
+      description: `Upcoming mobile desks, outreach clinics, and citizen announcements at ${centreName}.`,
+      path: '/events',
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/channels/') && pathname.endsWith('/rules')) {
+    const slug = pathname.slice('/channels/'.length, -'/rules'.length);
+    return {
+      title: `Edit Chatroom (#${slug || 'general'}) — ${centreName} | Huduma Hub`,
+      description: `Manage room visibility, description, and service rules for #${slug || 'general'}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/channels/')) {
+    const slug = pathname.slice('/channels/'.length).split('/')[0] || 'general';
+    return {
+      title: `#${slug} — ${centreName} | Huduma Hub`,
+      description: `Live citizen support and service desk workspace at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/chatrooms/') && pathname.endsWith('/members')) {
+    return {
+      title: `Chatroom Members — ${centreName} | Huduma Hub`,
+      description: `Manage members and access permissions for this centre chatroom at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/chatrooms') {
+    return {
+      title: `Manage Chatrooms — ${centreName} Admin | Huduma Hub`,
+      description: `Administer public and private centre chatrooms at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/events') {
+    return {
+      title: `Manage Events — ${centreName} Admin | Huduma Hub`,
+      description: `Publish and schedule Huduma Centre events and outreach clinics at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/admin/users/')) {
+    return {
+      title: `Edit User Account — ${centreName} Admin | Huduma Hub`,
+      description: `Review user account verification, permissions, and status at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/admin')) {
+    return {
+      title: `Admin Console — ${centreName} | Huduma Hub`,
+      description: `Centre administration console for departments, users, events, and configuration at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/settings/national-id') {
+    return {
+      title: `National ID Verification — Settings | Huduma Hub`,
+      description: `Verify your Kenyan National ID, Alien ID, or Refugee ID for trusted citizen service access.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/settings/delete-account') {
+    return {
+      title: `Delete Account — Settings | Huduma Hub`,
+      description: `Permanently delete your Huduma Hub account and personal records.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/settings') {
+    return {
+      title: `Account Settings — Huduma Hub`,
+      description: `Manage your Huduma Hub profile, security passcode, face verification, and push notifications.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/department-settings') {
+    return {
+      title: `Department Desk Settings — ${centreName} | Huduma Hub`,
+      description: `Update your department counter hours, services offered, visibility, and rules.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname.startsWith('/poster')) {
+    return {
+      title: `QR Poster Studio — ${centreName} | Huduma Hub`,
+      description: `Design and print A4 QR code check-in posters for ${centreName} reception and department counters.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  return {
+    title: `${centreName} — Huduma Hub`,
+    description: DEFAULT_DESCRIPTION,
+    path: pathname,
+    siteName: 'Huduma Hub',
+  };
+}
+
+export function useDocumentSeo(meta: SeoMeta | null | undefined, registeredPath?: string): void {
+  const ownerId = useId();
+  const serialized = meta ? JSON.stringify(meta) : '';
+
+  useEffect(() => {
+    const token = Symbol(ownerId);
+    const pathKey =
+      registeredPath ||
+      meta?.path ||
+      (typeof window !== 'undefined' ? window.location.pathname : '/');
+    if (meta) {
+      activePageSeoRegistry.set(token, pathKey);
+      applyDocumentSeo(meta);
+    }
+    return () => {
+      activePageSeoRegistry.delete(token);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serialized, ownerId, registeredPath]);
+}

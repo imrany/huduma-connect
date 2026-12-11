@@ -7,6 +7,7 @@ import {SiteHeader} from '../components/SiteHeader.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 
 export const PrivacyPolicyPage: React.FC = () => {
   const {user} = useHuduma();
@@ -26,6 +27,18 @@ export const PrivacyPolicyPage: React.FC = () => {
   const dpoEmail = branding?.dpoEmail || branding?.supportEmail || 'support@hudumacentre.go.ke';
   const dpoPhone = branding?.dpoPhone || branding?.supportPhone || '';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+
+  useDocumentSeo(
+    {
+      title: `Privacy Policy — ${centreName} | Huduma Hub`,
+      description: `How ${appTitle} at ${centreName} collects, protects, and handles citizen personal data under the Kenya Data Protection Act, 2019.`,
+      path: '/privacy',
+      image: branding?.heroImageUrl || '/og-image.png',
+      imageAlt: `Privacy Policy — ${centreName} | Huduma Hub`,
+      siteName: 'Huduma Hub',
+    },
+    '/privacy',
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">

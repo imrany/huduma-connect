@@ -25,6 +25,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 
 const GENERAL_STARTER_RULES = [
   '1. Treat citizens, service officers, and fellow visitors with respect.',
@@ -76,6 +77,24 @@ export const RoomRulesPage: React.FC = () => {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
     },
+  );
+
+  const rulesCentreName = bootstrap?.branding?.centerName || 'Huduma Hub';
+  const rulesRoomLabel = channel?.isGeneral
+    ? '#general'
+    : channel?.roomType === 'custom'
+      ? `#${channel.name}`
+      : channel?.name || `#${slug}`;
+  useDocumentSeo(
+    {
+      title: `Edit Chatroom (${rulesRoomLabel}) — ${rulesCentreName} | Huduma Hub`,
+      description: `Update room name, description, Access & Visibility, and numbered guidelines for ${rulesRoomLabel}.`,
+      path: `/channels/${slug}/rules`,
+      image: channel?.logoUrl || bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      noindex: true,
+      siteName: 'Huduma Hub',
+    },
+    `/channels/${slug}/rules`,
   );
 
   const [name, setName] = useState('');

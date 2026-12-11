@@ -56,6 +56,7 @@ import {
   sectionReveal,
   SPRING_SNAPPY,
 } from '../lib/motion.ts';
+import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
 const AnimatedMetric: React.FC<{value: number}> = ({value}) => {
   const prefersReducedMotion = useReducedMotion();
@@ -183,6 +184,38 @@ export const CentrePublicPage: React.FC = () => {
   const liveDepts = useMemo(
     () => (bootstrap?.departments || []).filter((d) => !d.isGeneral),
     [bootstrap?.departments],
+  );
+
+  const centreSeoTitle = isFirstRunSetup
+    ? 'Setup Huduma Centre — Huduma Hub'
+    : `${centerName} — Huduma Hub Citizen Service Directory`;
+  const centreSeoDesc =
+    branding?.centerDescription?.trim() ||
+    `Browse ${liveDepts.length || 'live'} Huduma Centre department desks, public reception #chatrooms, and upcoming citizen events at ${centerName}${branding?.centerLocation ? ` (${branding.centerLocation})` : ''}.`;
+  const centreSeoImage = branding?.heroImageUrl || branding?.logoUrl || '/og-image.png';
+
+  useDocumentSeo(
+    {
+      title: centreSeoTitle,
+      description: centreSeoDesc,
+      path: '/centre',
+      image: centreSeoImage,
+      imageAlt: `${centerName} — Huduma Hub Citizen Service Directory`,
+      siteName: 'Huduma Hub',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'GovernmentOffice',
+        name: centerName,
+        description: centreSeoDesc,
+        url: resolveSeoUrl('/centre', '/centre'),
+        image: resolveSeoUrl(centreSeoImage, '/og-image.png'),
+        ...(branding?.centerLocation ? {address: branding.centerLocation} : {}),
+        ...(branding?.serviceHours ? {openingHours: branding.serviceHours} : {}),
+        ...(branding?.supportPhone ? {telephone: branding.supportPhone} : {}),
+        ...(branding?.supportEmail ? {email: branding.supportEmail} : {}),
+      },
+    },
+    '/centre',
   );
 
   const wings = useMemo(() => {

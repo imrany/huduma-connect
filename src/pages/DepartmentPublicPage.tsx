@@ -50,6 +50,7 @@ import {
   staggerItem,
 } from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
 export const DepartmentPublicPage: React.FC = () => {
   const navigate = useNavigate();
@@ -78,6 +79,47 @@ export const DepartmentPublicPage: React.FC = () => {
   const otherDepartments = data?.otherDepartments || [];
   const isJoined = Boolean(data?.isJoined);
   const deptAccent = dept?.accentColor || '#DC2626';
+
+  const deptCentreName = branding?.centerName || 'Huduma Centre';
+  const deptTitle = dept
+    ? `${dept.name}${dept.shortCode ? ` (${dept.shortCode})` : ''} — ${deptCentreName} | Huduma Hub`
+    : `Department Desk — ${deptCentreName} | Huduma Hub`;
+  const deptDesc = dept
+    ? dept.description?.trim() ||
+      dept.servicesOffered?.trim() ||
+      `Private 1-to-1 citizen inquiries, counter details, and room rules for ${dept.name} at ${deptCentreName}.`
+    : `Explore Huduma Centre department desk details and citizen service support.`;
+  const deptImage = dept?.logoUrl || branding?.heroImageUrl || branding?.logoUrl || '/og-image.png';
+
+  useDocumentSeo(
+    {
+      title: deptTitle,
+      description: deptDesc,
+      path: `/departments/${slug}`,
+      ogType: 'profile',
+      image: deptImage,
+      imageAlt: dept ? `${dept.name} — ${deptCentreName}` : deptTitle,
+      noindex: Boolean(dept && (!dept.isPublic || dept.isBlocked)),
+      siteName: 'Huduma Hub',
+      jsonLd: dept
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'GovernmentService',
+            name: dept.name,
+            alternateName: dept.shortCode || undefined,
+            description: deptDesc,
+            url: resolveSeoUrl(`/departments/${dept.slug}`, `/departments/${dept.slug}`),
+            serviceOperator: {
+              '@type': 'GovernmentOrganization',
+              name: deptCentreName,
+            },
+            areaServed: 'KE',
+            ...(dept.serviceHours ? {hoursAvailable: dept.serviceHours} : {}),
+          }
+        : null,
+    },
+    `/departments/${slug}`,
+  );
 
   const handleJoinUs = async () => {
     if (!dept) return;

@@ -1,188 +1,166 @@
 import fs from 'fs';
 import path from 'path';
-import zlib from 'zlib';
+import sharp from 'sharp';
 
-const crcTable = new Uint32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) {
-    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+const rootDir = process.cwd();
+const publicDir = path.join(rootDir, 'public');
+const iconSvgPath = path.join(publicDir, 'icon.svg');
+const iconSvgRaw = fs.readFileSync(iconSvgPath, 'utf8');
+
+// Extract the inner <svg> body so we can compose maskable, apple-touch, and OG cards crisply in vector space.
+const innerSvgMatch = iconSvgRaw.match(/<svg[^>]*>([\s\S]*?)<\/svg>/i);
+const iconInnerSvg = innerSvgMatch ? innerSvgMatch[1] : '';
+
+function buildIconTileSvg({
+  size,
+  scale,
+  rounded,
+  background = '#FFFFFF',
+  border = false,
+}) {
+  const iconBox = size * scale;
+  const offset = (size - iconBox) / 2;
+  const radius = Math.round(size * 0.22);
+  const strokeWidth = Math.max(2, Math.round(size * 0.015));
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none">
+  ${
+    rounded
+      ? `<rect x="${border ? strokeWidth / 2 : 0}" y="${border ? strokeWidth / 2 : 0}" width="${border ? size - strokeWidth : size}" height="${border ? size - strokeWidth : size}" rx="${radius}" fill="${background}" ${border ? `stroke="#E5E5E5" stroke-width="${strokeWidth}"` : ''} />`
+      : `<rect width="${size}" height="${size}" fill="${background}" />`
   }
-  crcTable[n] = c >>> 0;
+  <svg x="${offset}" y="${offset}" width="${iconBox}" height="${iconBox}" viewBox="0 0 120 120" fill="none">
+    ${iconInnerSvg}
+  </svg>
+</svg>`;
 }
 
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
+function buildOgImageSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F5F5F5" />
+    </linearGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#E5E5E5" stroke-width="1" opacity="0.55" />
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg-grad)" />
+  <rect width="1200" height="630" fill="url(#grid)" />
+
+  <!-- Top Kenyan civic stripe -->
+  <rect x="0" y="0" width="400" height="10" fill="#171717" />
+  <rect x="400" y="0" width="400" height="10" fill="#DC2626" />
+  <rect x="800" y="0" width="400" height="10" fill="#15803D" />
+
+  <!-- Main editorial card -->
+  <rect x="72" y="72" width="1056" height="486" rx="32" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="2" />
+
+  <!-- Left Huduma Hub emblem badge -->
+  <rect x="132" y="165" width="240" height="240" rx="52" fill="#FAFAFA" stroke="#E5E5E5" stroke-width="2" />
+  <svg x="164" y="197" width="176" height="176" viewBox="0 0 120 120" fill="none">
+    ${iconInnerSvg}
+  </svg>
+
+  <!-- Right typography -->
+  <rect x="424" y="166" width="206" height="34" rx="17" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.5" />
+  <circle cx="446" cy="183" r="5" fill="#DC2626" />
+  <text x="462" y="188" fill="#B91C1C" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="700" letter-spacing="0.8">DIGITAL DESK HUB</text>
+
+  <text x="424" y="268" fill="#0A0A0A" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="68" font-weight="800" letter-spacing="-1.5">
+    Huduma <tspan fill="#15803D">H</tspan><tspan fill="#DC2626">ub</tspan>
+  </text>
+
+  <text x="424" y="324" fill="#404040" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="28" font-weight="600">
+    Citizen Service Rooms &amp; Department Desks
+  </text>
+
+  <text x="424" y="376" fill="#737373" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="400">
+    Real-time citizen assistance, private department inquiry threads,
+  </text>
+  <text x="424" y="408" fill="#737373" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="400">
+    centre events, QR posters, and offline-first PWA access.
+  </text>
+
+  <!-- Bottom feature strip -->
+  <line x1="132" y1="458" x2="1068" y2="458" stroke="#E5E5E5" stroke-width="1.5" />
+  <circle cx="144" cy="500" r="6" fill="#15803D" />
+  <text x="162" y="506" fill="#262626" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="600">Private 1-to-1 Service Desks</text>
+
+  <circle cx="484" cy="500" r="6" fill="#DC2626" />
+  <text x="502" y="506" fill="#262626" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="600">Live Reception &amp; Alerts</text>
+
+  <circle cx="778" cy="500" r="6" fill="#171717" />
+  <text x="796" y="506" fill="#262626" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="600">Installable Offline PWA</text>
+</svg>`;
 }
 
-function makeChunk(type, data) {
-  const typeBuf = Buffer.from(type, 'ascii');
-  const lenBuf = Buffer.alloc(4);
-  lenBuf.writeUInt32BE(data.length, 0);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+/**
+ * Encodes one or more PNG buffers into a standard multi-resolution ICO file.
+ */
+function encodePngIco(images) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: 1 = icon
+  header.writeUInt16LE(images.length, 4);
+
+  const dirEntries = [];
+  let offset = 6 + images.length * 16;
+
+  for (const {size, data} of images) {
+    const entry = Buffer.alloc(16);
+    entry[0] = size >= 256 ? 0 : size;
+    entry[1] = size >= 256 ? 0 : size;
+    entry[2] = 0; // palette
+    entry[3] = 0; // reserved
+    entry.writeUInt16LE(1, 4); // color planes
+    entry.writeUInt16LE(32, 6); // bits per pixel
+    entry.writeUInt32LE(data.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    dirEntries.push(entry);
+    offset += data.length;
+  }
+
+  return Buffer.concat([header, ...dirEntries, ...images.map((i) => i.data)]);
 }
 
-function encodePNG(width, height, rgbaBuffer) {
-  const raw = Buffer.alloc(height * (1 + width * 4));
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * (1 + width * 4);
-    raw[rowStart] = 0;
-    rgbaBuffer.copy(raw, rowStart + 1, y * width * 4, (y + 1) * width * 4);
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
+async function main() {
+  const pwa192Svg = buildIconTileSvg({size: 192, scale: 0.82, rounded: true, border: true});
+  const pwa512Svg = buildIconTileSvg({size: 512, scale: 0.82, rounded: true, border: true});
+  // Maskable icons keep critical artwork inside the central 80% safe circle (~0.64 scale = 18% margin per side).
+  const maskable512Svg = buildIconTileSvg({size: 512, scale: 0.64, rounded: false, border: false});
+  const apple180Svg = buildIconTileSvg({size: 180, scale: 0.74, rounded: false, border: false});
 
-  const compressed = zlib.deflateSync(raw, {level: 9});
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    makeChunk('IHDR', ihdr),
-    makeChunk('IDAT', compressed),
-    makeChunk('IEND', Buffer.alloc(0)),
+  await Promise.all([
+    sharp(Buffer.from(pwa192Svg)).png().toFile(path.join(publicDir, 'pwa-192x192.png')),
+    sharp(Buffer.from(pwa512Svg)).png().toFile(path.join(publicDir, 'pwa-512x512.png')),
+    sharp(Buffer.from(maskable512Svg))
+      .png()
+      .toFile(path.join(publicDir, 'pwa-maskable-512x512.png')),
+    sharp(Buffer.from(apple180Svg)).png().toFile(path.join(publicDir, 'apple-touch-icon.png')),
+    sharp(Buffer.from(buildOgImageSvg())).png().toFile(path.join(publicDir, 'og-image.png')),
   ]);
+
+  const ico32 = await sharp(Buffer.from(buildIconTileSvg({size: 32, scale: 0.9, rounded: true})))
+    .png()
+    .toBuffer();
+  const ico48 = await sharp(Buffer.from(buildIconTileSvg({size: 48, scale: 0.88, rounded: true})))
+    .png()
+    .toBuffer();
+  const icoBuffer = encodePngIco([
+    {size: 32, data: ico32},
+    {size: 48, data: ico48},
+  ]);
+
+  fs.writeFileSync(path.join(publicDir, 'favicon.ico'), icoBuffer);
+  fs.writeFileSync(path.join(rootDir, 'favicon.ico'), icoBuffer);
+
+  console.log('Generated Huduma Hub PWA icons, favicon.ico, and og-image.png using sharp.');
 }
 
-function parsePNG(buf) {
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  const idatChunks = [];
-  while (offset < buf.length) {
-    const len = buf.readUInt32BE(offset);
-    const type = buf.toString('ascii', offset + 4, offset + 8);
-    const data = buf.subarray(offset + 8, offset + 8 + len);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-    } else if (type === 'IDAT') {
-      idatChunks.push(data);
-    } else if (type === 'IEND') {
-      break;
-    }
-    offset += 12 + len;
-  }
-
-  const raw = zlib.inflateSync(Buffer.concat(idatChunks));
-  const bpp = 4;
-  const stride = width * bpp;
-  const pixels = Buffer.alloc(width * height * bpp);
-
-  function paeth(a, b, c) {
-    const p = a + b - c;
-    const pa = Math.abs(p - a);
-    const pb = Math.abs(p - b);
-    const pc = Math.abs(p - c);
-    if (pa <= pb && pa <= pc) return a;
-    if (pb <= pc) return b;
-    return c;
-  }
-
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (1 + stride)];
-    const rowIn = y * (1 + stride) + 1;
-    const rowOut = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const val = raw[rowIn + x];
-      const left = x >= bpp ? pixels[rowOut + x - bpp] : 0;
-      const up = y > 0 ? pixels[rowOut - stride + x] : 0;
-      const upLeft = y > 0 && x >= bpp ? pixels[rowOut - stride + x - bpp] : 0;
-      let recon = val;
-      if (filter === 1) recon = (val + left) & 0xff;
-      else if (filter === 2) recon = (val + up) & 0xff;
-      else if (filter === 3) recon = (val + Math.floor((left + up) / 2)) & 0xff;
-      else if (filter === 4) recon = (val + paeth(left, up, upLeft)) & 0xff;
-      pixels[rowOut + x] = recon;
-    }
-  }
-  return {width, height, pixels};
-}
-
-function renderFromSourceEmblem(src, targetSize, maskable) {
-  const out = Buffer.alloc(targetSize * targetSize * 4);
-  const padRatio = maskable ? 0.18 : 0.1;
-  const innerSize = targetSize * (1 - padRatio * 2);
-  const offset = targetSize * padRatio;
-
-  for (let y = 0; y < targetSize; y++) {
-    for (let x = 0; x < targetSize; x++) {
-      const nx = x / targetSize;
-      const ny = y / targetSize;
-      const outIdx = (y * targetSize + x) * 4;
-
-      if (!maskable) {
-        const rad = 0.22;
-        const dx = Math.max(rad - nx, 0, nx - (1 - rad));
-        const dy = Math.max(rad - ny, 0, ny - (1 - rad));
-        if (dx * dx + dy * dy > rad * rad) {
-          out[outIdx] = 0;
-          out[outIdx + 1] = 0;
-          out[outIdx + 2] = 0;
-          out[outIdx + 3] = 0;
-          continue;
-        }
-      }
-
-      // White card background
-      let r = 255;
-      let g = 255;
-      let b = 255;
-
-      const sx = ((x - offset) / innerSize) * src.width;
-      const sy = ((y - offset) / innerSize) * src.height;
-      if (sx >= 0 && sx < src.width - 1 && sy >= 0 && sy < src.height - 1) {
-        const x0 = Math.floor(sx);
-        const y0 = Math.floor(sy);
-        const fx = sx - x0;
-        const fy = sy - y0;
-        const sample = (px, py, ch) => src.pixels[(py * src.width + px) * 4 + ch];
-        const bilerp = (ch) => {
-          const v00 = sample(x0, y0, ch);
-          const v10 = sample(x0 + 1, y0, ch);
-          const v01 = sample(x0, y0 + 1, ch);
-          const v11 = sample(x0 + 1, y0 + 1, ch);
-          return (
-            v00 * (1 - fx) * (1 - fy) +
-            v10 * fx * (1 - fy) +
-            v01 * (1 - fx) * fy +
-            v11 * fx * fy
-          );
-        };
-        const sa = bilerp(3) / 255;
-        r = Math.round(bilerp(0) * sa + 255 * (1 - sa));
-        g = Math.round(bilerp(1) * sa + 255 * (1 - sa));
-        b = Math.round(bilerp(2) * sa + 255 * (1 - sa));
-      }
-
-      out[outIdx] = r;
-      out[outIdx + 1] = g;
-      out[outIdx + 2] = b;
-      out[outIdx + 3] = 255;
-    }
-  }
-  return encodePNG(targetSize, targetSize, out);
-}
-
-const publicDir = path.resolve(process.cwd(), 'public');
-const sourcePath = path.join(publicDir, 'assets', 'aistudio', 'favicon_0_f18c4a3b.png');
-const src = parsePNG(fs.readFileSync(sourcePath));
-
-fs.writeFileSync(path.join(publicDir, 'pwa-192x192.png'), renderFromSourceEmblem(src, 192, false));
-fs.writeFileSync(path.join(publicDir, 'pwa-512x512.png'), renderFromSourceEmblem(src, 512, false));
-fs.writeFileSync(
-  path.join(publicDir, 'pwa-maskable-512x512.png'),
-  renderFromSourceEmblem(src, 512, true),
-);
-fs.writeFileSync(path.join(publicDir, 'apple-touch-icon.png'), renderFromSourceEmblem(src, 180, true));
-
-console.log('Generated Huduma Hub PWA icons in public/');
+main().catch((err) => {
+  console.error('Failed to generate PWA icons:', err);
+  process.exit(1);
+});

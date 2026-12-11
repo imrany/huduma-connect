@@ -155,6 +155,7 @@ import {
   writeCachedOfficersPayload,
   writeCachedParticipantsPayload,
 } from '../lib/pwaCache.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
@@ -1030,6 +1031,27 @@ export const ChatWorkspacePage: React.FC = () => {
   const activeChannel = useMemo(
     () => channels.find((c) => c.slug === routeSlug) || channels[0] || null,
     [channels, routeSlug],
+  );
+
+  const workspaceCentreName = branding?.centerName || 'Huduma Hub';
+  const activeChannelDisplay = activeChannel
+    ? activeChannel.isGeneral || activeChannel.roomType === 'custom'
+      ? `#${activeChannel.name}`
+      : activeChannel.name
+    : `#${routeSlug}`;
+  useDocumentSeo(
+    {
+      title: `${activeChannelDisplay} — ${workspaceCentreName} | Huduma Hub`,
+      description:
+        activeChannel?.description?.trim() ||
+        `Live citizen service conversation in ${activeChannelDisplay} at ${workspaceCentreName}.`,
+      path: `/channels/${routeSlug}`,
+      image: activeChannel?.logoUrl || branding?.heroImageUrl || branding?.logoUrl || '/og-image.png',
+      imageAlt: `${activeChannelDisplay} — ${workspaceCentreName}`,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    },
+    `/channels/${routeSlug}`,
   );
 
   // If the user is removed from a private room or visits an inaccessible room slug, fall back to their first available room.

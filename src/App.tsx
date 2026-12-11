@@ -24,6 +24,7 @@ import {
   readCachedBootstrap,
   writeCachedBootstrap,
 } from './lib/pwaCache.ts';
+import {applyDocumentSeo, getDefaultRouteSeo, hasRegisteredPageSeo} from './lib/seo.ts';
 import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
@@ -93,6 +94,23 @@ function AnimatedRootShell() {
   useEffect(() => {
     hasMountedRef.current = true;
   }, []);
+  const {data: bootstrap} = useQuery({
+    queryKey: ['bootstrap-status'],
+    initialData: () => readCachedBootstrap(),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const res = await api.getBootstrapStatus();
+      writeCachedBootstrap(res);
+      return res;
+    },
+    staleTime: 1000 * 60,
+    retry: 1,
+  });
+  useEffect(() => {
+    if (!hasRegisteredPageSeo(pathname)) {
+      applyDocumentSeo(getDefaultRouteSeo(pathname, bootstrap?.branding));
+    }
+  }, [pathname, bootstrap?.branding]);
   const lastRecordedHrefRef = useRef<string | null>(null);
   if (lastRecordedHrefRef.current !== href) {
     recordVisitedRoute(href);

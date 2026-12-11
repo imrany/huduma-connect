@@ -33,6 +33,7 @@ import {
 import {EASE_OUT_EXPO, SPRING_SNAPPY} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
+import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
 type EventFilterTab = 'upcoming' | 'going' | 'past' | 'all';
 
@@ -171,6 +172,39 @@ export const CentreEventsPage: React.FC = () => {
       filteredEvents[0] ||
       null,
     [filteredEvents, selectedEventId],
+  );
+
+  useDocumentSeo(
+    {
+      title: activeEvent
+        ? `${activeEvent.title} — ${centreName} Events | Huduma Hub`
+        : `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
+      description: activeEvent
+        ? activeEvent.summary?.trim() ||
+          `${activeEvent.category} on ${activeEvent.eventDate} at ${activeEvent.location || centreName}.`
+        : `Upcoming mobile desks, outreach clinics, and citizen announcements at ${centreName}.`,
+      path: activeEvent ? `/events?event=${activeEvent.id}` : '/events',
+      image: activeEvent?.coverImageUrl || bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      imageAlt: activeEvent ? activeEvent.title : `${centreName} Events`,
+      noindex: true,
+      siteName: 'Huduma Hub',
+      jsonLd: activeEvent
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'Event',
+            name: activeEvent.title,
+            description: activeEvent.summary || activeEvent.category,
+            startDate: activeEvent.eventDate,
+            location: {
+              '@type': 'Place',
+              name: activeEvent.location || centreName,
+            },
+            url: resolveSeoUrl(`/events?event=${activeEvent.id}`, '/events'),
+            image: resolveSeoUrl(activeEvent.coverImageUrl || '/og-image.png', '/og-image.png'),
+          }
+        : null,
+    },
+    '/events',
   );
 
   if (isAuthLoading || !user) return null;

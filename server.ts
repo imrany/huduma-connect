@@ -65,6 +65,7 @@ import {
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
+import {buildDynamicManifest, injectSeoIntoHtml, resolveServerSeo} from './server/seo.ts';
 import {
   activeStorageDriver,
   deleteStoredFile,
@@ -14373,6 +14374,21 @@ async function startServer() {
 
   app.use('/docs', express.static(path.resolve(process.cwd(), 'docs')));
 
+  app.get('/manifest.json', async (_req: Request, res: Response) => {
+    try {
+      const branding = await getBrandingPayload();
+      const manifest = buildDynamicManifest(branding);
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(manifest);
+    } catch {
+      const fallbackPath = path.resolve(process.cwd(), 'public', 'manifest.json');
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(fallbackPath);
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
@@ -14382,6 +14398,50 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      const urlPath = req.path || '/';
+      if (
+        urlPath === '/api' ||
+        urlPath.startsWith('/api/') ||
+        urlPath.startsWith('/ws') ||
+        urlPath.startsWith('/docs') ||
+        urlPath.startsWith('/@') ||
+        urlPath.startsWith('/__') ||
+        urlPath.startsWith('/src/') ||
+        urlPath.startsWith('/node_modules/') ||
+        urlPath === '/manifest.json' ||
+        /\.[a-z0-9]+$/i.test(urlPath)
+      ) {
+        next();
+        return;
+      }
+      const accept = req.headers.accept || '';
+      if (!accept.includes('text/html') && !accept.includes('*/*')) {
+        next();
+        return;
+      }
+      try {
+        const templatePath = path.resolve(process.cwd(), 'index.html');
+        const rawHtml = await fsPromises.readFile(templatePath, 'utf-8');
+        const branding = await getBrandingPayload();
+        const seo = await resolveServerSeo(req, branding);
+        const seoHtml = injectSeoIntoHtml(rawHtml, seo);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
+        res
+          .status(200)
+          .set({'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache'})
+          .end(transformed);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
@@ -14410,7 +14470,7 @@ async function startServer() {
     app.use('/api', async (_req, res) => {
       res.status(404).json({error: 'API route not found'});
     });
-    app.get('*', async (_req, res) => {
+    app.get('*', async (req, res) => {
       if (!hasDistIndex) {
         try {
           await fsPromises.access(indexPath);
@@ -14423,7 +14483,15 @@ async function startServer() {
         }
       }
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(indexPath);
+      try {
+        const rawHtml = await fsPromises.readFile(indexPath, 'utf-8');
+        const branding = await getBrandingPayload();
+        const seo = await resolveServerSeo(req, branding);
+        const seoHtml = injectSeoIntoHtml(rawHtml, seo);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(seoHtml);
+      } catch {
+        res.sendFile(indexPath);
+      }
     });
   }
 

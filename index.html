@@ -3,34 +3,73 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Huduma Hub — Citizen Service & Department Hub</title>
+    <title>Huduma Hub — Citizen Service &amp; Department Hub</title>
     <meta
       name="description"
-      content="Real-time citizen service rooms and private department channels for Huduma Centre with offline-first PWA support."
+      content="Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support."
     />
-    <meta property="og:title" content="Huduma Hub — Citizen Service & Department Hub" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_KE" />
+    <meta property="og:site_name" content="Huduma Hub" />
+    <meta property="og:title" content="Huduma Hub — Citizen Service &amp; Department Hub" />
     <meta
       property="og:description"
-      content="Real-time citizen service rooms, private department channels, offline-first PWA, and administrator communications monitor."
+      content="Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:url" content="/" />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Huduma Hub — Citizen Service Rooms & Department Desks" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Huduma Hub — Citizen Service &amp; Department Hub" />
+    <meta
+      name="twitter:description"
+      content="Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support."
+    />
+    <meta name="twitter:image" content="/og-image.png" />
+    <meta name="twitter:image:alt" content="Huduma Hub — Citizen Service Rooms & Department Desks" />
+
+    <!-- PWA & Icons -->
     <meta name="theme-color" content="#FFFFFF" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Huduma Hub" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <meta property="og:image" content="https://bolt.new/static/og_default.png">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="https://bolt.new/static/og_default.png">
+
+    <!-- Structured Data -->
+    <script id="huduma-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Huduma Hub",
+        "applicationCategory": "GovernmentService",
+        "operatingSystem": "All",
+        "description": "Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "KES"
+        }
+      }
+    </script>
   </head>
   <body class="bg-white text-neutral-950 antialiased selection:bg-red-100 selection:text-red-950 dark:bg-neutral-950 dark:text-neutral-100 dark:selection:bg-red-950 dark:selection:text-red-100">
     <div id="root"></div>

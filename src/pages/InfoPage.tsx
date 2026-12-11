@@ -31,6 +31,7 @@ import {
   sectionReveal,
   SPRING_SNAPPY,
 } from '../lib/motion.ts';
+import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
 type PreviewTab = 'lobby' | 'custom' | 'private';
 type RoleTab = 'citizen' | 'department' | 'admin';
@@ -191,6 +192,29 @@ export const InfoPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const centreDisplayName = branding?.centerName?.trim() || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+
+  useDocumentSeo(
+    {
+      title: `About Huduma Hub — ${centreDisplayName} Citizen Service & Department Hub`,
+      description:
+        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, and private 1-to-1 government department desks with offline-first PWA access.',
+      path: '/info',
+      image: branding?.heroImageUrl || '/og-image.png',
+      imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
+      siteName: 'Huduma Hub',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        name: 'Huduma Hub',
+        applicationCategory: 'GovernmentService',
+        operatingSystem: 'All',
+        description:
+          'Real-time citizen service rooms, private Huduma Centre department desks, centre events, and offline-first PWA support.',
+        url: resolveSeoUrl('/info', '/info'),
+      },
+    },
+    '/info',
+  );
 
   const triggerOutboxSimulation = () => {
     if (outboxStep === 'syncing') return;

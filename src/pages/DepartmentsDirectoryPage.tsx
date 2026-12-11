@@ -27,6 +27,7 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api, type AvailableDepartment} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 
 type DirectoryFilter = 'all' | 'joined' | 'available';
 
@@ -53,6 +54,17 @@ export const DepartmentsDirectoryPage: React.FC = () => {
     isAuthenticated: Boolean(user),
     centreName,
   });
+
+  useDocumentSeo(
+    {
+      title: `Department Desks Directory — ${centreName} | Huduma Hub`,
+      description: `Browse and join active Huduma Centre department service desks at ${centreName}.`,
+      path: '/departments',
+      noindex: true,
+      siteName: 'Huduma Hub',
+    },
+    '/departments',
+  );
 
   useEffect(() => {
     if (!isAuthLoading && !user) {

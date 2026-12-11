@@ -53,6 +53,7 @@ import {useGoBack} from '../lib/navigationHistory.ts';
 import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type LoginMethod = 'password' | 'passcode' | 'face' | 'forgot' | 'unlock';
@@ -98,6 +99,23 @@ export const LoginPage: React.FC = () => {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,
     },
+  );
+
+  const loginCentreName = bootstrap?.branding?.centerName || 'Huduma Centre';
+  useDocumentSeo(
+    {
+      title: isFirstRunSetupEarly
+        ? 'Initial Centre Setup — Huduma Hub'
+        : `Sign In — ${loginCentreName} | Huduma Hub`,
+      description: isFirstRunSetupEarly
+        ? 'Create the first administrator account and configure your Huduma Centre workspace on Huduma Hub.'
+        : `Sign in to your citizen or department officer account at ${loginCentreName} on Huduma Hub.`,
+      path: '/login',
+      image: bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      imageAlt: `Sign In — ${loginCentreName} | Huduma Hub`,
+      siteName: 'Huduma Hub',
+    },
+    '/login',
   );
 
   // UI position is persisted too, so a reload puts people back where they were.

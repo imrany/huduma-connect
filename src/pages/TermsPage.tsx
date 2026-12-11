@@ -7,6 +7,7 @@ import {SiteHeader} from '../components/SiteHeader.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 
 export const TermsPage: React.FC = () => {
   const {user} = useHuduma();
@@ -24,6 +25,18 @@ export const TermsPage: React.FC = () => {
   const appTitle = 'Huduma Hub';
   const centreName = branding?.centerName || 'Huduma Centre';
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
+
+  useDocumentSeo(
+    {
+      title: `Terms & Conditions — ${centreName} | Huduma Hub`,
+      description: `Rules and service terms for citizens and government officers using ${appTitle} at ${centreName} under the Laws of the Republic of Kenya.`,
+      path: '/terms',
+      image: branding?.heroImageUrl || '/og-image.png',
+      imageAlt: `Terms & Conditions — ${centreName} | Huduma Hub`,
+      siteName: 'Huduma Hub',
+    },
+    '/terms',
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">

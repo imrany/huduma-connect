@@ -49,6 +49,7 @@ import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
+import {useDocumentSeo} from '../lib/seo.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
@@ -141,6 +142,25 @@ export const RegisterPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const registerCentreName = bootstrap?.branding?.centerName || 'Huduma Centre';
+  useDocumentSeo(
+    {
+      title:
+        mode === 'department'
+          ? `Register Department Desk — ${registerCentreName} | Huduma Hub`
+          : `Citizen Registration — ${registerCentreName} | Huduma Hub`,
+      description:
+        mode === 'department'
+          ? `Register an official government department service desk at ${registerCentreName} on Huduma Hub.`
+          : `Create your citizen account to message reception and department desks privately at ${registerCentreName}.`,
+      path: '/register',
+      image: bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      imageAlt: `${registerCentreName} — Huduma Hub Registration`,
+      siteName: 'Huduma Hub',
+    },
+    '/register',
+  );
 
   // Step position and terms are persisted too, so a reload returns people to where they were.
   const [citizenStepRaw, setCitizenStepRaw] = usePersistedInput('1', {storageKey: 'reg-citizenStep'});
