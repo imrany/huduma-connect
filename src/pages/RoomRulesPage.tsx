@@ -10,7 +10,6 @@ import {
   Lock,
   RotateCcw,
   Save,
-  ScrollText,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -187,82 +186,77 @@ export const RoomRulesPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-950/95">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={backNav.goBack}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100 hover:text-black dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
+              <ArrowLeft className="h-4 w-4" />
               <span>{backNav.label}</span>
-            </button>
+            </Button>
 
-            {channel && (
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div
-                  className="hidden h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 sm:flex dark:border-neutral-800 dark:bg-neutral-900"
-                  style={
-                    isDeptRoom && !channel.logoUrl
-                      ? {borderColor: accent, color: accent}
-                      : undefined
-                  }
-                >
-                  {channel.isGeneral ? (
-                    <CentreLogo
-                      logoUrl={channel.logoUrl || branding?.logoUrl}
-                      centerName={centreName}
-                      alt={centreName}
-                      size="sm"
-                      framed={false}
-                      className="h-full w-full border-0"
-                    />
-                  ) : isCustomRoom ? (
-                    <Hash className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
-                  ) : channel.logoUrl ? (
-                    <MediaImage
-                      src={channel.logoUrl}
-                      alt=""
-                      wrapperClassName="h-full w-full"
-                      placeholderContent={<DepartmentIcon name={channel.iconName} className="h-4 w-4 opacity-50" />}
-                      fallback={<DepartmentIcon name={channel.iconName} className="h-4 w-4" />}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <DepartmentIcon name={channel.iconName} className="h-4 w-4" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <h1 className="truncate font-display text-base font-bold text-black dark:text-white">
-                    {channel.isGeneral
-                      ? 'Edit #general chatroom'
-                      : isCustomRoom
-                        ? `Edit #${liveDisplayName}`
-                        : `Edit ${liveDisplayName}`}
-                  </h1>
-                </div>
-              </div>
+            {channel && isDeptRoom && (
+              <Link to="/departments/$slug" params={{slug: channel.slug}}>
+                <Button variant="outline" size="sm">
+                  <ExternalLink className="h-3.5 w-3.5" style={{color: accent}} />
+                  <span>Public desk page</span>
+                </Button>
+              </Link>
             )}
           </div>
 
-          {channel && isDeptRoom && (
-            <Link
-              to="/departments/$slug"
-              params={{slug: channel.slug}}
-              className="hidden items-center gap-1 text-xs font-semibold text-neutral-600 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:text-white"
-            >
-              <span>Public desk page</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
+          {channel && (
+            <header className="flex items-center gap-3.5">
+              <div
+                className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900"
+                style={
+                  isDeptRoom && !channel.logoUrl
+                    ? {borderColor: accent, color: accent}
+                    : undefined
+                }
+              >
+                {channel.isGeneral ? (
+                  <CentreLogo
+                    logoUrl={channel.logoUrl || branding?.logoUrl}
+                    centerName={centreName}
+                    alt={centreName}
+                    size="sm"
+                    framed={false}
+                    className="h-full w-full border-0"
+                  />
+                ) : isCustomRoom ? (
+                  <Hash className="h-5 w-5 text-neutral-600 dark:text-neutral-300" />
+                ) : channel.logoUrl ? (
+                  <MediaImage
+                    src={channel.logoUrl}
+                    alt=""
+                    wrapperClassName="h-full w-full"
+                    placeholderContent={<DepartmentIcon name={channel.iconName} className="h-5 w-5 opacity-50" />}
+                    fallback={<DepartmentIcon name={channel.iconName} className="h-5 w-5" />}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <DepartmentIcon name={channel.iconName} className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl">
+                  {channel.isGeneral
+                    ? 'Edit #general chatroom'
+                    : isCustomRoom
+                      ? `Edit #${liveDisplayName}`
+                      : `Edit ${liveDisplayName}`}
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Update chatroom details, access &amp; visibility, description, and rules. Changes publish immediately.
+                </p>
+              </div>
+            </header>
           )}
         </div>
-      </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {isLoading ? (
           <div className="grid gap-6 lg:grid-cols-12">
-            <div className="h-96 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-50 lg:col-span-7 dark:border-neutral-800 dark:bg-neutral-900" />
+            <div className="h-96 animate-pulse rounded-2xl bg-neutral-100 lg:col-span-7 dark:bg-neutral-900" />
             <div className="h-96 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-50 lg:col-span-5 dark:border-neutral-800 dark:bg-neutral-900" />
           </div>
         ) : fetchError || !channel ? (
@@ -280,62 +274,38 @@ export const RoomRulesPage: React.FC = () => {
             </Link>
           </div>
         ) : !canEdit ? null : (
-          <div className="grid gap-8 lg:grid-cols-12">
+          <div className="grid items-start gap-8 lg:grid-cols-12">
             {/* Editor */}
             <form onSubmit={handleSave} className="space-y-6 lg:col-span-7">
-              <div className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900/40">
-                <div className="flex items-start justify-between gap-4 border-b border-neutral-100 pb-4 dark:border-neutral-800">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                      {channel.isGeneral || isCustomRoom ? (
-                        <Hash className="h-3.5 w-3.5" />
-                      ) : (
-                        <ScrollText className="h-3.5 w-3.5" />
-                      )}
-                      <span>Edit Chatroom</span>
-                    </div>
-                    <h2 className="mt-1 font-display text-xl font-bold text-black dark:text-white">
-                      {channel.isGeneral
-                        ? `#general${liveDisplayName ? ` · ${liveDisplayName}` : ''}`
-                        : isCustomRoom
-                          ? `#${liveDisplayName}`
-                          : liveDisplayName}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      Update chatroom details, access &amp; visibility, description, and rules. Changes publish immediately.
-                    </p>
-                  </div>
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                >
+                  {errorMsg}
                 </div>
+              )}
 
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+              {savedBanner && (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Check className="h-4 w-4" />
+                    <span>Chatroom settings, access &amp; guidelines saved and synced live.</span>
+                  </span>
+                  <Link
+                    to="/channels/$channelId"
+                    params={{channelId: channel.slug}}
+                    className="font-semibold underline"
                   >
-                    {errorMsg}
-                  </div>
-                )}
+                    Open room
+                  </Link>
+                </div>
+              )}
 
-                {savedBanner && (
-                  <div
-                    role="status"
-                    className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Check className="h-4 w-4" />
-                      <span>Chatroom settings, access &amp; guidelines saved and synced live.</span>
-                    </span>
-                    <Link
-                      to="/channels/$channelId"
-                      params={{channelId: channel.slug}}
-                      className="font-semibold underline"
-                    >
-                      Open room
-                    </Link>
-                  </div>
-                )}
-
-                <div className="mt-5 space-y-5">
+              <div className="space-y-5">
                   {canRenameRoom && (
                     <div>
                       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -604,64 +574,61 @@ export const RoomRulesPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-5 dark:border-neutral-800">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!hasChanges || saving}
-                    onClick={() => {
-                      setName(channel.name || '');
-                      setDescription(channel.description || '');
-                      setRules(channel.rules || '');
-                      setIsPublic(channel.isPublic !== false);
-                      setSavedBanner(false);
-                      setErrorMsg(null);
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Reset changes</span>
-                  </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!hasChanges || saving}
+                  onClick={() => {
+                    setName(channel.name || '');
+                    setDescription(channel.description || '');
+                    setRules(channel.rules || '');
+                    setIsPublic(channel.isPublic !== false);
+                    setSavedBanner(false);
+                    setErrorMsg(null);
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset changes</span>
+                </Button>
 
-                  <div className="flex items-center gap-2.5">
-                    <Link
-                      to="/channels/$channelId"
-                      params={{channelId: channel.slug}}
-                      className="inline-flex items-center rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
-                    >
-                      Cancel
-                    </Link>
-                    <Button
-                      type="submit"
-                      disabled={saving || !isOnline}
-                      style={isDeptRoom ? {backgroundColor: accent, borderColor: accent} : undefined}
-                    >
-                      <Save className="h-4 w-4" />
-                      <span>{saving ? 'Saving…' : 'Save chatroom'}</span>
-                    </Button>
-                  </div>
+                <div className="flex items-center gap-2.5">
+                  <Link
+                    to="/channels/$channelId"
+                    params={{channelId: channel.slug}}
+                    className="inline-flex items-center rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                  >
+                    Cancel
+                  </Link>
+                  <Button
+                    type="submit"
+                    disabled={saving || !isOnline}
+                    style={isDeptRoom ? {backgroundColor: accent, borderColor: accent} : undefined}
+                  >
+                    <Save className="h-4 w-4" />
+                    <span>{saving ? 'Saving…' : 'Save chatroom'}</span>
+                  </Button>
                 </div>
               </div>
             </form>
 
             {/* Live Side-Panel Preview */}
-            <div className="lg:col-span-5">
-              <div className="sticky top-20 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900/50">
-                <div className="mb-4 flex items-center justify-between border-b border-neutral-200 pb-3 dark:border-neutral-800">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                      Live Viewer Preview
-                    </div>
-                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                      How members see this room in the Rules &amp; Description panel
-                    </p>
+            <aside className="lg:col-span-5 lg:sticky lg:top-6">
+              <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900/50">
+                <div className="mb-4 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Live Viewer Preview
                   </div>
+                  <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                    How members see this room in the Rules &amp; Description panel
+                  </p>
                 </div>
 
                 {previewChannel && (
                   <RoomRulesContent channel={previewChannel} branding={branding} />
                 )}
               </div>
-            </div>
+            </aside>
           </div>
         )}
       </main>
