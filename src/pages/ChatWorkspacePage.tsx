@@ -60,7 +60,7 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
 import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
@@ -221,6 +221,52 @@ function roleBadge(role: string): string | null {
   if (role === 'manager') return 'Manager';
   if (role === 'department') return 'Officer';
   return null;
+}
+
+interface SavedFeedScrollState {
+  atBottom: boolean;
+  anchorMsgId: number | null;
+  offsetTop: number;
+  updatedAt: number;
+}
+
+function feedScrollStorageKey(
+  userId: number | undefined,
+  slug: string | undefined,
+  citizenId: number | null,
+): string | null {
+  if (!userId || !slug) return null;
+  return `huduma-chat-scroll:${userId}:${slug}:${citizenId ?? 'all'}`;
+}
+
+function readSavedFeedScroll(key: string | null): SavedFeedScrollState | null {
+  if (!key || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedFeedScrollState>;
+    if (typeof parsed.atBottom !== 'boolean') return null;
+    return {
+      atBottom: parsed.atBottom,
+      anchorMsgId: typeof parsed.anchorMsgId === 'number' ? parsed.anchorMsgId : null,
+      offsetTop:
+        typeof parsed.offsetTop === 'number' && Number.isFinite(parsed.offsetTop)
+          ? parsed.offsetTop
+          : 0,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedFeedScroll(key: string | null, state: SavedFeedScrollState) {
+  if (!key || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 const MAX_MESSAGE_MEDIA_COUNT = 10;
@@ -640,7 +686,16 @@ export const ChatWorkspacePage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const feedContentRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const [restoredFromLastScroll, setRestoredFromLastScroll] = useState(false);
+  const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
+  const scrollSaveTimerRef = useRef<number | null>(null);
+  const restoredConvKeyRef = useRef<string | null>(null);
+  const restoringScrollRef = useRef(false);
+  const prevLastMessageKeyRef = useRef<string | number | undefined>(undefined);
+  const scrollStorageKeyRef = useRef<string | null>(null);
   const recordStartingRef = useRef(false);
 
   // Lets async work check that the user is still in the conversation it started in.
@@ -1370,24 +1425,295 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const lastMessage = allMessages[allMessages.length - 1];
   const lastMessageKey = lastMessage?.clientTempId || lastMessage?.id;
+  const scrollStorageKey = feedScrollStorageKey(user?.id, activeChannel?.slug, selectedCitizenId);
+  scrollStorageKeyRef.current = scrollStorageKey;
 
-  useEffect(() => {
-    stickToBottomRef.current = true;
-  }, [activeChannel?.slug, selectedCitizenId]);
+  const computeCurrentScrollSnapshot = useCallback((): SavedFeedScrollState | null => {
+    const feed = feedRef.current;
+    if (!feed) return null;
+    const distanceFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    const atBottom = distanceFromBottom < 96;
+    if (atBottom) {
+      return {
+        atBottom: true,
+        anchorMsgId: null,
+        offsetTop: 0,
+        updatedAt: Date.now(),
+      };
+    }
 
-  // Follow new messages, but don't pull someone away from older ones they are reading.
-  useEffect(() => {
+    const feedRect = feed.getBoundingClientRect();
+    const nodes = feed.querySelectorAll<HTMLElement>('[data-msg-id]');
+    let anchorMsgId: number | null = null;
+    let offsetTop = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > feedRect.top + 12) {
+        const idAttr = Number(node.dataset.msgId);
+        if (Number.isFinite(idAttr) && idAttr > 0) {
+          anchorMsgId = idAttr;
+          offsetTop = Math.round(rect.top - feedRect.top);
+          break;
+        }
+      }
+    }
+    return {
+      atBottom: false,
+      anchorMsgId,
+      offsetTop,
+      updatedAt: Date.now(),
+    };
+  }, []);
+
+  const persistCurrentScroll = useCallback(
+    (immediate = false, targetKey?: string | null) => {
+      if (
+        restoringScrollRef.current ||
+        loadingMessages ||
+        restoredConvKeyRef.current !== conversationKeyRef.current
+      ) {
+        return;
+      }
+      const key = targetKey ?? scrollStorageKeyRef.current;
+      if (!key) return;
+
+      const writeNow = () => {
+        const snap = computeCurrentScrollSnapshot();
+        if (snap) writeSavedFeedScroll(key, snap);
+      };
+
+      if (immediate) {
+        if (scrollSaveTimerRef.current !== null) {
+          window.clearTimeout(scrollSaveTimerRef.current);
+          scrollSaveTimerRef.current = null;
+        }
+        writeNow();
+        return;
+      }
+
+      if (scrollSaveTimerRef.current !== null) {
+        window.clearTimeout(scrollSaveTimerRef.current);
+      }
+      scrollSaveTimerRef.current = window.setTimeout(() => {
+        scrollSaveTimerRef.current = null;
+        writeNow();
+      }, 120);
+    },
+    [computeCurrentScrollSnapshot, loadingMessages],
+  );
+
+  const handleFeedScroll = useCallback(() => {
+    const el = feedRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 96;
+    stickToBottomRef.current = nearBottom;
+    setShowJumpToBottom(!nearBottom && el.scrollHeight > el.clientHeight + 48);
+    if (nearBottom) {
+      setUnreadWhileScrolled(0);
+      setRestoredFromLastScroll(false);
+    }
+    persistCurrentScroll(false);
+  }, [persistCurrentScroll]);
+
+  const jumpToBottom = useCallback(() => {
     const feed = feedRef.current;
     if (!feed) return;
-    if (
-      !stickToBottomRef.current &&
-      lastMessage?.senderId !== user?.id &&
-      !uploadingMessage
-    ) {
+    stickToBottomRef.current = true;
+    restoringScrollRef.current = false;
+    setShowJumpToBottom(false);
+    setUnreadWhileScrolled(0);
+    setRestoredFromLastScroll(false);
+    feed.scrollTo({top: feed.scrollHeight, behavior: prefersReducedMotion ? 'auto' : 'smooth'});
+    writeSavedFeedScroll(scrollStorageKeyRef.current, {
+      atBottom: true,
+      anchorMsgId: null,
+      offsetTop: 0,
+      updatedAt: Date.now(),
+    });
+  }, [prefersReducedMotion]);
+
+  // Flush saved scroll position immediately on page refresh/unload.
+  useEffect(() => {
+    const keySnapshot = scrollStorageKey;
+    const onUnload = () => persistCurrentScroll(true, keySnapshot);
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('beforeunload', onUnload);
+      if (scrollSaveTimerRef.current !== null) {
+        window.clearTimeout(scrollSaveTimerRef.current);
+        scrollSaveTimerRef.current = null;
+      }
+    };
+  }, [scrollStorageKey, persistCurrentScroll]);
+
+  // Reset per-conversation transient markers when switching rooms or threads.
+  useEffect(() => {
+    restoredConvKeyRef.current = null;
+    restoringScrollRef.current = false;
+    prevLastMessageKeyRef.current = undefined;
+    stickToBottomRef.current = true;
+    setShowJumpToBottom(false);
+    setRestoredFromLastScroll(false);
+    setUnreadWhileScrolled(0);
+  }, [conversationKey]);
+
+  // Restore last known scroll position (or snap cleanly to latest bottom message) once feed messages render.
+  useLayoutEffect(() => {
+    if (!user || !activeChannel || activeChannel.slug !== routeSlug) return;
+    if (loadingMessages || !messagesData) return;
+    if (restoredConvKeyRef.current === conversationKey) return;
+    const feed = feedRef.current;
+    if (!feed) return;
+
+    restoredConvKeyRef.current = conversationKey;
+    prevLastMessageKeyRef.current = lastMessageKey;
+
+    if (/^#msg-\d+$/.test(window.location.hash)) {
       return;
     }
-    feed.scrollTo({top: feed.scrollHeight, behavior: 'smooth'});
-  }, [lastMessageKey, loadingMessages, activeChannel?.slug, selectedCitizenId, uploadingMessage?.clientTempId]);
+
+    const saved = readSavedFeedScroll(scrollStorageKey);
+    const anchorEl =
+      saved && !saved.atBottom && saved.anchorMsgId !== null
+        ? document.getElementById(`msg-${saved.anchorMsgId}`)
+        : null;
+
+    restoringScrollRef.current = true;
+    let cancelled = false;
+
+    const applyTargetPosition = () => {
+      if (cancelled) return;
+      const el = feedRef.current;
+      if (!el) return;
+      if (anchorEl && el.contains(anchorEl) && saved) {
+        stickToBottomRef.current = false;
+        const feedRect = el.getBoundingClientRect();
+        const anchorRect = anchorEl.getBoundingClientRect();
+        const nextTop = el.scrollTop + (anchorRect.top - feedRect.top - saved.offsetTop);
+        el.scrollTop = Math.max(0, nextTop);
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+        setShowJumpToBottom(dist >= 96 && el.scrollHeight > el.clientHeight + 48);
+        setRestoredFromLastScroll(dist >= 96);
+      } else {
+        stickToBottomRef.current = true;
+        el.scrollTop = el.scrollHeight;
+        setShowJumpToBottom(false);
+        setRestoredFromLastScroll(false);
+      }
+    };
+
+    applyTargetPosition();
+
+    if (anchorEl && saved && !saved.atBottom && saved.anchorMsgId !== null) {
+      const targetHighlightId = saved.anchorMsgId;
+      setHighlightedMsgId(targetHighlightId);
+      window.setTimeout(
+        () => setHighlightedMsgId((cur) => (cur === targetHighlightId ? null : cur)),
+        1800,
+      );
+    }
+
+    // Re-apply across late layout shifts (loaded images, media embeds, link previews) until user interacts.
+    const cancelLock = () => {
+      if (cancelled) return;
+      cancelled = true;
+      restoringScrollRef.current = false;
+    };
+
+    feed.addEventListener('wheel', cancelLock, {passive: true, once: true});
+    feed.addEventListener('touchstart', cancelLock, {passive: true, once: true});
+    feed.addEventListener('pointerdown', cancelLock, {passive: true, once: true});
+
+    const raf1 = window.requestAnimationFrame(() => {
+      applyTargetPosition();
+      window.requestAnimationFrame(applyTargetPosition);
+    });
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            applyTargetPosition();
+          })
+        : null;
+    if (observer) {
+      observer.observe(feed);
+      if (feedContentRef.current) {
+        observer.observe(feedContentRef.current);
+      }
+    }
+
+    const settleTimer = window.setTimeout(() => {
+      cancelLock();
+      observer?.disconnect();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      restoringScrollRef.current = false;
+      window.cancelAnimationFrame(raf1);
+      window.clearTimeout(settleTimer);
+      observer?.disconnect();
+      feed.removeEventListener('wheel', cancelLock);
+      feed.removeEventListener('touchstart', cancelLock);
+      feed.removeEventListener('pointerdown', cancelLock);
+    };
+  }, [
+    user,
+    activeChannel,
+    routeSlug,
+    loadingMessages,
+    messagesData,
+    conversationKey,
+    scrollStorageKey,
+    lastMessageKey,
+  ]);
+
+  // Follow new live messages when already at bottom (or when sending a message), and count unread when scrolled up.
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed || loadingMessages || restoredConvKeyRef.current !== conversationKey) {
+      return;
+    }
+
+    const lastChanged = prevLastMessageKeyRef.current !== lastMessageKey;
+    prevLastMessageKeyRef.current = lastMessageKey;
+    if (!lastChanged && !uploadingMessage) return;
+
+    if (
+      stickToBottomRef.current ||
+      lastMessage?.senderId === user?.id ||
+      Boolean(uploadingMessage)
+    ) {
+      stickToBottomRef.current = true;
+      setShowJumpToBottom(false);
+      setUnreadWhileScrolled(0);
+      setRestoredFromLastScroll(false);
+      feed.scrollTo({top: feed.scrollHeight, behavior: prefersReducedMotion ? 'auto' : 'smooth'});
+      writeSavedFeedScroll(scrollStorageKey, {
+        atBottom: true,
+        anchorMsgId: null,
+        offsetTop: 0,
+        updatedAt: Date.now(),
+      });
+    } else if (lastChanged && lastMessage && lastMessage.senderRole !== 'system') {
+      setUnreadWhileScrolled((c) => c + 1);
+      setShowJumpToBottom(true);
+    }
+  }, [
+    lastMessageKey,
+    loadingMessages,
+    conversationKey,
+    uploadingMessage?.clientTempId,
+    lastMessage?.senderId,
+    lastMessage?.senderRole,
+    user?.id,
+    scrollStorageKey,
+    prefersReducedMotion,
+  ]);
 
   // Open a copied message link: scroll to and flash the message once the feed has loaded.
   useEffect(() => {
@@ -5599,17 +5925,16 @@ export const ChatWorkspacePage: React.FC = () => {
               })()}
 
               {/* Message feed */}
-              <div
-                ref={feedRef}
-                role="log"
-                aria-live="polite"
-                aria-label="Messages"
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                }}
-                className="flex-1 overflow-y-auto pb-4"
-              >
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={feedRef}
+                  role="log"
+                  aria-live="polite"
+                  aria-label="Messages"
+                  onScroll={handleFeedScroll}
+                  className="flex-1 overflow-y-auto pb-4"
+                >
+                <div ref={feedContentRef} className="flex min-h-full flex-col">
                 {loadingMessages ? (
                   <div className="space-y-5 px-4 py-6">
                     {[1, 2, 3].map((n) => (
@@ -5634,7 +5959,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     </button>
                   </div>
                 ) : !activeChannel ? (
-                  <div className="flex h-full flex-col justify-end px-4 pb-8 pt-16">
+                  <div className="flex flex-1 flex-col justify-end px-4 pb-8 pt-16">
                     <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                       <CentreLogo
                         logoUrl={branding?.logoUrl}
@@ -5679,7 +6004,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     </div>
                   </div>
                 ) : filteredMessages.length === 0 ? (
-                  <div className="flex h-full flex-col justify-end px-4 pb-6 pt-16">
+                  <div className="flex flex-1 flex-col justify-end px-4 pb-6 pt-16">
                     <div
                       className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
                       style={
@@ -5817,6 +6142,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
                         <div
                           id={msg.id > 0 ? `msg-${msg.id}` : undefined}
+                          data-msg-id={msg.id > 0 ? msg.id : undefined}
                           onContextMenu={(e) => openMessageMenu(e, msg)}
                           onTouchStart={(e) => startLongPress(e, msg)}
                           onTouchEnd={cancelLongPress}
@@ -6528,6 +6854,38 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     </div>
                   )}
+                </div>
+                </div>
+
+                <AnimatePresence>
+                  {showJumpToBottom && allMessages.length > 0 && !loadingMessages && (
+                    <motion.div
+                      initial={{opacity: 0, y: 8}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={{opacity: 0, y: 8}}
+                      transition={FAST_TRANSITION}
+                      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-end px-4"
+                    >
+                      <button
+                        type="button"
+                        onClick={jumpToBottom}
+                        className={`pointer-events-auto inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-neutral-800 shadow-md backdrop-blur-sm transition hover:bg-neutral-50 hover:text-black dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-100 dark:hover:bg-neutral-800 ${FOCUS_RING}`}
+                      >
+                        <ArrowDown
+                          className="h-3.5 w-3.5 text-red-600 dark:text-red-400"
+                          aria-hidden
+                        />
+                        <span>
+                          {unreadWhileScrolled > 0
+                            ? `${unreadWhileScrolled} new · Jump to latest`
+                            : restoredFromLastScroll
+                              ? 'Last viewed · Jump to latest'
+                              : 'Jump to latest'}
+                        </span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Composer */}
