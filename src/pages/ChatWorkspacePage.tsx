@@ -6074,80 +6074,57 @@ export const ChatWorkspacePage: React.FC = () => {
                 </button>
               )}
 
-              <DropdownMenu
-                align="right"
-                label="Room and workspace actions"
-                menuClassName="w-56"
-                trigger={({open, toggle}) => (
-                  <button
-                    type="button"
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-haspopup="menu"
-                    aria-label="More room actions"
-                    className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
-                      open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
-                    } ${FOCUS_RING}`}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                    <ChevronDown
-                      aria-hidden
-                      className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
-                    />
-                  </button>
-                )}
-              >
-                {({close}) => (
-                  <>
-                    <DropdownMenuLabel>
-                      {selectedInquiry ? selectedInquiry.citizenName : activeChannel ? activeChannel.name : centreName}
-                    </DropdownMenuLabel>
-                    {activeChannel && (
+              <div className="sm:hidden">
+                <DropdownMenu
+                  align="right"
+                  label="Room and workspace actions"
+                  menuClassName="w-56"
+                  trigger={({open, toggle}) => (
+                    <button
+                      type="button"
+                      onClick={toggle}
+                      aria-expanded={open}
+                      aria-haspopup="menu"
+                      aria-label="More room actions"
+                      className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
+                        open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
+                      } ${FOCUS_RING}`}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                      <ChevronDown
+                        aria-hidden
+                        className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  )}
+                >
+                  {({close}) => (
+                    <>
+                      <DropdownMenuLabel>
+                        {selectedInquiry ? selectedInquiry.citizenName : activeChannel ? activeChannel.name : centreName}
+                      </DropdownMenuLabel>
+                      {activeChannel && (
+                        <DropdownMenuItem
+                          icon={<BookOpen className="h-3.5 w-3.5" />}
+                          onClick={() => {
+                            close();
+                            setRulesDrawerChannel(activeChannel);
+                          }}
+                        >
+                          Rules &amp; description
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
-                        icon={<Users className="h-3.5 w-3.5" />}
+                        icon={<CalendarDays className="h-3.5 w-3.5" />}
                         onClick={() => {
                           close();
-                          if (window.matchMedia('(min-width: 1280px)').matches) {
-                            setSidePanelOpen((v) => !v);
-                          } else {
-                            setMobileRightDrawerOpen(true);
-                          }
+                          openEventsHub(null);
                         }}
                       >
-                        {selectedInquiry ? 'Client profile & triage' : `Members (${onlineCount} online)`}
+                        {upcomingEvents.length > 0
+                          ? `Centre events (${upcomingEvents.length})`
+                          : 'Centre events'}
                       </DropdownMenuItem>
-                    )}
-                    {activeChannel && (
-                      <DropdownMenuItem
-                        icon={<BookOpen className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          close();
-                          setRulesDrawerChannel(activeChannel);
-                        }}
-                      >
-                        Rules &amp; description
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      icon={<CalendarDays className="h-3.5 w-3.5" />}
-                      onClick={() => {
-                        close();
-                        openEventsHub(null);
-                      }}
-                    >
-                      {upcomingEvents.length > 0
-                        ? `Centre events (${upcomingEvents.length})`
-                        : 'Centre events'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon={<Search className="h-3.5 w-3.5" />}
-                      onClick={() => {
-                        close();
-                        setMobileSearchOpen((prev) => !prev);
-                      }}
-                    >
-                      {mobileSearchOpen ? 'Close message search' : 'Search messages'}
-                    </DropdownMenuItem>
                     {hasOpenThreadControls &&
                       !isReadOnlyManager &&
                       selectedInquiry &&
@@ -6200,12 +6177,13 @@ export const ChatWorkspacePage: React.FC = () => {
                     )}
                   </>
                 )}
-              </DropdownMenu>
+                </DropdownMenu>
+              </div>
             </div>
           </header>
 
           {mobileSearchOpen && (
-            <div className="border-b border-neutral-200 px-3 py-2 dark:border-neutral-800 sm:hidden">
+            <div className="border-b border-neutral-200 px-3 py-2 dark:border-neutral-800 md:hidden">
               <input
                 type="search"
                 autoFocus
