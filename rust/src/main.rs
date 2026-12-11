@@ -25,7 +25,7 @@ use axum::{
 };
 use reqwest::Client;
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tower_http::{
     compression::CompressionLayer,
@@ -148,6 +148,89 @@ async fn security_headers_middleware(req: Request, next: Next) -> Response {
         );
         headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     }
+    resp
+}
+
+fn sanitize_api_log_target(uri: &axum::http::Uri) -> String {
+    let path = uri.path();
+    let Some(query) = uri.query() else {
+        return path.to_string();
+    };
+    let mut pairs = Vec::new();
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        let lower = k.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "token" | "sig" | "signature" | "exp" | "password" | "passcode" | "code" | "secret" | "key"
+        ) {
+            pairs.push(format!("{}=[redacted]", k));
+        } else {
+            pairs.push(format!("{}={}", k, v));
+        }
+    }
+    if pairs.is_empty() {
+        path.to_string()
+    } else {
+        format!("{}?{}", path, pairs.join("&"))
+    }
+}
+
+async fn api_logging_middleware(req: Request, next: Next) -> Response {
+    let raw_path = req.uri().path();
+    if !raw_path.starts_with("/api/") {
+        return next.run(req).await;
+    }
+
+    let started = Instant::now();
+    let method = req.method().clone();
+    let target = sanitize_api_log_target(req.uri());
+    let remote = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string());
+    let ip = extract_client_ip(req.headers(), remote.as_deref());
+    let auth_state = if extract_request_token(req.headers()).is_some() {
+        "session"
+    } else {
+        "anon"
+    };
+
+    let resp = next.run(req).await;
+    let status = resp.status().as_u16();
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+    if status >= 500 {
+        tracing::error!(
+            "[API] {} {} -> {} ({:.1}ms) auth={} ip={}",
+            method,
+            target,
+            status,
+            elapsed_ms,
+            auth_state,
+            ip
+        );
+    } else if status >= 400 {
+        tracing::warn!(
+            "[API] {} {} -> {} ({:.1}ms) auth={} ip={}",
+            method,
+            target,
+            status,
+            elapsed_ms,
+            auth_state,
+            ip
+        );
+    } else {
+        tracing::info!(
+            "[API] {} {} -> {} ({:.1}ms) auth={} ip={}",
+            method,
+            target,
+            status,
+            elapsed_ms,
+            auth_state,
+            ip
+        );
+    }
+
     resp
 }
 
@@ -702,6 +785,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/docs/{*path}", get(static_assets::serve_docs_wildcard))
         .fallback(static_assets::spa_fallback)
         .layer(DefaultBodyLimit::max(260 * 1024 * 1024))
+        .layer(middleware::from_fn(api_logging_middleware))
         .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
         .layer(CompressionLayer::new());

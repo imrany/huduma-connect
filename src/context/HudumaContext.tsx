@@ -47,6 +47,12 @@ interface HudumaContextValue {
   faceVerificationAutoSupported: boolean;
   faceAuthEnabled: boolean;
   developerEmail: string;
+  centerName: string | null;
+  workspaceBooted: boolean;
+  splashStage: string;
+  splashProgress: number;
+  setWorkspaceBootStatus: (stage: string, progress: number) => void;
+  completeWorkspaceBoot: () => void;
   themeMode: ThemeMode;
   themeForced: boolean;
   userThemePreference: ThemeMode;
@@ -86,6 +92,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
+  const [workspaceBooted, setWorkspaceBooted] = useState(false);
+  const [splashStage, setSplashStage] = useState('Restoring your session…');
+  const [splashProgress, setSplashProgress] = useState(0.2);
+  const splashMinUntilRef = useRef<number>(0);
+  const splashFinishTimerRef = useRef<number | null>(null);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -99,6 +110,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     toastRef.current = toast;
   }, [toast]);
+
+  const clearSplashTimer = useCallback(() => {
+    if (splashFinishTimerRef.current !== null) {
+      window.clearTimeout(splashFinishTimerRef.current);
+      splashFinishTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearSplashTimer(), [clearSplashTimer]);
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
@@ -122,6 +142,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   );
   const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
   const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
+  const centerName = bootstrap?.branding?.centerName ?? null;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
   const themeForced = Boolean(bootstrap?.theme?.forced);
 
@@ -291,6 +312,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     const handleSessionRevoked = (event: Event) => {
       const detail = (event as CustomEvent<string | undefined>).detail;
+      clearSplashTimer();
+      setWorkspaceBooted(false);
+      setSplashStage('Restoring your session…');
+      setSplashProgress(0.2);
       setAuthToken(null);
       setUser(null);
       setIsAuthLoading(false);
@@ -304,7 +329,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     };
     window.addEventListener('huduma:session-revoked', handleSessionRevoked);
     return () => window.removeEventListener('huduma:session-revoked', handleSessionRevoked);
-  }, [queryClient]);
+  }, [queryClient, clearSplashTimer]);
+
+  // Safety timeout so an unusually slow secondary query never locks the user on the boot splash
+  useEffect(() => {
+    if (!user || workspaceBooted) return;
+    const timer = window.setTimeout(() => {
+      clearSplashTimer();
+      setWorkspaceBooted(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [user, workspaceBooted, clearSplashTimer]);
 
   // WebSocket Lifecycle
   useEffect(() => {
@@ -621,11 +656,35 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     };
   }, [user, isOnline, queryClient]);
 
-  const signInWithSession = useCallback((token: string, profile: UserProfile) => {
-    setAuthToken(token);
-    setUser(profile);
-    setIsAuthLoading(false);
+  const setWorkspaceBootStatus = useCallback((stage: string, progress: number) => {
+    setSplashStage(stage);
+    setSplashProgress((prev) => Math.max(prev, Math.min(0.95, progress)));
   }, []);
+
+  const completeWorkspaceBoot = useCallback(() => {
+    if (workspaceBooted || splashFinishTimerRef.current !== null) return;
+    setSplashStage('Workspace ready');
+    setSplashProgress(1);
+    const remaining = Math.max(180, splashMinUntilRef.current - Date.now());
+    splashFinishTimerRef.current = window.setTimeout(() => {
+      splashFinishTimerRef.current = null;
+      setWorkspaceBooted(true);
+    }, remaining);
+  }, [workspaceBooted]);
+
+  const signInWithSession = useCallback(
+    (token: string, profile: UserProfile) => {
+      clearSplashTimer();
+      splashMinUntilRef.current = Date.now() + 700;
+      setWorkspaceBooted(false);
+      setSplashStage('Signing in and preparing your workspace…');
+      setSplashProgress(0.32);
+      setAuthToken(token);
+      setUser(profile);
+      setIsAuthLoading(false);
+    },
+    [clearSplashTimer],
+  );
 
   const refreshUser = useCallback(async () => {
     const res = await api.me();
@@ -634,6 +693,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
   const logout = useCallback(() => {
     void api.logoutSession().catch(() => {});
+    clearSplashTimer();
+    setWorkspaceBooted(false);
+    setSplashStage('Restoring your session…');
+    setSplashProgress(0.2);
     setAuthToken(null);
     setUser(null);
     setIsAuthLoading(false);
@@ -716,6 +779,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceVerificationAutoSupported,
         faceAuthEnabled,
         developerEmail,
+        centerName,
+        workspaceBooted,
+        splashStage,
+        splashProgress,
+        setWorkspaceBootStatus,
+        completeWorkspaceBoot,
         themeMode,
         themeForced,
         userThemePreference,

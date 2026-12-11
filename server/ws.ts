@@ -729,8 +729,12 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       socketClosed = true;
       if (registeredClient) {
         const userId = registeredClient.user.id;
+        const userRole = registeredClient.user.role;
         const remainingSockets = unregisterClientSocket(registeredClient);
         registeredClient = null;
+        console.log(
+          `[WS] ${new Date().toISOString()} DISCONNECT user=${userId}(${userRole}) remaining=${remainingSockets}`,
+        );
         if (remainingSockets === 0 && clients.size > 0) {
           const stopPayload = JSON.stringify({
             type: 'typing:stop',
@@ -793,6 +797,9 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       };
       registeredClient = clientConn;
       registerClientSocket(clientConn);
+      console.log(
+        `[WS] ${new Date().toISOString()} CONNECT user=${user.id}(${user.role}) sockets=${clients.size}`,
+      );
       safeWsSend(
         ws,
         JSON.stringify({

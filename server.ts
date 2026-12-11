@@ -1395,10 +1395,70 @@ async function serializeEventsList(
   );
 }
 
+function sanitizeApiLogTarget(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf('?');
+  if (qIdx === -1) return rawUrl;
+  const base = rawUrl.slice(0, qIdx);
+  const query = rawUrl.slice(qIdx + 1);
+  const params = new URLSearchParams(query);
+  const redactedKeys = new Set([
+    'token',
+    'sig',
+    'signature',
+    'exp',
+    'password',
+    'passcode',
+    'code',
+    'secret',
+    'key',
+  ]);
+  const cleaned: string[] = [];
+  for (const [k, v] of params.entries()) {
+    if (redactedKeys.has(k.toLowerCase())) {
+      cleaned.push(`${encodeURIComponent(k)}=[redacted]`);
+    } else {
+      cleaned.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    }
+  }
+  return cleaned.length > 0 ? `${base}?${cleaned.join('&')}` : base;
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const startedNs = process.hrtime.bigint();
+    const target = sanitizeApiLogTarget(req.originalUrl || req.url);
+    const method = req.method;
+    const ip = getClientIp(req);
+    let logged = false;
+
+    const writeLog = (aborted: boolean) => {
+      if (logged) return;
+      logged = true;
+      const durationMs = Number(process.hrtime.bigint() - startedNs) / 1_000_000;
+      const authReq = req as AuthenticatedRequest;
+      const userTag = authReq.user
+        ? `user=${authReq.user.id}(${authReq.user.role})`
+        : 'user=anon';
+      const statusLabel = aborted && !res.writableEnded ? 'ABORT' : String(res.statusCode);
+      const line = `[API] ${new Date().toISOString()} ${method} ${target} -> ${statusLabel} (${durationMs.toFixed(1)}ms) ${userTag} ip=${ip}`;
+      if (aborted || res.statusCode >= 500) {
+        console.error(line);
+      } else if (res.statusCode >= 400) {
+        console.warn(line);
+      } else {
+        console.log(line);
+      }
+    };
+
+    res.on('finish', () => writeLog(false));
+    res.on('close', () => {
+      if (!res.writableEnded) writeLog(true);
+    });
+    next();
+  });
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

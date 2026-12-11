@@ -129,7 +129,7 @@ jobs:
             bin_name: huduma-hub
             archive_ext: tar.gz
             run_smoke: false
-          - platform: windows-x86_64
+          - platform: windows-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
             bin_name: huduma-hub.exe
@@ -218,6 +218,10 @@ jobs:
 
           PKG_DIR="huduma-hub-${RELEASE_TAG}-${PLATFORM}"
           ARCHIVE_NAME="${PKG_DIR}.${ARCHIVE_EXT}"
+          STANDALONE_NAME=""
+          if [ "${ARCHIVE_EXT}" = "zip" ]; then
+            STANDALONE_NAME="huduma-hub-${RELEASE_TAG}-${PLATFORM}.exe"
+          fi
 
           rm -rf release-staging release-out
           mkdir -p "release-staging/${PKG_DIR}" release-out
@@ -225,6 +229,9 @@ jobs:
           cp "$BIN_PATH" "release-staging/${PKG_DIR}/${BIN_NAME}"
           if [ "${ARCHIVE_EXT}" = "tar.gz" ]; then
             chmod +x "release-staging/${PKG_DIR}/${BIN_NAME}"
+          fi
+          if [ -n "${STANDALONE_NAME}" ]; then
+            cp "$BIN_PATH" "release-out/${STANDALONE_NAME}"
           fi
 
           cp .env.example "release-staging/${PKG_DIR}/.env.example"
@@ -242,17 +249,26 @@ jobs:
             fi
           fi
 
+          write_sha256() {
+            local file="$1"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${file}" > "${file}.sha256"
+            elif command -v shasum >/dev/null 2>&1; then
+              shasum -a 256 "${file}" > "${file}.sha256"
+            else
+              local hash
+              hash=$(pwsh -NoProfile -Command "(Get-FileHash '${file}' -Algorithm SHA256).Hash.ToLower()")
+              echo "${hash}  ${file}" > "${file}.sha256"
+            fi
+            cat "${file}.sha256"
+          }
+
           (
             cd release-out
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
-            elif command -v shasum >/dev/null 2>&1; then
-              shasum -a 256 "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
-            else
-              HASH=$(pwsh -NoProfile -Command "(Get-FileHash '${ARCHIVE_NAME}' -Algorithm SHA256).Hash.ToLower()")
-              echo "${HASH}  ${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
+            write_sha256 "${ARCHIVE_NAME}"
+            if [ -n "${STANDALONE_NAME}" ] && [ -f "${STANDALONE_NAME}" ]; then
+              write_sha256 "${STANDALONE_NAME}"
             fi
-            cat "${ARCHIVE_NAME}.sha256"
           )
 
       - name: Upload packaged release artifact
@@ -297,4 +313,5 @@ jobs:
           files: |
             release-assets/*.tar.gz
             release-assets/*.zip
+            release-assets/*.exe
             release-assets/SHA256SUMS.txt

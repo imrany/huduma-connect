@@ -502,6 +502,9 @@ export const ChatWorkspacePage: React.FC = () => {
   const {
     user,
     isAuthLoading,
+    workspaceBooted,
+    setWorkspaceBootStatus,
+    completeWorkspaceBoot,
     isOnline,
     wsConnected,
     onlineUserIds,
@@ -852,7 +855,7 @@ export const ChatWorkspacePage: React.FC = () => {
   // Never leave the microphone running after the page closes.
   useEffect(() => cancelRecording, []);
 
-  const {data: channelsData} = useQuery({
+  const {data: channelsData, isLoading: loadingChannels} = useQuery({
     queryKey: ['channels', user?.id],
     enabled: Boolean(user),
     networkMode: 'always', // falls back to the local cache when offline
@@ -903,7 +906,7 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   }, [channelsData, channels, routeSlug, navigate]);
 
-  const {data: eventsData} = useQuery({
+  const {data: eventsData, isLoading: loadingEvents} = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
     enabled: Boolean(user && isOnline),
     queryFn: () => api.getEvents(),
@@ -937,7 +940,7 @@ export const ChatWorkspacePage: React.FC = () => {
       (user.role === 'admin' || user.role === 'manager' || user.role === 'department'),
   );
 
-  const {data: inquiriesData} = useQuery({
+  const {data: inquiriesData, isLoading: loadingInquiries} = useQuery({
     queryKey: ['inquiries', activeChannel?.slug, user?.id],
     enabled: Boolean(canManageInquiries && activeChannel && isOnline),
     queryFn: async () => {
@@ -946,7 +949,7 @@ export const ChatWorkspacePage: React.FC = () => {
     },
   });
 
-  const {data: officersData} = useQuery({
+  const {data: officersData, isLoading: loadingOfficers} = useQuery({
     queryKey: ['channel-officers', activeChannel?.slug],
     enabled: Boolean(canManageInquiries && activeChannel && isOnline),
     queryFn: async () => {
@@ -1051,7 +1054,7 @@ export const ChatWorkspacePage: React.FC = () => {
     user?.id,
   ]);
 
-  const {data: participantsData} = useQuery({
+  const {data: participantsData, isLoading: loadingParticipants} = useQuery({
     queryKey: ['participants', activeChannel?.slug, selectedCitizenId, user?.id],
     enabled: Boolean(user && activeChannel && isOnline),
     queryFn: async () => {
@@ -1498,6 +1501,57 @@ export const ChatWorkspacePage: React.FC = () => {
   useEffect(() => {
     setDataAccessModalOpen(false);
   }, [selectedCitizenId, activeChannel?.slug]);
+
+  useEffect(() => {
+    if (!user || isAuthLoading || workspaceBooted) return;
+    if (loadingChannels || !channelsData) {
+      setWorkspaceBootStatus('Loading service rooms & channels…', 0.45);
+      return;
+    }
+    const hasTargetChannel =
+      channels.length === 0 || channels.some((c) => c.slug === routeSlug);
+    if (!hasTargetChannel && activeChannel) {
+      setWorkspaceBootStatus('Opening your service room…', 0.58);
+      return;
+    }
+    if (activeChannel && (loadingMessages || !messagesData)) {
+      setWorkspaceBootStatus('Loading channel messages…', 0.74);
+      return;
+    }
+    const waitingOnlineExtras =
+      isOnline &&
+      (loadingEvents ||
+        (Boolean(activeChannel) && loadingParticipants) ||
+        (canManageInquiries && (loadingInquiries || loadingOfficers)) ||
+        (Boolean(faceCitizenTargetId) && isDepartmentRoom && loadingInquiryFaceData));
+    if (waitingOnlineExtras) {
+      setWorkspaceBootStatus('Syncing participants, events & inquiries…', 0.9);
+      return;
+    }
+    completeWorkspaceBoot();
+  }, [
+    user,
+    isAuthLoading,
+    workspaceBooted,
+    loadingChannels,
+    channelsData,
+    channels,
+    routeSlug,
+    activeChannel,
+    loadingMessages,
+    messagesData,
+    isOnline,
+    loadingEvents,
+    loadingParticipants,
+    canManageInquiries,
+    loadingInquiries,
+    loadingOfficers,
+    faceCitizenTargetId,
+    isDepartmentRoom,
+    loadingInquiryFaceData,
+    setWorkspaceBootStatus,
+    completeWorkspaceBoot,
+  ]);
 
   if (isAuthLoading || !user) return null;
 

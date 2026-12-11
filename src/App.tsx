@@ -13,6 +13,7 @@ import {useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
+import {WorkspaceSplashScreen} from './components/WorkspaceSplashScreen.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
 import {api} from './lib/api.ts';
@@ -73,6 +74,14 @@ function IndexRedirect() {
 }
 
 function AnimatedRootShell() {
+  const {
+    user,
+    isAuthLoading,
+    workspaceBooted,
+    splashStage,
+    splashProgress,
+    centerName,
+  } = useHuduma();
   const pathname = useRouterState({select: (s) => s.location.pathname});
   const href = useRouterState({select: (s) => s.location.href});
   const lastRecordedHrefRef = useRef<string | null>(null);
@@ -86,8 +95,19 @@ function AnimatedRootShell() {
       ? '/channels'
       : pathname;
 
+  const isWorkspaceRoute = pathname.startsWith('/channels');
+  const showWorkspaceSplash =
+    (isAuthLoading && (isWorkspaceRoute || pathname === '/')) ||
+    (Boolean(user) && isWorkspaceRoute && !workspaceBooted);
+
   return (
     <>
+      <WorkspaceSplashScreen
+        visible={showWorkspaceSplash}
+        stage={splashStage}
+        progress={splashProgress}
+        centerName={centerName}
+      />
       <motion.div
         key={`route-bar-${pathname}`}
         initial={{scaleX: 0, opacity: 0.9}}

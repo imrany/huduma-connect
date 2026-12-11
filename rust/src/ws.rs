@@ -143,6 +143,7 @@ impl WsHub {
     fn register_socket(&self, user: AuthUser, token_hash: Option<String>, tx: mpsc::UnboundedSender<WsCommand>) -> u64 {
         let conn_id = self.next_conn_id.fetch_add(1, Ordering::SeqCst);
         let uid = user.id;
+        let role = user.role.clone();
         self.clients.insert(
             conn_id,
             WsClient {
@@ -154,7 +155,16 @@ impl WsHub {
         let mut count = self.user_socket_counts.entry(uid).or_insert(0);
         let prev = *count;
         *count += 1;
+        let user_sockets = *count;
         drop(count);
+        tracing::info!(
+            "[WS] CONNECT user={}({}) conn={} user_sockets={} total_sockets={}",
+            uid,
+            role,
+            conn_id,
+            user_sockets,
+            self.clients.len()
+        );
         if prev == 0 {
             self.pending_left.remove(&uid);
             self.pending_joined.insert(uid);
@@ -166,6 +176,7 @@ impl WsHub {
     fn unregister_socket(&self, conn_id: u64) -> Option<(i64, usize)> {
         let (_, removed) = self.clients.remove(&conn_id)?;
         let uid = removed.user.id;
+        let role = removed.user.role.clone();
         let mut remaining = 0usize;
         if let Some(mut entry) = self.user_socket_counts.get_mut(&uid) {
             if *entry <= 1 {
@@ -179,6 +190,13 @@ impl WsHub {
                 remaining = *entry;
             }
         }
+        tracing::info!(
+            "[WS] DISCONNECT user={}({}) conn={} remaining={}",
+            uid,
+            role,
+            conn_id,
+            remaining
+        );
         Some((uid, remaining))
     }
 
