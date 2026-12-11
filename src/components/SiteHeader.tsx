@@ -43,6 +43,8 @@ interface SiteHeaderProps {
    * with surface-contrast text, then a frosted bar once the page scrolls.
    */
   floating?: boolean;
+  /** Hide the Explore dropdown button from the navigation bar. */
+  hideExplore?: boolean;
 }
 
 const FOCUS_RING =
@@ -65,6 +67,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   joinSlug,
   overlay = false,
   floating = false,
+  hideExplore = false,
 }) => {
   const navigate = useNavigate();
   const {user, logout} = useHuduma();
@@ -308,88 +311,90 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
             <Link
               to="/centre"
               aria-current={activeTab === 'centre' ? 'page' : undefined}
-              className={`hidden sm:inline ${linkClass(activeTab === 'centre')}`}
+              className={`${hideExplore ? 'inline' : 'hidden sm:inline'} ${linkClass(activeTab === 'centre')}`}
             >
               Huduma Centre
             </Link>
             <Link
               to="/info"
               aria-current={activeTab === 'info' ? 'page' : undefined}
-              className={`hidden sm:inline ${linkClass(activeTab === 'info')}`}
+              className={`${hideExplore ? 'inline' : 'hidden sm:inline'} ${linkClass(activeTab === 'info')}`}
             >
               About system
             </Link>
 
-            <DropdownMenu
-              align="left"
-              label="Explore Huduma Hub"
-              menuClassName="w-56"
-              trigger={({open, toggle}) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-expanded={open}
-                  aria-haspopup="menu"
-                  className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors sm:h-auto sm:px-1 sm:py-1 sm:text-sm sm:font-medium ${FOCUS_RING} ${
-                    light
-                      ? 'text-white/85 hover:bg-white/10 hover:text-white sm:hover:bg-transparent'
-                      : 'text-neutral-700 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white sm:hover:bg-transparent sm:dark:hover:bg-transparent'
-                  }`}
-                >
-                  <Compass aria-hidden className="h-3.5 w-3.5 sm:hidden" />
-                  <span>Explore</span>
-                  <ChevronDown
-                    aria-hidden
-                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                      open ? 'rotate-180' : ''
+            {!hideExplore && (
+              <DropdownMenu
+                align="left"
+                label="Explore Huduma Hub"
+                menuClassName="w-56"
+                trigger={({open, toggle}) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors sm:h-auto sm:px-1 sm:py-1 sm:text-sm sm:font-medium ${FOCUS_RING} ${
+                      light
+                        ? 'text-white/85 hover:bg-white/10 hover:text-white sm:hover:bg-transparent'
+                        : 'text-neutral-700 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white sm:hover:bg-transparent sm:dark:hover:bg-transparent'
                     }`}
-                  />
-                </button>
-              )}
-            >
-              {({close}) => (
-                <>
-                  <DropdownMenuLabel>Huduma Hub directory</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    icon={<Building2 className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/centre'});
-                    }}
                   >
-                    Huduma Centre overview
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    icon={<Compass className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/departments'});
-                    }}
-                  >
-                    Service desks
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    icon={<CalendarDays className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/events'});
-                    }}
-                  >
-                    Centre events
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    icon={<Info className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      close();
-                      void navigate({to: '/info'});
-                    }}
-                  >
-                    About system
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenu>
+                    <Compass aria-hidden className="h-3.5 w-3.5 sm:hidden" />
+                    <span>Explore</span>
+                    <ChevronDown
+                      aria-hidden
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        open ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                )}
+              >
+                {({close}) => (
+                  <>
+                    <DropdownMenuLabel>Huduma Hub directory</DropdownMenuLabel>
+                    <DropdownMenuItem
+                      icon={<Building2 className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/centre'});
+                      }}
+                    >
+                      Huduma Centre overview
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Compass className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/departments'});
+                      }}
+                    >
+                      Service desks
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<CalendarDays className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/events'});
+                      }}
+                    >
+                      Centre events
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<Info className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/info'});
+                      }}
+                    >
+                      About system
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenu>
+            )}
           </nav>
         )}
 

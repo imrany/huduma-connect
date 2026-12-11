@@ -207,7 +207,13 @@ export const InfoPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <SiteHeader branding={branding} activeTab="info" isFirstRunSetup={isFirstRunSetup} floating />
+      <SiteHeader
+        branding={branding}
+        activeTab="info"
+        isFirstRunSetup={isFirstRunSetup}
+        floating
+        hideExplore
+      />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-20 pb-10 lg:pt-24 lg:pb-14">
         {/* Hero Split with Interactive Channel Preview */}
