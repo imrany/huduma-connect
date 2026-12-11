@@ -2,7 +2,12 @@ import {useQuery} from '@tanstack/react-query';
 import {Link, useNavigate} from '@tanstack/react-router';
 import {
   ArrowRight,
+  Building2,
+  CalendarDays,
   ChevronDown,
+  Compass,
+  Info,
+  LogOut,
   MessageSquare,
   Settings,
   Shield,
@@ -17,6 +22,8 @@ import {Button} from './ui/button.tsx';
 import {
   DropdownMenu,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from './ui/dropdown-menu.tsx';
 
 export type NavTabKey = 'login' | 'citizen' | 'department' | 'info' | 'centre' | 'none';
@@ -60,7 +67,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   floating = false,
 }) => {
   const navigate = useNavigate();
-  const {user} = useHuduma();
+  const {user, logout} = useHuduma();
   const scrolled = useScrolled();
 
   const {data: bootstrap} = useQuery({
@@ -128,7 +135,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               <span className="sm:hidden">Account</span>
               <ChevronDown
                 aria-hidden
-                className={`h-3.5 w-3.5 transition-transform ${
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${
                   open ? 'rotate-180' : ''
                 } ${light ? 'text-white/80' : open ? 'text-red-600' : 'text-neutral-500 dark:text-neutral-400'}`}
               />
@@ -152,6 +159,29 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 Open workspace
               </DropdownMenuItem>
 
+              {centreIsConfigured && (
+                <>
+                  <DropdownMenuItem
+                    icon={<Building2 className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/departments'});
+                    }}
+                  >
+                    Service desks
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<CalendarDays className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/events'});
+                    }}
+                  >
+                    Centre events
+                  </DropdownMenuItem>
+                </>
+              )}
+
               {(user.role === 'admin' || user.role === 'manager') && (
                 <DropdownMenuItem
                   icon={<Shield className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
@@ -164,6 +194,18 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 </DropdownMenuItem>
               )}
 
+              {user.role === 'department' && (
+                <DropdownMenuItem
+                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                  onClick={() => {
+                    close();
+                    void navigate({to: '/department-settings'});
+                  }}
+                >
+                  Desk settings
+                </DropdownMenuItem>
+              )}
+
               <DropdownMenuItem
                 icon={<Settings className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
                 onClick={() => {
@@ -172,6 +214,20 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 }}
               >
                 Account settings
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem
+                danger
+                icon={<LogOut className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  close();
+                  logout();
+                  void navigate({to: '/login'});
+                }}
+              >
+                Sign out
               </DropdownMenuItem>
             </>
           )}
@@ -247,24 +303,93 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         {centreIsConfigured && (
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-4 text-xs font-medium sm:gap-6 sm:text-sm"
+            className="flex items-center gap-3 text-xs font-medium sm:gap-6 sm:text-sm"
           >
             <Link
               to="/centre"
               aria-current={activeTab === 'centre' ? 'page' : undefined}
-              className={linkClass(activeTab === 'centre')}
+              className={`hidden sm:inline ${linkClass(activeTab === 'centre')}`}
             >
-              <span className="sm:hidden">Centre</span>
-              <span className="hidden sm:inline">Huduma Centre</span>
+              Huduma Centre
             </Link>
             <Link
               to="/info"
               aria-current={activeTab === 'info' ? 'page' : undefined}
-              className={linkClass(activeTab === 'info')}
+              className={`hidden sm:inline ${linkClass(activeTab === 'info')}`}
             >
-              <span className="sm:hidden">About</span>
-              <span className="hidden sm:inline">About system</span>
+              About system
             </Link>
+
+            <DropdownMenu
+              align="left"
+              label="Explore Huduma Hub"
+              menuClassName="w-56"
+              trigger={({open, toggle}) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-expanded={open}
+                  aria-haspopup="menu"
+                  className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors sm:h-auto sm:px-1 sm:py-1 sm:text-sm sm:font-medium ${FOCUS_RING} ${
+                    light
+                      ? 'text-white/85 hover:bg-white/10 hover:text-white sm:hover:bg-transparent'
+                      : 'text-neutral-700 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white sm:hover:bg-transparent sm:dark:hover:bg-transparent'
+                  }`}
+                >
+                  <Compass aria-hidden className="h-3.5 w-3.5 sm:hidden" />
+                  <span>Explore</span>
+                  <ChevronDown
+                    aria-hidden
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      open ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
+            >
+              {({close}) => (
+                <>
+                  <DropdownMenuLabel>Huduma Hub directory</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    icon={<Building2 className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/centre'});
+                    }}
+                  >
+                    Huduma Centre overview
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<Compass className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/departments'});
+                    }}
+                  >
+                    Service desks
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<CalendarDays className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/events'});
+                    }}
+                  >
+                    Centre events
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Info className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      close();
+                      void navigate({to: '/info'});
+                    }}
+                  >
+                    About system
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenu>
           </nav>
         )}
 

@@ -36,6 +36,8 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  Monitor,
+  Moon,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -51,8 +53,10 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Smile,
   Square,
+  Sun,
   Trash2,
   Upload,
   UserCheck,
@@ -85,6 +89,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '../components/ui/dropdown-menu.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -104,6 +114,7 @@ import {
   type FaceVerificationStatus,
   type InquiryPriority,
   type InquiryQueueLane,
+  type InquirySummary,
   type TicketStatus,
 } from '../lib/api.ts';
 import {
@@ -131,6 +142,7 @@ import {
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
+import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const FOCUS_RING =
@@ -559,6 +571,9 @@ export const ChatWorkspacePage: React.FC = () => {
     maxMessageMediaMb,
     maxMessageMediaBytes,
     faceVerificationMode,
+    themeForced,
+    userThemePreference,
+    setUserThemePreference,
     refreshUser,
     logout,
     sendTyping,
@@ -569,7 +584,35 @@ export const ChatWorkspacePage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('huduma-workspace-collapsed');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, boolean>;
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return {'profile-notes': true};
+  });
+  const toggleSectionCollapsed = useCallback((sectionId: string) => {
+    setCollapsedSections((prev) => {
+      const next = {...prev, [sectionId]: !prev[sectionId]};
+      try {
+        window.localStorage.setItem('huduma-workspace-collapsed', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+  const isSectionCollapsed = useCallback(
+    (sectionId: string) => Boolean(collapsedSections[sectionId]),
+    [collapsedSections],
+  );
   const [dismissedBannerEventId, setDismissedBannerEventId] = useState<number | null>(null);
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
   const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
@@ -655,6 +698,15 @@ export const ChatWorkspacePage: React.FC = () => {
     dept: CachedChannel;
   } | null>(null);
   const [workspaceContextMenu, setWorkspaceContextMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const [inquiryMenu, setInquiryMenu] = useState<{
+    x: number;
+    y: number;
+    inquiry: InquirySummary;
+  } | null>(null);
+  const [userMenu, setUserMenu] = useState<{
     x: number;
     y: number;
   } | null>(null);
@@ -857,7 +909,10 @@ export const ChatWorkspacePage: React.FC = () => {
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setContextMenu(null);
+    setDeptMenu(null);
     setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
     setPinnedDrawerOpen(false);
   };
 
@@ -872,16 +927,19 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const openChannel = (slug: string) => {
     setMobileDrawerOpen(false);
+    setMobileRightDrawerOpen(false);
     void navigate({to: '/channels/$channelId', params: {channelId: slug}});
   };
 
   const openDiscover = () => {
     setMobileDrawerOpen(false);
+    setMobileRightDrawerOpen(false);
     void navigate({to: '/departments'});
   };
 
   const openRoomMembersPage = (roomId: number) => {
     setMobileDrawerOpen(false);
+    setMobileRightDrawerOpen(false);
     void navigate({
       to: '/chatrooms/$roomId/members',
       params: {roomId: String(roomId)},
@@ -903,6 +961,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setSelectedCitizenId(null);
     setClientListSearch('');
     setMobileDrawerOpen(false);
+    setMobileRightDrawerOpen(false);
     setMobileSearchOpen(false);
     setTransferModalOpen(false);
   }, [routeSlug]);
@@ -2826,13 +2885,18 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleUpdateInquiryStatus = async (status: 'open' | 'resolved') => {
-    if (!activeChannel || !selectedCitizenId || isReadOnlyManager) return;
+  const handleUpdateInquiryStatus = async (
+    status: 'open' | 'resolved',
+    targetCitizenId?: number,
+  ) => {
+    const cid = targetCitizenId ?? selectedCitizenId;
+    if (!activeChannel || !cid || isReadOnlyManager) return;
     try {
-      await api.updateInquiryStatus(activeChannel.slug, selectedCitizenId, status);
+      await api.updateInquiryStatus(activeChannel.slug, cid, status);
       await queryClient.invalidateQueries({queryKey: ['inquiries']});
       await queryClient.invalidateQueries({queryKey: ['messages']});
       await queryClient.invalidateQueries({queryKey: ['channels']});
+      toast.success(status === 'resolved' ? 'Inquiry marked resolved.' : 'Inquiry reopened.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to update inquiry status';
       setSendError(msg);
@@ -2843,11 +2907,13 @@ export const ChatWorkspacePage: React.FC = () => {
   const handleTriageInquiry = async (
     payload: Parameters<typeof api.triageInquiry>[2],
     successToast?: string,
+    targetCitizenId?: number,
   ) => {
-    if (!activeChannel || !selectedCitizenId || isReadOnlyManager || !isOnline) return;
+    const cid = targetCitizenId ?? selectedCitizenId;
+    if (!activeChannel || !cid || isReadOnlyManager || !isOnline) return;
     setTriageBusy(true);
     try {
-      await api.triageInquiry(activeChannel.slug, selectedCitizenId, payload);
+      await api.triageInquiry(activeChannel.slug, cid, payload);
       await Promise.all([
         queryClient.invalidateQueries({queryKey: ['inquiries']}),
         queryClient.invalidateQueries({queryKey: ['messages']}),
@@ -3057,6 +3123,22 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
+  const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
+    setDeptMenu({x, y, dept: item});
+  });
+
+  const inquiryLongPress = useTouchLongPress<InquirySummary>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setDeptMenu(null);
+    setUserMenu(null);
+    setInquiryMenu({x, y, inquiry: item});
+  });
+
   const openRoomMenu = (
     e: React.MouseEvent<HTMLElement>,
     room: CachedChannel,
@@ -3066,7 +3148,13 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
     if (anchorToElement) {
+      if (deptMenu?.dept.id === room.id) {
+        setDeptMenu(null);
+        return;
+      }
       const rect = e.currentTarget.getBoundingClientRect();
       setDeptMenu({x: rect.left, y: rect.bottom + 4, dept: room});
       return;
@@ -3082,6 +3170,8 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setDeptMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
     if (anchorToHeader) {
       if (workspaceContextMenu) {
         setWorkspaceContextMenu(null);
@@ -3094,6 +3184,84 @@ export const ChatWorkspacePage: React.FC = () => {
     }
     setWorkspaceContextMenu({x: e.clientX, y: e.clientY});
   };
+
+  const openInquiryMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    inquiry: InquirySummary,
+    anchorToElement = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setDeptMenu(null);
+    setWorkspaceContextMenu(null);
+    setUserMenu(null);
+    if (anchorToElement) {
+      if (inquiryMenu?.inquiry.citizenId === inquiry.citizenId) {
+        setInquiryMenu(null);
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      setInquiryMenu({x: rect.left, y: rect.bottom + 4, inquiry});
+      return;
+    }
+    setInquiryMenu({x: e.clientX, y: e.clientY, inquiry});
+  };
+
+  const openUserMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    anchorToElement = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setDeptMenu(null);
+    setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    if (anchorToElement) {
+      if (userMenu) {
+        setUserMenu(null);
+        return;
+      }
+      const panelEl = e.currentTarget.closest<HTMLElement>('[data-user-menu-panel]');
+      const rect = (panelEl || e.currentTarget).getBoundingClientRect();
+      // Approximate menu height so upward placement opens cleanly above the user footer.
+      setUserMenu({x: rect.left + 6, y: Math.max(12, rect.top - 260)});
+      return;
+    }
+    setUserMenu({x: e.clientX, y: e.clientY});
+  };
+
+  const mainSwipe = useHorizontalSwipe({
+    enabled:
+      !mobileDrawerOpen &&
+      !mobileRightDrawerOpen &&
+      !rulesDrawerChannel &&
+      !lightboxImage &&
+      !contextMenu &&
+      !deptMenu &&
+      !workspaceContextMenu &&
+      !inquiryMenu &&
+      !userMenu,
+    allowRight: true,
+    allowLeft: Boolean(activeChannel),
+    onSwipeRight: () => setMobileDrawerOpen(true),
+    onSwipeLeft: () => setMobileRightDrawerOpen(true),
+  });
+
+  const leftDrawerSwipe = useHorizontalSwipe({
+    enabled: mobileDrawerOpen,
+    allowLeft: true,
+    allowRight: false,
+    onSwipeLeft: () => setMobileDrawerOpen(false),
+  });
+
+  const rightDrawerSwipe = useHorizontalSwipe({
+    enabled: mobileRightDrawerOpen,
+    allowLeft: false,
+    allowRight: true,
+    onSwipeRight: () => setMobileRightDrawerOpen(false),
+  });
 
   const handleConfirmDeptAction = async () => {
     if (!deptActionConfirm || deptActionBusy || !isOnline) return;
@@ -3358,139 +3526,262 @@ export const ChatWorkspacePage: React.FC = () => {
     accentColor?: string,
     onChevronClick?: (e: React.MouseEvent<HTMLButtonElement>) => void,
     menuOpen?: boolean,
-  ) => (
-    <div key={key} className="group/row relative flex w-full items-center">
-      <button
-        type="button"
-        onClick={onClick}
-        onContextMenu={onContextMenu}
-        aria-current={active ? 'page' : undefined}
-        style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
-        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${FOCUS_RING} ${
-          onChevronClick ? 'pr-7' : ''
-        } ${
-          active
-            ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
-            : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
-        }`}
-      >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {trailing}
-      </button>
-      {onChevronClick && (
+    roomForTouch?: CachedChannel,
+  ) => {
+    const touchProps = roomForTouch ? roomLongPress.getHandlers(roomForTouch) : undefined;
+    return (
+      <div key={key} className="group/row relative flex w-full items-center">
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onChevronClick(e);
+          onClick={() => {
+            if (roomLongPress.consumeRecentLongPress()) return;
+            onClick();
           }}
-          aria-label={`${label} options`}
-          title={`${label} options`}
-          className={`absolute right-1.5 flex h-6 w-6 items-center justify-center rounded text-neutral-500 transition hover:bg-neutral-300/70 hover:text-black focus:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(hover:none)]:opacity-100 ${
-            menuOpen ? 'opacity-100' : 'opacity-0'
-          } ${FOCUS_RING}`}
+          onContextMenu={onContextMenu}
+          {...touchProps}
+          aria-current={active ? 'page' : undefined}
+          style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${FOCUS_RING} ${
+            onChevronClick ? 'pr-8' : ''
+          } ${
+            active
+              ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+              : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
+          }`}
         >
-          <ChevronDown className="h-3.5 w-3.5" />
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {trailing}
         </button>
-      )}
-    </div>
-  );
+        {onChevronClick && (
+          <button
+            type="button"
+            data-room-menu-toggle="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChevronClick(e);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menuOpen)}
+            aria-label={`${label} options`}
+            title={`${label} options`}
+            className={`absolute right-1 flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-300/70 hover:text-black focus:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(pointer:coarse)]:opacity-100 ${
+              menuOpen
+                ? 'bg-neutral-200/80 text-black opacity-100 dark:bg-neutral-800 dark:text-white'
+                : 'opacity-45'
+            } ${FOCUS_RING}`}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                menuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const activeInquiryFilterCount =
+    (clientStatusFilter !== 'all' ? 1 : 0) +
+    (clientAssignFilter !== 'all' ? 1 : 0) +
+    (clientLaneFilter !== 'all' ? 1 : 0);
+
+  const inquiryFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (clientStatusFilter !== 'all') {
+      parts.push(clientStatusFilter === 'open' ? 'Open' : 'Resolved');
+    }
+    if (clientAssignFilter === 'mine') parts.push('Mine');
+    else if (clientAssignFilter === 'unassigned') parts.push('Unassigned');
+    else if (clientAssignFilter === 'priority') parts.push('Urgent/High');
+    if (clientLaneFilter !== 'all') {
+      parts.push(QUEUE_LANE_LABELS[clientLaneFilter]);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'All queue';
+  }, [clientAssignFilter, clientLaneFilter, clientStatusFilter]);
 
   const conversationsPanel =
     canManageInquiries && activeChannel ? (
       <div>
-        <CategoryHeader
-          label="Conversations"
-          action={<span className="font-mono tabular-nums">{inquiries.length}</span>}
-        />
-        <div className="relative px-1 pb-1.5">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-[60%] text-neutral-400"
-          />
-          <input
-            type="search"
-            value={clientListSearch}
-            onChange={(e) => setClientListSearch(e.target.value)}
-            placeholder="Find a client"
-            aria-label="Find a client conversation"
-            className="w-full rounded-md bg-neutral-200/70 py-1.5 pl-8 pr-2 text-xs text-black placeholder-neutral-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-900 dark:focus:ring-neutral-700"
-          />
-        </div>
-        <div role="group" aria-label="Filter conversations" className="mb-1.5 flex gap-1 px-1">
-          {(['all', 'open', 'resolved'] as const).map((statusTab) => (
-            <button
-              key={statusTab}
-              type="button"
-              aria-pressed={clientStatusFilter === statusTab}
-              onClick={() => setClientStatusFilter(statusTab)}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize transition ${FOCUS_RING} ${
-                clientStatusFilter === statusTab
-                  ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
-                  : 'text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-400 dark:hover:bg-neutral-800'
-              }`}
+        <CategoryHeader label="Conversations" count={inquiries.length} />
+        <div className="space-y-1.5 px-1 pb-2">
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400"
+            />
+            <input
+              type="search"
+              value={clientListSearch}
+              onChange={(e) => setClientListSearch(e.target.value)}
+              placeholder="Find a client"
+              aria-label="Find a client conversation"
+              className="w-full rounded-md bg-neutral-200/70 py-1.5 pl-8 pr-2 text-xs text-black placeholder-neutral-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-900 dark:focus:ring-neutral-700"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-1.5">
+            <DropdownMenu
+              align="left"
+              label="Filter conversations"
+              wrapperClassName="flex-1"
+              menuClassName="w-60"
+              trigger={({open, toggle}) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  className={`flex h-8 w-full items-center justify-between gap-2 rounded-md border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                    activeInquiryFilterCount > 0 || open
+                      ? 'border-neutral-300 bg-white text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-white'
+                      : 'border-neutral-200 bg-neutral-100/80 text-neutral-700 hover:bg-white hover:text-black dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden />
+                    <span className="truncate">{inquiryFilterSummary}</span>
+                  </span>
+                  <ChevronDown
+                    aria-hidden
+                    className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                      open ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
             >
-              {statusTab}
-            </button>
-          ))}
-        </div>
+              {({close}) => (
+                <>
+                  <DropdownMenuLabel>Status</DropdownMenuLabel>
+                  {(['all', 'open', 'resolved'] as const).map((statusTab) => (
+                    <DropdownMenuItem
+                      key={statusTab}
+                      active={clientStatusFilter === statusTab}
+                      trailing={
+                        clientStatusFilter === statusTab ? (
+                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                        ) : undefined
+                      }
+                      onClick={() => {
+                        setClientStatusFilter(statusTab);
+                        close();
+                      }}
+                    >
+                      {statusTab === 'all'
+                        ? 'All statuses'
+                        : statusTab === 'open'
+                          ? 'Open inquiries'
+                          : 'Resolved inquiries'}
+                    </DropdownMenuItem>
+                  ))}
 
-        <div className="mb-1.5 flex flex-wrap items-center gap-1 px-1">
-          {(
-            [
-              {id: 'all', label: 'Queue'},
-              {
-                id: 'mine',
-                label: `Mine (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
-              },
-              {
-                id: 'unassigned',
-                label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
-              },
-              {id: 'priority', label: 'Urgent/High'},
-            ] as const
-          ).map((tab) => {
-            const activeTab = clientAssignFilter === tab.id;
-            return (
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Assignment &amp; priority</DropdownMenuLabel>
+                  {(
+                    [
+                      {id: 'all', label: 'Entire queue'},
+                      {
+                        id: 'mine',
+                        label: `Assigned to me (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
+                      },
+                      {
+                        id: 'unassigned',
+                        label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
+                      },
+                      {id: 'priority', label: 'Urgent & high priority'},
+                    ] as const
+                  ).map((opt) => (
+                    <DropdownMenuItem
+                      key={opt.id}
+                      active={clientAssignFilter === opt.id}
+                      trailing={
+                        clientAssignFilter === opt.id ? (
+                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                        ) : undefined
+                      }
+                      onClick={() => {
+                        setClientAssignFilter(opt.id);
+                        close();
+                      }}
+                    >
+                      {opt.label}
+                    </DropdownMenuItem>
+                  ))}
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Queue stage</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    active={clientLaneFilter === 'all'}
+                    trailing={
+                      clientLaneFilter === 'all' ? (
+                        <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                      ) : undefined
+                    }
+                    onClick={() => {
+                      setClientLaneFilter('all');
+                      close();
+                    }}
+                  >
+                    All queue stages
+                  </DropdownMenuItem>
+                  {(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map((lane) => (
+                    <DropdownMenuItem
+                      key={lane}
+                      active={clientLaneFilter === lane}
+                      trailing={
+                        clientLaneFilter === lane ? (
+                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                        ) : undefined
+                      }
+                      onClick={() => {
+                        setClientLaneFilter(lane);
+                        close();
+                      }}
+                    >
+                      {QUEUE_LANE_LABELS[lane]}
+                    </DropdownMenuItem>
+                  ))}
+
+                  {activeInquiryFilterCount > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        danger
+                        icon={<RotateCcw className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          setClientStatusFilter('all');
+                          setClientAssignFilter('all');
+                          setClientLaneFilter('all');
+                          close();
+                        }}
+                      >
+                        Reset all filters
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
+              )}
+            </DropdownMenu>
+
+            {activeInquiryFilterCount > 0 && (
               <button
-                key={tab.id}
                 type="button"
-                aria-pressed={activeTab}
-                onClick={() => setClientAssignFilter(tab.id)}
-                style={
-                  activeTab
-                    ? {backgroundColor: deptAccent || '#DC2626', color: '#FFFFFF'}
-                    : undefined
-                }
-                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold tabular-nums transition ${FOCUS_RING} ${
-                  activeTab
-                    ? ''
-                    : 'bg-neutral-200/70 text-neutral-600 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
-                }`}
+                onClick={() => {
+                  setClientStatusFilter('all');
+                  setClientAssignFilter('all');
+                  setClientLaneFilter('all');
+                }}
+                aria-label="Reset queue filters"
+                className={`shrink-0 rounded-md px-2 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 ${FOCUS_RING}`}
               >
-                {tab.label}
+                Reset
               </button>
-            );
-          })}
-        </div>
-
-        <div className="mb-2 px-1">
-          <select
-            aria-label="Filter queue lane"
-            value={clientLaneFilter}
-            onChange={(e) => setClientLaneFilter(e.target.value as 'all' | InquiryQueueLane)}
-            className="w-full rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-700 focus:border-red-600 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
-          >
-            <option value="all">All queue stages</option>
-            {(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map((lane) => (
-              <option key={lane} value={lane}>
-                Stage: {QUEUE_LANE_LABELS[lane]}
-              </option>
-            ))}
-          </select>
+            )}
+          </div>
         </div>
 
         {channelRow(
@@ -3529,14 +3820,19 @@ export const ChatWorkspacePage: React.FC = () => {
                 ? 'You'
                 : inq.assignedOfficerName || 'Officer';
               const rowAccent = deptAccent || '#DC2626';
+              const isMenuOpen = inquiryMenu?.inquiry.citizenId === inq.citizenId;
+              const inqTouchProps = inquiryLongPress.getHandlers(inq);
               return (
-                <li key={inq.citizenId}>
+                <li key={inq.citizenId} className="group/inq relative flex items-center">
                   <button
                     type="button"
                     onClick={() => {
+                      if (inquiryLongPress.consumeRecentLongPress()) return;
                       selectCitizen(inq.citizenId);
                       setMobileDrawerOpen(false);
                     }}
+                    onContextMenu={(e) => openInquiryMenu(e, inq)}
+                    {...inqTouchProps}
                     aria-current={isSelected ? 'true' : undefined}
                     style={
                       isSelected && deptAccent
@@ -3549,7 +3845,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           ? {borderLeftColor: `${deptAccent}88`, borderLeftWidth: '2px'}
                           : undefined
                     }
-                    className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition ${FOCUS_RING} ${
+                    className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1.5 pl-2 pr-8 text-left transition ${FOCUS_RING} ${
                       isSelected
                         ? deptAccent
                           ? ''
@@ -3576,7 +3872,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           {inq.citizenName}
                           {inq.citizenBlocked && (
                             <span className="ml-1 text-[10px] font-semibold text-red-600 dark:text-red-400">
-                              Blocked
+                              · Blocked
                             </span>
                           )}
                         </span>
@@ -3613,46 +3909,55 @@ export const ChatWorkspacePage: React.FC = () => {
                           />
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
                         {inqPriority !== 'normal' && (
-                          <span className={`font-bold ${PRIORITY_TEXT_CLASS[inqPriority]}`}>
-                            {PRIORITY_LABELS[inqPriority]}
-                          </span>
+                          <>
+                            <span className={`font-bold ${PRIORITY_TEXT_CLASS[inqPriority]}`}>
+                              {PRIORITY_LABELS[inqPriority]}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
                         )}
                         {inqLane !== 'intake' && (
                           <>
-                            {inqPriority !== 'normal' && <span aria-hidden="true">·</span>}
                             <span>{QUEUE_LANE_LABELS[inqLane]}</span>
+                            <span aria-hidden="true">·</span>
                           </>
                         )}
-                        {isAssigned ? (
-                          <span
-                            style={
-                              isAssignedToMe
-                                ? {
-                                    backgroundColor: `${rowAccent}1A`,
-                                    color: rowAccent,
-                                  }
-                                : undefined
-                            }
-                            className={`inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              isAssignedToMe
-                                ? ''
-                                : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            }`}
-                            title={`Assigned to ${inq.assignedOfficerName || 'department officer'}`}
-                          >
-                            <UserCheck className="h-2.5 w-2.5 shrink-0" />
-                            <span className="truncate">Officer: {officerDisplayName}</span>
-                          </span>
-                        ) : (
-                          <span>
-                            {(inqPriority !== 'normal' || inqLane !== 'intake') && '· '}
-                            Unassigned
-                          </span>
-                        )}
+                        <span
+                          className={`truncate ${
+                            isAssignedToMe
+                              ? 'font-semibold text-black dark:text-white'
+                              : isAssigned
+                                ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                : ''
+                          }`}
+                          style={isAssignedToMe && deptAccent ? {color: rowAccent} : undefined}
+                        >
+                          {isAssigned ? `Officer: ${officerDisplayName}` : 'Unassigned'}
+                        </span>
                       </div>
                     </div>
+                  </button>
+                  <button
+                    type="button"
+                    data-inquiry-menu-toggle="true"
+                    onClick={(e) => openInquiryMenu(e, inq, true)}
+                    aria-haspopup="menu"
+                    aria-expanded={isMenuOpen}
+                    aria-label={`${inq.citizenName} conversation options`}
+                    title="Triage & conversation actions"
+                    className={`absolute right-1 top-2 flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-300/70 hover:text-black focus:opacity-100 group-hover/inq:opacity-100 group-focus-within/inq:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(pointer:coarse)]:opacity-100 ${
+                      isMenuOpen
+                        ? 'bg-neutral-200/80 text-black opacity-100 dark:bg-neutral-800 dark:text-white'
+                        : 'opacity-40'
+                    } ${FOCUS_RING}`}
+                  >
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        isMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
                   </button>
                 </li>
               );
@@ -3671,10 +3976,11 @@ export const ChatWorkspacePage: React.FC = () => {
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
           <RailButton
-            label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''} (right-click for options)`}
+            label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''} (right-click or hold for options)`}
             active={Boolean(!inDept && (activeChannel?.isGeneral || isCustomRoom || !activeChannel))}
             accentColor="#059669"
             onClick={() => {
+              if (roomLongPress.consumeRecentLongPress()) return;
               const target =
                 generalChannel?.slug ||
                 customChatrooms[0]?.slug ||
@@ -3685,6 +3991,7 @@ export const ChatWorkspacePage: React.FC = () => {
             onContextMenu={(e) =>
               generalChannel ? openRoomMenu(e, generalChannel) : openWorkspaceMenu(e, false)
             }
+            {...(generalChannel ? roomLongPress.getHandlers(generalChannel) : {})}
           >
             <CentreLogo
               logoUrl={branding?.logoUrl || generalChannel?.logoUrl}
@@ -3703,12 +4010,16 @@ export const ChatWorkspacePage: React.FC = () => {
           {departmentChannels.map((ch) => (
             <RailButton
               key={ch.id}
-              label={`${ch.name} (right-click for options)`}
+              label={`${ch.name} (right-click or hold for options)`}
               active={activeChannel?.slug === ch.slug}
               accentColor={ch.accentColor || '#DC2626'}
               badge={user.role !== 'citizen' ? ch.openInquiries : 0}
-              onClick={() => openChannel(ch.slug)}
+              onClick={() => {
+                if (roomLongPress.consumeRecentLongPress()) return;
+                openChannel(ch.slug);
+              }}
               onContextMenu={(e) => openRoomMenu(e, ch)}
+              {...roomLongPress.getHandlers(ch)}
             >
               {ch.logoUrl ? (
                 <MediaImage
@@ -3739,36 +4050,30 @@ export const ChatWorkspacePage: React.FC = () => {
 
       {/* Channel sidebar */}
       <div className="flex w-60 flex-1 flex-col bg-neutral-50 dark:bg-neutral-950">
-        <div
+        <button
+          type="button"
           data-workspace-header
+          data-workspace-menu-toggle
+          onClick={(e) => openWorkspaceMenu(e, true)}
           onContextMenu={(e) => openWorkspaceMenu(e, false)}
-          title="Right-click or click the arrow for workspace options"
-          className="flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-2.5 select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80"
+          aria-expanded={Boolean(workspaceContextMenu)}
+          aria-haspopup="menu"
+          aria-label={`${inDept && activeChannel ? activeChannel.name : centreName} workspace menu`}
+          title="Open workspace menu"
+          className={`flex h-12 w-full items-center justify-between gap-2 border-b border-neutral-200 pl-4 pr-3 text-left select-none transition hover:bg-neutral-100/80 dark:border-neutral-800 dark:hover:bg-neutral-900/80 ${
+            workspaceContextMenu ? 'bg-neutral-100/90 dark:bg-neutral-900' : ''
+          } ${FOCUS_RING}`}
         >
           <span className="min-w-0 truncate font-display text-[15px] font-bold text-black dark:text-white">
             {inDept && activeChannel ? activeChannel.name : centreName}
           </span>
-          <button
-            type="button"
-            data-workspace-menu-toggle
-            onClick={(e) => openWorkspaceMenu(e, true)}
-            aria-expanded={Boolean(workspaceContextMenu)}
-            aria-haspopup="menu"
-            aria-label="Workspace menu"
-            title="Workspace menu"
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-200/80 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${
-              workspaceContextMenu
-                ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                : ''
-            } ${FOCUS_RING}`}
-          >
-            <ChevronDown
-              className={`h-4 w-4 transition-transform duration-150 ${
-                workspaceContextMenu ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-        </div>
+          <ChevronDown
+            aria-hidden
+            className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
+              workspaceContextMenu ? 'rotate-180 text-black dark:text-white' : ''
+            }`}
+          />
+        </button>
 
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {inDept && activeChannel ? (
@@ -3789,6 +4094,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     deptAccent || undefined,
                     (e) => openRoomMenu(e, activeChannel, true),
                     deptMenu?.dept.id === activeChannel.id,
+                    activeChannel,
                   )}
                   <p className="px-2 pt-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     Only you and this desk’s officers can see this conversation.
@@ -3806,7 +4112,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     setMobileDrawerOpen(false);
                     openEventsHub(null);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 transition hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white ${FOCUS_RING}`}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 transition hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white [@media(pointer:coarse)]:py-2 ${FOCUS_RING}`}
                 >
                   <span
                     className={`flex h-5 w-5 shrink-0 items-center justify-center ${
@@ -3834,6 +4140,11 @@ export const ChatWorkspacePage: React.FC = () => {
                 <>
                   <CategoryHeader
                     label="Channels"
+                    count={(generalChannel ? 1 : 0) + customChatrooms.length}
+                    collapsible
+                    collapsed={isSectionCollapsed('channels')}
+                    onToggle={() => toggleSectionCollapsed('channels')}
+                    controlsId="sidebar-channels-list"
                     action={
                       canManageChatrooms ? (
                         <button
@@ -3846,119 +4157,95 @@ export const ChatWorkspacePage: React.FC = () => {
                           }
                           aria-label="Create or manage chatrooms"
                           title="Create chatroom"
-                          className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                          className={`rounded p-1 text-neutral-500 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
                         >
                           <Plus className="h-4 w-4" />
                         </button>
                       ) : undefined
                     }
                   />
-                  {generalChannel &&
-                    channelRow(
-                      generalChannel.id,
-                      activeChannel?.slug === generalChannel.slug,
-                      () => openChannel(generalChannel.slug),
-                      <Hash className="h-4 w-4" />,
-                      'general',
-                      generalChannel.isBlocked ? (
-                        <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
-                          Blocked
-                        </span>
-                      ) : generalChannel.isPublic === false ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          <span>Private</span>
-                        </span>
-                      ) : generalChannel.messageCount > 0 ? (
-                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                          {generalChannel.messageCount}
-                        </span>
-                      ) : null,
-                      (e) => openRoomMenu(e, generalChannel),
-                      undefined,
-                      (e) => openRoomMenu(e, generalChannel, true),
-                      deptMenu?.dept.id === generalChannel.id,
-                    )}
+                  {!isSectionCollapsed('channels') && (
+                    <div id="sidebar-channels-list" className="space-y-0.5">
+                      {generalChannel &&
+                        channelRow(
+                          generalChannel.id,
+                          activeChannel?.slug === generalChannel.slug,
+                          () => openChannel(generalChannel.slug),
+                          <Hash className="h-4 w-4" />,
+                          'general',
+                          generalChannel.isBlocked ? (
+                            <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                              Blocked
+                            </span>
+                          ) : generalChannel.isPublic === false ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
+                              <Lock className="h-3 w-3" aria-hidden />
+                              <span>Private</span>
+                            </span>
+                          ) : generalChannel.messageCount > 0 ? (
+                            <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
+                              {generalChannel.messageCount}
+                            </span>
+                          ) : null,
+                          (e) => openRoomMenu(e, generalChannel),
+                          undefined,
+                          (e) => openRoomMenu(e, generalChannel, true),
+                          deptMenu?.dept.id === generalChannel.id,
+                          generalChannel,
+                        )}
 
-                  {customChatrooms.map((ch) =>
-                    channelRow(
-                      ch.id,
-                      activeChannel?.slug === ch.slug,
-                      () => openChannel(ch.slug),
-                      <Hash className="h-4 w-4" />,
-                      ch.name,
-                      ch.isBlocked ? (
-                        <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
-                          Blocked
-                        </span>
-                      ) : ch.isPublic === false ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-neutral-500 tabular-nums dark:text-neutral-400">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          {typeof ch.memberCount === 'number' ? ch.memberCount : ''}
-                        </span>
-                      ) : ch.messageCount > 0 ? (
-                        <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
-                          {ch.messageCount}
-                        </span>
-                      ) : null,
-                      (e) => openRoomMenu(e, ch),
-                      undefined,
-                      (e) => openRoomMenu(e, ch, true),
-                      deptMenu?.dept.id === ch.id,
-                    ),
-                  )}
+                      {customChatrooms.map((ch) =>
+                        channelRow(
+                          ch.id,
+                          activeChannel?.slug === ch.slug,
+                          () => openChannel(ch.slug),
+                          <Hash className="h-4 w-4" />,
+                          ch.name,
+                          ch.isBlocked ? (
+                            <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                              Blocked
+                            </span>
+                          ) : ch.isPublic === false ? (
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-neutral-500 tabular-nums dark:text-neutral-400">
+                              <Lock className="h-3 w-3" aria-hidden />
+                              {typeof ch.memberCount === 'number' ? ch.memberCount : ''}
+                            </span>
+                          ) : ch.messageCount > 0 ? (
+                            <span className="font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
+                              {ch.messageCount}
+                            </span>
+                          ) : null,
+                          (e) => openRoomMenu(e, ch),
+                          undefined,
+                          (e) => openRoomMenu(e, ch, true),
+                          deptMenu?.dept.id === ch.id,
+                          ch,
+                        ),
+                      )}
 
-                  {!generalChannel && customChatrooms.length === 0 && canManageChatrooms && (
-                    <div className="px-2">
-                      <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                        No #general or chatrooms yet. Create one and set public or private access.
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="mt-2 w-full"
-                        onClick={() =>
-                          void navigate({
-                            to: '/admin/chatrooms',
-                            search: {create: !generalChannel ? 'general' : 'room'},
-                          })
-                        }
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Create chatroom</span>
-                      </Button>
+                      {!generalChannel && customChatrooms.length === 0 && canManageChatrooms && (
+                        <div className="px-2">
+                          <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                            No #general or chatrooms yet. Create one and set public or private access.
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2 w-full"
+                            onClick={() =>
+                              void navigate({
+                                to: '/admin/chatrooms',
+                                search: {create: !generalChannel ? 'general' : 'room'},
+                              })
+                            }
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Create chatroom</span>
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
-
-                  {(isCustomRoom ||
-                    (activeChannel?.isGeneral && activeChannel.isPublic === false)) &&
-                    activeChannel && (
-                      <div className="mt-2 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-                        <div className="font-semibold text-black dark:text-white">
-                          #{activeChannel.isGeneral ? 'general' : activeChannel.name}
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {activeChannel.isPublic !== false
-                            ? 'Public channel · Open to all centre users'
-                            : `Private channel · ${activeChannel.memberCount ?? channelParticipants.length} ${(activeChannel.memberCount ?? channelParticipants.length) === 1 ? 'member' : 'members'}`}
-                        </p>
-                        {canManageChatrooms && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              activeChannel.isPublic !== false
-                                ? void navigate({to: '/admin/chatrooms'})
-                                : openRoomMembersPage(activeChannel.id)
-                            }
-                            className="mt-1.5 font-semibold text-red-600 hover:underline dark:text-red-400"
-                          >
-                            {activeChannel.isPublic !== false
-                              ? 'Manage channel settings →'
-                              : 'Add or remove members →'}
-                          </button>
-                        )}
-                      </div>
-                    )}
                 </>
               )}
 
@@ -3970,6 +4257,11 @@ export const ChatWorkspacePage: React.FC = () => {
                       ? 'My desk'
                       : 'Department rooms'
                 }
+                count={departmentChannels.length}
+                collapsible
+                collapsed={isSectionCollapsed('departments')}
+                onToggle={() => toggleSectionCollapsed('departments')}
+                controlsId="sidebar-departments-list"
                 action={
                   user.role === 'citizen' ? (
                     <button
@@ -3977,7 +4269,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       onClick={openDiscover}
                       aria-label="Add departments"
                       title="Add departments"
-                      className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                      className={`rounded p-1 text-neutral-500 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -3992,70 +4284,75 @@ export const ChatWorkspacePage: React.FC = () => {
                       }
                       aria-label="Add a department room"
                       title="Add a department room"
-                      className={`rounded p-0.5 text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                      className={`rounded p-1 text-neutral-500 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
                     >
                       <Plus className="h-4 w-4" />
                     </button>
                   ) : undefined
                 }
               />
-              {departmentChannels.length === 0 ? (
-                <div className="px-2">
-                  <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                    {user.role === 'citizen'
-                      ? 'No departments added yet.'
-                      : 'No department rooms registered yet.'}
-                  </p>
-                  {user.role === 'citizen' && (
-                    <Button size="sm" className="mt-2.5 w-full" onClick={openDiscover}>
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Browse departments</span>
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                departmentChannels.map((ch) =>
-                  channelRow(
-                    ch.id,
-                    activeChannel?.slug === ch.slug,
-                    () => openChannel(ch.slug),
-                    ch.logoUrl ? (
-                      <MediaImage
-                        src={ch.logoUrl}
-                        alt=""
-                        wrapperClassName="h-5 w-5 shrink-0 rounded"
-                        placeholderContent={<DepartmentIcon name={ch.iconName} className="h-3.5 w-3.5 opacity-50" />}
-                        fallback={
+              {!isSectionCollapsed('departments') && (
+                <div id="sidebar-departments-list" className="space-y-0.5">
+                  {departmentChannels.length === 0 ? (
+                    <div className="px-2">
+                      <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                        {user.role === 'citizen'
+                          ? 'No departments added yet.'
+                          : 'No department rooms registered yet.'}
+                      </p>
+                      {user.role === 'citizen' && (
+                        <Button size="sm" className="mt-2.5 w-full" onClick={openDiscover}>
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Browse departments</span>
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    departmentChannels.map((ch) =>
+                      channelRow(
+                        ch.id,
+                        activeChannel?.slug === ch.slug,
+                        () => openChannel(ch.slug),
+                        ch.logoUrl ? (
+                          <MediaImage
+                            src={ch.logoUrl}
+                            alt=""
+                            wrapperClassName="h-5 w-5 shrink-0 rounded"
+                            placeholderContent={<DepartmentIcon name={ch.iconName} className="h-3.5 w-3.5 opacity-50" />}
+                            fallback={
+                              <span style={{color: ch.accentColor || undefined}}>
+                                <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
+                              </span>
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
                           <span style={{color: ch.accentColor || undefined}}>
                             <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
                           </span>
-                        }
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span style={{color: ch.accentColor || undefined}}>
-                        <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
-                      </span>
-                    ),
-                    ch.name,
-                    user.role !== 'citizen' && ch.openInquiries > 0 ? (
-                      <span
-                        style={{backgroundColor: ch.accentColor || '#DC2626'}}
-                        className="rounded-full px-1.5 font-mono text-[10px] font-bold text-white tabular-nums"
-                      >
-                        {ch.openInquiries}
-                      </span>
-                    ) : ch.isBlocked ? (
-                      <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
-                        Blocked
-                      </span>
-                    ) : null,
-                    (e) => openRoomMenu(e, ch),
-                    ch.accentColor || undefined,
-                    (e) => openRoomMenu(e, ch, true),
-                    deptMenu?.dept.id === ch.id,
-                  ),
-                )
+                        ),
+                        ch.name,
+                        user.role !== 'citizen' && ch.openInquiries > 0 ? (
+                          <span
+                            style={{color: ch.accentColor || '#DC2626'}}
+                            className="font-mono text-[11px] font-bold tabular-nums"
+                          >
+                            {ch.openInquiries}
+                          </span>
+                        ) : ch.isBlocked ? (
+                          <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                            Blocked
+                          </span>
+                        ) : null,
+                        (e) => openRoomMenu(e, ch),
+                        ch.accentColor || undefined,
+                        (e) => openRoomMenu(e, ch, true),
+                        deptMenu?.dept.id === ch.id,
+                        ch,
+                      ),
+                    )
+                  )}
+                </div>
               )}
               {isReadOnlyManager && (
                 <p className="mt-3 px-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
@@ -4067,8 +4364,22 @@ export const ChatWorkspacePage: React.FC = () => {
         </div>
 
         {/* User panel */}
-        <div className="flex items-center gap-2 border-t border-neutral-200 bg-neutral-100 px-2 py-2 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5">
+        <div
+          data-user-menu-panel
+          className="flex items-center gap-1 border-t border-neutral-200 bg-neutral-100 px-2 py-2 dark:border-neutral-800 dark:bg-neutral-900"
+        >
+          <button
+            type="button"
+            data-user-menu-toggle="true"
+            onClick={(e) => openUserMenu(e, true)}
+            onContextMenu={(e) => openUserMenu(e, false)}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(userMenu)}
+            aria-label={`Account menu for ${user.name}`}
+            className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-neutral-200/70 dark:hover:bg-neutral-800 ${
+              userMenu ? 'bg-neutral-200/80 dark:bg-neutral-800' : ''
+            } ${FOCUS_RING}`}
+          >
             <UserAvatar
               name={user.name}
               color={user.avatarColor}
@@ -4076,7 +4387,7 @@ export const ChatWorkspacePage: React.FC = () => {
               size="sm"
               online={wsConnected}
             />
-            <div className="min-w-0 leading-tight">
+            <div className="min-w-0 flex-1 leading-tight">
               <div className="truncate text-[13px] font-semibold text-black dark:text-white">
                 {user.name}
               </div>
@@ -4090,18 +4401,13 @@ export const ChatWorkspacePage: React.FC = () => {
                     : 'Offline'}
               </div>
             </div>
-          </div>
-          {webpushSupported && (
-            <IconButton
-              label={pushActive ? 'Push notifications on' : 'Turn on push notifications'}
-              onClick={() =>
-                pushActive ? void navigate({to: '/settings'}) : void handleEnablePushQuick()
-              }
-              className={pushActive ? 'text-red-600 dark:text-red-400' : ''}
-            >
-              <Bell className="h-4 w-4" />
-            </IconButton>
-          )}
+            <ChevronDown
+              aria-hidden
+              className={`h-3.5 w-3.5 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
+                userMenu ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
           <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
             <Settings className="h-4 w-4" />
           </IconButton>
@@ -4337,61 +4643,66 @@ export const ChatWorkspacePage: React.FC = () => {
 
   /* ---------- Right panel ---------- */
 
-  const sidePanel = (
-    <aside
-      aria-label={selectedInquiry ? 'Client profile' : 'Members'}
-      className={`hidden shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex ${
-        selectedInquiry ? 'w-72' : 'w-60'
-      }`}
-    >
-      {selectedInquiry ? (
-        <div className="space-y-3 p-4">
-          <div className="flex flex-col items-center text-center">
-            <UserAvatar
-              name={selectedInquiry.citizenName}
-              color={selectedInquiry.avatarColor}
-              src={selectedInquiry.avatarUrl}
-              size="lg"
-              online={onlineUserIds.includes(selectedInquiry.citizenId)}
+  const sidePanelBody = selectedInquiry ? (
+    <div className="space-y-3 p-4">
+      <div className="flex flex-col items-center text-center">
+        <UserAvatar
+          name={selectedInquiry.citizenName}
+          color={selectedInquiry.avatarColor}
+          src={selectedInquiry.avatarUrl}
+          size="lg"
+          online={onlineUserIds.includes(selectedInquiry.citizenId)}
+        />
+        <h2 className="mt-2.5 font-display text-base font-bold text-black dark:text-white">
+          {selectedInquiry.citizenName}
+        </h2>
+        <p className="mt-1 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+          <span>{selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}</span>
+          <span aria-hidden="true"> · </span>
+          <span className={PRIORITY_TEXT_CLASS[selectedInquiry.priority || 'normal']}>
+            {PRIORITY_LABELS[selectedInquiry.priority || 'normal']} priority
+          </span>
+        </p>
+        {selectedInquiry.citizenBlocked && (
+          <span className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+            Blocked user
+          </span>
+        )}
+      </div>
+
+      <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => toggleSectionCollapsed('profile-queue')}
+            aria-expanded={!isSectionCollapsed('profile-queue')}
+            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+          >
+            <ChevronDown
+              aria-hidden
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                isSectionCollapsed('profile-queue') ? '-rotate-90' : ''
+              }`}
             />
-            <h2 className="mt-2.5 font-display text-base font-bold text-black dark:text-white">
-              {selectedInquiry.citizenName}
-            </h2>
-            <p className="mt-1 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
-              <span>{selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open inquiry'}</span>
-              <span aria-hidden="true"> · </span>
-              <span className={PRIORITY_TEXT_CLASS[selectedInquiry.priority || 'normal']}>
-                {PRIORITY_LABELS[selectedInquiry.priority || 'normal']} priority
-              </span>
-            </p>
-            {selectedInquiry.citizenBlocked && (
-              <span className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
-                Blocked user
-              </span>
-            )}
-          </div>
+            <span className="truncate">Queue &amp; Routing</span>
+          </button>
+          {!isReadOnlyManager && selectedInquiry.assignedOfficerId !== user.id && (
+            <button
+              type="button"
+              disabled={triageBusy || !isOnline}
+              onClick={() =>
+                void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
+              }
+              className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+            >
+              <UserCheck className="h-3 w-3" />
+              <span>Claim</span>
+            </button>
+          )}
+        </div>
 
-          <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                Queue &amp; Routing
-              </span>
-              {!isReadOnlyManager && selectedInquiry.assignedOfficerId !== user.id && (
-                <button
-                  type="button"
-                  disabled={triageBusy || !isOnline}
-                  onClick={() =>
-                    void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
-                  }
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
-                >
-                  <UserCheck className="h-3 w-3" />
-                  <span>Claim</span>
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2.5 text-xs">
+        {!isSectionCollapsed('profile-queue') && (
+          <div className="mt-2.5 space-y-2.5 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
               <div>
                 <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Assigned Officer
@@ -4533,7 +4844,8 @@ export const ChatWorkspacePage: React.FC = () => {
                 </Button>
               )}
             </div>
-          </div>
+        )}
+      </div>
 
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
             {(() => {
@@ -4577,22 +4889,26 @@ export const ChatWorkspacePage: React.FC = () => {
 
               return (
                 <>
-                  <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                        Face Verification
-                      </span>
-                      <span className="text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
-                        · {faceVerificationMode === 'manual' ? 'Manual' : 'Auto'}
-                      </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleSectionCollapsed('profile-face')}
+                      aria-expanded={!isSectionCollapsed('profile-face')}
+                      className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                    >
+                      <ChevronDown
+                        aria-hidden
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                          isSectionCollapsed('profile-face') ? '-rotate-90' : ''
+                        }`}
+                      />
+                      <span className="truncate">Face Verification</span>
                       {deptRequiresFace && (
-                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                          · Required
-                        </span>
+                        <span className="text-emerald-700 dark:text-emerald-400">· Required</span>
                       )}
-                    </div>
+                    </button>
                     {isMatched ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                         <CheckCircle2 className="h-3 w-3" />
                         <span>Matched</span>
                       </span>
@@ -4602,16 +4918,17 @@ export const ChatWorkspacePage: React.FC = () => {
                           type="button"
                           disabled={requestingFaceCheck || !isOnline}
                           onClick={() => void handleRequestFaceCheck()}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
                         >
                           <ScanFace className="h-3 w-3" />
-                          <span>{requestingFaceCheck ? 'Sending…' : 'Request check'}</span>
+                          <span>{requestingFaceCheck ? 'Sending…' : 'Request'}</span>
                         </button>
                       )
                     )}
                   </div>
 
-                  <div className="space-y-2.5 text-xs">
+                  {!isSectionCollapsed('profile-face') && (
+                  <div className="mt-2.5 space-y-2.5 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
                     <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-2.5 py-1.5 text-[11px] dark:bg-neutral-950">
                       <span
                         className={`font-semibold ${
@@ -4794,41 +5111,57 @@ export const ChatWorkspacePage: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  )}
                 </>
               );
             })()}
           </div>
 
           <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="mb-2 flex items-center justify-between border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                Internal Officer Notes
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => toggleSectionCollapsed('profile-notes')}
+                aria-expanded={!isSectionCollapsed('profile-notes')}
+                className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+              >
+                <ChevronDown
+                  aria-hidden
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                    isSectionCollapsed('profile-notes') ? '-rotate-90' : ''
+                  }`}
+                />
+                <span className="truncate">Officer Notes</span>
+              </button>
               <span className="text-[10px] text-neutral-400">Staff only</span>
             </div>
-            <Textarea
-              rows={3}
-              disabled={isReadOnlyManager || savingInternalNotes}
-              value={internalNotesDraft}
-              onChange={(e) => setInternalNotesDraft(e.target.value)}
-              placeholder="Private handoff notes for desk officers…"
-              className="px-2.5 py-1.5 text-xs"
-            />
-            {!isReadOnlyManager && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={
-                  savingInternalNotes ||
-                  !isOnline ||
-                  internalNotesDraft === (selectedInquiry.internalNotes || '')
-                }
-                onClick={() => void handleSaveInternalNotes()}
-                className="mt-2 w-full"
-              >
-                {savingInternalNotes ? 'Saving…' : 'Save handoff notes'}
-              </Button>
+            {!isSectionCollapsed('profile-notes') && (
+              <div className="mt-2.5 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
+                <Textarea
+                  rows={3}
+                  disabled={isReadOnlyManager || savingInternalNotes}
+                  value={internalNotesDraft}
+                  onChange={(e) => setInternalNotesDraft(e.target.value)}
+                  placeholder="Private handoff notes for desk officers…"
+                  className="px-2.5 py-1.5 text-xs"
+                />
+                {!isReadOnlyManager && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      savingInternalNotes ||
+                      !isOnline ||
+                      internalNotesDraft === (selectedInquiry.internalNotes || '')
+                    }
+                    onClick={() => void handleSaveInternalNotes()}
+                    className="mt-2 w-full"
+                  >
+                    {savingInternalNotes ? 'Saving…' : 'Save handoff notes'}
+                  </Button>
+                )}
+              </div>
             )}
           </div>
 
@@ -4912,27 +5245,27 @@ export const ChatWorkspacePage: React.FC = () => {
 
             return (
               <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-                <div className="mb-2 flex items-center justify-between gap-2 border-b border-neutral-100 pb-1.5 dark:border-neutral-800">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                      Identity &amp; Contact
-                    </span>
-                    {dataAccess?.mode === 'admin_full' ? (
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        Admin full access
-                      </span>
-                    ) : isRequestGatedAccess ? (
-                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                        Request-logged
-                      </span>
-                    ) : null}
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleSectionCollapsed('profile-identity')}
+                    aria-expanded={!isSectionCollapsed('profile-identity')}
+                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                  >
+                    <ChevronDown
+                      aria-hidden
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                        isSectionCollapsed('profile-identity') ? '-rotate-90' : ''
+                      }`}
+                    />
+                    <span className="truncate">Identity &amp; Contact</span>
+                  </button>
                   {hasAnyUnlockedPii && (
                     <button
                       type="button"
                       onClick={() => setRevealClientContact((v) => !v)}
                       aria-label={revealClientContact ? 'Hide personal details' : 'Reveal personal details'}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
                     >
                       {revealClientContact ? (
                         <>
@@ -4948,6 +5281,9 @@ export const ChatWorkspacePage: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {!isSectionCollapsed('profile-identity') && (
+                <div className="mt-2.5 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
 
                 {isRequestGatedAccess && activeDataGrants.length > 0 && (
                   <div className="mb-3 space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 p-2 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
@@ -5086,6 +5422,8 @@ export const ChatWorkspacePage: React.FC = () => {
                     </Button>
                   </div>
                 )}
+                </div>
+                )}
               </div>
             );
           })()}
@@ -5120,108 +5458,137 @@ export const ChatWorkspacePage: React.FC = () => {
             </Button>
           )}
         </div>
-      ) : (
-        <div className="p-3">
-          {departmentMentions.length > 0 && (
-            <div className="mb-4">
-              <CategoryHeader label={`Department Accounts — ${departmentMentions.length}`} />
-              <ul className="space-y-0.5">
-                {departmentMentions.map((dept) => (
-                  <li key={`dept-${dept.id}`}>
-                    <Link
-                      to="/departments/$slug"
-                      params={{slug: dept.slug}}
-                      className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60"
-                    >
-                      {dept.logoUrl ? (
-                        <MediaImage
-                          src={dept.logoUrl}
-                          alt={dept.name}
-                          wrapperClassName="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
-                          placeholderContent={
-                            <span className="text-[10px] font-bold">{dept.shortCode}</span>
-                          }
-                          fallback={
-                            <div
-                              style={{backgroundColor: dept.accentColor || '#059669'}}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
-                            >
-                              {dept.shortCode}
-                            </div>
-                          }
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div
-                          style={{backgroundColor: dept.accentColor || '#059669'}}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
-                        >
-                          {dept.shortCode}
-                        </div>
-                      )}
-                      <div className="min-w-0 leading-tight">
-                        <div className="truncate text-[13px] font-semibold text-black dark:text-neutral-100">
-                          {dept.name}
-                        </div>
-                        <div
-                          className="truncate font-mono text-[11px] font-semibold"
-                          style={{color: dept.accentColor || '#059669'}}
-                        >
-                          @{dept.shortCode} · Department
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {(['Online', 'Offline'] as const).map((group) => {
-            const members = channelParticipants.filter((p) =>
-              group === 'Online' ? p.isOnline : !p.isOnline,
-            );
-            if (members.length === 0) return null;
-            return (
-              <div key={group} className="mb-3">
-                <CategoryHeader label={`${group} — ${members.length}`} />
-                <ul className="space-y-0.5">
-                  {members.map((p) => (
-                    <li
-                      key={p.id}
-                      className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
-                        group === 'Offline' ? 'opacity-50' : ''
-                      }`}
-                    >
-                      <UserAvatar
-                        name={p.name}
-                        color={p.avatarColor}
-                        src={p.avatarUrl}
-                        size="sm"
-                        online={p.isOnline}
+  ) : (
+    <div className="p-3">
+      {departmentMentions.length > 0 && (
+        <div className="mb-4">
+          <CategoryHeader
+            label="Department Accounts"
+            count={departmentMentions.length}
+            collapsible
+            collapsed={isSectionCollapsed('dept-accounts')}
+            onToggle={() => toggleSectionCollapsed('dept-accounts')}
+            controlsId="side-dept-accounts"
+          />
+          {!isSectionCollapsed('dept-accounts') && (
+            <ul id="side-dept-accounts" className="space-y-0.5">
+              {departmentMentions.map((dept) => (
+                <li key={`dept-${dept.id}`}>
+                  <Link
+                    to="/departments/$slug"
+                    params={{slug: dept.slug}}
+                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60"
+                  >
+                    {dept.logoUrl ? (
+                      <MediaImage
+                        src={dept.logoUrl}
+                        alt={dept.name}
+                        wrapperClassName="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-700"
+                        placeholderContent={
+                          <span className="text-[10px] font-bold">{dept.shortCode}</span>
+                        }
+                        fallback={
+                          <div
+                            style={{backgroundColor: dept.accentColor || '#059669'}}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                          >
+                            {dept.shortCode}
+                          </div>
+                        }
+                        className="h-full w-full object-cover"
                       />
-                      <div className="min-w-0 leading-tight">
-                        <div className="truncate text-[13px] font-medium text-black dark:text-neutral-100">
-                          {p.name}
-                          {p.id === user.id ? ' (you)' : ''}
-                        </div>
-                        <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {roleLabel(p.role)} · Personal
-                        </div>
+                    ) : (
+                      <div
+                        style={{backgroundColor: dept.accentColor || '#059669'}}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white"
+                      >
+                        {dept.shortCode}
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-          {channelParticipants.length === 0 && departmentMentions.length === 0 && (
-            <p className="px-2 py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
-              No members to show.
-            </p>
+                    )}
+                    <div className="min-w-0 leading-tight">
+                      <div className="truncate text-[13px] font-semibold text-black dark:text-neutral-100">
+                        {dept.name}
+                      </div>
+                      <div
+                        className="truncate font-mono text-[11px] font-semibold"
+                        style={{color: dept.accentColor || '#059669'}}
+                      >
+                        @{dept.shortCode} · Department
+                      </div>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
+
+      {(['Online', 'Offline'] as const).map((group) => {
+        const members = channelParticipants.filter((p) =>
+          group === 'Online' ? p.isOnline : !p.isOnline,
+        );
+        if (members.length === 0) return null;
+        const sectionKey = group === 'Online' ? 'members-online' : 'members-offline';
+        const listId = `side-members-${group.toLowerCase()}`;
+        return (
+          <div key={group} className="mb-3">
+            <CategoryHeader
+              label={group}
+              count={members.length}
+              collapsible
+              collapsed={isSectionCollapsed(sectionKey)}
+              onToggle={() => toggleSectionCollapsed(sectionKey)}
+              controlsId={listId}
+            />
+            {!isSectionCollapsed(sectionKey) && (
+              <ul id={listId} className="space-y-0.5">
+                {members.map((p) => (
+                  <li
+                    key={p.id}
+                    className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
+                      group === 'Offline' ? 'opacity-55' : ''
+                    }`}
+                  >
+                    <UserAvatar
+                      name={p.name}
+                      color={p.avatarColor}
+                      src={p.avatarUrl}
+                      size="sm"
+                      online={p.isOnline}
+                    />
+                    <div className="min-w-0 leading-tight">
+                      <div className="truncate text-[13px] font-medium text-black dark:text-neutral-100">
+                        {p.name}
+                        {p.id === user.id ? ' (you)' : ''}
+                      </div>
+                      <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                        {roleLabel(p.role)} · Personal
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      {channelParticipants.length === 0 && departmentMentions.length === 0 && (
+        <p className="px-2 py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
+          No members to show.
+        </p>
+      )}
+    </div>
+  );
+
+  const desktopSidePanel = (
+    <aside
+      aria-label={selectedInquiry ? 'Client profile' : 'Members'}
+      className={`hidden shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 xl:flex ${
+        selectedInquiry ? 'w-72' : 'w-60'
+      }`}
+    >
+      {sidePanelBody}
     </aside>
   );
 
@@ -5233,23 +5600,31 @@ export const ChatWorkspacePage: React.FC = () => {
         {/* Desktop sidebar */}
         <aside className="hidden h-full shrink-0 lg:flex">{sidebarContent}</aside>
 
-        {/* Mobile drawer */}
+        {/* Mobile left drawer (swipe left to close) */}
         <AnimatePresence>
           {mobileDrawerOpen && (
             <div className="fixed inset-0 z-40 flex lg:hidden">
               <motion.div
-                initial={{opacity: 0}}
+                initial={prefersReducedMotion ? false : {opacity: 0}}
                 animate={{opacity: 1}}
-                exit={{opacity: 0}}
+                exit={prefersReducedMotion ? undefined : {opacity: 0}}
                 onClick={() => setMobileDrawerOpen(false)}
                 className="fixed inset-0 bg-black/40 backdrop-blur-xs"
               />
               <motion.aside
-                initial={{x: -320}}
-                animate={{x: 0}}
-                exit={{x: -320}}
-                transition={{type: 'spring', damping: 28, stiffness: 280}}
-                className="relative z-10 flex h-full max-w-[92vw]"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Rooms and navigation"
+                initial={prefersReducedMotion ? false : {x: -320}}
+                animate={{x: Math.min(0, leftDrawerSwipe.dragOffsetX)}}
+                exit={prefersReducedMotion ? undefined : {x: -320}}
+                transition={
+                  leftDrawerSwipe.dragOffsetX < 0
+                    ? {duration: 0}
+                    : {type: 'spring', damping: 28, stiffness: 280}
+                }
+                {...leftDrawerSwipe.handlers}
+                className="relative z-10 flex h-full max-w-[92vw] shadow-2xl"
               >
                 {sidebarContent}
               </motion.aside>
@@ -5257,8 +5632,54 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
         </AnimatePresence>
 
+        {/* Mobile / tablet right drawer: Members or Client Profile (swipe right to close) */}
+        <AnimatePresence>
+          {mobileRightDrawerOpen && activeChannel && (
+            <div className="fixed inset-0 z-40 flex justify-end xl:hidden">
+              <motion.div
+                initial={prefersReducedMotion ? false : {opacity: 0}}
+                animate={{opacity: 1}}
+                exit={prefersReducedMotion ? undefined : {opacity: 0}}
+                onClick={() => setMobileRightDrawerOpen(false)}
+                className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+              />
+              <motion.aside
+                role="dialog"
+                aria-modal="true"
+                aria-label={selectedInquiry ? 'Client profile' : 'Members'}
+                initial={prefersReducedMotion ? false : {x: 320}}
+                animate={{x: Math.max(0, rightDrawerSwipe.dragOffsetX)}}
+                exit={prefersReducedMotion ? undefined : {x: 320}}
+                transition={
+                  rightDrawerSwipe.dragOffsetX > 0
+                    ? {duration: 0}
+                    : {type: 'spring', damping: 28, stiffness: 280}
+                }
+                {...rightDrawerSwipe.handlers}
+                className="relative z-10 flex h-full w-80 max-w-[90vw] flex-col overflow-hidden border-l border-neutral-200 bg-neutral-50 shadow-2xl dark:border-neutral-800 dark:bg-neutral-950"
+              >
+                <div className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 bg-neutral-50 px-3 dark:border-neutral-800 dark:bg-neutral-950">
+                  <span className="truncate font-display text-sm font-bold text-black dark:text-white">
+                    {selectedInquiry ? 'Client profile' : 'Members'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileRightDrawerOpen(false)}
+                    aria-label={selectedInquiry ? 'Close client profile' : 'Close members panel'}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 transition hover:bg-neutral-200/70 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">{sidePanelBody}</div>
+              </motion.aside>
+            </div>
+          )}
+        </AnimatePresence>
+
         {/* Chat column */}
         <main
+          {...mainSwipe.handlers}
           onDragEnter={(e) => {
             if (isReadOnlyManager || isDeptBlocked) return;
             if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -5308,40 +5729,64 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
           {/* Channel header */}
           <header
-            className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-3 shadow-[0_1px_0_rgb(0_0_0/0.02)] dark:border-neutral-800 dark:bg-neutral-950"
+            className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2.5 shadow-[0_1px_0_rgb(0_0_0/0.02)] sm:gap-3 sm:px-3 dark:border-neutral-800 dark:bg-neutral-950"
           >
-            <div className="flex min-w-0 items-center gap-2">
-              <IconButton
-                label="Open rooms and conversations"
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                aria-label="Open rooms and conversations"
                 onClick={() => setMobileDrawerOpen(true)}
-                className="lg:hidden"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <Menu className="h-5 w-5" />
-              </IconButton>
+              </button>
 
               {activeChannel ? (
                 selectedInquiry ? (
-                  <>
-                    <UserAvatar
-                      name={selectedInquiry.citizenName}
-                      color={selectedInquiry.avatarColor}
-                      src={selectedInquiry.avatarUrl}
-                      size="xs"
-                    />
-                    <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
-                      {selectedInquiry.citizenName}
-                    </h1>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      data-inquiry-menu-toggle="true"
+                      onClick={(e) => openInquiryMenu(e, selectedInquiry, true)}
+                      onContextMenu={(e) => openInquiryMenu(e, selectedInquiry, false)}
+                      aria-haspopup="menu"
+                      aria-expanded={inquiryMenu?.inquiry.citizenId === selectedInquiry.citizenId}
+                      aria-label={`${selectedInquiry.citizenName} actions`}
+                      className={`flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-neutral-100 dark:hover:bg-neutral-900 ${
+                        inquiryMenu?.inquiry.citizenId === selectedInquiry.citizenId
+                          ? 'bg-neutral-100 dark:bg-neutral-900'
+                          : ''
+                      } ${FOCUS_RING}`}
+                    >
+                      <UserAvatar
+                        name={selectedInquiry.citizenName}
+                        color={selectedInquiry.avatarColor}
+                        src={selectedInquiry.avatarUrl}
+                        size="xs"
+                      />
+                      <span className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+                        {selectedInquiry.citizenName}
+                      </span>
+                      <ChevronDown
+                        aria-hidden
+                        className={`h-3.5 w-3.5 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
+                          inquiryMenu?.inquiry.citizenId === selectedInquiry.citizenId
+                            ? 'rotate-180'
+                            : ''
+                        }`}
+                      />
+                    </button>
                     <span
-                      className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold sm:inline ${
+                      className={`hidden shrink-0 text-xs font-semibold sm:inline ${
                         selectedInquiry.status === 'resolved'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
                       }`}
                     >
                       {selectedInquiry.status === 'resolved' ? 'Resolved' : 'Open'}
                     </span>
-                    <span className="mx-1 hidden h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
-                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 dark:text-neutral-400 md:block xl:hidden">
+                    <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
+                    <p className="hidden min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400 md:block xl:hidden">
                       {[
                         selectedInquiry.citizenPhone
                           ? revealClientContact
@@ -5358,62 +5803,72 @@ export const ChatWorkspacePage: React.FC = () => {
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
-                    <p className="hidden min-w-0 truncate text-sm text-neutral-500 dark:text-neutral-400 xl:block">
+                    <p className="hidden min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400 xl:block">
                       in {activeChannel.name}
                     </p>
-                  </>
+                  </div>
                 ) : (
                   <div
                     onContextMenu={(e) => openRoomMenu(e, activeChannel)}
-                    className="group/header-room flex min-w-0 items-center gap-2"
+                    className="group/header-room flex min-w-0 items-center gap-1.5 sm:gap-2"
                   >
-                    {activeChannel.isGeneral || isCustomRoom ? (
-                      <Hash
-                        aria-hidden
-                        className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400"
-                      />
-                    ) : activeChannel.logoUrl ? (
-                      <MediaImage
-                        src={activeChannel.logoUrl}
-                        alt=""
-                        wrapperClassName="h-6 w-6 shrink-0 rounded"
-                        placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-4 w-4 opacity-50" />}
-                        fallback={
-                          <span
-                            className="shrink-0 text-neutral-500 dark:text-neutral-400"
-                            style={deptAccent ? {color: deptAccent} : undefined}
-                          >
-                            <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
-                          </span>
-                        }
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span
-                        className="shrink-0 text-neutral-500 dark:text-neutral-400"
-                        style={deptAccent ? {color: deptAccent} : undefined}
-                      >
-                        <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
-                      </span>
-                    )}
-                    <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
-                      {activeChannel.isGeneral ? 'general' : activeChannel.name}
-                    </h1>
                     <button
                       type="button"
+                      data-room-menu-toggle="true"
                       onClick={(e) => openRoomMenu(e, activeChannel, true)}
+                      aria-haspopup="menu"
+                      aria-expanded={deptMenu?.dept.id === activeChannel.id}
                       aria-label={`${activeChannel.isGeneral ? '#general' : isCustomRoom ? `#${activeChannel.name}` : activeChannel.name} options`}
-                      title="Room options (rules & description)"
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-neutral-500 transition hover:bg-neutral-200/70 hover:text-black focus:opacity-100 group-hover/header-room:opacity-100 group-focus-within/header-room:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white [@media(hover:none)]:opacity-100 ${
-                        deptMenu?.dept.id === activeChannel.id ? 'opacity-100' : 'opacity-0'
+                      className={`flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-neutral-100 dark:hover:bg-neutral-900 ${
+                        deptMenu?.dept.id === activeChannel.id
+                          ? 'bg-neutral-100 dark:bg-neutral-900'
+                          : ''
                       } ${FOCUS_RING}`}
                     >
-                      <ChevronDown className="h-3.5 w-3.5" />
+                      {activeChannel.isGeneral || isCustomRoom ? (
+                        <Hash
+                          aria-hidden
+                          className="h-4.5 w-4.5 shrink-0 text-neutral-500 dark:text-neutral-400"
+                        />
+                      ) : activeChannel.logoUrl ? (
+                        <MediaImage
+                          src={activeChannel.logoUrl}
+                          alt=""
+                          wrapperClassName="h-6 w-6 shrink-0 rounded"
+                          placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-4 w-4 opacity-50" />}
+                          fallback={
+                            <span
+                              className="shrink-0 text-neutral-500 dark:text-neutral-400"
+                              style={deptAccent ? {color: deptAccent} : undefined}
+                            >
+                              <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
+                            </span>
+                          }
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="shrink-0 text-neutral-500 dark:text-neutral-400"
+                          style={deptAccent ? {color: deptAccent} : undefined}
+                        >
+                          <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
+                        </span>
+                      )}
+                      <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+                        {activeChannel.isGeneral ? 'general' : activeChannel.name}
+                      </h1>
+                      <ChevronDown
+                        aria-hidden
+                        className={`h-3.5 w-3.5 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
+                          deptMenu?.dept.id === activeChannel.id ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
+
                     {!activeChannel.isGeneral && !isCustomRoom && activeChannel.shortCode && (
                       <span
-                        className="hidden shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold text-white sm:inline"
-                        style={{backgroundColor: deptAccent || '#DC2626'}}
+                        className="hidden shrink-0 font-mono text-[11px] font-bold sm:inline"
+                        style={{color: deptAccent || '#DC2626'}}
                       >
                         {activeChannel.shortCode}
                       </span>
@@ -5430,12 +5885,12 @@ export const ChatWorkspacePage: React.FC = () => {
                         Blocked
                       </span>
                     )}
-                    <span className="mx-1 hidden h-5 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
+                    <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
                     <button
                       type="button"
                       onClick={() => setRulesDrawerChannel(activeChannel)}
                       title={activeChannel.description || 'View rules & description'}
-                      className="hidden min-w-0 truncate text-left text-sm text-neutral-500 transition hover:text-black md:block dark:text-neutral-400 dark:hover:text-white"
+                      className={`hidden min-w-0 truncate rounded px-1 py-0.5 text-left text-xs text-neutral-500 transition hover:text-black md:block dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                     >
                       {canManageInquiries
                         ? `All conversations · ${inquiries.length} ${inquiries.length === 1 ? 'client' : 'clients'}`
@@ -5458,35 +5913,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
             <div className="flex shrink-0 items-center gap-1">
               {selectedCitizenId !== null && (
-                <IconButton
-                  label="Back to all conversations"
+                <button
+                  type="button"
+                  aria-label="Back to all conversations"
                   onClick={() => selectCitizen(null)}
-                  className="lg:hidden"
+                  className={`flex h-9 w-9 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
                 >
                   <ArrowLeft className="h-4 w-4" />
-                </IconButton>
+                </button>
               )}
 
-              {hasOpenThreadControls &&
-                !isReadOnlyManager &&
-                selectedInquiry &&
-                transferDestinations.length > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!isOnline}
-                    onClick={() => {
-                      setTransferTargetSlug(transferDestinations[0]?.slug || '');
-                      setTransferModalOpen(true);
-                    }}
-                    className="hidden lg:inline-flex"
-                  >
-                    <ArrowRightLeft className="h-3.5 w-3.5" />
-                    <span>Transfer</span>
-                  </Button>
-                )}
-
-              <div className="relative hidden sm:block">
+              <div className="relative hidden md:block">
                 <Search
                   aria-hidden
                   className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
@@ -5497,33 +5934,37 @@ export const ChatWorkspacePage: React.FC = () => {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search"
                   aria-label="Search messages"
-                  className="h-7 w-36 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-56 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
+                  className="h-8 w-32 rounded-md bg-neutral-100 pl-8 pr-2 text-xs text-black placeholder-neutral-500 transition-all focus:w-48 focus:bg-white focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:bg-neutral-950 dark:focus:ring-neutral-700"
                 />
               </div>
 
-              <IconButton
-                label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
-                active={mobileSearchOpen}
+              <button
+                type="button"
+                aria-label={mobileSearchOpen ? 'Close message search' : 'Search messages'}
                 aria-expanded={mobileSearchOpen}
                 onClick={() => {
                   if (mobileSearchOpen) setSearchQuery('');
                   setMobileSearchOpen((open) => !open);
                 }}
-                className="sm:hidden"
+                className={`flex h-9 w-9 items-center justify-center rounded-md transition md:hidden ${
+                  mobileSearchOpen
+                    ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
+                } ${FOCUS_RING}`}
               >
                 {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-              </IconButton>
+              </button>
 
               <button
                 type="button"
                 aria-label="Centre events"
                 onClick={() => openEventsHub(null)}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
+                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <CalendarDays
                   className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
                 />
-                <span className="hidden md:inline">Events</span>
+                <span className="hidden lg:inline">Events</span>
                 {upcomingEvents.length > 0 && (
                   <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
                     {upcomingEvents.length}
@@ -5532,17 +5973,23 @@ export const ChatWorkspacePage: React.FC = () => {
               </button>
 
               {activeChannel && (
-                <IconButton
-                  label="Room rules & description"
-                  active={liveRulesDrawerChannel?.id === activeChannel.id}
+                <button
+                  type="button"
+                  aria-label="Room rules & description"
                   onClick={() => setRulesDrawerChannel(activeChannel)}
+                  className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-md transition sm:flex ${
+                    liveRulesDrawerChannel?.id === activeChannel.id
+                      ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                  } ${FOCUS_RING}`}
                 >
                   <BookOpen className="h-4 w-4" />
-                </IconButton>
+                </button>
               )}
 
-              <IconButton
-                label={
+              <button
+                type="button"
+                aria-label={
                   sidePanelOpen
                     ? selectedInquiry
                       ? 'Hide client profile'
@@ -5551,18 +5998,164 @@ export const ChatWorkspacePage: React.FC = () => {
                       ? 'Show client profile'
                       : 'Show member list'
                 }
-                active={sidePanelOpen}
+                aria-pressed={sidePanelOpen}
                 onClick={() => setSidePanelOpen((v) => !v)}
-                className="hidden w-auto gap-1.5 px-2 xl:flex"
+                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:flex ${
+                  sidePanelOpen
+                    ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                } ${FOCUS_RING}`}
               >
                 <Users className="h-4 w-4" />
-                <span className="font-mono text-xs font-semibold tabular-nums">{onlineCount}</span>
-              </IconButton>
-              <span className="flex items-center gap-1 px-1.5 text-xs text-neutral-600 dark:text-neutral-400 xl:hidden">
-                <Users className="h-3.5 w-3.5" aria-hidden />
-                <span className="font-mono font-semibold tabular-nums">{onlineCount}</span>
-                <span className="sr-only">online</span>
-              </span>
+                <span className="font-mono tabular-nums">{onlineCount}</span>
+              </button>
+
+              {activeChannel && (
+                <button
+                  type="button"
+                  aria-label={selectedInquiry ? 'Open client profile' : 'Open room members'}
+                  aria-expanded={mobileRightDrawerOpen}
+                  onClick={() => setMobileRightDrawerOpen(true)}
+                  className={`flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:hidden ${
+                    mobileRightDrawerOpen
+                      ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
+                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
+                  } ${FOCUS_RING}`}
+                >
+                  <Users className="h-4 w-4" />
+                  <span className="font-mono tabular-nums">
+                    {selectedInquiry ? 'Profile' : onlineCount}
+                  </span>
+                </button>
+              )}
+
+              <DropdownMenu
+                align="right"
+                label="Room and workspace actions"
+                menuClassName="w-56"
+                trigger={({open, toggle}) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    aria-label="More room actions"
+                    className={`flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${
+                      open ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white' : ''
+                    } ${FOCUS_RING}`}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                    <ChevronDown
+                      aria-hidden
+                      className={`h-3 w-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                )}
+              >
+                {({close}) => (
+                  <>
+                    <DropdownMenuLabel>
+                      {selectedInquiry ? selectedInquiry.citizenName : activeChannel ? activeChannel.name : centreName}
+                    </DropdownMenuLabel>
+                    {activeChannel && (
+                      <DropdownMenuItem
+                        icon={<Users className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          close();
+                          if (window.matchMedia('(min-width: 1280px)').matches) {
+                            setSidePanelOpen((v) => !v);
+                          } else {
+                            setMobileRightDrawerOpen(true);
+                          }
+                        }}
+                      >
+                        {selectedInquiry ? 'Client profile & triage' : `Members (${onlineCount} online)`}
+                      </DropdownMenuItem>
+                    )}
+                    {activeChannel && (
+                      <DropdownMenuItem
+                        icon={<BookOpen className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          close();
+                          setRulesDrawerChannel(activeChannel);
+                        }}
+                      >
+                        Rules &amp; description
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      icon={<CalendarDays className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        openEventsHub(null);
+                      }}
+                    >
+                      {upcomingEvents.length > 0
+                        ? `Centre events (${upcomingEvents.length})`
+                        : 'Centre events'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Search className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        setMobileSearchOpen((prev) => !prev);
+                      }}
+                    >
+                      {mobileSearchOpen ? 'Close message search' : 'Search messages'}
+                    </DropdownMenuItem>
+                    {hasOpenThreadControls &&
+                      !isReadOnlyManager &&
+                      selectedInquiry &&
+                      transferDestinations.length > 0 && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            disabled={!isOnline}
+                            icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              close();
+                              setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                              setTransferModalOpen(true);
+                            }}
+                          >
+                            Transfer client inquiry…
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    {activeChannel && canEditActiveRoomRules && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          icon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => {
+                            close();
+                            void navigate({
+                              to: '/channels/$channelId/rules',
+                              params: {channelId: activeChannel.slug},
+                            });
+                          }}
+                        >
+                          Edit chatroom
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {activeChannel && inDept && canEditActiveDesk && (
+                      <DropdownMenuItem
+                        icon={<Settings className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          close();
+                          void navigate({
+                            to: '/department-settings',
+                            search: {dept: activeChannel.slug},
+                          });
+                        }}
+                      >
+                        Desk settings
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
+              </DropdownMenu>
             </div>
           </header>
 
@@ -7673,7 +8266,7 @@ export const ChatWorkspacePage: React.FC = () => {
               )}
             </div>
 
-            {sidePanelOpen && sidePanel}
+            {sidePanelOpen && desktopSidePanel}
           </div>
         </main>
       </div>
@@ -7965,8 +8558,132 @@ export const ChatWorkspacePage: React.FC = () => {
             x={deptMenu.x}
             y={deptMenu.y}
             ariaLabel={`${room.isGeneral ? '#general' : roomIsCustom ? `#${room.name}` : room.name} options`}
+            ignoreOutsideSelector="[data-room-menu-toggle]"
             items={items}
             onClose={() => setDeptMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Client inquiry triage & queue context menu */}
+      {inquiryMenu && (() => {
+        const inq = inquiryMenu.inquiry;
+        const isResolved = inq.status === 'resolved';
+        const isMine = inq.assignedOfficerId === user.id;
+        const currentPriority = (inq.priority || 'normal') as InquiryPriority;
+        const items: MenuEntry[] = [
+          {id: 'inq-heading', heading: inq.citizenName},
+          {
+            id: 'inq-open',
+            label: selectedCitizenId === inq.citizenId ? 'Viewing conversation' : 'Open conversation',
+            icon: <MessageSquare />,
+            disabled: selectedCitizenId === inq.citizenId,
+            onSelect: () => {
+              selectCitizen(inq.citizenId);
+              setMobileDrawerOpen(false);
+            },
+          },
+          {
+            id: 'inq-profile',
+            label: 'Client profile & verification',
+            icon: <Users />,
+            onSelect: () => {
+              selectCitizen(inq.citizenId);
+              setMobileDrawerOpen(false);
+              if (window.matchMedia('(min-width: 1280px)').matches) {
+                setSidePanelOpen(true);
+              } else {
+                setMobileRightDrawerOpen(true);
+              }
+            },
+          },
+        ];
+
+        if (!isReadOnlyManager) {
+          items.push(
+            {id: 'inq-sep-1', separator: true},
+            {
+              id: 'inq-claim',
+              label: isMine ? 'Unassign inquiry' : 'Claim for me',
+              icon: <UserCheck />,
+              disabled: !isOnline,
+              onSelect: () =>
+                void handleTriageInquiry(
+                  isMine ? {assignedOfficerId: null} : {claimForSelf: true},
+                  isMine ? 'Inquiry unassigned.' : 'Inquiry assigned to you.',
+                  inq.citizenId,
+                ),
+            },
+            {
+              id: 'inq-status',
+              label: isResolved ? 'Reopen inquiry' : 'Mark resolved',
+              icon: isResolved ? <RotateCcw /> : <CheckCircle2 />,
+              onSelect: () =>
+                void handleUpdateInquiryStatus(isResolved ? 'open' : 'resolved', inq.citizenId),
+            },
+            {id: 'inq-sep-priority', heading: 'Priority'},
+            ...((['urgent', 'high', 'normal', 'low'] as InquiryPriority[]).map((priorityLevel) => ({
+              id: `inq-prio-${priorityLevel}`,
+              label: PRIORITY_LABELS[priorityLevel],
+              icon: currentPriority === priorityLevel ? <Check /> : undefined,
+              active: currentPriority === priorityLevel,
+              disabled: !isOnline || currentPriority === priorityLevel,
+              onSelect: () =>
+                void handleTriageInquiry(
+                  {priority: priorityLevel},
+                  `Priority set to ${PRIORITY_LABELS[priorityLevel]}.`,
+                  inq.citizenId,
+                ),
+            })) as MenuEntry[]),
+            {id: 'inq-sep-queue', heading: 'Queue order'},
+            {
+              id: 'inq-up',
+              label: 'Move higher in queue',
+              icon: <ArrowUp />,
+              disabled: !isOnline,
+              onSelect: () =>
+                void handleTriageInquiry({moveDirection: 'up'}, 'Moved up in queue.', inq.citizenId),
+            },
+            {
+              id: 'inq-down',
+              label: 'Move lower in queue',
+              icon: <ArrowDown />,
+              disabled: !isOnline,
+              onSelect: () =>
+                void handleTriageInquiry(
+                  {moveDirection: 'down'},
+                  'Moved down in queue.',
+                  inq.citizenId,
+                ),
+            },
+          );
+          if (transferDestinations.length > 0) {
+            items.push(
+              {id: 'inq-sep-transfer', separator: true},
+              {
+                id: 'inq-transfer',
+                label: 'Transfer to another desk…',
+                icon: <ArrowRightLeft />,
+                disabled: !isOnline,
+                onSelect: () => {
+                  selectCitizen(inq.citizenId);
+                  setMobileDrawerOpen(false);
+                  setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                  setTransferModalOpen(true);
+                },
+              },
+            );
+          }
+        }
+
+        return (
+          <MessageContextMenu
+            x={inquiryMenu.x}
+            y={inquiryMenu.y}
+            ariaLabel={`${inq.citizenName} options`}
+            ignoreOutsideSelector="[data-inquiry-menu-toggle]"
+            items={items}
+            onClose={() => setInquiryMenu(null)}
           />
         );
       })()}
@@ -7983,6 +8700,123 @@ export const ChatWorkspacePage: React.FC = () => {
           onClose={() => setWorkspaceContextMenu(null)}
         />
       )}
+
+      {/* User account quick menu */}
+      {userMenu && (() => {
+        const items: MenuEntry[] = [
+          {
+            id: 'usr-heading',
+            heading: `${user.name} · ${
+              user.role === 'manager'
+                ? formatManagerRightsSummary(user.role, user.permissions)
+                : roleLabel(user.role)
+            }`,
+          },
+          {
+            id: 'usr-settings',
+            label: 'Account settings',
+            icon: <Settings />,
+            onSelect: () => {
+              setMobileDrawerOpen(false);
+              void navigate({to: '/settings'});
+            },
+          },
+        ];
+
+        if (webpushSupported) {
+          items.push({
+            id: 'usr-push',
+            label: pushActive ? 'Push alerts enabled' : 'Enable push alerts',
+            icon: <Bell />,
+            active: pushActive,
+            disabled: pushActive || !isOnline,
+            onSelect: () => void handleEnablePushQuick(),
+          });
+        }
+
+        if (!themeForced) {
+          items.push(
+            {id: 'usr-theme-hdr', heading: 'Appearance'},
+            {
+              id: 'usr-theme-system',
+              label: 'System theme',
+              icon: <Monitor />,
+              active: userThemePreference === 'system',
+              onSelect: () => void setUserThemePreference('system'),
+            },
+            {
+              id: 'usr-theme-light',
+              label: 'Light mode',
+              icon: <Sun />,
+              active: userThemePreference === 'light',
+              onSelect: () => void setUserThemePreference('light'),
+            },
+            {
+              id: 'usr-theme-dark',
+              label: 'Dark mode',
+              icon: <Moon />,
+              active: userThemePreference === 'dark',
+              onSelect: () => void setUserThemePreference('dark'),
+            },
+          );
+        }
+
+        items.push(
+          {id: 'usr-sep-nav', separator: true},
+          {
+            id: 'usr-events',
+            label: 'Centre events',
+            icon: <CalendarDays />,
+            onSelect: () => {
+              setMobileDrawerOpen(false);
+              openEventsHub(null);
+            },
+          },
+          {
+            id: 'usr-centre',
+            label: 'Huduma Centre directory',
+            icon: <Building2 />,
+            onSelect: () => {
+              setMobileDrawerOpen(false);
+              void navigate({to: '/centre'});
+            },
+          },
+        );
+
+        if (isAdminOrManager) {
+          items.push({
+            id: 'usr-admin',
+            label: 'Admin console',
+            icon: <Shield />,
+            onSelect: () => {
+              setMobileDrawerOpen(false);
+              void navigate({to: '/admin'});
+            },
+          });
+        }
+
+        items.push(
+          {id: 'usr-sep-out', separator: true},
+          {
+            id: 'usr-signout',
+            label: 'Sign out',
+            danger: true,
+            icon: <LogOut />,
+            onSelect: () => setSignOutConfirmOpen(true),
+          },
+        );
+
+        return (
+          <MessageContextMenu
+            x={userMenu.x}
+            y={userMenu.y}
+            ariaLabel="Account options"
+            ignoreOutsideSelector="[data-user-menu-toggle]"
+            items={items}
+            onClose={() => setUserMenu(null)}
+          />
+        );
+      })()}
 
       {/* Room rules & description slide-over side panel */}
       <RoomRulesDrawer

@@ -324,61 +324,130 @@ const AdminTabs: React.FC<{
         ? (index + 1) % count
         : e.key === 'ArrowLeft'
           ? (index - 1 + count) % count
-          : null;
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? count - 1
+              : null;
     if (next === null) return;
     e.preventDefault();
     onChange(ADMIN_TABS[next].id);
     document.getElementById(`admin-tab-${ADMIN_TABS[next].id}`)?.focus();
   };
 
+  const activeTabDef = ADMIN_TABS.find((t) => t.id === value) ?? ADMIN_TABS[0];
+  const ActiveTabIcon = activeTabDef.icon;
+  const usersBadgeCount =
+    pendingPhoneCount + pendingNationalIdCount + pendingDataExportCount;
+
+  const badgeForTab = (id: AdminTab) =>
+    id === 'departments' ? pendingCount : id === 'users' ? usersBadgeCount : 0;
+
   return (
-    <div
-      role="tablist"
-      aria-label="Admin console sections"
-      className="-mx-4 flex gap-6 overflow-x-auto border-b border-neutral-200 px-4 dark:border-neutral-800 sm:mx-0 sm:px-0"
-    >
-      {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
-        const active = value === id;
-        const usersBadgeCount =
-          pendingPhoneCount + pendingNationalIdCount + pendingDataExportCount;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`admin-tab-${id}`}
-            aria-selected={active}
-            aria-controls="admin-panel"
-            tabIndex={active ? 0 : -1}
-            onClick={() => onChange(id)}
-            onKeyDown={(e) => handleKeyDown(e, index)}
-            className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${FOCUS_RING} ${
-              active
-                ? 'border-red-600 text-black dark:text-white'
-                : 'border-transparent text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
-            }`}
-          >
-            <Icon className="h-4 w-4" aria-hidden />
-            <span>{label}</span>
-            {id === 'departments' && pendingCount > 0 && (
-              <span
-                aria-label={`${pendingCount} awaiting approval`}
-                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+    <div>
+      <div className="mb-3 sm:hidden">
+        <DropdownMenu
+          align="left"
+          label="Switch admin section"
+          menuClassName="w-60"
+          trigger={({open, toggle}) => {
+            const activeBadge = badgeForTab(activeTabDef.id);
+            return (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-expanded={open}
+                aria-haspopup="menu"
+                className={`flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-black transition hover:border-neutral-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white ${FOCUS_RING}`}
               >
-                {pendingCount}
-              </span>
-            )}
-            {id === 'users' && usersBadgeCount > 0 && (
-              <span
-                aria-label={`${usersBadgeCount} pending user identity or phone request`}
-                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
-              >
-                {usersBadgeCount}
-              </span>
-            )}
-          </button>
-        );
-      })}
+                <span className="flex min-w-0 items-center gap-2">
+                  <ActiveTabIcon className="h-4 w-4 shrink-0 text-red-600" aria-hidden />
+                  <span className="truncate">{activeTabDef.label}</span>
+                  {activeBadge > 0 && (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                      {activeBadge}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-150 ${
+                    open ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            );
+          }}
+        >
+          {({close}) => (
+            <>
+              <DropdownMenuLabel>Console sections</DropdownMenuLabel>
+              {ADMIN_TABS.map(({id, label, icon: Icon}) => {
+                const badge = badgeForTab(id);
+                return (
+                  <DropdownMenuItem
+                    key={id}
+                    icon={<Icon className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      close();
+                      onChange(id);
+                    }}
+                  >
+                    <span className="flex flex-1 items-center justify-between gap-2">
+                      <span>{label}</span>
+                      {badge > 0 && (
+                        <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+                          {badge}
+                        </span>
+                      )}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </>
+          )}
+        </DropdownMenu>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Admin console sections"
+        className="hidden gap-6 overflow-x-auto border-b border-neutral-200 dark:border-neutral-800 sm:flex"
+      >
+        {ADMIN_TABS.map(({id, label, icon: Icon}, index) => {
+          const active = value === id;
+          const badge = badgeForTab(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`admin-tab-${id}`}
+              aria-selected={active}
+              aria-controls="admin-panel"
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(id)}
+              onKeyDown={(e) => handleKeyDown(e, index)}
+              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-sm font-semibold transition ${FOCUS_RING} ${
+                active
+                  ? 'border-red-600 text-black dark:text-white'
+                  : 'border-transparent text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              <span>{label}</span>
+              {badge > 0 && (
+                <span
+                  aria-label={`${badge} pending items`}
+                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+                >
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -2134,20 +2203,21 @@ export const AdminDashboardPage: React.FC = () => {
 
           <DropdownMenu
             align="right"
-            label="More admin links"
-            menuClassName="w-56"
+            label="Manage tools & pages"
+            menuClassName="w-60"
             trigger={({open, toggle}) => (
               <button
                 type="button"
                 onClick={toggle}
                 aria-expanded={open}
                 aria-haspopup="menu"
-                aria-label="More links"
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
+                aria-label="Manage tools and pages"
+                className={`flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-400 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <MoreHorizontal className="h-4 w-4" />
+                <span>Manage</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
                 />
               </button>
             )}
@@ -2163,6 +2233,9 @@ export const AdminDashboardPage: React.FC = () => {
                   }}
                 >
                   Centre chatrooms
+                  {typeof kpis?.totalCustomChatrooms === 'number'
+                    ? ` (${kpis.totalCustomChatrooms})`
+                    : ''}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   icon={<CalendarDays className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
@@ -2172,6 +2245,7 @@ export const AdminDashboardPage: React.FC = () => {
                   }}
                 >
                   Centre events
+                  {typeof kpis?.totalEvents === 'number' ? ` (${kpis.totalEvents})` : ''}
                 </DropdownMenuItem>
                 <DropdownMenuLabel>Workspace &amp; pages</DropdownMenuLabel>
                 <DropdownMenuItem
@@ -2243,17 +2317,10 @@ export const AdminDashboardPage: React.FC = () => {
                 })}
               </span>
             )}
-            <a
-              href={`mailto:${developerEmail}`}
-              className={ROW_NEUTRAL}
-            >
-              <Mail className="h-3.5 w-3.5" />
-              <span>Contact developer</span>
-            </a>
             <button
               type="button"
               onClick={() => void navigate({to: '/admin/chatrooms'})}
-              className={ROW_NEUTRAL}
+              className={`hidden sm:inline-flex ${ROW_NEUTRAL}`}
             >
               <MessagesSquare className="h-3.5 w-3.5" />
               <span>
@@ -2266,7 +2333,7 @@ export const AdminDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void navigate({to: '/admin/events'})}
-              className={ROW_NEUTRAL}
+              className={`hidden sm:inline-flex ${ROW_NEUTRAL}`}
             >
               <CalendarDays className="h-3.5 w-3.5" />
               <span>

@@ -20,6 +20,7 @@ import React, {useEffect} from 'react';
 import type {AppBranding, UserProfile} from '../lib/api.ts';
 import type {CachedChannel} from '../lib/offlineDb.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
+import {useHorizontalSwipe} from '../lib/touchGestures.ts';
 import {DepartmentIcon} from './DepartmentIcon.tsx';
 import {CentreLogo} from './HudumaLogo.tsx';
 import {MediaImage} from './MediaPlaceholder.tsx';
@@ -337,6 +338,13 @@ export const RoomRulesDrawer: React.FC<{
   canEdit: boolean;
   onClose: () => void;
 }> = ({channel, branding, canEdit, onClose}) => {
+  const {dragOffsetX, handlers: swipeHandlers} = useHorizontalSwipe({
+    enabled: Boolean(channel),
+    allowLeft: false,
+    allowRight: true,
+    onSwipeRight: onClose,
+  });
+
   useEffect(() => {
     if (!channel) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -362,13 +370,18 @@ export const RoomRulesDrawer: React.FC<{
             aria-modal="true"
             aria-label={`${channel.isGeneral ? '#general' : channel.roomType === 'custom' ? `#${channel.name}` : channel.name} rules and description`}
             initial={{x: '100%'}}
-            animate={{x: 0}}
+            animate={{x: Math.max(0, dragOffsetX)}}
             exit={{x: '100%'}}
-            transition={{duration: 0.22, ease: [0.22, 1, 0.36, 1]}}
+            transition={
+              dragOffsetX > 0
+                ? {duration: 0}
+                : {duration: 0.22, ease: [0.22, 1, 0.36, 1]}
+            }
             onClick={(e) => e.stopPropagation()}
+            {...swipeHandlers}
             className="flex h-full w-full max-w-md flex-col border-l border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3.5 dark:border-neutral-800">
               <div className="min-w-0">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                   Room Information
@@ -386,7 +399,7 @@ export const RoomRulesDrawer: React.FC<{
                 type="button"
                 onClick={onClose}
                 aria-label="Close rules panel"
-                className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-neutral-500 transition hover:bg-neutral-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
