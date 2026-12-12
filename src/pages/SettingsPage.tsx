@@ -15,6 +15,7 @@ import {
   EyeOff,
   KeyRound,
   Link2,
+  LocateFixed,
   Lock,
   LogOut,
   Mail,
@@ -64,6 +65,7 @@ import {
   maskValue,
   type DataExportRequestItem,
   type FaceVerificationItem,
+  type LocationSource,
   type ThemeMode,
 } from '../lib/api.ts';
 import {
@@ -136,6 +138,11 @@ export const SettingsPage: React.FC = () => {
   const [phone, setPhone] = useState(user?.phone || '');
   const [nationalId, setNationalId] = useState(user?.nationalId || '');
   const [location, setLocation] = useState(user?.location || '');
+  const [locationSource, setLocationSource] = useState<LocationSource>(
+    user?.locationSource || 'self_declared',
+  );
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor || '#DC2626');
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [nationalIdError, setNationalIdError] = useState<string | null>(null);
@@ -279,6 +286,8 @@ export const SettingsPage: React.FC = () => {
       setPhone(user.phone || '');
       setNationalId(user.nationalId || '');
       setLocation(user.location || '');
+      setLocationSource(user.locationSource || 'self_declared');
+      setGpsError(null);
       setAvatarColor(user.avatarColor);
       setEmailNotifications(user.emailNotifications);
       setRecoveryEmail(user.recoveryEmail || '');
@@ -435,6 +444,7 @@ export const SettingsPage: React.FC = () => {
     (!isCitizenPhoneLocked && phone !== (user.phone || '')) ||
     (!isNationalIdLocked && nationalId !== (user.nationalId || '')) ||
     location !== (user.location || '') ||
+    locationSource !== (user.locationSource || 'self_declared') ||
     avatarColor !== user.avatarColor;
 
   const failMessage = (err: unknown, fallback: string) =>
@@ -528,6 +538,7 @@ export const SettingsPage: React.FC = () => {
         ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
         ...(isNationalIdLocked ? {} : {nationalId: normalizedNationalId}),
         location,
+        locationSource,
         avatarColor,
       });
       if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
@@ -674,9 +685,57 @@ export const SettingsPage: React.FC = () => {
     setPhone(user.phone || '');
     setNationalId(user.nationalId || '');
     setLocation(user.location || '');
+    setLocationSource(user.locationSource || 'self_declared');
+    setGpsError(null);
     setAvatarColor(user.avatarColor);
     setPhoneError(null);
     setNationalIdError(null);
+  };
+
+  const handleUseCurrentGps = async () => {
+    if (isReadOnly || gpsLoading) return;
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setGpsError('Location services are not supported in this browser.');
+      return;
+    }
+    if (!isOnline) {
+      setGpsError('Reconnect to look up your location from GPS.');
+      return;
+    }
+    setGpsError(null);
+    setGpsLoading(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 8000,
+          maximumAge: 300_000,
+        });
+      });
+      const res = await api.reverseGeocodeLocation(
+        pos.coords.latitude,
+        pos.coords.longitude,
+      );
+      if (res?.location) {
+        setLocation(res.location);
+        setLocationSource('gps');
+        setGpsError(null);
+      }
+    } catch (err) {
+      const geoCode =
+        err && typeof err === 'object' && 'code' in err
+          ? Number((err as {code?: unknown}).code)
+          : 0;
+      if (geoCode === 1) {
+        setGpsError('Location permission denied. Allow location access or keep your typed residency.');
+      } else if (err instanceof Error && err.message) {
+        setGpsError(err.message);
+      } else {
+        setGpsError('Could not detect current GPS location.');
+      }
+    } finally {
+      setGpsLoading(false);
+    }
   };
 
   /* ----- Notifications ----- */
@@ -1115,8 +1174,39 @@ export const SettingsPage: React.FC = () => {
                     )
                   }
                 </Field>
-                <Field label="County or location">
-                  {(p) => <Input {...p} type="text" value={location} onChange={(e) => setLocation(e.target.value)} />}
+                <Field
+                  label="County or location"
+                  error={gpsError}
+                  labelAside={
+                    !isReadOnly && locationSource !== 'gps' ? (
+                      <button
+                        type="button"
+                        disabled={gpsLoading || !isOnline}
+                        onClick={() => void handleUseCurrentGps()}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 transition hover:underline disabled:opacity-50 dark:text-red-400"
+                      >
+                        {gpsLoading ? (
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <LocateFixed className="h-3 w-3" />
+                        )}
+                        <span>{gpsLoading ? 'Detecting GPS…' : 'Use current GPS'}</span>
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  {(p) => (
+                    <Input
+                      {...p}
+                      type="text"
+                      value={location}
+                      onChange={(e) => {
+                        setLocation(e.target.value);
+                        setLocationSource('self_declared');
+                        setGpsError(null);
+                      }}
+                    />
+                  )}
                 </Field>
 
                 <div className="sm:col-span-2">
@@ -1197,7 +1287,7 @@ export const SettingsPage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-600 dark:text-neutral-400">
                   {nationalIdStatus === 'verified'
-                    ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
+                    ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? (latestNationalIdRequest?.selfieSnapshotUrl ? ' automatically by matching your ID photo and selfie' : ' automatically from your National ID photo') : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
                     : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
                 </p>
 

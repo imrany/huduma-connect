@@ -28,6 +28,8 @@ export interface DepartmentMentionTarget {
   accentColor: string;
 }
 
+export type LocationSource = 'self_declared' | 'gps';
+
 export interface UserProfile {
   id: number;
   name: string;
@@ -45,6 +47,7 @@ export interface UserProfile {
   nationalIdVerifiedMethod?: 'auto_biometric' | 'admin_review' | null;
   nationalIdCardUrl?: string | null;
   location: string;
+  locationSource?: LocationSource;
   role: UserRole;
   departmentId: number | null;
   permissions?: ManagerPermissions;
@@ -906,6 +909,7 @@ export const api = {
     phone: string;
     nationalId: string;
     location: string;
+    locationSource?: LocationSource;
     password: string;
     passcode?: string;
     acceptedTerms: boolean;
@@ -1226,6 +1230,7 @@ export const api = {
     phone?: string;
     nationalId?: string;
     location?: string;
+    locationSource?: LocationSource;
     emailNotifications?: boolean;
     pushNotifications?: boolean;
     avatarColor?: string;

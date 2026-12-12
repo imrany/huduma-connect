@@ -169,6 +169,7 @@ import {
   type FaceVerificationStatus,
   type InquiryPriority,
   type InquiryQueueLane,
+  type LocationSource,
   type NationalIdKind,
   type NationalIdStatus,
   type RoomType,
@@ -693,6 +694,7 @@ async function serializeUser(row: typeof users.$inferSelect) {
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
+    locationSource: (row.locationSource || 'self_declared') as LocationSource,
     role: row.role,
     departmentId: row.departmentId,
     permissions: parsePermissions(row.permissions),
@@ -2303,6 +2305,7 @@ async function startServer() {
         phone,
         nationalId,
         location,
+        locationSource,
         password,
         passcode,
         acceptedTerms,
@@ -2315,6 +2318,7 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
+        locationSource?: LocationSource;
         password?: string;
         passcode?: string;
         acceptedTerms?: boolean;
@@ -2411,6 +2415,12 @@ async function startServer() {
       let idMatchResult: Awaited<ReturnType<typeof verifyIdCardAgainstSelfie>> | null = null;
       let storedIdUrls: {idCardUrl: string; selfieUrl: string} | null = null;
       let savedOnlyIdCardUrl: string | null = null;
+      let frontOnlyVerif: {
+        status: 'verified' | 'pending_review';
+        decisionMode: 'auto_verified' | 'auto_queued';
+        idFaceDetected: boolean;
+        summary: string;
+      } | null = null;
 
       if (hasIdCardUpload) {
         if (hasFaceCapture) {
@@ -2442,10 +2452,38 @@ async function startServer() {
         } else {
           try {
             const parsedIdCard = parseIdCardImageDataUrl(idCardDataUrl);
+            const frontDetails = await extractFrontIdDetails({idCardDataUrl});
             const idCardName = `idcard-${crypto.randomUUID()}${parsedIdCard.ext}`;
             await putStoredFile('id_docs', idCardName, parsedIdCard.buffer, parsedIdCard.mimeType);
             savedOnlyIdCardUrl = `/api/id-docs/${encodeURIComponent(idCardName)}`;
             savedIdDocUrls.push(savedOnlyIdCardUrl);
+
+            const ocrMatches =
+              !frontDetails.extractedIdNumber ||
+              frontDetails.extractedIdNumber === normalizedNationalId;
+            const verifiedFromFrontPhoto = Boolean(
+              ocrMatches &&
+                (frontDetails.portraitDetected ||
+                  frontDetails.extractedIdNumber === normalizedNationalId),
+            );
+            frontOnlyVerif = verifiedFromFrontPhoto
+              ? {
+                  status: 'verified',
+                  decisionMode: 'auto_verified',
+                  idFaceDetected: frontDetails.portraitDetected,
+                  summary:
+                    'Kenyan National ID verified during registration from uploaded front ID card photo.',
+                }
+              : {
+                  status: 'pending_review',
+                  decisionMode: 'auto_queued',
+                  idFaceDetected: frontDetails.portraitDetected,
+                  summary:
+                    frontDetails.extractedIdNumber &&
+                    frontDetails.extractedIdNumber !== normalizedNationalId
+                      ? 'Uploaded ID card number differed from entered ID number; queued for administrator review.'
+                      : 'Uploaded ID card photo stored securely and queued for administrator confirmation.',
+                };
           } catch (idErr) {
             const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
             res.status(statusCode).json({
@@ -2468,12 +2506,16 @@ async function startServer() {
           : idMatchResult.status === 'rejected'
             ? 'rejected'
             : 'pending_review'
-        : 'unverified';
+        : frontOnlyVerif
+          ? frontOnlyVerif.status
+          : 'unverified';
       const resolvedNationalIdCardUrl = storedIdUrls
         ? resolvedNationalIdStatus === 'verified'
           ? storedIdUrls.idCardUrl
           : null
-        : savedOnlyIdCardUrl;
+        : savedOnlyIdCardUrl && resolvedNationalIdStatus === 'verified'
+          ? savedOnlyIdCardUrl
+          : null;
 
       const inserted = await runTransaction(async (tx) => {
         const created = (await tx
@@ -2490,6 +2532,7 @@ async function startServer() {
               resolvedNationalIdStatus === 'verified' ? 'auto_biometric' : null,
             nationalIdCardUrl: resolvedNationalIdCardUrl,
             location: cleanLocation,
+            locationSource: locationSource === 'gps' ? 'gps' : 'self_declared',
             passwordHash,
             passcodeHash,
             faceReferenceUrl: savedFaceUrl,
@@ -2501,7 +2544,7 @@ async function startServer() {
             pushNotifications: true,
             termsAcceptedAt: now,
             privacyAcceptedAt: now,
-            biometricConsentAt: savedFaceUrl || idMatchResult ? now : null,
+            biometricConsentAt: savedFaceUrl || idMatchResult || frontOnlyVerif ? now : null,
             consentVersion: CONSENT_POLICY_VERSION,
             createdAt: now,
           })
@@ -2521,6 +2564,30 @@ async function startServer() {
             idFaceDetected: idMatchResult.idFaceDetected,
             livenessPassed: idMatchResult.livenessPassed,
             summary: idMatchResult.summary,
+            consentAcceptedAt: now,
+            photoDeletedAt: null,
+            photoDeletionReason: null,
+            reviewedById: null,
+            reviewNote: '',
+            reviewedAt: null,
+            expiresAt: now,
+            createdAt: now,
+            completedAt: isPendingReview ? null : now,
+          });
+        } else if (frontOnlyVerif && savedOnlyIdCardUrl) {
+          const isPendingReview = frontOnlyVerif.status === 'pending_review';
+          await tx.insert(nationalIdVerifications).values({
+            userId: created.id,
+            nationalIdNumber: normalizedNationalId,
+            idKind: nationalIdCheck.kind || 'national_id',
+            idCardImageUrl: savedOnlyIdCardUrl,
+            selfieSnapshotUrl: null,
+            status: frontOnlyVerif.status,
+            decisionMode: frontOnlyVerif.decisionMode,
+            matchConfidence: null,
+            idFaceDetected: frontOnlyVerif.idFaceDetected,
+            livenessPassed: false,
+            summary: frontOnlyVerif.summary,
             consentAcceptedAt: now,
             photoDeletedAt: null,
             photoDeletionReason: null,
@@ -2555,7 +2622,7 @@ async function startServer() {
         targetUserId: inserted.id,
         category: 'consent',
         action: 'citizen_registered',
-        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : ''}.`,
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : frontOnlyVerif ? ` and National ID card verification (${frontOnlyVerif.status})` : ''}.`,
       });
 
       void sendEmailNotification({
@@ -5451,6 +5518,7 @@ async function startServer() {
         phone,
         nationalId,
         location,
+        locationSource,
         emailNotifications,
         pushNotifications,
         avatarColor,
@@ -5459,6 +5527,7 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
+        locationSource?: LocationSource;
         emailNotifications?: boolean;
         pushNotifications?: boolean;
         avatarColor?: string;
@@ -5518,6 +5587,9 @@ async function startServer() {
 
       if (typeof location === 'string' && location.trim().length > 0) {
         updates.location = location.trim().slice(0, 80);
+        updates.locationSource = locationSource === 'gps' ? 'gps' : 'self_declared';
+      } else if (locationSource === 'gps' || locationSource === 'self_declared') {
+        updates.locationSource = locationSource;
       }
       if (typeof emailNotifications === 'boolean') {
         updates.emailNotifications = emailNotifications;

@@ -9,6 +9,7 @@ import {
   userDevices,
   userSessions,
   users,
+  type LocationSource,
   type NationalIdKind,
   type NationalIdStatus,
   type NationalIdVerifiedMethod,
@@ -124,6 +125,7 @@ export interface AuthUser {
   nationalIdVerifiedMethod: NationalIdVerifiedMethod | null;
   nationalIdCardUrl: string | null;
   location: string;
+  locationSource: LocationSource;
   role: UserRole;
   departmentId: number | null;
   permissions: ManagerPermissions;
@@ -1059,6 +1061,7 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
+    locationSource: row.locationSource || 'self_declared',
     role: row.role,
     departmentId: row.departmentId,
     permissions: parsePermissions(row.permissions),

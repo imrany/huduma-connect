@@ -37,7 +37,7 @@ import {Input} from '../components/ui/input.tsx';
 import {AuthPasswordInput as PasswordInput} from '../components/ui/password-input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api, setAuthToken, type UserProfile} from '../lib/api.ts';
+import {api, setAuthToken, type LocationSource, type UserProfile} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   clearRouteDraft,
@@ -236,6 +236,7 @@ export const RegisterPage: React.FC = () => {
   const [idDragging, setIdDragging] = useState(false);
 
   const [residencyManuallyEdited, setResidencyManuallyEdited] = useState(false);
+  const [residencySource, setResidencySource] = useState<LocationSource>('self_declared');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const autoGpsAttemptedRef = useRef(false);
@@ -507,6 +508,7 @@ export const RegisterPage: React.FC = () => {
       );
       if (res?.location) {
         setLocation(res.location);
+        setResidencySource('gps');
         setResidencyManuallyEdited(false);
         setGpsError(null);
       }
@@ -533,6 +535,39 @@ export const RegisterPage: React.FC = () => {
     if (mode !== 'citizen' || citizenStep !== 1) return;
     prefetchBrowserFaceGuideDetector();
   }, [mode, citizenStep]);
+
+  useEffect(() => {
+    if (mode !== 'citizen') return;
+    if (!idCardDataUrl && !faceCaptureDataUrl) return;
+    saveRouteDraft('register', {
+      password,
+      confirmPassword,
+      citizenPasscode,
+      officerPasscode,
+      existingPassword,
+      existingPasscode,
+      selectedOnboardingDeptIds,
+      faceCaptureDataUrl,
+      idCardDataUrl,
+      idPortraitStatus,
+      ocrStatus,
+      ocrHint,
+    });
+  }, [
+    mode,
+    idCardDataUrl,
+    faceCaptureDataUrl,
+    idPortraitStatus,
+    ocrStatus,
+    ocrHint,
+    password,
+    confirmPassword,
+    citizenPasscode,
+    officerPasscode,
+    existingPassword,
+    existingPasscode,
+    selectedOnboardingDeptIds,
+  ]);
 
   useEffect(() => {
     if (
@@ -590,6 +625,7 @@ export const RegisterPage: React.FC = () => {
     setOcrStatus('idle');
     setOcrHint(null);
     setResidencyManuallyEdited(false);
+    setResidencySource('self_declared');
     setGpsError(null);
     autoPulledUserIdRef.current = null;
     deptCodeTouchedRef.current = false;
@@ -617,10 +653,9 @@ export const RegisterPage: React.FC = () => {
           : Promise.resolve(null),
       ]);
 
-      if (preCheck.ready) {
-        setIdPortraitStatus(preCheck.detected ? 'detected' : 'missing');
-      } else if (ocrRes) {
-        setIdPortraitStatus(ocrRes.portraitDetected ? 'detected' : 'missing');
+      if (preCheck.ready || ocrRes) {
+        const detected = Boolean(preCheck.detected || ocrRes?.portraitDetected);
+        setIdPortraitStatus(detected ? 'detected' : 'missing');
       }
 
       if (ocrRes?.extractedIdNumber) {
@@ -772,6 +807,7 @@ export const RegisterPage: React.FC = () => {
         phone: phoneCheck.normalized,
         nationalId: idCheck.normalized,
         location,
+        locationSource: residencySource,
         password,
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
@@ -1691,6 +1727,7 @@ export const RegisterPage: React.FC = () => {
                               value={location}
                               onChange={(e) => {
                                 setLocation(e.target.value);
+                                setResidencySource('self_declared');
                                 setResidencyManuallyEdited(true);
                                 setGpsError(null);
                               }}
@@ -1714,7 +1751,7 @@ export const RegisterPage: React.FC = () => {
                             <span>National ID photo verification (optional)</span>
                           </div>
                           <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                            Upload or capture the front of your Kenyan National ID or Maisha card to fill your ID number automatically.
+                            Upload or capture the front of your Kenyan National ID or Maisha card to fill your ID number and verify your National ID once registration is complete.
                           </p>
                         </div>
                         {idCardDataUrl && (
@@ -1949,8 +1986,12 @@ export const RegisterPage: React.FC = () => {
                               </div>
                               <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                                 {faceCaptureDataUrl
-                                  ? 'Reference photo captured · Used to verify your identity during desk inquiries and phone number changes.'
-                                  : 'Capture a quick camera portrait now so officers and account checks can verify your identity faster later.'}
+                                  ? idCardDataUrl
+                                    ? 'Reference photo captured · Matches your live selfie against your ID photo when registration finishes.'
+                                    : 'Reference photo captured · Used to verify your identity during desk inquiries and phone number changes.'
+                                  : idCardDataUrl
+                                    ? 'Optional: capture a quick camera portrait now to also match your live selfie with your uploaded ID photo.'
+                                    : 'Capture a quick camera portrait now so officers and account checks can verify your identity faster later.'}
                               </p>
                             </div>
                           </div>
