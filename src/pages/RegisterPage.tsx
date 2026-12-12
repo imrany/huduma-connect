@@ -633,9 +633,8 @@ export const RegisterPage: React.FC = () => {
     setNotice(null);
   };
 
-  const fail = (msg: string, title?: string) => {
+  const fail = (msg: string) => {
     setError(msg);
-    toast.warning(msg, title ? {title} : undefined);
   };
 
   /* ----- Citizen flow ----- */
@@ -653,7 +652,7 @@ export const RegisterPage: React.FC = () => {
     }
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
-      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.');
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
@@ -681,7 +680,7 @@ export const RegisterPage: React.FC = () => {
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
       goToCitizenStep(1);
-      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.');
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
@@ -696,15 +695,15 @@ export const RegisterPage: React.FC = () => {
     }
     const strength = evaluatePasswordStrength(password);
     if (!strength.valid) {
-      fail(strength.error || 'Please choose a strong password.', 'Weak password');
+      fail(strength.error || 'Please choose a strong password.');
       return;
     }
     if (password !== confirmPassword) {
-      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
+      fail('Passwords do not match. Re-enter the same password.');
       return;
     }
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
+      fail('Accept the Terms & Conditions and Privacy Policy to register.');
       return;
     }
     if (regIdCardDataUrl && !idCheck.valid) {
@@ -764,7 +763,6 @@ export const RegisterPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Citizen registration failed';
       setError(msg);
-      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -794,7 +792,6 @@ export const RegisterPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not save your selected departments';
       setError(msg);
-      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -845,7 +842,7 @@ export const RegisterPage: React.FC = () => {
       }
       const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
       if (!companyPhoneCheck.valid) {
-        fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
+        fail(`Department phone: ${companyPhoneCheck.error}`);
         return;
       }
       setCompanyPhone(companyPhoneCheck.normalized);
@@ -919,13 +916,10 @@ export const RegisterPage: React.FC = () => {
       setExistingPassword('');
       setExistingPasscode('');
       pullContactFromAccount(res.user, false);
-      const msg = `Authenticated ${res.user.name}. Officer profile details pulled for setup.`;
-      setNotice(msg);
-      toast.success(`Details pulled from ${res.user.name}`);
+      setNotice(`Authenticated ${res.user.name}. Officer profile details pulled for setup.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
-      toast.error(msg);
     } finally {
       setVerifyingAccount(false);
     }
@@ -949,7 +943,6 @@ export const RegisterPage: React.FC = () => {
     if (deptSignupDisabled) {
       const msg = 'Department desk self-registration is disabled by centre administration.';
       setError(msg);
-      toast.error(msg);
       return;
     }
     if (deptSignupRestricted && !deptSignupCode.trim()) {
@@ -981,7 +974,7 @@ export const RegisterPage: React.FC = () => {
     const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
     if (!companyPhoneCheck.valid) {
       goToDeptStep(2);
-      fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
+      fail(`Department phone: ${companyPhoneCheck.error}`);
       return;
     }
     if (!lockedLocation) {
@@ -1006,7 +999,7 @@ export const RegisterPage: React.FC = () => {
     } else {
       const officerPhoneCheck = validateKenyanPhone(phone);
       if (!officerPhoneCheck.valid) {
-        fail(`Officer phone: ${officerPhoneCheck.error}`, 'Invalid Kenyan phone number');
+        fail(`Officer phone: ${officerPhoneCheck.error}`);
         return;
       }
       normalizedOfficerPhone = officerPhoneCheck.normalized;
@@ -1021,21 +1014,21 @@ export const RegisterPage: React.FC = () => {
       }
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
-        fail(strength.error || 'Please choose a strong password.', 'Weak password');
+        fail(strength.error || 'Please choose a strong password.');
         return;
       }
       if (password !== confirmPassword) {
-        fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
+        fail('Passwords do not match. Re-enter the same password.');
         return;
       }
       const cleanOfficerPasscode = officerPasscode.trim();
       if (cleanOfficerPasscode && (cleanOfficerPasscode.length < 4 || cleanOfficerPasscode.length > 12)) {
-        fail('Quick-login passcode must be between 4 and 12 characters or digits.', 'Invalid passcode');
+        fail('Quick-login passcode must be between 4 and 12 characters or digits.');
         return;
       }
     }
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
+      fail('Accept the Terms & Conditions and Privacy Policy to register.');
       return;
     }
 
@@ -1121,9 +1114,6 @@ export const RegisterPage: React.FC = () => {
             title: `Save ${createdDeptCode} officer recovery codes`,
           });
         } else if (staySignedInTarget) {
-          toast.success(
-            `${createdDeptName} registration submitted for approval by the centre Administrator or Manager.`,
-          );
           if (staySignedInTarget === '/admin') {
             void navigate({to: '/admin'});
           } else {
@@ -1163,7 +1153,6 @@ export const RegisterPage: React.FC = () => {
         setUseDifferentAccount(true);
       }
       setError(msg);
-      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -1214,9 +1203,6 @@ export const RegisterPage: React.FC = () => {
     setPendingRecoveryGate(null);
     if (pendingApproval || !token) {
       if (staySignedInReturnTo) {
-        toast.success(
-          `${pendingDepartmentName || 'Department desk'} registration submitted for approval.`,
-        );
         if (staySignedInReturnTo === '/admin') {
           void navigate({to: '/admin'});
         } else {
@@ -2185,7 +2171,7 @@ export const RegisterPage: React.FC = () => {
                           setDeptLogoFile(null);
                           setDeptLogoPreview(null);
                         }}
-                        onError={(msg) => fail(msg, 'Invalid department logo')}
+                        onError={(msg) => fail(msg)}
                       />
                     </div>
 
