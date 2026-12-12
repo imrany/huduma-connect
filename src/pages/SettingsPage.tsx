@@ -1197,7 +1197,7 @@ export const SettingsPage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-600 dark:text-neutral-400">
                   {nationalIdStatus === 'verified'
-                    ? `Verified${nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
+                    ? `Verified${nationalIdVerifiedMethod === 'auto_ocr' ? ' automatically by matching the ID number on your uploaded ID photo' : nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
                     : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
                 </p>
 
