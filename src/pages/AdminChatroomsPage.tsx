@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Trash2,
   Users,
   X,
@@ -58,6 +59,20 @@ import {useToast} from '../context/ToastContext.tsx';
 import {api, type CustomChatroom} from '../lib/api.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
+
+const GENERAL_STARTER_RULES = [
+  '1. Treat citizens, service officers, and fellow visitors with respect.',
+  '2. Keep #general focused on Huduma Centre announcements, directions, and general guidance.',
+  '3. Never share personal passwords, PINs, or sensitive payment credentials publicly.',
+  '4. Open a private chat inside the specific department room for case-specific or ID inquiries.',
+].join('\n');
+
+const CUSTOM_ROOM_STARTER_RULES = [
+  '1. Keep discussions focused on this room’s purpose and Huduma Centre services.',
+  '2. Treat citizens, service officers, and fellow members with respect.',
+  '3. Never share personal passwords, PINs, or sensitive payment credentials publicly.',
+  '4. Use @mentions to notify specific officers or departments when needed.',
+].join('\n');
 
 export const AdminChatroomsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -723,17 +738,56 @@ export const AdminChatroomsPage: React.FC = () => {
                     />
                   </AdminField>
 
-                  <AdminField label="Room guidelines (optional)">
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-room-rules-input"
+                        className="text-xs font-medium text-neutral-700 dark:text-neutral-300"
+                      >
+                        Room guidelines (optional)
+                      </label>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setChatroomForm((p) => {
+                              const starter = p.isGeneral
+                                ? GENERAL_STARTER_RULES
+                                : CUSTOM_ROOM_STARTER_RULES;
+                              return {
+                                ...p,
+                                rules: p.rules.trim() ? `${p.rules.trim()}\n${starter}` : starter,
+                              };
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>Insert starter rules</span>
+                        </button>
+                        <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {chatroomForm.rules.length}/6000
+                        </span>
+                      </div>
+                    </div>
                     <Textarea
-                      rows={2}
-                      placeholder="Optional channel rules or etiquette"
+                      id="admin-room-rules-input"
+                      rows={10}
+                      maxLength={6000}
                       value={chatroomForm.rules}
                       onChange={(e) =>
                         setChatroomForm((p) => ({...p, rules: e.target.value}))
                       }
-                      className={ADMIN_FIELD}
+                      placeholder={
+                        '1. Keep inquiries polite and relevant to Huduma services.\n2. Share documents clearly and never post sensitive PINs.\n3. Use @mentions to reach specific officers or departments.'
+                      }
+                      className="font-sans leading-relaxed"
                     />
-                  </AdminField>
+                    <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                      Enter one rule per line. Numbered or bulleted lines are formatted into
+                      numbered cards automatically.
+                    </p>
+                  </div>
                 </div>
 
                 {!editingChatroom && !chatroomForm.isPublic && (

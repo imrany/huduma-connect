@@ -5264,9 +5264,31 @@ export const AdminDashboardPage: React.FC = () => {
                             <Field label="Service hours" className="sm:col-span-2">
                               <Input value={profile.serviceHours} onChange={(e) => editProfile({serviceHours: e.target.value})} className={FIELD} />
                             </Field>
-                            <Field label="Public description" className="sm:col-span-2">
-                              <Textarea rows={3} value={profile.centerDescription} onChange={(e) => editProfile({centerDescription: e.target.value})} className={FIELD} />
-                            </Field>
+                            <div className="min-w-0 sm:col-span-2">
+                              <div className="mb-1.5 flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor="admin-centre-description-input"
+                                  className="text-xs font-medium text-neutral-700 dark:text-neutral-300"
+                                >
+                                  Public description
+                                </label>
+                                <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+                                  {profile.centerDescription.length}/400
+                                </span>
+                              </div>
+                              <Textarea
+                                id="admin-centre-description-input"
+                                rows={3}
+                                maxLength={400}
+                                value={profile.centerDescription}
+                                onChange={(e) => editProfile({centerDescription: e.target.value})}
+                                placeholder={`Describe ${profile.centerName.trim() || 'your Huduma Centre'}, key citizen services, and reception support for visitors.`}
+                                className="font-sans leading-relaxed"
+                              />
+                              <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                                Displayed on the public Huduma Centre directory page, QR posters, and search link previews.
+                              </p>
+                            </div>
                           </div>
                           <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
                             {profileDirty && (
