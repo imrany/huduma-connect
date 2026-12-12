@@ -243,8 +243,18 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
-  const [locationSource, setLocationSource] = useState<LocationSource>('self_declared');
-  const [locationVerificationToken, setLocationVerificationToken] = useState<string | null>(null);
+  const [locationSourceRaw, setLocationSourceRaw] = usePersistedInput('self_declared', {
+    storageKey: 'reg-locationSource',
+  });
+  const locationSource: LocationSource =
+    locationSourceRaw === 'gps_verified' ? 'gps_verified' : 'self_declared';
+  const setLocationSource = (next: LocationSource) => setLocationSourceRaw(next);
+  const [locationVerificationTokenRaw, setLocationVerificationTokenRaw] = usePersistedInput('', {
+    storageKey: 'reg-locationToken',
+  });
+  const locationVerificationToken = locationVerificationTokenRaw || null;
+  const setLocationVerificationToken = (next: string | null) =>
+    setLocationVerificationTokenRaw(next ?? '');
   const [registerDraft] = useState(() =>
     peekRouteDraft<{
       password: string;
@@ -555,8 +565,8 @@ export const RegisterPage: React.FC = () => {
     setCitizenStepRaw('1');
     setDeptStepRaw('1');
     setDeptUserModeRaw('new');
-    setLocationSource('self_declared');
-    setLocationVerificationToken(null);
+    setLocationSourceRaw('self_declared');
+    setLocationVerificationTokenRaw('');
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);

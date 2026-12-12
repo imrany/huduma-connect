@@ -35,7 +35,10 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
-import {KenyaLocationPicker} from '../components/KenyaLocationPicker.tsx';
+import {
+  KenyaLocationPicker,
+  type KenyaLocationChange,
+} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -572,6 +575,31 @@ export const SettingsPage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAutoSaveGpsLocation = async (next: KenyaLocationChange) => {
+    if (isReadOnly || !isOnline) {
+      throw new Error('Reconnect to the internet to save your GPS-verified residency.');
+    }
+    if (!next.verificationToken) {
+      throw new Error('GPS verification token is missing. Try detecting GPS again.');
+    }
+    const res = await api.updatePreferences({
+      location: next.location,
+      county: next.county,
+      subCounty: next.subCounty,
+      locationVerificationToken: next.verificationToken,
+    });
+    const savedLocation = res.user.location || next.location;
+    setLocation(savedLocation);
+    setLocationSource(res.user.locationSource || 'gps_verified');
+    setLocationVerificationToken(null);
+    await Promise.all([
+      refreshUser(),
+      queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+      queryClient.invalidateQueries({queryKey: ['inquiries']}),
+    ]);
+    toast.success(`GPS-verified residency saved: ${savedLocation}`);
   };
 
   const handleSaveNationalId = async (e: React.FormEvent) => {
@@ -1133,6 +1161,8 @@ export const SettingsPage: React.FC = () => {
                       required={user.role === 'citizen'}
                       disabled={isReadOnly || saving}
                       showGpsButton={!isReadOnly}
+                      requireSubCountyForAutoSave={user.role === 'citizen'}
+                      onAutoSaveGps={isReadOnly ? undefined : handleAutoSaveGpsLocation}
                       idPrefix="settings-profile-location"
                       onChange={(next) => {
                         setLocation(next.location);
