@@ -1093,24 +1093,47 @@ export const api = {
     currentPassword?: string;
     source?: 'camera';
   }) =>
-    apiFetch<{ok: boolean; currentDeviceId: string; message: string}>('/api/auth/devices/link', {
+    apiFetch<{
+      ok: boolean;
+      currentDeviceId: string;
+      message: string;
+      sessions?: UserSessionItem[];
+      devices?: UserDeviceItem[];
+    }>('/api/auth/devices/link', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
   revokeSession: (sessionId: number) =>
-    apiFetch<{ok: boolean; revokedCurrent: boolean}>(`/api/auth/sessions/${sessionId}`, {
+    apiFetch<{
+      ok: boolean;
+      revokedCurrent: boolean;
+      currentDeviceId?: string;
+      sessions?: UserSessionItem[];
+      devices?: UserDeviceItem[];
+    }>(`/api/auth/sessions/${sessionId}`, {
       method: 'DELETE',
     }),
 
   revokeOtherSessions: () =>
-    apiFetch<{ok: boolean}>('/api/auth/sessions/revoke-others', {
+    apiFetch<{
+      ok: boolean;
+      currentDeviceId?: string;
+      sessions?: UserSessionItem[];
+      devices?: UserDeviceItem[];
+    }>('/api/auth/sessions/revoke-others', {
       method: 'POST',
       body: JSON.stringify({}),
     }),
 
   unlinkDevice: (deviceRowId: number) =>
-    apiFetch<{ok: boolean; unlinkedCurrent: boolean}>(`/api/auth/devices/${deviceRowId}`, {
+    apiFetch<{
+      ok: boolean;
+      unlinkedCurrent: boolean;
+      currentDeviceId?: string;
+      sessions?: UserSessionItem[];
+      devices?: UserDeviceItem[];
+    }>(`/api/auth/devices/${deviceRowId}`, {
       method: 'DELETE',
     }),
 

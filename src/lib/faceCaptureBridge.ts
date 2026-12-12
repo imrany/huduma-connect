@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react';
-import type {FaceVerificationItem, UserProfile} from './api.ts';
+import type {FaceVerificationItem, SessionsAndDevicesResponse, UserProfile} from './api.ts';
 
 export type FaceCapturePurposeKey =
   | 'national_id_selfie'
@@ -57,6 +57,7 @@ export type FaceCaptureResultPayload =
       purpose: 'settings_link_device';
       status: 'completed';
       message: string;
+      sessionsData?: SessionsAndDevicesResponse;
     }
   | {
       purpose: 'chat_inquiry';
@@ -201,11 +202,13 @@ export function subscribeFaceCaptureResults(listener: () => void): () => void {
 export function useConsumeFaceCaptureResults(
   purposes: FaceCapturePurposeKey[],
   onResult: (result: FaceCaptureResultPayload) => void,
+  enabled = true,
 ): void {
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
   const purposeKey = purposes.join(',');
   useEffect(() => {
+    if (!enabled) return;
     const purposeList = purposeKey.split(',').filter(Boolean) as FaceCapturePurposeKey[];
     const check = () => {
       const hit = consumeAnyFaceCaptureResult(purposeList);
@@ -213,7 +216,7 @@ export function useConsumeFaceCaptureResults(
     };
     check();
     return subscribeFaceCaptureResults(check);
-  }, [purposeKey]);
+  }, [purposeKey, enabled]);
 }
 
 export function consumeAnyFaceCaptureResult(

@@ -712,6 +712,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'sessions:updated') {
+            void queryClient.invalidateQueries({queryKey: ['my-sessions']});
           }
         } catch {
           // ignore invalid frame

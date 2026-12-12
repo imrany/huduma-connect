@@ -113,6 +113,7 @@ import {
   broadcastNewMessage,
   broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
+  broadcastSessionsUpdated,
   canUserReceiveChannelMessage,
   closeWebSocketServer,
   disconnectDepartmentSockets,
@@ -3887,6 +3888,7 @@ async function startServer() {
       disconnectUserSockets(userRow.id, 'Signed in on another verified device', {
         exceptTokenHash: tokenHash,
       });
+      broadcastSessionsUpdated(userRow.id, device.deviceId);
       setSessionCookie(res, token);
 
       if (userRow.emailNotifications && await isEmailConfigured()) {
@@ -4991,30 +4993,29 @@ async function startServer() {
     });
   });
 
-  // Session & Linked Devices Manager (authenticated)
-  app.get('/api/auth/sessions', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const currentDevice = extractDeviceMetadata(req);
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+  async function buildUserSessionsPayload(
+    userId: number,
+    currentDeviceId: string,
+    currentHash: string,
+  ) {
     const nowSec = Math.floor(Date.now() / 1000);
-
     const [sessionRows, deviceRows] = await Promise.all([
       db
         .select()
         .from(userSessions)
-        .where(eq(userSessions.userId, user.id))
+        .where(eq(userSessions.userId, userId))
         .orderBy(desc(userSessions.id))
         .limit(25),
       db
         .select()
         .from(userDevices)
-        .where(eq(userDevices.userId, user.id))
+        .where(eq(userDevices.userId, userId))
         .orderBy(desc(userDevices.lastSeenAt))
         .limit(25),
     ]);
 
-    res.json({
-      currentDeviceId: currentDevice.deviceId,
+    return {
+      currentDeviceId,
       sessions: sessionRows.map((s) => ({
         id: s.id,
         deviceId: s.deviceId,
@@ -5042,10 +5043,19 @@ async function startServer() {
         lastSeenAt: d.lastSeenAt,
         lastVerifiedAt: d.lastVerifiedAt,
         revokedAt: d.revokedAt,
-        isCurrent: d.deviceId === currentDevice.deviceId,
+        isCurrent: d.deviceId === currentDeviceId,
         isLinked: !d.revokedAt,
       })),
-    });
+    };
+  }
+
+  // Session & Linked Devices Manager (authenticated)
+  app.get('/api/auth/sessions', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    const payload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
+    res.json(payload);
   });
 
   // Explicitly verify and link the current device using live Face Verification or Password
@@ -5167,9 +5177,16 @@ async function startServer() {
         .where(eq(userSessions.tokenHash, req.authTokenHash));
     }
 
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    const sessionsPayload = await buildUserSessionsPayload(user.id, device.deviceId, currentHash);
+    if (method === 'face') {
+      broadcastFaceVerificationUpdated({userId: user.id});
+    }
+    broadcastSessionsUpdated(user.id, device.deviceId);
+
     res.json({
       ok: true,
-      currentDeviceId: device.deviceId,
+      ...sessionsPayload,
       message: `${device.deviceName} is now verified and linked to your account.`,
     });
   });
@@ -5207,8 +5224,15 @@ async function startServer() {
     const revokedCurrent = Boolean(req.authTokenHash && row.tokenHash === req.authTokenHash);
     if (revokedCurrent) {
       clearSessionCookie(res);
+      broadcastSessionsUpdated(user.id);
+      res.json({ok: true, revokedCurrent});
+      return;
     }
-    res.json({ok: true, revokedCurrent});
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
+    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
+    res.json({ok: true, revokedCurrent, ...sessionsPayload});
   });
 
   // Revoke all other sessions except the current one
@@ -5231,7 +5255,11 @@ async function startServer() {
       'Signed out from another device',
       req.authTokenHash ? {exceptTokenHash: req.authTokenHash} : undefined,
     );
-    res.json({ok: true});
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
+    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
+    res.json({ok: true, ...sessionsPayload});
   });
 
   // Unlink a device and revoke its sessions
@@ -5293,10 +5321,17 @@ async function startServer() {
       }
       disconnectUserSockets(user.id, 'Device unlinked', {onlyTokenHash: ms.tokenHash});
     }
-    if (unlinkedCurrent || deviceRow.deviceId === extractDeviceMetadata(req).deviceId) {
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
+    if (unlinkedCurrent || deviceRow.deviceId === currentDevice.deviceId) {
       clearSessionCookie(res);
+      broadcastSessionsUpdated(user.id);
+      res.json({ok: true, unlinkedCurrent});
+      return;
     }
-    res.json({ok: true, unlinkedCurrent});
+    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
+    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
+    res.json({ok: true, unlinkedCurrent, ...sessionsPayload});
   });
 
   // Panic lock: user immediately locks their own account and signs out everywhere

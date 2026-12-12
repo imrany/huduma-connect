@@ -307,6 +307,14 @@ export const FaceCaptureModal: React.FC = () => {
               purpose: 'settings_link_device',
               status: 'completed',
               message: res.message,
+              sessionsData:
+                res.sessions && res.devices
+                  ? {
+                      currentDeviceId: res.currentDeviceId,
+                      sessions: res.sessions,
+                      devices: res.devices,
+                    }
+                  : undefined,
             };
             break;
           }

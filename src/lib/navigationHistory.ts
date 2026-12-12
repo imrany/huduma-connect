@@ -44,7 +44,6 @@ export function isProtectedPathname(pathname: string): boolean {
     pathname.startsWith('/admin') ||
     pathname.startsWith('/settings') ||
     pathname === '/department-settings' ||
-    pathname === '/events' ||
     pathname === '/departments' ||
     pathname.startsWith('/chatrooms') ||
     pathname.startsWith('/channels') ||

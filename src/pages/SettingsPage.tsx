@@ -327,18 +327,19 @@ export const SettingsPage: React.FC = () => {
     }
   }, [user, isAuthLoading, navigate]);
 
-  const handledCaptureBridgeRef = useRef(false);
   useConsumeFaceCaptureResults(
     ['settings_enroll', 'settings_self_check', 'settings_phone_change', 'settings_link_device'],
     (capture) => {
-      if (!user || handledCaptureBridgeRef.current) return;
-      handledCaptureBridgeRef.current = true;
+      if (!user) return;
 
       if (capture.purpose === 'settings_enroll' && capture.status === 'completed') {
         void refreshUser();
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
         toast.success('Face reference saved securely to your account.');
       } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
+        if (capture.sessionsData) {
+          queryClient.setQueryData(['my-sessions', user.id], capture.sessionsData);
+        }
         void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
         toast.success(capture.message);
@@ -362,6 +363,7 @@ export const SettingsPage: React.FC = () => {
         clearRouteDraft('settings');
       }
     },
+    Boolean(user),
   );
 
   if (isAuthLoading || !user) return null;
@@ -2242,7 +2244,14 @@ export const SettingsPage: React.FC = () => {
                                 setSessionActionBusy(`dev-${dev.id}`);
                                 try {
                                   const res = await api.unlinkDevice(dev.id);
-                                  await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                                  if (!res.unlinkedCurrent && res.sessions && res.devices) {
+                                    queryClient.setQueryData(['my-sessions', user.id], {
+                                      currentDeviceId: res.currentDeviceId || '',
+                                      sessions: res.sessions,
+                                      devices: res.devices,
+                                    });
+                                  }
+                                  void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
                                   toast.success(`Unlinked ${dev.deviceName}.`);
                                   if (res.unlinkedCurrent) {
                                     logout();
@@ -2280,8 +2289,15 @@ export const SettingsPage: React.FC = () => {
                       onClick={async () => {
                         setSessionActionBusy('revoke-others');
                         try {
-                          await api.revokeOtherSessions();
-                          await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                          const res = await api.revokeOtherSessions();
+                          if (res.sessions && res.devices) {
+                            queryClient.setQueryData(['my-sessions', user.id], {
+                              currentDeviceId: res.currentDeviceId || '',
+                              sessions: res.sessions,
+                              devices: res.devices,
+                            });
+                          }
+                          void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
                           toast.success('Signed out all other active sessions.');
                         } catch (err) {
                           toast.error(failMessage(err, 'Unable to sign out other sessions.'));
@@ -2352,7 +2368,14 @@ export const SettingsPage: React.FC = () => {
                                 setSessionActionBusy(`sess-${sess.id}`);
                                 try {
                                   const res = await api.revokeSession(sess.id);
-                                  await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+                                  if (!res.revokedCurrent && res.sessions && res.devices) {
+                                    queryClient.setQueryData(['my-sessions', user.id], {
+                                      currentDeviceId: res.currentDeviceId || '',
+                                      sessions: res.sessions,
+                                      devices: res.devices,
+                                    });
+                                  }
+                                  void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
                                   toast.success('Session ended.');
                                   if (res.revokedCurrent) {
                                     logout();
@@ -2802,7 +2825,14 @@ export const SettingsPage: React.FC = () => {
                 method: 'password',
                 currentPassword: linkDevicePassword,
               });
-              await queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
+              if (res.sessions && res.devices) {
+                queryClient.setQueryData(['my-sessions', user.id], {
+                  currentDeviceId: res.currentDeviceId,
+                  sessions: res.sessions,
+                  devices: res.devices,
+                });
+              }
+              void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
               setShowPasswordLinkModal(false);
               setLinkDevicePassword('');
               toast.success(res.message);
