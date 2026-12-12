@@ -22,7 +22,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
   {
     id: 'classic',
     label: 'Classic',
-    description: 'Pure white in light mode, pure black in dark mode.',
+    description: 'Pure white in light mode, deep obsidian in dark mode.',
     light: {
       canvas: '#ffffff',
       surface: '#f5f5f5',
@@ -30,7 +30,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
       ink: '#0a0a0a',
     },
     dark: {
-      canvas: '#000000',
+      canvas: '#0a0a0a',
       surface: '#171717',
       border: '#262626',
       ink: '#ffffff',
@@ -47,7 +47,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
       ink: '#1f1912',
     },
     dark: {
-      canvas: '#100d09',
+      canvas: '#16120d',
       surface: '#211b14',
       border: '#362d22',
       ink: '#faf4e6',
@@ -64,7 +64,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
       ink: '#102116',
     },
     dark: {
-      canvas: '#060d09',
+      canvas: '#0c1610',
       surface: '#142219',
       border: '#243a2b',
       ink: '#f2f7f3',
@@ -81,7 +81,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
       ink: '#0f172a',
     },
     dark: {
-      canvas: '#060a14',
+      canvas: '#0b1220',
       surface: '#131d2e',
       border: '#23324b',
       ink: '#f2f6fb',
@@ -98,7 +98,7 @@ export const UI_THEMES: ReadonlyArray<UiThemeOption> = [
       ink: '#241613',
     },
     dark: {
-      canvas: '#120a08',
+      canvas: '#1b100d',
       surface: '#261814',
       border: '#3e2923',
       ink: '#fbf3ee',

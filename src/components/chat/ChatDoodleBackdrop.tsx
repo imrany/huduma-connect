@@ -14,7 +14,7 @@ export const ChatDoodleBackdrop: React.FC<{
   const patternId = `huduma-doodle-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const toneClass =
     variant === 'app'
-      ? 'text-neutral-900/[0.072] dark:text-white/[0.065]'
+      ? 'text-neutral-900/[0.085] dark:text-white/[0.075]'
       : 'text-neutral-900/[0.085] dark:text-white/[0.075]';
 
   return (

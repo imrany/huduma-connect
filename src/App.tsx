@@ -131,7 +131,10 @@ function AnimatedRootShell() {
   return (
     <>
       {doodleBackdropEnabled && !isChatWorkspace && (
-        <ChatDoodleBackdrop variant="app" className="fixed inset-0 z-0 print:hidden" />
+        <ChatDoodleBackdrop
+          variant="app"
+          className="fixed inset-0 z-0 bg-neutral-50 dark:bg-neutral-950 print:hidden"
+        />
       )}
       {hasMountedRef.current && (
         <motion.div
