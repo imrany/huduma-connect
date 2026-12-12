@@ -7,8 +7,10 @@ import {
   Camera,
   Check,
   Copy,
+  CreditCard,
   Download,
   KeyRound,
+  LocateFixed,
   Lock,
   Plus,
   QrCode,
@@ -17,6 +19,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   UserCheck,
   WifiOff,
   X,
@@ -43,9 +46,14 @@ import {
   setPendingFaceCaptureRequest,
   useConsumeFaceCaptureResults,
 } from '../lib/faceCaptureBridge.ts';
+import {
+  inspectIdCardPortraitInBrowser,
+  prefetchBrowserFaceGuideDetector,
+} from '../lib/faceGuideDetector.ts';
+import {normalizeIdCardFileToCanvas} from '../lib/idCardImage.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
-import {validateKenyanNationalId} from '../lib/nationalId.ts';
+import {formatKenyanNationalIdKind, validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
@@ -189,6 +197,10 @@ export const RegisterPage: React.FC = () => {
       existingPasscode: string;
       selectedOnboardingDeptIds: number[];
       faceCaptureDataUrl?: string | null;
+      idCardDataUrl?: string | null;
+      idPortraitStatus?: 'idle' | 'detected' | 'missing';
+      ocrStatus?: 'idle' | 'reading' | 'extracted' | 'not_found';
+      ocrHint?: string | null;
     }>('register'),
   );
 
@@ -209,6 +221,24 @@ export const RegisterPage: React.FC = () => {
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
     registerDraft?.faceCaptureDataUrl ?? null,
   );
+  const idFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(
+    registerDraft?.idCardDataUrl ?? null,
+  );
+  const [idPortraitStatus, setIdPortraitStatus] = useState<'idle' | 'detected' | 'missing'>(
+    registerDraft?.idPortraitStatus ?? 'idle',
+  );
+  const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
+    registerDraft?.ocrStatus ?? 'idle',
+  );
+  const [ocrHint, setOcrHint] = useState<string | null>(registerDraft?.ocrHint ?? null);
+  const [loadingIdImage, setLoadingIdImage] = useState(false);
+  const [idDragging, setIdDragging] = useState(false);
+
+  const [residencyManuallyEdited, setResidencyManuallyEdited] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const autoGpsAttemptedRef = useRef(false);
 
   useConsumeFaceCaptureResults(['register_face'], (capture) => {
     if (capture.status === 'captured') {
@@ -447,6 +477,79 @@ export const RegisterPage: React.FC = () => {
     pullContactFromAccount(activeDeptAccount, false);
   }, [mode, activeDeptAccount, effectiveCenterLocation]);
 
+  const detectResidencyFromGps = async (options?: {silent?: boolean}) => {
+    const silent = Boolean(options?.silent);
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      if (!silent) {
+        setGpsError('Location services are not supported in this browser.');
+      }
+      return;
+    }
+    if (!isOnline) {
+      if (!silent) {
+        setGpsError('Reconnect to look up your location from GPS.');
+      }
+      return;
+    }
+    if (!silent) setGpsError(null);
+    setGpsLoading(true);
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 8000,
+          maximumAge: 300_000,
+        });
+      });
+      const res = await api.reverseGeocodeLocation(
+        pos.coords.latitude,
+        pos.coords.longitude,
+      );
+      if (res?.location) {
+        setLocation(res.location);
+        setResidencyManuallyEdited(false);
+        setGpsError(null);
+      }
+    } catch (err) {
+      if (!silent) {
+        const geoCode =
+          err && typeof err === 'object' && 'code' in err
+            ? Number((err as {code?: unknown}).code)
+            : 0;
+        if (geoCode === 1) {
+          setGpsError('Location permission denied. Allow location access or keep your typed residency.');
+        } else if (err instanceof Error && err.message) {
+          setGpsError(err.message);
+        } else {
+          setGpsError('Could not detect current GPS location.');
+        }
+      }
+    } finally {
+      setGpsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== 'citizen' || citizenStep !== 1) return;
+    prefetchBrowserFaceGuideDetector();
+  }, [mode, citizenStep]);
+
+  useEffect(() => {
+    if (
+      mode !== 'citizen' ||
+      citizenStep !== 1 ||
+      autoGpsAttemptedRef.current ||
+      location.trim() ||
+      residencyManuallyEdited ||
+      !isOnline
+    ) {
+      return;
+    }
+    autoGpsAttemptedRef.current = true;
+    void detectResidencyFromGps({silent: true});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, citizenStep, isOnline]);
+
   if (isFirstRunSetup) return <Navigate to="/login" />;
 
   const citizenTotalSteps = liveDepts.length > 0 ? 3 : 2;
@@ -482,11 +585,63 @@ export const RegisterPage: React.FC = () => {
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     setFaceCaptureDataUrl(null);
+    setIdCardDataUrl(null);
+    setIdPortraitStatus('idle');
+    setOcrStatus('idle');
+    setOcrHint(null);
+    setResidencyManuallyEdited(false);
+    setGpsError(null);
     autoPulledUserIdRef.current = null;
     deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
     setAccentColor('#DC2626');
     clearRouteDraft('register');
+  };
+
+  const handleIdCardFileSelected = async (file: File | undefined) => {
+    if (!file || submitting) return;
+    setError(null);
+    setLoadingIdImage(true);
+    setIdPortraitStatus('idle');
+    setOcrStatus('reading');
+    setOcrHint('Reading ID number and portrait from front card photo…');
+    try {
+      const {dataUrl, canvas} = await normalizeIdCardFileToCanvas(file);
+      setIdCardDataUrl(dataUrl);
+      setLoadingIdImage(false);
+
+      const [preCheck, ocrRes] = await Promise.all([
+        inspectIdCardPortraitInBrowser(canvas),
+        isOnline
+          ? api.extractRegistrationNationalId({idCardDataUrl: dataUrl}).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (preCheck.ready) {
+        setIdPortraitStatus(preCheck.detected ? 'detected' : 'missing');
+      } else if (ocrRes) {
+        setIdPortraitStatus(ocrRes.portraitDetected ? 'detected' : 'missing');
+      }
+
+      if (ocrRes?.extractedIdNumber) {
+        setNationalId(ocrRes.extractedIdNumber);
+        setOcrStatus('extracted');
+        const label = formatKenyanNationalIdKind(ocrRes.idKind);
+        setOcrHint(`Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`);
+      } else {
+        setOcrStatus('not_found');
+        setOcrHint(
+          isOnline
+            ? 'Could not read the ID number automatically — enter it manually below.'
+            : 'Offline — enter your ID number manually below.',
+        );
+      }
+    } catch (err) {
+      setLoadingIdImage(false);
+      setOcrStatus('idle');
+      setOcrHint(null);
+      setError(err instanceof Error ? err.message : 'Unable to process the ID card photo.');
+    }
   };
 
   const handleOpenFaceCapture = () => {
@@ -499,6 +654,10 @@ export const RegisterPage: React.FC = () => {
       existingPasscode,
       selectedOnboardingDeptIds,
       faceCaptureDataUrl,
+      idCardDataUrl,
+      idPortraitStatus,
+      ocrStatus,
+      ocrHint,
     });
     const returnTo =
       typeof window !== 'undefined'
@@ -617,6 +776,7 @@ export const RegisterPage: React.FC = () => {
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
         faceCaptureDataUrl: faceCaptureDataUrl || undefined,
+        idCardDataUrl: idCardDataUrl || undefined,
       });
       fireCelebrationConfetti();
       clearSavedInputs();
@@ -1501,13 +1661,233 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                       </Field>
-                      <Field label="National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
-                        {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
-                      </Field>
-                      <Field label="County / residence">
-                        {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
+                      <Field
+                        label="County / residence"
+                        className="sm:col-span-2"
+                        labelAside={
+                          residencyManuallyEdited ? (
+                            <button
+                              type="button"
+                              disabled={gpsLoading || !isOnline}
+                              onClick={() => void detectResidencyFromGps({silent: false})}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 transition hover:underline disabled:opacity-50 dark:text-red-400"
+                            >
+                              {gpsLoading ? (
+                                <RefreshCw className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <LocateFixed className="h-3 w-3" />
+                              )}
+                              <span>{gpsLoading ? 'Detecting GPS…' : 'Use current GPS'}</span>
+                            </button>
+                          ) : undefined
+                        }
+                      >
+                        {(id) => (
+                          <div>
+                            <input
+                              id={id}
+                              type="text"
+                              required
+                              value={location}
+                              onChange={(e) => {
+                                setLocation(e.target.value);
+                                setResidencyManuallyEdited(true);
+                                setGpsError(null);
+                              }}
+                              placeholder={gpsLoading ? 'Detecting your location…' : 'e.g. Westlands, Nairobi'}
+                              className={inputCls}
+                            />
+                            {gpsError && (
+                              <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{gpsError}</p>
+                            )}
+                          </div>
+                        )}
                       </Field>
                     </div>
+
+                    {/* National ID photo verification (placed above the National ID number field) */}
+                    <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
+                            <CreditCard className="h-4 w-4 text-red-600" />
+                            <span>National ID photo verification (optional)</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                            Upload or capture the front of your Kenyan National ID or Maisha card to fill your ID number automatically.
+                          </p>
+                        </div>
+                        {idCardDataUrl && (
+                          <span
+                            className={`text-xs font-semibold ${
+                              idPortraitStatus === 'missing'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {idPortraitStatus === 'detected'
+                              ? 'Portrait detected'
+                              : idPortraitStatus === 'missing'
+                                ? 'Check front portrait'
+                                : 'Ready'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIdDragging(true);
+                        }}
+                        onDragLeave={() => setIdDragging(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIdDragging(false);
+                          void handleIdCardFileSelected(e.dataTransfer.files?.[0]);
+                        }}
+                        className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${
+                          idDragging
+                            ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20'
+                            : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'
+                        }`}
+                      >
+                        {idCardDataUrl ? (
+                          <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={idCardDataUrl}
+                                alt="Front of National ID card preview"
+                                className="h-16 w-24 shrink-0 rounded-md border border-neutral-200 bg-neutral-950 object-contain dark:border-neutral-700"
+                              />
+                              <div className="min-w-0 text-xs">
+                                {ocrStatus === 'reading' ? (
+                                  <span className="inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-300">
+                                    <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                    <span>Reading ID number from front card…</span>
+                                  </span>
+                                ) : ocrHint ? (
+                                  <span
+                                    className={
+                                      ocrStatus === 'extracted'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }
+                                  >
+                                    {ocrHint}
+                                  </span>
+                                ) : (
+                                  <span className="text-neutral-600 dark:text-neutral-400">
+                                    Front ID photo ready
+                                  </span>
+                                )}
+                                {idPortraitStatus === 'missing' && (
+                                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                                    No portrait detected yet — make sure the front side is well-lit and glare-free.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={loadingIdImage || submitting}
+                                onClick={() => idFileInputRef.current?.click()}
+                                className={outlineBtn}
+                              >
+                                <Upload className="h-3.5 w-3.5" />
+                                <span>Replace</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => {
+                                  setIdCardDataUrl(null);
+                                  setIdPortraitStatus('idle');
+                                  setOcrStatus('idle');
+                                  setOcrHint(null);
+                                }}
+                                aria-label="Remove National ID card photo"
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={loadingIdImage || submitting}
+                            onClick={() => idFileInputRef.current?.click()}
+                            className="flex w-full items-center justify-center gap-3 px-4 py-4 text-left text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+                          >
+                            {loadingIdImage ? (
+                              <RefreshCw className="h-5 w-5 animate-spin shrink-0" />
+                            ) : (
+                              <Upload className="h-5 w-5 shrink-0 text-neutral-400" />
+                            )}
+                            <div>
+                              <div className="font-semibold text-neutral-900 dark:text-white">
+                                {loadingIdImage ? 'Preparing ID image…' : 'Upload or capture front of ID card'}
+                              </div>
+                              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                Drag &amp; drop or choose a photo (JPEG, PNG, WEBP)
+                              </div>
+                            </div>
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        ref={idFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleIdCardFileSelected(file);
+                        }}
+                      />
+                    </div>
+
+                    {/* National ID number field moved below National ID photo verification */}
+                    <Field
+                      label="National ID"
+                      hint="7–8 digit ID or 9-digit Maisha Namba"
+                      labelAside={
+                        nationalId.trim() ? (() => {
+                          const check = validateKenyanNationalId(nationalId);
+                          return (
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                check.valid
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-red-600 dark:text-red-400'
+                              }`}
+                            >
+                              {check.valid
+                                ? `${check.label} (${check.normalized.length} digits)`
+                                : 'Invalid format'}
+                            </span>
+                          );
+                        })() : undefined
+                      }
+                    >
+                      {(id) => (
+                        <input
+                          id={id}
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          value={nationalId}
+                          onChange={(e) => setNationalId(e.target.value)}
+                          placeholder="e.g. 34567890"
+                          className={`${inputCls} font-mono`}
+                        />
+                      )}
+                    </Field>
 
                     <div className="flex items-center justify-between pt-2">
                       <Link to="/login" search={loginSearch} className="text-xs font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white">

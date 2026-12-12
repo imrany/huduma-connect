@@ -910,11 +910,32 @@ export const api = {
     passcode?: string;
     acceptedTerms: boolean;
     faceCaptureDataUrl?: string;
+    idCardDataUrl?: string;
   }) =>
     apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  extractRegistrationNationalId: (body: {idCardDataUrl: string}) =>
+    apiFetch<{
+      extractedIdNumber: string | null;
+      idKind: NationalIdKind | null;
+      confidence: 'high' | 'medium' | 'low' | 'none';
+      matchedLabel: 'id_number' | 'maisha_namba' | 'unlabeled' | null;
+      candidates: string[];
+      portraitDetected: boolean;
+      issueSummary: string | null;
+      durationMs: number;
+    }>('/api/auth/register/national-id/extract', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  reverseGeocodeLocation: (lat: number, lon: number) =>
+    apiFetch<{location: string}>(
+      `/api/auth/reverse-geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+    ),
 
   verifyDepartmentAccount: (body: {
     identifier: string;

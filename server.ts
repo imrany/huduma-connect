@@ -91,6 +91,7 @@ import {
   deleteIdDocFiles,
   extractFrontIdDetails,
   inferIdDocMimeFromFilename,
+  parseIdCardImageDataUrl,
   storeEncryptedIdDocPair,
   verifyIdCardAgainstSelfie,
 } from './server/nationalIdVerification.ts';
@@ -1463,7 +1464,7 @@ async function startServer() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
     if (
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/admin') ||
@@ -1549,6 +1550,8 @@ async function startServer() {
       '/api/auth/devices/link',
       '/api/auth/national-id/extract',
       '/api/auth/national-id/verify',
+      '/api/auth/register/national-id/extract',
+      '/api/auth/reverse-geocode',
       '/api/auth/data-export-requests',
       '/api/auth/my-data-export',
       '/api/channels/:slug/inquiries/:citizenId/data-access/request',
@@ -2197,9 +2200,102 @@ async function startServer() {
     },
   );
 
-  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode & Face Reference)
+  // Public registration helper: extract National ID / Maisha Namba from front ID card photo
+  app.post('/api/auth/register/national-id/extract', async (req: Request, res: Response) => {
+    const {idCardDataUrl} = (req.body || {}) as {idCardDataUrl?: unknown};
+    try {
+      const extracted = await extractFrontIdDetails({idCardDataUrl});
+      res.json(extracted);
+    } catch (err) {
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+      res.status(statusCode).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Could not read details from the uploaded front ID photo.',
+      });
+    }
+  });
+
+  // Public registration helper: reverse-geocode GPS coordinates to a concise county/town string
+  app.get('/api/auth/reverse-geocode', async (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      res.status(400).json({error: 'Valid latitude and longitude coordinates are required.'});
+      return;
+    }
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat.toFixed(6))}&lon=${encodeURIComponent(lon.toFixed(6))}&zoom=14&addressdetails=1`;
+      const upstream = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'en',
+          'User-Agent': 'HudumaHub/1.0 (civic-registration)',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!upstream.ok) {
+        res.status(502).json({error: 'Unable to determine residency from GPS coordinates right now.'});
+        return;
+      }
+
+      const payload = (await upstream.json()) as {
+        display_name?: string;
+        address?: Record<string, string | undefined>;
+      };
+      const addr = payload?.address || {};
+      const area =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.city_district ||
+        addr.town ||
+        addr.village ||
+        addr.municipality ||
+        addr.city ||
+        '';
+      const regionRaw = addr.county || addr.state_district || addr.state || addr.city || '';
+      const region = regionRaw.replace(/\s+County$/i, '').trim();
+
+      const parts: string[] = [];
+      if (area.trim()) parts.push(area.trim());
+      if (region && region.toLowerCase() !== area.trim().toLowerCase()) {
+        parts.push(region);
+      }
+
+      let locationText = parts.join(', ');
+      if (!locationText && typeof payload?.display_name === 'string') {
+        locationText = payload.display_name
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 2)
+          .join(', ');
+      }
+
+      if (!locationText) {
+        res.status(404).json({error: 'Could not resolve a town or county from these coordinates.'});
+        return;
+      }
+
+      res.json({location: locationText.slice(0, 120)});
+    } catch {
+      res.status(503).json({error: 'GPS location lookup timed out. Enter your residency manually.'});
+    }
+  });
+
+  // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode, ID Photo & Face Reference)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     let savedFaceUrl: string | null = null;
+    let savedIdDocUrls: string[] = [];
     try {
       const {
         name,
@@ -2211,6 +2307,7 @@ async function startServer() {
         passcode,
         acceptedTerms,
         faceCaptureDataUrl,
+        idCardDataUrl,
         deviceId,
       } = req.body as {
         name?: string;
@@ -2222,6 +2319,7 @@ async function startServer() {
         passcode?: string;
         acceptedTerms?: boolean;
         faceCaptureDataUrl?: string;
+        idCardDataUrl?: string;
         deviceId?: string;
       };
 
@@ -2287,7 +2385,10 @@ async function startServer() {
 
       const now = new Date().toISOString();
       let faceCapturedAt: string | null = null;
-      if (typeof faceCaptureDataUrl === 'string' && faceCaptureDataUrl.trim()) {
+      const hasFaceCapture = typeof faceCaptureDataUrl === 'string' && faceCaptureDataUrl.trim().length > 0;
+      const hasIdCardUpload = typeof idCardDataUrl === 'string' && idCardDataUrl.trim().length > 0;
+
+      if (hasFaceCapture) {
         if ((req.body as {source?: string})?.source === 'upload') {
           res.status(400).json({
             error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
@@ -2295,7 +2396,7 @@ async function startServer() {
           return;
         }
         try {
-          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl, {source: 'camera'});
+          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl!, {source: 'camera'});
           savedFaceUrl = saved.url;
           faceCapturedAt = now;
         } catch (faceErr) {
@@ -2307,35 +2408,136 @@ async function startServer() {
         }
       }
 
+      let idMatchResult: Awaited<ReturnType<typeof verifyIdCardAgainstSelfie>> | null = null;
+      let storedIdUrls: {idCardUrl: string; selfieUrl: string} | null = null;
+      let savedOnlyIdCardUrl: string | null = null;
+
+      if (hasIdCardUpload) {
+        if (hasFaceCapture) {
+          try {
+            idMatchResult = await verifyIdCardAgainstSelfie({
+              idCardDataUrl,
+              selfieDataUrl: faceCaptureDataUrl,
+              mode: 'auto',
+            });
+            storedIdUrls = await storeEncryptedIdDocPair({
+              idCard: idMatchResult.idCardParsed,
+              selfie: idMatchResult.selfieParsed,
+            });
+            savedIdDocUrls.push(storedIdUrls.idCardUrl, storedIdUrls.selfieUrl);
+          } catch (idErr) {
+            if (savedFaceUrl) {
+              await deleteFaceFile(savedFaceUrl);
+              savedFaceUrl = null;
+            }
+            const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
+            res.status(statusCode).json({
+              error:
+                idErr instanceof Error
+                  ? idErr.message
+                  : 'Unable to verify the uploaded National ID photo.',
+            });
+            return;
+          }
+        } else {
+          try {
+            const parsedIdCard = parseIdCardImageDataUrl(idCardDataUrl);
+            const idCardName = `idcard-${crypto.randomUUID()}${parsedIdCard.ext}`;
+            await putStoredFile('id_docs', idCardName, parsedIdCard.buffer, parsedIdCard.mimeType);
+            savedOnlyIdCardUrl = `/api/id-docs/${encodeURIComponent(idCardName)}`;
+            savedIdDocUrls.push(savedOnlyIdCardUrl);
+          } catch (idErr) {
+            const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
+            res.status(statusCode).json({
+              error:
+                idErr instanceof Error
+                  ? idErr.message
+                  : 'Invalid National ID photo.',
+            });
+            return;
+          }
+        }
+      }
+
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
-      const inserted = (await db
-        .insert(users)
-        .values({
-          name: cleanName,
-          email: cleanEmail,
-          phone: cleanPhone,
-          nationalId: normalizedNationalId,
-          nationalIdKind: nationalIdCheck.kind ?? '',
-          location: cleanLocation,
-          passwordHash,
-          passcodeHash,
-          faceReferenceUrl: savedFaceUrl,
-          faceCapturedAt,
-          role: 'citizen',
-          departmentId: null,
-          avatarColor: pickAvatarColor(cleanEmail),
-          emailNotifications: true,
-          pushNotifications: true,
-          termsAcceptedAt: now,
-          privacyAcceptedAt: now,
-          biometricConsentAt: savedFaceUrl ? now : null,
-          consentVersion: CONSENT_POLICY_VERSION,
-          createdAt: now,
-        })
-        .returning())[0];
+
+      const resolvedNationalIdStatus: NationalIdStatus = idMatchResult
+        ? idMatchResult.status === 'verified'
+          ? 'verified'
+          : idMatchResult.status === 'rejected'
+            ? 'rejected'
+            : 'pending_review'
+        : 'unverified';
+      const resolvedNationalIdCardUrl = storedIdUrls
+        ? resolvedNationalIdStatus === 'verified'
+          ? storedIdUrls.idCardUrl
+          : null
+        : savedOnlyIdCardUrl;
+
+      const inserted = await runTransaction(async (tx) => {
+        const created = (await tx
+          .insert(users)
+          .values({
+            name: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone,
+            nationalId: normalizedNationalId,
+            nationalIdKind: nationalIdCheck.kind ?? '',
+            nationalIdStatus: resolvedNationalIdStatus,
+            nationalIdVerifiedAt: resolvedNationalIdStatus === 'verified' ? now : null,
+            nationalIdVerifiedMethod:
+              resolvedNationalIdStatus === 'verified' ? 'auto_biometric' : null,
+            nationalIdCardUrl: resolvedNationalIdCardUrl,
+            location: cleanLocation,
+            passwordHash,
+            passcodeHash,
+            faceReferenceUrl: savedFaceUrl,
+            faceCapturedAt,
+            role: 'citizen',
+            departmentId: null,
+            avatarColor: pickAvatarColor(cleanEmail),
+            emailNotifications: true,
+            pushNotifications: true,
+            termsAcceptedAt: now,
+            privacyAcceptedAt: now,
+            biometricConsentAt: savedFaceUrl || idMatchResult ? now : null,
+            consentVersion: CONSENT_POLICY_VERSION,
+            createdAt: now,
+          })
+          .returning())[0];
+
+        if (idMatchResult && storedIdUrls) {
+          const isPendingReview = idMatchResult.status === 'pending_review';
+          await tx.insert(nationalIdVerifications).values({
+            userId: created.id,
+            nationalIdNumber: normalizedNationalId,
+            idKind: nationalIdCheck.kind || 'national_id',
+            idCardImageUrl: storedIdUrls.idCardUrl,
+            selfieSnapshotUrl: storedIdUrls.selfieUrl,
+            status: idMatchResult.status,
+            decisionMode: idMatchResult.decisionMode,
+            matchConfidence: idMatchResult.confidence,
+            idFaceDetected: idMatchResult.idFaceDetected,
+            livenessPassed: idMatchResult.livenessPassed,
+            summary: idMatchResult.summary,
+            consentAcceptedAt: now,
+            photoDeletedAt: null,
+            photoDeletionReason: null,
+            reviewedById: null,
+            reviewNote: '',
+            reviewedAt: null,
+            expiresAt: now,
+            createdAt: now,
+            completedAt: isPendingReview ? null : now,
+          });
+        }
+
+        return created;
+      });
 
       savedFaceUrl = null; // committed
+      savedIdDocUrls = []; // committed
       const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
       const {token} = await issueSingleDeviceSession({
         userId: inserted.id,
@@ -2353,7 +2555,7 @@ async function startServer() {
         targetUserId: inserted.id,
         category: 'consent',
         action: 'citizen_registered',
-        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}.`,
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : ''}.`,
       });
 
       void sendEmailNotification({
@@ -2372,6 +2574,9 @@ async function startServer() {
     } catch (err) {
       if (savedFaceUrl) {
         await deleteFaceFile(savedFaceUrl);
+      }
+      if (savedIdDocUrls.length > 0) {
+        await deleteIdDocFiles(savedIdDocUrls);
       }
       console.error('Registration failed:', err);
       res.status(500).json({error: 'Registration failed.'});
