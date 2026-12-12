@@ -30,6 +30,7 @@ COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/src/db ./src/db
 COPY --from=builder /app/src/lib ./src/lib
+COPY --from=builder /app/migrations ./migrations
 
 RUN mkdir -p /app/data/uploads && chown -R node:node /app
 USER node

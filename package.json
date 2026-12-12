@@ -13,6 +13,8 @@
     "start:prod": "node scripts/start-prod.mjs",
     "preview": "vite preview",
     "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true})})\"",
+    "migrate": "node src/db/migrate.ts",
+    "migrate:status": "node src/db/migrate.ts --status",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
