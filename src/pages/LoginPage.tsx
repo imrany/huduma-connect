@@ -565,7 +565,6 @@ export const LoginPage: React.FC = () => {
       fail(
         idCheck.error ||
           'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
-        'Invalid National ID',
       );
       return;
     }

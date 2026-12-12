@@ -55,6 +55,7 @@ import {
   ScanFace,
   Search,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -596,6 +597,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
+  const [userToDeverify, setUserToDeverify] = useState<{id: number; name: string} | null>(null);
+  const [deverifyReason, setDeverifyReason] = useState('');
   const [deptToDelete, setDeptToDelete] = useState<Dept | null>(null);
   const [deptToDeny, setDeptToDeny] = useState<Dept | null>(null);
   const [deskMenu, setDeskMenu] = useState<{
@@ -1054,6 +1057,9 @@ export const AdminDashboardPage: React.FC = () => {
           configDraft.faceVerificationMode !== (savedConfig.faceVerificationMode ?? 'auto')) ||
         (configDraft.faceAuthEnabled !== undefined &&
           configDraft.faceAuthEnabled !== (savedConfig.faceAuthEnabled !== false)) ||
+        (configDraft.mandatoryNationalIdVerification !== undefined &&
+          configDraft.mandatoryNationalIdVerification !==
+            Boolean(savedConfig.mandatoryNationalIdVerification)) ||
         (configDraft.dpoName !== undefined && configDraft.dpoName !== (savedConfig.dpoName || '')) ||
         (configDraft.dpoEmail !== undefined &&
           configDraft.dpoEmail !== (savedConfig.dpoEmail || '')) ||
@@ -1589,6 +1595,25 @@ export const AdminDashboardPage: React.FC = () => {
     if (ok) setUserToDelete(null);
   };
 
+  const handleDeverifyUser = async () => {
+    if (!userToDeverify) return;
+    const target = userToDeverify;
+    const ok = await runAction(
+      'user-deverify',
+      async () => {
+        await api.deverifyUserNationalId(target.id, deverifyReason.trim() || undefined);
+        await refreshAll();
+        return `De-verified ${target.name}’s National ID. They will be prompted to verify again.`;
+      },
+      'Failed to de-verify National ID',
+      'info',
+    );
+    if (ok) {
+      setUserToDeverify(null);
+      setDeverifyReason('');
+    }
+  };
+
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     // First submit asks for confirmation; the second one sends.
@@ -1953,6 +1978,7 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
+          mandatoryNationalIdVerification: Boolean(configForm.mandatoryNationalIdVerification),
           dpoName: (configForm.dpoName || '').trim(),
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
@@ -2139,6 +2165,7 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
+          mandatoryNationalIdVerification: Boolean(configForm.mandatoryNationalIdVerification),
           dpoName: (configForm.dpoName || '').trim(),
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
@@ -5621,6 +5648,32 @@ export const AdminDashboardPage: React.FC = () => {
                       </div>
                     </Section>
 
+                    <Section
+                      title="National ID verification policy"
+                      description="Control whether new registrants must capture or upload a physical National ID photo instead of entering an ID number manually."
+                    >
+                      <div className="space-y-4 pt-5">
+                        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(configForm.mandatoryNationalIdVerification)}
+                            onChange={(e) =>
+                              editConfig({mandatoryNationalIdVerification: e.target.checked})
+                            }
+                            className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-black dark:text-white">
+                              Require National ID photo capture during registration (disable manual ID entry)
+                            </span>
+                            <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              When enabled, manual National ID number fields are removed during citizen and department officer registration. Registrants capture or upload their front National ID photo so the ID number is read directly from the card.
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                    </Section>
+
                     {/* 5. Kenya Data Protection Act Compliance & DPO */}
                     <Section
                       title="Data protection & Kenya DPA governance"
@@ -5992,6 +6045,21 @@ export const AdminDashboardPage: React.FC = () => {
                       },
                     ] satisfies AdminMenuEntry[])
                   : []),
+                ...(target.nationalIdStatus === 'verified' ||
+                target.nationalIdStatus === 'pending_review'
+                  ? ([
+                      {
+                        id: 'user-deverify-nid',
+                        label: 'De-verify National ID…',
+                        icon: <CreditCard />,
+                        disabled: busy,
+                        onSelect: () => {
+                          setDeverifyReason('');
+                          setUserToDeverify({id: target.id, name: target.name});
+                        },
+                      },
+                    ] satisfies AdminMenuEntry[])
+                  : []),
                 {
                   id: 'user-block',
                   label: target.isBlocked ? 'Unblock user' : 'Block user',
@@ -6181,6 +6249,70 @@ export const AdminDashboardPage: React.FC = () => {
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{isBusy('user-delete') ? 'Deleting…' : 'Delete account'}</span>
+              </button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
+
+      {/* De-verify National ID confirmation */}
+      <Dialog
+        open={Boolean(userToDeverify)}
+        onOpenChange={(open) => {
+          if (!open && !isBusy('user-deverify')) {
+            setUserToDeverify(null);
+            setDeverifyReason('');
+          }
+        }}
+        maxWidthClassName="max-w-md"
+      >
+        {userToDeverify && (
+          <>
+            <DialogHeader
+              onClose={() => {
+                if (!isBusy('user-deverify')) {
+                  setUserToDeverify(null);
+                  setDeverifyReason('');
+                }
+              }}
+            >
+              <DialogTitle>De-verify {userToDeverify.name}’s National ID?</DialogTitle>
+              <DialogDescription>
+                This resets their National ID verification status to unverified, deletes saved ID card photos, and prompts them to verify their National ID again.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <Field label="Reason (optional)" hint="Shown in the compliance audit trail.">
+                <Input
+                  value={deverifyReason}
+                  maxLength={240}
+                  onChange={(e) => setDeverifyReason(e.target.value)}
+                  placeholder="e.g. Blurry card photo or document update required"
+                  className={FIELD}
+                />
+              </Field>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isBusy('user-deverify')}
+                onClick={() => {
+                  setUserToDeverify(null);
+                  setDeverifyReason('');
+                }}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={isBusy('user-deverify') || !isOnline}
+                onClick={() => void handleDeverifyUser()}
+                className={ROW_SOLID_DANGER}
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>{isBusy('user-deverify') ? 'De-verifying…' : 'De-verify National ID'}</span>
               </button>
             </DialogFooter>
           </>

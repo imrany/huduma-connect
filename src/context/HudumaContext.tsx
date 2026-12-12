@@ -54,6 +54,7 @@ interface HudumaContextValue {
   faceVerificationMode: FaceVerificationMode;
   faceVerificationAutoSupported: boolean;
   faceAuthEnabled: boolean;
+  mandatoryNationalIdVerification: boolean;
   developerEmail: string;
   centerName: string | null;
   themeMode: ThemeMode;
@@ -165,6 +166,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     bootstrap?.capabilities?.faceVerificationAutoSupported,
   );
   const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
+  const mandatoryNationalIdVerification = Boolean(
+    bootstrap?.capabilities?.mandatoryNationalIdVerification,
+  );
   const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
   const centerName = bootstrap?.branding?.centerName ?? null;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
@@ -690,7 +694,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             if (payload.userId === wsUserId) {
               void api
                 .me()
-                .then((res) => setUser(res.user))
+                .then((res) => {
+                  setUser(res.user);
+                  writeCachedSessionUser(res.user);
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(
+                      new CustomEvent('huduma:national-id-updated', {detail: res.user}),
+                    );
+                  }
+                })
                 .catch(() => {});
             }
           } else if (payload.type === 'data-export:updated') {
@@ -817,6 +829,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceVerificationMode,
         faceVerificationAutoSupported,
         faceAuthEnabled,
+        mandatoryNationalIdVerification,
         developerEmail,
         centerName,
         themeMode,

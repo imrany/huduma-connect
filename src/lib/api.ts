@@ -102,6 +102,7 @@ export interface BootstrapStatus {
     faceVerificationMode?: FaceVerificationMode;
     faceVerificationAutoSupported?: boolean;
     faceAuthEnabled?: boolean;
+    mandatoryNationalIdVerification?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -814,6 +815,7 @@ export type AdminConfig = {
   faceVerificationMode?: FaceVerificationMode;
   faceVerificationAutoSupported?: boolean;
   faceAuthEnabled?: boolean;
+  mandatoryNationalIdVerification?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
   vapidKeysConfigured?: boolean;
@@ -904,7 +906,7 @@ export const api = {
     name: string;
     email: string;
     phone: string;
-    nationalId: string;
+    nationalId?: string;
     location: string;
     password: string;
     passcode?: string;
@@ -1849,6 +1851,15 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+
+  deverifyUserNationalId: (userId: number, reason?: string) =>
+    apiFetch<{ok: boolean; user: UserProfile}>(
+      `/api/admin/users/${userId}/deverify-national-id`,
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? {reason} : {}),
+      },
+    ),
 
   deleteUser: (userId: number) =>
     apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {

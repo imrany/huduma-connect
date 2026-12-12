@@ -3,6 +3,7 @@ import {useNavigate} from '@tanstack/react-router';
 import {
   AlertCircle,
   ArrowLeft,
+  Camera,
   CheckCircle2,
   CreditCard,
   Lock,
@@ -12,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
@@ -123,7 +125,7 @@ async function normalizeIdCardFileToCanvas(file: File): Promise<{
 export const NationalIdVerificationPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline, refreshUser} = useHuduma();
+  const {user, isAuthLoading, isOnline, mandatoryNationalIdVerification, refreshUser} = useHuduma();
   const toast = useToast();
   const idFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastAutoKeyRef = useRef<string | null>(null);
@@ -167,6 +169,7 @@ export const NationalIdVerificationPage: React.FC = () => {
   );
   const [loadingIdImage, setLoadingIdImage] = useState(false);
   const [idDragging, setIdDragging] = useState(false);
+  const [idCameraOpen, setIdCameraOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -357,6 +360,73 @@ export const NationalIdVerificationPage: React.FC = () => {
 
   if (isAuthLoading || !user) return null;
 
+  const processIdCardDataUrl = async (dataUrl: string) => {
+    if (!user || submitting) return;
+    setErrorMessage(null);
+    setIdCardDataUrl(dataUrl);
+    setLoadingIdImage(false);
+    setOcrStatus('reading');
+    setOcrHint('Reading ID number from front card photo…');
+
+    saveRouteDraft<NationalIdPageDraft>('national_id', {
+      idInput,
+      idCardDataUrl: dataUrl,
+      ocrStatus: 'reading',
+      ocrHint: 'Reading ID number from front card photo…',
+      consentAccepted,
+    });
+
+    const ocrRes = isOnline
+      ? await api.extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}).catch(() => null)
+      : null;
+
+    let nextIdInput = idInput;
+    let nextOcrStatus: 'idle' | 'reading' | 'extracted' | 'not_found' = 'not_found';
+    let nextOcrHint: string;
+
+    if (ocrRes?.extractedIdNumber) {
+      if (!isNationalIdLocked) {
+        nextIdInput = ocrRes.extractedIdNumber;
+        setIdInput(ocrRes.extractedIdNumber);
+      }
+      nextOcrStatus = 'extracted';
+      setOcrStatus('extracted');
+      const label = formatKenyanNationalIdKind(ocrRes.idKind);
+      if (isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()) {
+        nextOcrHint = `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`;
+      } else {
+        nextOcrHint = `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`;
+      }
+      setOcrHint(nextOcrHint);
+    } else {
+      if (!isNationalIdLocked && mandatoryNationalIdVerification) {
+        nextIdInput = '';
+        setIdInput('');
+      }
+      setOcrStatus('not_found');
+      nextOcrHint = mandatoryNationalIdVerification
+        ? isOnline
+          ? 'Could not read the ID number automatically — capture or upload a clearer photo of the front of your ID card.'
+          : 'Reconnect to extract and verify your ID number automatically.'
+        : isOnline
+          ? 'Could not read the ID number automatically — confirm or enter it manually below.'
+          : 'Offline — enter your ID number manually below.';
+      setOcrHint(nextOcrHint);
+    }
+
+    const existingDraft = peekRouteDraft<NationalIdPageDraft>('national_id');
+    if (existingDraft && existingDraft.idCardDataUrl === dataUrl) {
+      saveRouteDraft<NationalIdPageDraft>('national_id', {
+        ...existingDraft,
+        idInput: isNationalIdLocked
+          ? existingDraft.idInput
+          : nextIdInput || (mandatoryNationalIdVerification ? '' : existingDraft.idInput),
+        ocrStatus: nextOcrStatus,
+        ocrHint: nextOcrHint,
+      });
+    }
+  };
+
   const handleIdFileSelected = async (file: File | undefined) => {
     if (!file || submitting) return;
     setErrorMessage(null);
@@ -365,58 +435,7 @@ export const NationalIdVerificationPage: React.FC = () => {
     setOcrHint('Reading ID number from front card photo…');
     try {
       const {dataUrl} = await normalizeIdCardFileToCanvas(file);
-      setIdCardDataUrl(dataUrl);
-      setLoadingIdImage(false);
-
-      // Persist immediately so switching apps/tabs keeps the uploaded ID photo
-      saveRouteDraft<NationalIdPageDraft>('national_id', {
-        idInput,
-        idCardDataUrl: dataUrl,
-        ocrStatus: 'reading',
-        ocrHint: 'Reading ID number from front card photo…',
-        consentAccepted,
-      });
-
-      const ocrRes = isOnline
-        ? await api.extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}).catch(() => null)
-        : null;
-
-      let nextIdInput = idInput;
-      let nextOcrStatus: 'idle' | 'reading' | 'extracted' | 'not_found' = 'not_found';
-      let nextOcrHint: string;
-
-      if (ocrRes?.extractedIdNumber) {
-        if (!isNationalIdLocked) {
-          nextIdInput = ocrRes.extractedIdNumber;
-          setIdInput(ocrRes.extractedIdNumber);
-        }
-        nextOcrStatus = 'extracted';
-        setOcrStatus('extracted');
-        const label = formatKenyanNationalIdKind(ocrRes.idKind);
-        if (isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()) {
-          nextOcrHint = `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`;
-        } else {
-          nextOcrHint = `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`;
-        }
-        setOcrHint(nextOcrHint);
-      } else {
-        setOcrStatus('not_found');
-        nextOcrHint = isOnline
-          ? 'Could not read the ID number automatically — confirm or enter it manually below.'
-          : 'Offline — enter your ID number manually below.';
-        setOcrHint(nextOcrHint);
-      }
-
-      // Ensure draft stays updated with the extraction result
-      const existingDraft = peekRouteDraft<NationalIdPageDraft>('national_id');
-      if (existingDraft && existingDraft.idCardDataUrl === dataUrl) {
-        saveRouteDraft<NationalIdPageDraft>('national_id', {
-          ...existingDraft,
-          idInput: isNationalIdLocked ? existingDraft.idInput : nextIdInput || existingDraft.idInput,
-          ocrStatus: nextOcrStatus,
-          ocrHint: nextOcrHint,
-        });
-      }
+      await processIdCardDataUrl(dataUrl);
     } catch (err) {
       setLoadingIdImage(false);
       setOcrStatus('idle');
@@ -806,7 +825,6 @@ export const NationalIdVerificationPage: React.FC = () => {
                 ref={idFileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                capture="environment"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -815,17 +833,28 @@ export const NationalIdVerificationPage: React.FC = () => {
                 }}
               />
 
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   disabled={loadingIdImage || submitting}
                   onClick={() => idFileInputRef.current?.click()}
-                  className="w-full"
+                  className="flex-1 min-w-[160px]"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   {idCardDataUrl ? 'Replace ID card photo' : 'Choose ID card photo'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingIdImage || submitting}
+                  onClick={() => setIdCameraOpen(true)}
+                  className="flex-1 min-w-[160px]"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  {idCardDataUrl ? 'Retake live photo' : 'Capture live photo'}
                 </Button>
               </div>
             </div>
@@ -837,7 +866,11 @@ export const NationalIdVerificationPage: React.FC = () => {
                   htmlFor="nid-verify-number"
                   className="text-sm font-semibold text-neutral-900 dark:text-white"
                 >
-                  2. Document number (captured from front ID or enter manually)
+                  {isNationalIdLocked
+                    ? '2. Registered document number'
+                    : mandatoryNationalIdVerification
+                      ? '2. Document number (captured from front ID photo)'
+                      : '2. Document number (captured from front ID or enter manually)'}
                 </label>
                 {isNationalIdLocked ? (
                   <button
@@ -871,6 +904,15 @@ export const NationalIdVerificationPage: React.FC = () => {
                   type="text"
                   readOnly
                   value={revealLockedId ? initialNationalId : maskValue(initialNationalId, 'id')}
+                  className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
+                />
+              ) : mandatoryNationalIdVerification ? (
+                <Input
+                  id="nid-verify-number"
+                  type="text"
+                  readOnly
+                  value={idInput}
+                  placeholder="Captured automatically from your front ID card photo"
                   className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
                 />
               ) : (
@@ -961,6 +1003,11 @@ export const NationalIdVerificationPage: React.FC = () => {
           </form>
         )}
       </main>
+      <IdCardCaptureModal
+        open={idCameraOpen}
+        onClose={() => setIdCameraOpen(false)}
+        onCapture={(dataUrl) => void processIdCardDataUrl(dataUrl)}
+      />
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useParams} from '@tanstack/react-router';
-import {ArrowLeft, Lock, Save, ShieldCheck} from 'lucide-react';
+import {ArrowLeft, CreditCard, Lock, Save, ShieldAlert, ShieldCheck} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {
   ADMIN_FIELD,
@@ -119,6 +119,9 @@ export const AdminUserEditPage: React.FC = () => {
 
   const [draft, setDraft] = useState<EditUserDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showDeverifyConfirm, setShowDeverifyConfirm] = useState(false);
+  const [deverifyReason, setDeverifyReason] = useState('');
+  const [deverifying, setDeverifying] = useState(false);
 
   useEffect(() => {
     if (!target) return;
@@ -250,6 +253,25 @@ export const AdminUserEditPage: React.FC = () => {
       toast.error(adminErrorText(err, 'Failed to save user changes'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeverifyNationalId = async () => {
+    if (!target || !canManageUsers || isProtected || deverifying || !isOnline) return;
+    setDeverifying(true);
+    try {
+      await api.deverifyUserNationalId(target.id, deverifyReason.trim() || undefined);
+      setShowDeverifyConfirm(false);
+      setDeverifyReason('');
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['admin-overview']}),
+        queryClient.invalidateQueries({queryKey: ['channels']}),
+      ]);
+      toast.info(`De-verified ${target.name}’s National ID. They will be prompted to verify again.`);
+    } catch (err) {
+      toast.error(adminErrorText(err, 'Failed to de-verify National ID'));
+    } finally {
+      setDeverifying(false);
     }
   };
 
@@ -407,6 +429,119 @@ export const AdminUserEditPage: React.FC = () => {
                     className={ADMIN_FIELD}
                   />
                 </AdminField>
+              </div>
+            </AdminSection>
+
+            <AdminSection
+              title="National ID verification"
+              description="Review this user's Kenyan National ID verification state or require them to re-verify."
+              actions={
+                <span
+                  className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                    target.nationalIdStatus === 'verified'
+                      ? 'bg-emerald-600 text-white'
+                      : target.nationalIdStatus === 'pending_review'
+                        ? 'bg-amber-600 text-white'
+                        : target.nationalIdStatus === 'rejected'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                  }`}
+                >
+                  {target.nationalIdStatus === 'verified'
+                    ? 'Verified'
+                    : target.nationalIdStatus === 'pending_review'
+                      ? 'Pending review'
+                      : target.nationalIdStatus === 'rejected'
+                        ? 'Rejected'
+                        : 'Unverified'}
+                </span>
+              }
+            >
+              <div className="space-y-3 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 font-semibold text-black dark:text-white">
+                      <CreditCard className="h-3.5 w-3.5 text-neutral-500 dark:text-neutral-400" />
+                      <span>
+                        {target.nationalIdStatus === 'verified'
+                          ? 'National ID verified'
+                          : target.nationalIdStatus === 'pending_review'
+                            ? 'National ID pending review'
+                            : target.nationalIdStatus === 'rejected'
+                              ? 'Previous National ID check rejected'
+                              : 'National ID not yet verified'}
+                      </span>
+                    </div>
+                    <p className="text-neutral-600 dark:text-neutral-400">
+                      {target.nationalIdStatus === 'verified'
+                        ? `Verified${target.nationalIdVerifiedMethod ? ` via ${target.nationalIdVerifiedMethod.replace(/_/g, ' ')}` : ''}${target.nationalIdVerifiedAt ? ` on ${new Date(target.nationalIdVerifiedAt).toLocaleDateString()}` : ''}. De-verifying removes stored ID photos and prompts the user to verify again.`
+                        : target.nationalIdStatus === 'pending_review'
+                          ? 'Pending review photos are retained encrypted. De-verifying cancels the review and prompts the user to verify again.'
+                          : 'The user will be prompted to complete National ID verification with their physical card photo.'}
+                    </p>
+                  </div>
+
+                  {(target.nationalIdStatus === 'verified' ||
+                    target.nationalIdStatus === 'pending_review') &&
+                    !showDeverifyConfirm && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={deverifying || !isOnline}
+                        onClick={() => setShowDeverifyConfirm(true)}
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5 text-red-600" />
+                        <span>De-verify National ID</span>
+                      </Button>
+                    )}
+                </div>
+
+                {showDeverifyConfirm &&
+                  (target.nationalIdStatus === 'verified' ||
+                    target.nationalIdStatus === 'pending_review') && (
+                    <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/60 p-3.5 text-xs dark:border-red-900/60 dark:bg-red-950/25">
+                      <div className="font-semibold text-red-900 dark:text-red-200">
+                        Confirm National ID de-verification for {target.name}
+                      </div>
+                      <p className="text-red-800 dark:text-red-300">
+                        This resets their verification status to unverified, deletes saved ID card photos, and immediately prompts them to verify their National ID again.
+                      </p>
+                      <AdminField label="Reason (optional)">
+                        <Input
+                          value={deverifyReason}
+                          maxLength={240}
+                          onChange={(e) => setDeverifyReason(e.target.value)}
+                          placeholder="e.g. Blurry ID document or expired verification"
+                          className={ADMIN_FIELD}
+                        />
+                      </AdminField>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={deverifying}
+                          onClick={() => {
+                            setShowDeverifyConfirm(false);
+                            setDeverifyReason('');
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          disabled={deverifying || !isOnline}
+                          onClick={() => void handleDeverifyNationalId()}
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          <span>{deverifying ? 'De-verifying…' : 'Confirm de-verify'}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
               </div>
             </AdminSection>
 

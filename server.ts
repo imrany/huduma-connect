@@ -1052,6 +1052,11 @@ async function getFaceAuthEnabled(): Promise<boolean> {
   return true;
 }
 
+async function getMandatoryNationalIdVerification(): Promise<boolean> {
+  const cfg = await getAppConfigMap();
+  return cfg.mandatory_national_id_verification === 'true';
+}
+
 function stripBiometricPercentageText(text: string): string {
   return text
     .replace(/\s*\(\s*\d+(?:\.\d+)?%\s*(?:biometric\s+(?:match|similarity))?\s*\)/gi, '')
@@ -1949,6 +1954,7 @@ async function startServer() {
         faceVerificationMode: await getFaceVerificationMode(),
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         faceAuthEnabled: await getFaceAuthEnabled(),
+        mandatoryNationalIdVerification: await getMandatoryNationalIdVerification(),
       },
       theme: await getThemePayload(),
       stats: {
@@ -2257,6 +2263,7 @@ async function startServer() {
         return;
       }
 
+      const mandatoryIdVerification = await getMandatoryNationalIdVerification();
       const cleanName = (name || '').trim();
       const cleanEmail = (email || '').trim().toLowerCase();
       const rawPhone = (phone || '').trim();
@@ -2268,13 +2275,14 @@ async function startServer() {
         !cleanName ||
         !cleanEmail.includes('@') ||
         !rawPhone ||
-        !cleanNationalId ||
+        (!mandatoryIdVerification && !cleanNationalId) ||
         !cleanLocation ||
         !password
       ) {
         res.status(400).json({
-          error:
-            'Full name, email, phone number, National ID, location, and password are required.',
+          error: mandatoryIdVerification
+            ? 'Full name, email, phone number, location, password, and a clear front ID photo are required.'
+            : 'Full name, email, phone number, National ID, location, and password are required.',
         });
         return;
       }
@@ -2285,13 +2293,6 @@ async function startServer() {
         return;
       }
       const cleanPhone = phoneCheck.normalized;
-
-      const nationalIdCheck = validateKenyanNationalId(cleanNationalId);
-      if (!nationalIdCheck.valid) {
-        res.status(400).json({error: nationalIdCheck.error});
-        return;
-      }
-      const normalizedNationalId = nationalIdCheck.normalized;
 
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
@@ -2305,6 +2306,42 @@ async function startServer() {
         });
         return;
       }
+
+      let idCardParsed: ParsedDataUrlImage | null = null;
+      let idMatchStatus: NationalIdStatus | null = null;
+      let nationalIdCheck: ReturnType<typeof validateKenyanNationalId>;
+
+      if (mandatoryIdVerification) {
+        if (typeof idCardDataUrl !== 'string' || !idCardDataUrl.trim()) {
+          res.status(400).json({
+            error:
+              'Mandatory National ID verification is enabled. Capture or upload a clear photo of the front of your ID card to register.',
+          });
+          return;
+        }
+        idCardParsed = parseIdCardImageDataUrl(idCardDataUrl);
+        const extracted = await extractFrontIdDetails({idCardDataUrl});
+        if (!extracted.extractedIdNumber) {
+          res.status(400).json({
+            error:
+              'Could not read a valid Kenyan National ID or Maisha Namba from the ID photo. Capture or upload a clearer, well-lit photo of the front of your ID card.',
+          });
+          return;
+        }
+        nationalIdCheck = validateKenyanNationalId(extracted.extractedIdNumber);
+        if (!nationalIdCheck.valid) {
+          res.status(400).json({error: nationalIdCheck.error});
+          return;
+        }
+        idMatchStatus = 'verified';
+      } else {
+        nationalIdCheck = validateKenyanNationalId(cleanNationalId);
+        if (!nationalIdCheck.valid) {
+          res.status(400).json({error: nationalIdCheck.error});
+          return;
+        }
+      }
+      const normalizedNationalId = nationalIdCheck.normalized;
 
       const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, normalizedNationalId);
       if (duplicate) {
@@ -2337,11 +2374,8 @@ async function startServer() {
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
 
-      // Optional ID photo: when supplied, the registration verifies the account only if the
-      // ID number read from the photo matches the entered National ID. Mismatches reject signup.
-      let idCardParsed: ParsedDataUrlImage | null = null;
-      let idMatchStatus: NationalIdStatus | null = null;
-      if (typeof idCardDataUrl === 'string' && idCardDataUrl.trim()) {
+      // Optional ID photo when mandatory mode is off: verify the ID number read from the photo matches.
+      if (!mandatoryIdVerification && typeof idCardDataUrl === 'string' && idCardDataUrl.trim()) {
         const idMatch = await verifyIdCardNumberMatchesOcr({
           idCardDataUrl,
           expectedNationalId: normalizedNationalId,
@@ -2603,6 +2637,7 @@ async function startServer() {
           signupCode?: string;
           acceptedTerms?: boolean | string;
           faceCaptureDataUrl?: string;
+          idCardDataUrl?: string;
         };
 
         const signupPolicy = await getDepartmentSignupPolicy();
@@ -2712,6 +2747,7 @@ async function startServer() {
           return;
         }
 
+        let savedOfficerIdCardUrl: string | null = null;
         let existingUserRow: typeof users.$inferSelect | null = null;
         let newOfficerValues: {
           name: string;
@@ -2723,6 +2759,7 @@ async function startServer() {
           passwordHash: string;
           passcodeHash: string | null;
           faceReferenceUrl: string | null;
+          nationalIdCardUrl: string | null;
         } | null = null;
 
         const {token: currentReqToken} = extractRequestToken(req);
@@ -2875,6 +2912,7 @@ async function startServer() {
             }
           }
         } else {
+          const mandatoryIdVerification = await getMandatoryNationalIdVerification();
           const officerName = (body.name || '').trim();
           const officerEmail = (body.email || '').trim().toLowerCase();
           const recoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || officerEmail;
@@ -2887,13 +2925,14 @@ async function startServer() {
             !officerEmail.includes('@') ||
             !recoveryEmail.includes('@') ||
             !rawOfficerPhone ||
-            !officerNationalId ||
+            (!mandatoryIdVerification && !officerNationalId) ||
             !password
           ) {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({
-              error:
-                'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
+              error: mandatoryIdVerification
+                ? 'Officer full name, login email, valid recovery email, phone, password, and a clear front ID photo are required.'
+                : 'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
             });
             return;
           }
@@ -2902,13 +2941,6 @@ async function startServer() {
           if (!officerPhoneCheck.valid) {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({error: `Officer phone: ${officerPhoneCheck.error}`});
-            return;
-          }
-
-          const officerIdCheck = validateKenyanNationalId(officerNationalId);
-          if (!officerIdCheck.valid) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
             return;
           }
 
@@ -2929,6 +2961,76 @@ async function startServer() {
               error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
             });
             return;
+          }
+
+          let officerIdParsed: ParsedDataUrlImage | null = null;
+          let officerIdCheck: ReturnType<typeof validateKenyanNationalId>;
+          if (mandatoryIdVerification) {
+            if (typeof body.idCardDataUrl !== 'string' || !body.idCardDataUrl.trim()) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(400).json({
+                error:
+                  'Mandatory National ID verification is enabled. Capture or upload a clear photo of the officer’s front ID card.',
+              });
+              return;
+            }
+            try {
+              officerIdParsed = parseIdCardImageDataUrl(body.idCardDataUrl);
+              const extracted = await extractFrontIdDetails({idCardDataUrl: body.idCardDataUrl});
+              if (!extracted.extractedIdNumber) {
+                deleteOldLogoFile(uploadedLogoUrl);
+                res.status(400).json({
+                  error:
+                    'Could not read a valid Kenyan National ID or Maisha Namba from the officer ID photo. Capture or upload a clearer front photo.',
+                });
+                return;
+              }
+              officerIdCheck = validateKenyanNationalId(extracted.extractedIdNumber);
+              if (!officerIdCheck.valid) {
+                deleteOldLogoFile(uploadedLogoUrl);
+                res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
+                return;
+              }
+            } catch (idErr) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
+              res.status(statusCode).json({
+                error: idErr instanceof Error ? idErr.message : 'Invalid officer ID photo.',
+              });
+              return;
+            }
+          } else {
+            officerIdCheck = validateKenyanNationalId(officerNationalId);
+            if (!officerIdCheck.valid) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
+              return;
+            }
+            if (typeof body.idCardDataUrl === 'string' && body.idCardDataUrl.trim()) {
+              try {
+                const idMatch = await verifyIdCardNumberMatchesOcr({
+                  idCardDataUrl: body.idCardDataUrl,
+                  expectedNationalId: officerIdCheck.normalized,
+                });
+                if (idMatch.status === 'rejected') {
+                  deleteOldLogoFile(uploadedLogoUrl);
+                  res.status(400).json({
+                    error: idMatch.ocrExtraction.extractedIdNumber
+                      ? 'The ID number read from the uploaded officer ID photo does not match the National ID entered.'
+                      : 'Could not read an ID number from the uploaded officer ID photo. Capture a clearer photo or continue without an ID photo.',
+                  });
+                  return;
+                }
+                officerIdParsed = idMatch.idCardParsed;
+              } catch (idErr) {
+                deleteOldLogoFile(uploadedLogoUrl);
+                const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
+                res.status(statusCode).json({
+                  error: idErr instanceof Error ? idErr.message : 'Invalid officer ID photo.',
+                });
+                return;
+              }
+            }
           }
 
           const officerDuplicate = await findDuplicateUser(
@@ -2965,6 +3067,18 @@ async function startServer() {
             }
           }
 
+          if (officerIdParsed) {
+            try {
+              savedOfficerIdCardUrl = await storeEncryptedIdCard({idCard: officerIdParsed});
+            } catch (storeErr) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              if (officerFaceRefUrl) await deleteFaceFile(officerFaceRefUrl);
+              console.error('Officer ID card storage failed:', storeErr);
+              res.status(500).json({error: 'Could not save the officer ID photo. Please try again.'});
+              return;
+            }
+          }
+
           newOfficerValues = {
             name: officerName,
             email: officerEmail,
@@ -2975,6 +3089,7 @@ async function startServer() {
             passwordHash: await hashPassword(password),
             passcodeHash: cleanOfficerPasscode ? await hashPassword(cleanOfficerPasscode) : null,
             faceReferenceUrl: officerFaceRefUrl,
+            nationalIdCardUrl: savedOfficerIdCardUrl,
           };
         }
 
@@ -3052,21 +3167,62 @@ async function startServer() {
                   pushNotifications: true,
                   termsAcceptedAt: now,
                   privacyAcceptedAt: now,
-                  biometricConsentAt: newOfficerValues!.faceReferenceUrl ? now : null,
+                  biometricConsentAt:
+                    newOfficerValues!.faceReferenceUrl || newOfficerValues!.nationalIdCardUrl
+                      ? now
+                      : null,
                   consentVersion: CONSENT_POLICY_VERSION,
                   createdAt: now,
+                  ...(newOfficerValues!.nationalIdCardUrl
+                    ? {
+                        nationalIdStatus: 'verified' as NationalIdStatus,
+                        nationalIdVerifiedAt: now,
+                        nationalIdVerifiedMethod: 'auto_ocr' as const,
+                        nationalIdCardUrl: newOfficerValues!.nationalIdCardUrl,
+                      }
+                    : {}),
                 })
                 .returning())[0];
+
+              if (newOfficerValues!.nationalIdCardUrl) {
+                await tx.insert(nationalIdVerifications).values({
+                  userId: officerRow.id,
+                  nationalIdNumber: newOfficerValues!.nationalId,
+                  idKind: (newOfficerValues!.nationalIdKind || 'national_id') as NationalIdKind,
+                  idCardImageUrl: newOfficerValues!.nationalIdCardUrl,
+                  selfieSnapshotUrl: null,
+                  status: 'verified',
+                  decisionMode: 'auto_verified',
+                  matchConfidence: 100,
+                  idFaceDetected: false,
+                  livenessPassed: false,
+                  summary:
+                    'Verified at registration: the ID number read from the ID card photo matched the registered National ID.',
+                  consentAcceptedAt: now,
+                  photoDeletedAt: null,
+                  photoDeletionReason: null,
+                  reviewedById: null,
+                  reviewNote: '',
+                  reviewedAt: null,
+                  expiresAt: now,
+                  createdAt: now,
+                  completedAt: now,
+                });
+              }
             }
 
             return {createdDept: insertedDept, attachedOfficer: officerRow};
           });
+          savedOfficerIdCardUrl = null; // committed
           createdDept = txRes.createdDept;
           attachedOfficer = txRes.attachedOfficer;
         } catch (txErr) {
           deleteOldLogoFile(uploadedLogoUrl);
           if (newOfficerValues?.faceReferenceUrl) {
             await deleteFaceFile(newOfficerValues.faceReferenceUrl);
+          }
+          if (savedOfficerIdCardUrl) {
+            await deleteIdDocFiles([savedOfficerIdCardUrl]);
           }
           throw txErr;
         }
@@ -5402,6 +5558,13 @@ async function startServer() {
           return;
         }
         if (!existingNationalId && rawNextId) {
+          if (await getMandatoryNationalIdVerification()) {
+            res.status(403).json({
+              error:
+                'Mandatory National ID verification is enabled. Verify your National ID with a front ID photo under Settings -> National ID verification.',
+            });
+            return;
+          }
           const idCheck = validateKenyanNationalId(rawNextId);
           if (!idCheck.valid) {
             res.status(400).json({error: idCheck.error});
@@ -5723,6 +5886,7 @@ async function startServer() {
         return;
       }
 
+      const mandatoryIdVerification = await getMandatoryNationalIdVerification();
       const existingId = (user.nationalId || '').trim();
       const rawSubmittedId = typeof nationalId === 'string' ? nationalId.trim() : '';
 
@@ -5737,14 +5901,39 @@ async function startServer() {
         return;
       }
 
-      if (!existingId && !rawSubmittedId) {
+      let candidateIdForValidation = existingId || rawSubmittedId;
+      if (!existingId && (mandatoryIdVerification || !rawSubmittedId)) {
+        try {
+          const extracted = await extractFrontIdDetails({idCardDataUrl});
+          if (!extracted.extractedIdNumber) {
+            res.status(400).json({
+              error:
+                'Could not read a valid Kenyan National ID or Maisha Namba from the ID photo. Capture or upload a clearer photo of the front of your ID card.',
+            });
+            return;
+          }
+          candidateIdForValidation = extracted.extractedIdNumber;
+        } catch (extractErr) {
+          const statusCode =
+            extractErr instanceof FaceVerificationError ? extractErr.statusCode : 400;
+          res.status(statusCode).json({
+            error:
+              extractErr instanceof Error
+                ? extractErr.message
+                : 'Could not read details from the uploaded front ID photo.',
+          });
+          return;
+        }
+      }
+
+      if (!candidateIdForValidation) {
         res.status(400).json({
           error: 'No National ID is registered on this account. Enter your ID number to verify it.',
         });
         return;
       }
 
-      const preCheck = validateKenyanNationalId(existingId || rawSubmittedId);
+      const preCheck = validateKenyanNationalId(candidateIdForValidation);
       if (!preCheck.valid) {
         res.status(400).json({error: preCheck.error});
         return;
@@ -11994,6 +12183,125 @@ async function startServer() {
     },
   );
 
+  // Admin & authorized Manager: De-verify a user's National ID so they are prompted to verify again
+  app.post(
+    '/api/admin/users/:id/deverify-national-id',
+    requireAuth,
+    requireRight('canManageUsers'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const actor = req.user!;
+      const targetId = Number(req.params.id);
+      if (!Number.isFinite(targetId)) {
+        res.status(400).json({error: 'Invalid user ID'});
+        return;
+      }
+
+      const target = (await db.select().from(users).where(eq(users.id, targetId)))[0];
+      if (!target) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+
+      const primaryAdminId = await getPrimaryAdminId();
+      if (primaryAdminId !== null && target.id === primaryAdminId) {
+        res.status(403).json({
+          error: 'The primary centre administrator account cannot be de-verified here.',
+        });
+        return;
+      }
+      if (targetId === actor.id) {
+        res.status(400).json({
+          error: 'You cannot de-verify your own currently signed-in account here.',
+        });
+        return;
+      }
+      if (actor.role !== 'admin' && (target.role === 'admin' || target.role === 'manager')) {
+        res.status(403).json({
+          error: 'Only administrators can modify administrator or centre manager accounts.',
+        });
+        return;
+      }
+
+      if ((target.nationalIdStatus || 'unverified') === 'unverified' && !target.nationalIdCardUrl) {
+        res.status(400).json({error: 'This account does not currently have a verified or pending National ID.'});
+        return;
+      }
+
+      const reasonRaw = (req.body as {reason?: unknown} | undefined)?.reason;
+      const cleanReason =
+        typeof reasonRaw === 'string' ? reasonRaw.trim().slice(0, 240) : '';
+      const now = new Date().toISOString();
+
+      await cleanupUserIdDocFiles(targetId);
+
+      const updated = await runTransaction(async (tx) => {
+        await tx
+          .update(nationalIdVerifications)
+          .set({
+            status: 'cancelled',
+            decisionMode: 'cancelled',
+            idCardImageUrl: null,
+            selfieSnapshotUrl: null,
+            photoDeletedAt: now,
+            photoDeletionReason: 'cancelled',
+            completedAt: now,
+            ...(cleanReason ? {reviewNote: cleanReason} : {}),
+          })
+          .where(
+            and(
+              eq(nationalIdVerifications.userId, targetId),
+              eq(nationalIdVerifications.status, 'pending_review'),
+            ),
+          );
+
+        await tx
+          .update(nationalIdVerifications)
+          .set({
+            idCardImageUrl: null,
+            selfieSnapshotUrl: null,
+            photoDeletedAt: now,
+            photoDeletionReason: 'cancelled',
+          })
+          .where(eq(nationalIdVerifications.userId, targetId));
+
+        return (await tx
+          .update(users)
+          .set({
+            nationalIdStatus: 'unverified',
+            nationalIdVerifiedAt: null,
+            nationalIdVerifiedMethod: null,
+            nationalIdCardUrl: null,
+          })
+          .where(eq(users.id, targetId))
+          .returning())[0];
+      });
+
+      invalidateAuthUserCache(targetId);
+      broadcastNationalIdVerificationUpdated(targetId);
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: actor.id,
+        targetUserId: targetId,
+        category: 'identity_access',
+        action: 'national_id_deverified',
+        summary: `De-verified National ID for account #${targetId} and cleared stored ID card files${cleanReason ? ` (${cleanReason})` : ''}.`,
+      });
+
+      const branding = await getBrandingPayload();
+      if (target.emailNotifications) {
+        void sendEmailNotification({
+          to: target.email,
+          subject: `[${branding.appName}] National ID Re-verification Required`,
+          text: `Hello ${target.name}, a centre administrator has reset your National ID verification status.${cleanReason ? ` Reason: ${cleanReason}.` : ''} Please sign in and verify your Kenyan National ID or Maisha Namba again in Settings.`,
+          html: `<p>Hello <strong>${escapeHtml(target.name)}</strong>,</p><p>A centre administrator has reset your National ID verification status.${cleanReason ? ` Reason: <em>${escapeHtml(cleanReason)}</em>.` : ''}</p><p>Please sign in and verify your Kenyan National ID or Maisha Namba again in <strong>Settings &rarr; National ID verification</strong>.</p>`,
+        });
+      }
+
+      res.json({ok: true, user: await serializeUser(updated)});
+    },
+  );
+
   // Admin & authorized Manager: Delete a user account
   app.delete(
     '/api/admin/users/:id',
@@ -12967,6 +13275,7 @@ async function startServer() {
     const theme = await getThemePayload();
     const faceVerificationMode = await getFaceVerificationMode();
     const faceAuthEnabled = await getFaceAuthEnabled();
+    const mandatoryNationalIdVerification = await getMandatoryNationalIdVerification();
     const webpushStatus = await getWebPushAdminStatus();
     const hasEnvVapid = Boolean(
       process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
@@ -12985,6 +13294,7 @@ async function startServer() {
       themeForced: theme.forced,
       faceVerificationMode,
       faceAuthEnabled,
+      mandatoryNationalIdVerification,
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
@@ -13016,6 +13326,7 @@ async function startServer() {
         themeForced?: boolean;
         faceVerificationMode?: string;
         faceAuthEnabled?: boolean;
+        mandatoryNationalIdVerification?: boolean;
         dpoName?: string;
         dpoEmail?: string;
         dpoPhone?: string;
@@ -13113,6 +13424,12 @@ async function startServer() {
       if (typeof body.faceAuthEnabled === 'boolean') {
         await setAppConfigValue('face_auth_enabled', body.faceAuthEnabled ? 'true' : 'false');
       }
+      if (typeof body.mandatoryNationalIdVerification === 'boolean') {
+        await setAppConfigValue(
+          'mandatory_national_id_verification',
+          body.mandatoryNationalIdVerification ? 'true' : 'false',
+        );
+      }
       if (typeof body.dpoName === 'string') {
         await setAppConfigValue('dpo_name', body.dpoName.trim().slice(0, 120));
       }
@@ -13147,6 +13464,7 @@ async function startServer() {
       const theme = await getThemePayload();
       const faceVerificationMode = await getFaceVerificationMode();
       const faceAuthEnabled = await getFaceAuthEnabled();
+      const mandatoryNationalIdVerification = await getMandatoryNationalIdVerification();
       const webpushStatus = await getWebPushAdminStatus();
       res.json({
         smtpHost: cfg.smtp_host || '',
@@ -13162,6 +13480,7 @@ async function startServer() {
         themeForced: theme.forced,
         faceVerificationMode,
         faceAuthEnabled,
+        mandatoryNationalIdVerification,
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),

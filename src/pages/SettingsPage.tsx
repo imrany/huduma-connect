@@ -112,6 +112,7 @@ export const SettingsPage: React.FC = () => {
     themeForced,
     faceVerificationMode,
     faceAuthEnabled,
+    mandatoryNationalIdVerification,
     developerEmail,
     userThemePreference,
     effectiveTheme,
@@ -140,6 +141,7 @@ export const SettingsPage: React.FC = () => {
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [nationalIdError, setNationalIdError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingNationalId, setSavingNationalId] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarDragging, setAvatarDragging] = useState(false);
 
@@ -251,6 +253,15 @@ export const SettingsPage: React.FC = () => {
     enabled: Boolean(user),
     queryFn: () => api.getMySessions(),
   });
+
+  useEffect(() => {
+    if (!user) return;
+    const onNationalIdUpdated = () => {
+      void queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]});
+    };
+    window.addEventListener('huduma:national-id-updated', onNationalIdUpdated);
+    return () => window.removeEventListener('huduma:national-id-updated', onNationalIdUpdated);
+  }, [user, queryClient]);
 
   const hydratedPiiRef = useRef<{
     userId: number;
@@ -433,7 +444,6 @@ export const SettingsPage: React.FC = () => {
   const isDirty =
     name !== user.name ||
     (!isCitizenPhoneLocked && phone !== (user.phone || '')) ||
-    (!isNationalIdLocked && nationalId !== (user.nationalId || '')) ||
     location !== (user.location || '') ||
     avatarColor !== user.avatarColor;
 
@@ -497,7 +507,6 @@ export const SettingsPage: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setPhoneError(null);
-    setNationalIdError(null);
 
     let normalizedPhone = '';
     if (!isCitizenPhoneLocked && phone.trim()) {
@@ -509,8 +518,30 @@ export const SettingsPage: React.FC = () => {
       normalizedPhone = check.normalized;
     }
 
+    setSaving(true);
+    try {
+      await api.updatePreferences({
+        name,
+        ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
+        location,
+        avatarColor,
+      });
+      if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
+      await refreshUser();
+    } catch (err) {
+      toast.error(failMessage(err, 'Could not save your profile. Try again.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveNationalId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isReadOnly || isNationalIdLocked || mandatoryNationalIdVerification || !isOnline) return;
+    setNationalIdError(null);
+
     let normalizedNationalId = '';
-    if (!isNationalIdLocked && nationalId.trim()) {
+    if (nationalId.trim()) {
       const idCheck = validateKenyanNationalId(nationalId);
       if (!idCheck.valid) {
         setNationalIdError(
@@ -521,25 +552,19 @@ export const SettingsPage: React.FC = () => {
       normalizedNationalId = idCheck.normalized;
     }
 
-    setSaving(true);
+    setSavingNationalId(true);
     try {
-      await api.updatePreferences({
-        name,
-        ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
-        ...(isNationalIdLocked ? {} : {nationalId: normalizedNationalId}),
-        location,
-        avatarColor,
-      });
-      if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
-      if (!isNationalIdLocked && normalizedNationalId) setNationalId(normalizedNationalId);
+      await api.updatePreferences({nationalId: normalizedNationalId});
+      if (normalizedNationalId) setNationalId(normalizedNationalId);
       await Promise.all([
         refreshUser(),
         queryClient.invalidateQueries({queryKey: ['my-national-id-status', user.id]}),
       ]);
+      toast.success('National ID updated on your account.');
     } catch (err) {
-      toast.error(failMessage(err, 'Could not save your profile. Try again.'));
+      toast.error(failMessage(err, 'Could not save your National ID. Try again.'));
     } finally {
-      setSaving(false);
+      setSavingNationalId(false);
     }
   };
 
@@ -672,11 +697,9 @@ export const SettingsPage: React.FC = () => {
   const handleDiscard = () => {
     setName(user.name);
     setPhone(user.phone || '');
-    setNationalId(user.nationalId || '');
     setLocation(user.location || '');
     setAvatarColor(user.avatarColor);
     setPhoneError(null);
-    setNationalIdError(null);
   };
 
   /* ----- Notifications ----- */
@@ -1060,62 +1083,7 @@ export const SettingsPage: React.FC = () => {
                     )
                   }
                 </Field>
-                <Field
-                  label="National ID"
-                  error={nationalIdError}
-                  hint={
-                    isNationalIdLocked
-                      ? 'Locked after setup — verify with physical card & live selfie below.'
-                      : 'Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).'
-                  }
-                  labelAside={
-                    nationalId ? (
-                      <div className="flex items-center gap-2">
-                        {isNationalIdLocked && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                            <Lock className="h-3 w-3" />
-                            <span>Locked</span>
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setRevealNationalId((v) => !v)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-                        >
-                          {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                          <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
-                        </button>
-                      </div>
-                    ) : null
-                  }
-                >
-                  {(p) =>
-                    isNationalIdLocked || (!revealNationalId && nationalId) ? (
-                      <Input
-                        {...p}
-                        type="text"
-                        readOnly
-                        value={revealNationalId ? nationalId : maskValue(nationalId, 'id')}
-                        onClick={() => setRevealNationalId((v) => !v)}
-                        title={isNationalIdLocked ? 'Locked after setup' : 'Click Reveal to view or edit'}
-                        className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
-                      />
-                    ) : (
-                      <Input
-                        {...p}
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="e.g. 34567890"
-                        value={nationalId}
-                        onChange={(e) => {
-                          setNationalId(e.target.value);
-                          setNationalIdError(null);
-                        }}
-                      />
-                    )
-                  }
-                </Field>
-                <Field label="County or location">
+                <Field label="County or location" className="sm:col-span-2">
                   {(p) => <Input {...p} type="text" value={location} onChange={(e) => setLocation(e.target.value)} />}
                 </Field>
 
@@ -1166,162 +1134,6 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
             </form>
-
-            <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
-                  <CreditCard className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
-                  <span>Kenya National ID verification</span>
-                </h3>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                    nationalIdStatus === 'verified'
-                      ? 'bg-emerald-600 text-white'
-                      : nationalIdStatus === 'pending_review'
-                        ? 'bg-amber-600 text-white'
-                        : nationalIdStatus === 'rejected'
-                          ? 'bg-red-600 text-white'
-                          : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                  }`}
-                >
-                  {nationalIdStatus === 'verified'
-                    ? 'Verified'
-                    : nationalIdStatus === 'pending_review'
-                      ? 'Pending admin review'
-                      : nationalIdStatus === 'rejected'
-                        ? 'Not matched'
-                        : 'Unverified'}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-600 dark:text-neutral-400">
-                  {nationalIdStatus === 'verified'
-                    ? `Verified${nationalIdVerifiedMethod === 'auto_ocr' ? ' automatically by matching the ID number on your uploaded ID photo' : nationalIdVerifiedMethod === 'auto_biometric' ? ' automatically by matching your ID photo and selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''}. Encrypted ID card photo saved on account.`
-                    : 'Verify your Kenyan National ID or Maisha Namba using your physical card portrait and a live selfie. Your ID photo is encrypted and stored safely for ongoing services.'}
-                </p>
-
-                {!isReadOnly && nationalIdStatus !== 'verified' && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {pendingNationalIdRequest ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={cancelingNationalId || !isOnline}
-                        onClick={() => void handleCancelNationalIdRequest(pendingNationalIdRequest.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>{cancelingNationalId ? 'Cancelling…' : 'Cancel pending review'}</span>
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        disabled={!isOnline}
-                        onClick={() => void navigate({to: '/settings/national-id'})}
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>
-                          {nationalIdStatus === 'rejected'
-                            ? 'Retry National ID check'
-                            : 'Verify National ID'}
-                        </span>
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {nationalIdStatus === 'verified' &&
-                (myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl) && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
-                    <div
-                      className="relative h-14 w-24 shrink-0 overflow-hidden rounded border border-emerald-200 bg-neutral-950 dark:border-emerald-900"
-                      title="Blurred for privacy and security"
-                    >
-                      <MediaImage
-                        src={myNationalIdQuery.data?.nationalIdCardUrl || user.nationalIdCardUrl || ''}
-                        alt="Encrypted verified ID card front (blurred for security)"
-                        draggable={false}
-                        wrapperClassName="h-full w-full pointer-events-none select-none"
-                        className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
-                      />
-                      <span
-                        aria-hidden
-                        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 text-white/95"
-                      >
-                        <Lock className="h-4 w-4 drop-shadow" />
-                      </span>
-                    </div>
-                    <div className="min-w-0 text-xs">
-                      <div className="flex items-center gap-1.5 font-semibold text-emerald-900 dark:text-emerald-200">
-                        <Lock className="h-3.5 w-3.5 shrink-0" />
-                        <span>Encrypted ID card retained on account</span>
-                      </div>
-                      <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
-                        Preview blurred for security · Kept encrypted on your account for ongoing desk requests and identity checks.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-              {pendingNationalIdRequest && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs dark:border-amber-900/50 dark:bg-amber-950/30">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-neutral-900 dark:text-white">
-                      {formatKenyanNationalIdKind(pendingNationalIdRequest.idKind)} ·{' '}
-                      <span className="font-mono">
-                        {maskValue(pendingNationalIdRequest.nationalIdNumber, 'id')}
-                      </span>
-                    </span>
-                  </div>
-                  <p className="mt-1 text-neutral-700 dark:text-neutral-300">
-                    {pendingNationalIdRequest.summary}
-                  </p>
-                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    <Lock className="h-3 w-3 shrink-0" />
-                    <span>
-                      Submitted photos stay encrypted on your account for admin review.
-                    </span>
-                  </p>
-                </div>
-              )}
-
-              {!pendingNationalIdRequest && latestNationalIdRequest && (
-                <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-neutral-900 dark:text-white">
-                      Last check:{' '}
-                      {latestNationalIdRequest.decisionMode === 'auto_verified'
-                        ? 'Auto-verified'
-                        : latestNationalIdRequest.decisionMode === 'admin_approved'
-                          ? 'Approved by admin'
-                          : latestNationalIdRequest.decisionMode === 'admin_rejected'
-                            ? 'Rejected by admin'
-                            : latestNationalIdRequest.decisionMode === 'auto_rejected'
-                              ? 'Face did not match'
-                              : 'Cancelled'}
-                    </span>
-                    {latestNationalIdRequest.idCardImageUrl && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                        <Lock className="h-3 w-3" />
-                        <span>Encrypted ID retained</span>
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                    {latestNationalIdRequest.summary}
-                  </p>
-                  {latestNationalIdRequest.reviewNote && (
-                    <p className="mt-1 text-neutral-700 dark:text-neutral-300">
-                      Reviewer note: {latestNationalIdRequest.reviewNote}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
 
             {isCitizenPhoneLocked && (
               <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
@@ -1487,6 +1299,303 @@ export const SettingsPage: React.FC = () => {
                 )}
               </div>
             )}
+          </Section>
+
+          {/* National ID verification */}
+          <Section
+            id="national-id"
+            icon={<CreditCard className="h-4 w-4" />}
+            title="National ID verification"
+            description="Confirm your Kenyan National ID or Maisha Namba with your physical card portrait and a live selfie. Encrypted ID photos stay private on your account."
+          >
+            {(() => {
+              const cardPreviewUrl =
+                myNationalIdQuery.data?.nationalIdCardUrl ||
+                user.nationalIdCardUrl ||
+                pendingNationalIdRequest?.idCardImageUrl ||
+                null;
+              return (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <CreditCard className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                      Kenya National ID verification
+                    </h3>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-neutral-500 dark:text-neutral-400">
+                        {faceVerificationMode === 'manual' ? 'Manual review' : 'Automated check'}
+                      </span>
+                      <span aria-hidden className="text-neutral-300 dark:text-neutral-700">·</span>
+                      <span
+                        className={`font-medium ${
+                          nationalIdStatus === 'verified'
+                            ? 'text-green-700 dark:text-green-400'
+                            : nationalIdStatus === 'pending_review'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : nationalIdStatus === 'rejected'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-neutral-500 dark:text-neutral-400'
+                        }`}
+                      >
+                        {nationalIdStatus === 'verified'
+                          ? 'Verified'
+                          : nationalIdStatus === 'pending_review'
+                            ? 'Pending admin review'
+                            : nationalIdStatus === 'rejected'
+                              ? 'Not matched'
+                              : 'Unverified'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      {cardPreviewUrl &&
+                      (nationalIdStatus === 'verified' || nationalIdStatus === 'pending_review') ? (
+                        <div
+                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
+                          title="Blurred for privacy and security"
+                        >
+                          <MediaImage
+                            src={cardPreviewUrl}
+                            alt="Encrypted verified ID card front (blurred for security)"
+                            draggable={false}
+                            wrapperClassName="h-full w-full pointer-events-none select-none"
+                            className="h-full w-full scale-110 object-cover blur-md pointer-events-none select-none"
+                          />
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-white/90"
+                          >
+                            <Lock className="h-4 w-4 drop-shadow" />
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white text-neutral-400 dark:border-neutral-700 dark:bg-neutral-950">
+                          <CreditCard className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-neutral-900 dark:text-white">
+                          {nationalIdStatus === 'verified'
+                            ? 'Verified National ID retained on account'
+                            : nationalIdStatus === 'pending_review'
+                              ? 'National ID verification pending review'
+                              : nationalIdStatus === 'rejected'
+                                ? 'Retry your National ID verification'
+                                : 'Verify your Kenyan National ID'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                          {nationalIdStatus === 'verified'
+                            ? `Verified${nationalIdVerifiedMethod === 'auto_ocr' ? ' automatically from your ID photo' : nationalIdVerifiedMethod === 'auto_biometric' ? ' by matching your ID photo & selfie' : nationalIdVerifiedMethod === 'admin_review' ? ' by centre administrator review' : ''}${nationalIdVerifiedAt ? ` on ${new Date(nationalIdVerifiedAt).toLocaleDateString()}` : ''} · Preview blurred for security · Kept encrypted for ongoing desk checks.`
+                            : nationalIdStatus === 'pending_review'
+                              ? pendingNationalIdRequest?.summary ||
+                                'Submitted ID card photo and live selfie are encrypted while a centre administrator reviews them.'
+                              : 'Capture or upload your Kenyan National ID or Maisha Namba front portrait with a live selfie check.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {!isReadOnly && nationalIdStatus !== 'verified' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {pendingNationalIdRequest ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={cancelingNationalId || !isOnline}
+                            onClick={() => void handleCancelNationalIdRequest(pendingNationalIdRequest.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>{cancelingNationalId ? 'Cancelling…' : 'Cancel pending review'}</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!isOnline}
+                            onClick={() => void navigate({to: '/settings/national-id'})}
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>
+                              {nationalIdStatus === 'rejected'
+                                ? 'Retry National ID check'
+                                : 'Verify National ID'}
+                            </span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {isNationalIdLocked || mandatoryNationalIdVerification ? (
+                    <Field
+                      label="National ID"
+                      hint={
+                        isNationalIdLocked
+                          ? 'Locked after setup — verified against your physical National ID or Maisha Namba.'
+                          : 'Manual ID entry is disabled by administrator policy. Your ID number is read directly from your physical ID photo when you verify.'
+                      }
+                      labelAside={
+                        nationalId ? (
+                          <div className="flex items-center gap-2">
+                            {isNationalIdLocked && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                <Lock className="h-3 w-3" />
+                                <span>Locked</span>
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setRevealNationalId((v) => !v)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                            >
+                              {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                              <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
+                            </button>
+                          </div>
+                        ) : null
+                      }
+                    >
+                      {(p) =>
+                        isNationalIdLocked ? (
+                          <Input
+                            {...p}
+                            type="text"
+                            readOnly
+                            value={revealNationalId ? nationalId : maskValue(nationalId, 'id')}
+                            onClick={() => setRevealNationalId((v) => !v)}
+                            title="Locked after setup"
+                            className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
+                          />
+                        ) : (
+                          <Input
+                            {...p}
+                            type="text"
+                            readOnly
+                            value=""
+                            placeholder="Captured automatically when you verify your ID card"
+                            className="bg-neutral-50 dark:bg-neutral-900"
+                          />
+                        )
+                      }
+                    </Field>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleSaveNationalId(e)}
+                      className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <Field
+                          label="National ID"
+                          error={nationalIdError}
+                          hint="Kenyan National ID (7–8 digits) or Maisha Namba (9 digits)."
+                          labelAside={
+                            nationalId ? (
+                              <button
+                                type="button"
+                                onClick={() => setRevealNationalId((v) => !v)}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                              >
+                                {revealNationalId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                <span>{revealNationalId ? 'Mask' : 'Reveal'}</span>
+                              </button>
+                            ) : null
+                          }
+                        >
+                          {(p) =>
+                            !revealNationalId && nationalId ? (
+                              <Input
+                                {...p}
+                                type="text"
+                                readOnly
+                                value={maskValue(nationalId, 'id')}
+                                onClick={() => setRevealNationalId(true)}
+                                title="Click Reveal to view or edit"
+                                className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
+                              />
+                            ) : (
+                              <Input
+                                {...p}
+                                type="text"
+                                inputMode="numeric"
+                                disabled={isReadOnly}
+                                placeholder="e.g. 34567890"
+                                value={nationalId}
+                                onChange={(e) => {
+                                  setNationalId(e.target.value);
+                                  setNationalIdError(null);
+                                }}
+                              />
+                            )
+                          }
+                        </Field>
+                      </div>
+                      {!isReadOnly && (
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          size="sm"
+                          disabled={
+                            savingNationalId ||
+                            !isOnline ||
+                            nationalId.trim() === (user.nationalId || '').trim()
+                          }
+                          className="shrink-0 sm:mb-6"
+                        >
+                          {savingNationalId ? 'Saving…' : 'Save ID'}
+                        </Button>
+                      )}
+                    </form>
+                  )}
+
+                  {nationalIdRequests.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                        Recent verification checks
+                      </div>
+                      <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white text-xs dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                        {nationalIdRequests.slice(0, 4).map((req) => (
+                          <li key={req.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-neutral-900 dark:text-white">
+                                {formatKenyanNationalIdKind(req.idKind)} ·{' '}
+                                <span className="font-mono">
+                                  {maskValue(req.nationalIdNumber, 'id')}
+                                </span>
+                              </span>
+                              <span className="mx-1.5 text-neutral-300 dark:text-neutral-700">·</span>
+                              <span className="text-neutral-600 dark:text-neutral-400">
+                                {req.summary}
+                                {req.reviewNote ? ` · Reviewer note: ${req.reviewNote}` : ''}
+                              </span>
+                            </div>
+                            <span
+                              className={`font-semibold uppercase tracking-wide tabular-nums ${
+                                req.status === 'verified'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : req.status === 'rejected' || req.status === 'cancelled'
+                                    ? 'text-red-700 dark:text-red-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {req.status === 'verified'
+                                ? 'Verified'
+                                : req.status === 'pending_review'
+                                  ? 'Pending review'
+                                  : req.status === 'rejected'
+                                    ? 'Rejected'
+                                    : 'Cancelled'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </Section>
 
           {/* Appearance */}
