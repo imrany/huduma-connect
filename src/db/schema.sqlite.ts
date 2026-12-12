@@ -77,7 +77,7 @@ export type NationalIdDecisionMode =
   | 'admin_approved'
   | 'admin_rejected'
   | 'cancelled';
-export type NationalIdVerifiedMethod = 'auto_biometric' | 'admin_review';
+export type NationalIdVerifiedMethod = 'auto_ocr' | 'auto_biometric' | 'admin_review';
 export type NationalIdPhotoDeletionReason =
   | 'auto_resolved'
   | 'review_completed'

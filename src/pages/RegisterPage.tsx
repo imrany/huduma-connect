@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   Copy,
+  CreditCard,
   Download,
   KeyRound,
   Lock,
@@ -17,6 +18,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   UserCheck,
   WifiOff,
   X,
@@ -45,7 +47,7 @@ import {
 } from '../lib/faceCaptureBridge.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
-import {validateKenyanNationalId} from '../lib/nationalId.ts';
+import {formatKenyanNationalIdKind, validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
@@ -67,6 +69,57 @@ type VerifiedDeptAccountState = {
   user: UserProfile;
   linkToken: string;
 };
+
+const MAX_REG_ID_CARD_DIM = 960;
+
+async function normalizeRegIdCardFileToDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please upload a JPEG, PNG, or WEBP photo of the front of your ID card.');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('ID card photo must be under 12 MB.');
+  }
+
+  const drawToCanvas = (source: HTMLImageElement | ImageBitmap, w: number, h: number) => {
+    const ratio = Math.min(1, MAX_REG_ID_CARD_DIM / Math.max(w, h));
+    const width = Math.max(240, Math.round(w * ratio));
+    const height = Math.max(180, Math.round(h * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Image processing is unavailable in this browser.');
+    }
+    ctx.drawImage(source, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  };
+
+  if (typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      return drawToCanvas(bitmap, bitmap.width || 240, bitmap.height || 180);
+    } catch {
+      // Fall through to HTMLImageElement decoding
+    } finally {
+      bitmap?.close();
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read the selected ID card image.'));
+      el.src = objectUrl;
+    });
+    return drawToCanvas(img, img.naturalWidth || 240, img.naturalHeight || 180);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 function isDeptLinkTokenUnexpired(token: string): boolean {
   if (!token.startsWith('dlt_')) return false;
@@ -209,6 +262,14 @@ export const RegisterPage: React.FC = () => {
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
     registerDraft?.faceCaptureDataUrl ?? null,
   );
+  const [regIdCardDataUrl, setRegIdCardDataUrl] = useState<string | null>(null);
+  const [regIdOcrStatus, setRegIdOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
+    'idle',
+  );
+  const [regIdOcrHint, setRegIdOcrHint] = useState<string | null>(null);
+  const [regIdProcessing, setRegIdProcessing] = useState(false);
+  const regIdFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [regIdDragging, setRegIdDragging] = useState(false);
 
   useConsumeFaceCaptureResults(['register_face'], (capture) => {
     if (capture.status === 'captured') {
@@ -482,6 +543,9 @@ export const RegisterPage: React.FC = () => {
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     setFaceCaptureDataUrl(null);
+    setRegIdCardDataUrl(null);
+    setRegIdOcrStatus('idle');
+    setRegIdOcrHint(null);
     autoPulledUserIdRef.current = null;
     deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
@@ -513,6 +577,45 @@ export const RegisterPage: React.FC = () => {
         'This private photo is kept encrypted on your account to confirm your identity at service desks and for important account updates.',
       confirmLabel: 'Use this photo',
     });
+  };
+
+  const handleRegIdFileSelected = async (file: File | undefined) => {
+    if (!file || submitting) return;
+    setError(null);
+    setRegIdProcessing(true);
+    setRegIdOcrStatus('reading');
+    setRegIdOcrHint('Reading ID number from front card photo…');
+    try {
+      const dataUrl = await normalizeRegIdCardFileToDataUrl(file);
+      setRegIdCardDataUrl(dataUrl);
+      setRegIdProcessing(false);
+
+      const ocrRes = isOnline
+        ? await api
+            .extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}, {public: true})
+            .catch(() => null)
+        : null;
+
+      if (ocrRes?.extractedIdNumber) {
+        setNationalId(ocrRes.extractedIdNumber);
+        setRegIdOcrStatus('extracted');
+        setRegIdOcrHint(
+          `Captured ${formatKenyanNationalIdKind(ocrRes.idKind)} ${ocrRes.extractedIdNumber} automatically from the front ID photo.`,
+        );
+      } else {
+        setRegIdOcrStatus('not_found');
+        setRegIdOcrHint(
+          isOnline
+            ? 'Could not read the ID number automatically — confirm or enter it manually.'
+            : 'Offline — enter your ID number manually. Your ID photo will still be checked at verification.',
+        );
+      }
+    } catch (err) {
+      setRegIdProcessing(false);
+      setRegIdOcrStatus('idle');
+      setRegIdOcrHint(null);
+      setError(err instanceof Error ? err.message : 'Unable to process the ID card photo.');
+    }
   };
 
   const handleFilePreview = (file: File | undefined) => {
@@ -604,6 +707,13 @@ export const RegisterPage: React.FC = () => {
       fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
       return;
     }
+    if (regIdCardDataUrl && !idCheck.valid) {
+      fail(
+        'Enter a valid National ID before registering with an uploaded ID photo.',
+        'Invalid National ID',
+      );
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -617,6 +727,7 @@ export const RegisterPage: React.FC = () => {
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
         faceCaptureDataUrl: faceCaptureDataUrl || undefined,
+        idCardDataUrl: regIdCardDataUrl || undefined,
       });
       fireCelebrationConfetti();
       clearSavedInputs();
@@ -1507,6 +1618,107 @@ export const RegisterPage: React.FC = () => {
                       <Field label="County / residence">
                         {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
                       </Field>
+                    </div>
+
+                    <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
+                          <CreditCard className="h-4 w-4 text-red-600" />
+                          Upload ID photo (optional)
+                        </span>
+                        {regIdCardDataUrl && (
+                          <span className={`text-xs font-semibold ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                            {regIdOcrStatus === 'extracted' ? 'ID captured' : 'Number not read'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        Upload a clear photo of the front of your ID card. We read the ID number automatically and verify your account instantly when it matches the ID you entered. Mismatched IDs cannot register.
+                      </p>
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setRegIdDragging(true);
+                        }}
+                        onDragLeave={() => setRegIdDragging(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setRegIdDragging(false);
+                          void handleRegIdFileSelected(e.dataTransfer.files?.[0]);
+                        }}
+                        className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${regIdDragging ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20' : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'}`}
+                      >
+                        {regIdCardDataUrl ? (
+                          <div className="relative aspect-[4/3] w-full bg-neutral-950">
+                            <img src={regIdCardDataUrl} alt="Uploaded ID card front preview" className="h-full w-full object-contain" />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={regIdProcessing || submitting}
+                            onClick={() => regIdFileInputRef.current?.click()}
+                            className="flex aspect-[5/2] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+                          >
+                            {regIdProcessing ? (
+                              <RefreshCw className="h-5 w-5 animate-spin" />
+                            ) : (
+                              <Upload className="h-5 w-5 text-neutral-400" />
+                            )}
+                            <span className="font-medium">
+                              {regIdProcessing ? 'Reading ID number…' : 'Upload or capture ID card front'}
+                            </span>
+                            <span className="text-[11px] text-neutral-400">JPEG, PNG, or WEBP</span>
+                          </button>
+                        )}
+                      </div>
+                      {regIdOcrStatus === 'reading' && (
+                        <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+                          <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
+                          <span>Reading ID number from front card…</span>
+                        </p>
+                      )}
+                      {regIdOcrStatus !== 'reading' && regIdOcrHint && (
+                        <p className={`mt-2 text-xs ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                          {regIdOcrHint}
+                        </p>
+                      )}
+                      <input
+                        ref={regIdFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleRegIdFileSelected(file);
+                        }}
+                      />
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          type="button"
+                          className={`${outlineBtn} flex-1`}
+                          disabled={regIdProcessing || submitting}
+                          onClick={() => regIdFileInputRef.current?.click()}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{regIdCardDataUrl ? 'Replace ID photo' : 'Choose ID photo'}</span>
+                        </button>
+                        {regIdCardDataUrl && (
+                          <button
+                            type="button"
+                            aria-label="Remove ID photo"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                            onClick={() => {
+                              setRegIdCardDataUrl(null);
+                              setRegIdOcrStatus('idle');
+                              setRegIdOcrHint(null);
+                            }}
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-2">

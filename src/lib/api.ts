@@ -42,7 +42,7 @@ export interface UserProfile {
   nationalIdStatus?: NationalIdVerificationStatus;
   nationalIdKind?: NationalIdKind | '';
   nationalIdVerifiedAt?: string | null;
-  nationalIdVerifiedMethod?: 'auto_biometric' | 'admin_review' | null;
+  nationalIdVerifiedMethod?: 'auto_ocr' | 'auto_biometric' | 'admin_review' | null;
   nationalIdCardUrl?: string | null;
   location: string;
   role: UserRole;
@@ -910,6 +910,7 @@ export const api = {
     passcode?: string;
     acceptedTerms: boolean;
     faceCaptureDataUrl?: string;
+    idCardDataUrl?: string;
   }) =>
     apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
@@ -1238,12 +1239,12 @@ export const api = {
       nationalIdStatus: NationalIdVerificationStatus;
       nationalIdKind: NationalIdKind | '';
       nationalIdVerifiedAt: string | null;
-      nationalIdVerifiedMethod: 'auto_biometric' | 'admin_review' | null;
+      nationalIdVerifiedMethod: 'auto_ocr' | 'auto_biometric' | 'admin_review' | null;
       nationalIdCardUrl: string | null;
       requests: NationalIdVerificationItem[];
     }>('/api/auth/national-id/status'),
 
-  extractNationalIdFromFrontPhoto: (body: {idCardDataUrl: string}) =>
+  extractNationalIdFromFrontPhoto: (body: {idCardDataUrl: string}, options?: {public?: boolean}) =>
     apiFetch<{
       extractedIdNumber: string | null;
       idKind: NationalIdKind | null;
@@ -1253,7 +1254,7 @@ export const api = {
       portraitDetected: boolean;
       issueSummary: string | null;
       durationMs: number;
-    }>('/api/auth/national-id/extract', {
+    }>(options?.public ? '/api/public/national-id/extract' : '/api/auth/national-id/extract', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -1261,7 +1262,6 @@ export const api = {
   verifyNationalId: (body: {
     nationalId?: string;
     idCardDataUrl: string;
-    selfieDataUrl: string;
     consentAccepted: boolean;
   }) =>
     apiFetch<{

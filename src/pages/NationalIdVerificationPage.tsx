@@ -3,7 +3,6 @@ import {useNavigate} from '@tanstack/react-router';
 import {
   AlertCircle,
   ArrowLeft,
-  Camera,
   CheckCircle2,
   CreditCard,
   Lock,
@@ -24,17 +23,7 @@ import {
   type NationalIdVerificationItem,
   type UserProfile,
 } from '../lib/api.ts';
-import {
-  clearRouteDraft,
-  peekRouteDraft,
-  saveRouteDraft,
-  setPendingFaceCaptureRequest,
-  useConsumeFaceCaptureResults,
-} from '../lib/faceCaptureBridge.ts';
-import {
-  inspectIdCardPortraitInBrowser,
-  prefetchBrowserFaceGuideDetector,
-} from '../lib/faceGuideDetector.ts';
+import {clearRouteDraft, peekRouteDraft, saveRouteDraft} from '../lib/faceCaptureBridge.ts';
 import {
   formatKenyanNationalIdKind,
   validateKenyanNationalId,
@@ -46,10 +35,8 @@ const MAX_ID_CARD_DIM = 960;
 type NationalIdPageDraft = {
   idInput: string;
   idCardDataUrl: string | null;
-  idPortraitStatus: 'idle' | 'detected' | 'missing';
   ocrStatus: 'idle' | 'reading' | 'extracted' | 'not_found';
   ocrHint: string | null;
-  selfieDataUrl: string | null;
   consentAccepted: boolean;
 };
 
@@ -169,17 +156,11 @@ export const NationalIdVerificationPage: React.FC = () => {
   const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(
     initialDraft?.idCardDataUrl ?? null,
   );
-  const [idPortraitStatus, setIdPortraitStatus] = useState<'idle' | 'detected' | 'missing'>(
-    initialDraft?.idPortraitStatus ?? 'idle',
-  );
   const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
     initialDraft?.ocrStatus ?? 'idle',
   );
   const [ocrHint, setOcrHint] = useState<string | null>(
     initialDraft?.ocrHint ?? null,
-  );
-  const [selfieDataUrl, setSelfieDataUrl] = useState<string | null>(
-    initialDraft?.selfieDataUrl ?? null,
   );
   const [consentAccepted, setConsentAccepted] = useState(
     initialDraft?.consentAccepted ?? false,
@@ -193,12 +174,6 @@ export const NationalIdVerificationPage: React.FC = () => {
     verification: NationalIdVerificationItem;
     user: UserProfile;
   } | null>(null);
-
-  useConsumeFaceCaptureResults(['national_id_selfie'], (capture) => {
-    if (capture.status === 'captured') {
-      setSelfieDataUrl(capture.dataUrl);
-    }
-  });
 
   useEffect(() => {
     if (initialNationalId) {
@@ -220,11 +195,7 @@ export const NationalIdVerificationPage: React.FC = () => {
     user?.nationalIdCardUrl ||
     null;
 
-  // Warm up browser face guide detector as soon as this page opens so live selfie & ID check are instant
-  useEffect(() => {
-    if (!user || isReadOnly || nationalIdStatus === 'verified' || pendingRequest) return;
-    prefetchBrowserFaceGuideDetector();
-  }, [user, isReadOnly, nationalIdStatus, pendingRequest]);
+  // Warm up is no longer needed: verification is OCR-only (no live camera or face models).
 
   const effectiveIdValue = isNationalIdLocked ? initialNationalId : idInput;
   const idValidation = validateKenyanNationalId(effectiveIdValue);
@@ -234,7 +205,7 @@ export const NationalIdVerificationPage: React.FC = () => {
     setErrorMessage(null);
 
     if (!idCardDataUrl) {
-      setErrorMessage('Upload or capture a clear photo of the front of your physical ID card.');
+      setErrorMessage('Upload a clear photo of the front of your physical ID card.');
       return;
     }
     if (!idValidation.valid) {
@@ -244,13 +215,9 @@ export const NationalIdVerificationPage: React.FC = () => {
       );
       return;
     }
-    if (!selfieDataUrl) {
-      setErrorMessage('Capture a live selfie to match against your physical ID portrait.');
-      return;
-    }
     if (!consentAccepted) {
       setErrorMessage(
-        'Confirm consent to match your ID portrait and store your encrypted ID photo securely for future Huduma services.',
+        'Confirm consent to read your ID number from the uploaded photo and store your encrypted ID photo securely for future Huduma services.',
       );
       return;
     }
@@ -260,7 +227,6 @@ export const NationalIdVerificationPage: React.FC = () => {
       const res = await api.verifyNationalId({
         ...(isNationalIdLocked ? {} : {nationalId: idValidation.normalized}),
         idCardDataUrl,
-        selfieDataUrl,
         consentAccepted: true,
       });
       setResult(res);
@@ -289,14 +255,13 @@ export const NationalIdVerificationPage: React.FC = () => {
     idValidation.error,
     idValidation.normalized,
     idCardDataUrl,
-    selfieDataUrl,
     consentAccepted,
     isNationalIdLocked,
     refreshUser,
     queryClient,
   ]);
 
-  // Auto-submit the instant all 4 items are ready (ID card front, ID number, live selfie, consent)
+  // Auto-submit the instant all items are ready (ID card front, ID number, consent)
   useEffect(() => {
     if (
       !user ||
@@ -308,13 +273,12 @@ export const NationalIdVerificationPage: React.FC = () => {
       pendingRequest ||
       !idValidation.valid ||
       !idCardDataUrl ||
-      !selfieDataUrl ||
       !consentAccepted
     ) {
       return;
     }
 
-    const attemptKey = `${idValidation.normalized}:${idCardDataUrl.length}:${selfieDataUrl.length}`;
+    const attemptKey = `${idValidation.normalized}:${idCardDataUrl.length}`;
     if (lastAutoKeyRef.current === attemptKey) return;
     lastAutoKeyRef.current = attemptKey;
     void runVerification();
@@ -329,26 +293,21 @@ export const NationalIdVerificationPage: React.FC = () => {
     idValidation.valid,
     idValidation.normalized,
     idCardDataUrl,
-    selfieDataUrl,
     consentAccepted,
     runVerification,
   ]);
 
-  // Continuously hold draft state while filling out ID verification so returning from /capture
-  // or switching apps/tabs never loses the uploaded ID photo, extracted number, or consent.
+  // Continuously hold draft state while filling out ID verification so switching apps/tabs
+  // never loses the uploaded ID photo, extracted number, or consent.
   useEffect(() => {
     if (!user || isReadOnly || nationalIdStatus === 'verified' || result || pendingRequest) return;
-    const hasDraftData = Boolean(
-      idCardDataUrl || selfieDataUrl || idInput.trim() || consentAccepted,
-    );
+    const hasDraftData = Boolean(idCardDataUrl || idInput.trim() || consentAccepted);
     if (!hasDraftData) return;
     saveRouteDraft<NationalIdPageDraft>('national_id', {
       idInput,
       idCardDataUrl,
-      idPortraitStatus,
       ocrStatus,
       ocrHint,
-      selfieDataUrl,
       consentAccepted,
     });
   }, [
@@ -359,10 +318,8 @@ export const NationalIdVerificationPage: React.FC = () => {
     pendingRequest,
     idInput,
     idCardDataUrl,
-    idPortraitStatus,
     ocrStatus,
     ocrHint,
-    selfieDataUrl,
     consentAccepted,
   ]);
 
@@ -400,68 +357,29 @@ export const NationalIdVerificationPage: React.FC = () => {
 
   if (isAuthLoading || !user) return null;
 
-  const handleOpenSelfieCapturePage = () => {
-    if (submitting) return;
-    saveRouteDraft<NationalIdPageDraft>('national_id', {
-      idInput,
-      idCardDataUrl,
-      idPortraitStatus,
-      ocrStatus,
-      ocrHint,
-      selfieDataUrl,
-      consentAccepted,
-    });
-    setPendingFaceCaptureRequest({
-      purpose: 'national_id_selfie',
-      returnTo: '/settings/national-id',
-      returnLabel: 'National ID Verification',
-      title: 'Capture live selfie for ID check',
-      description:
-        'Look straight ahead in even lighting. Your selfie auto-captures once centered and returns automatically.',
-      confirmLabel: 'Use this selfie',
-      autoCapture: true,
-      autoConfirm: true,
-    });
-  };
-
   const handleIdFileSelected = async (file: File | undefined) => {
     if (!file || submitting) return;
     setErrorMessage(null);
     setLoadingIdImage(true);
-    setIdPortraitStatus('idle');
     setOcrStatus('reading');
-    setOcrHint('Reading ID number and portrait from front card photo…');
+    setOcrHint('Reading ID number from front card photo…');
     try {
-      const {dataUrl, canvas} = await normalizeIdCardFileToCanvas(file);
+      const {dataUrl} = await normalizeIdCardFileToCanvas(file);
       setIdCardDataUrl(dataUrl);
       setLoadingIdImage(false);
 
-      // Persist immediately so even an instant tap into /capture keeps the uploaded ID photo
+      // Persist immediately so switching apps/tabs keeps the uploaded ID photo
       saveRouteDraft<NationalIdPageDraft>('national_id', {
         idInput,
         idCardDataUrl: dataUrl,
-        idPortraitStatus: 'idle',
         ocrStatus: 'reading',
-        ocrHint: 'Reading ID number and portrait from front card photo…',
-        selfieDataUrl,
+        ocrHint: 'Reading ID number from front card photo…',
         consentAccepted,
       });
 
-      const [preCheck, ocrRes] = await Promise.all([
-        inspectIdCardPortraitInBrowser(canvas),
-        isOnline
-          ? api.extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      const nextPortraitStatus: 'idle' | 'detected' | 'missing' = preCheck.ready
-        ? preCheck.detected
-          ? 'detected'
-          : 'missing'
-        : 'idle';
-      if (preCheck.ready) {
-        setIdPortraitStatus(nextPortraitStatus);
-      }
+      const ocrRes = isOnline
+        ? await api.extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}).catch(() => null)
+        : null;
 
       let nextIdInput = idInput;
       let nextOcrStatus: 'idle' | 'reading' | 'extracted' | 'not_found' = 'not_found';
@@ -489,13 +407,12 @@ export const NationalIdVerificationPage: React.FC = () => {
         setOcrHint(nextOcrHint);
       }
 
-      // Ensure draft stays updated even if the user opened /capture while OCR was still running
+      // Ensure draft stays updated with the extraction result
       const existingDraft = peekRouteDraft<NationalIdPageDraft>('national_id');
       if (existingDraft && existingDraft.idCardDataUrl === dataUrl) {
         saveRouteDraft<NationalIdPageDraft>('national_id', {
           ...existingDraft,
           idInput: isNationalIdLocked ? existingDraft.idInput : nextIdInput || existingDraft.idInput,
-          idPortraitStatus: nextPortraitStatus,
           ocrStatus: nextOcrStatus,
           ocrHint: nextOcrHint,
         });
@@ -541,10 +458,8 @@ export const NationalIdVerificationPage: React.FC = () => {
     setResult(null);
     setErrorMessage(null);
     setIdCardDataUrl(null);
-    setIdPortraitStatus('idle');
     setOcrStatus('idle');
     setOcrHint(null);
-    setSelfieDataUrl(null);
   };
 
   const handleExitPage = () => {
@@ -576,7 +491,7 @@ export const NationalIdVerificationPage: React.FC = () => {
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
-            Upload the front of your physical ID card to extract your ID number automatically, complete a live selfie match, and store your encrypted ID securely for future service requests.
+            Upload the front of your physical ID card to extract your ID number automatically. The number is matched against the ID registered on your account, and your encrypted ID is stored securely for future service requests.
           </p>
         </header>
 
@@ -807,197 +722,122 @@ export const NationalIdVerificationPage: React.FC = () => {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Layer 1: Physical ID Card + Live Selfie */}
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
-                      <CreditCard className="h-4 w-4 text-red-600" />
-                      1. Front of ID card
-                    </span>
-                    {idCardDataUrl && (
-                      <span
-                        className={`text-xs font-semibold ${
-                          idPortraitStatus === 'missing'
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-emerald-700 dark:text-emerald-400'
-                        }`}
-                      >
-                        {idPortraitStatus === 'detected'
-                          ? 'Portrait detected'
-                          : idPortraitStatus === 'missing'
-                            ? 'Check front portrait'
-                            : 'Ready'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Clear, glare-free photo of your Kenyan National ID or Maisha card front. Your ID number is read automatically from this photo.
-                  </p>
-                </div>
-
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIdDragging(true);
-                  }}
-                  onDragLeave={() => setIdDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIdDragging(false);
-                    void handleIdFileSelected(e.dataTransfer.files?.[0]);
-                  }}
-                  className={`mt-4 overflow-hidden rounded-lg border border-dashed transition ${
-                    idDragging
-                      ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20'
-                      : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'
-                  }`}
-                >
-                  {idCardDataUrl ? (
-                    <div className="relative aspect-[4/3] w-full bg-neutral-950">
-                      <img
-                        src={idCardDataUrl}
-                        alt="Uploaded physical ID card front preview"
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={loadingIdImage || submitting}
-                      onClick={() => idFileInputRef.current?.click()}
-                      className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
-                    >
-                      {loadingIdImage ? (
-                        <RefreshCw className="h-5 w-5 animate-spin" />
-                      ) : (
-                        <Upload className="h-5 w-5 text-neutral-400" />
-                      )}
-                      <span className="font-medium">
-                        {loadingIdImage ? 'Preparing image…' : 'Upload or capture ID card front'}
-                      </span>
-                      <span className="text-[11px] text-neutral-400">JPEG, PNG, or WEBP</span>
-                    </button>
+            {/* Step 1: Physical ID Card photo */}
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
+                    <CreditCard className="h-4 w-4 text-red-600" />
+                    1. Front of ID card
+                  </span>
+                  {idCardDataUrl && (
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Ready</span>
                   )}
                 </div>
-
-                {ocrStatus === 'reading' && (
-                  <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
-                    <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
-                    <span>Reading ID number from front card…</span>
-                  </p>
-                )}
-                {ocrStatus !== 'reading' && ocrHint && (
-                  <p
-                    className={`mt-2 text-xs ${
-                      ocrStatus === 'extracted'
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-amber-700 dark:text-amber-400'
-                    }`}
-                  >
-                    {ocrHint}
-                  </p>
-                )}
-                {idPortraitStatus === 'missing' && idCardDataUrl && (
-                  <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
-                    No portrait detected yet — make sure this photo shows the front side of your ID clearly without glare.
-                  </p>
-                )}
-
-                <input
-                  ref={idFileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    void handleIdFileSelected(file);
-                  }}
-                />
-
-                <div className="mt-3">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={loadingIdImage || submitting}
-                    onClick={() => idFileInputRef.current?.click()}
-                    className="w-full"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    {idCardDataUrl ? 'Replace ID card photo' : 'Choose ID card photo'}
-                  </Button>
-                </div>
+                <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  Clear, glare-free photo of your Kenyan National ID or Maisha card front. Your ID number is read automatically from this photo.
+                </p>
               </div>
 
-              <div className="flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
-                      <Camera className="h-4 w-4 text-red-600" />
-                      2. Live selfie check
-                    </span>
-                    {selfieDataUrl && (
-                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        Ready
-                      </span>
-                    )}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIdDragging(true);
+                }}
+                onDragLeave={() => setIdDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIdDragging(false);
+                  void handleIdFileSelected(e.dataTransfer.files?.[0]);
+                }}
+                className={`mt-4 overflow-hidden rounded-lg border border-dashed transition ${
+                  idDragging
+                    ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20'
+                    : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'
+                }`}
+              >
+                {idCardDataUrl ? (
+                  <div className="relative aspect-[4/3] w-full bg-neutral-950">
+                    <img
+                      src={idCardDataUrl}
+                      alt="Uploaded physical ID card front preview"
+                      className="h-full w-full object-contain"
+                    />
                   </div>
-                  <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Opens the dedicated capture screen, checks face pose &amp; clarity, and returns automatically to match your ID portrait.
-                  </p>
-                </div>
-
-                <div className="mt-4 overflow-hidden rounded-lg border border-dashed border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950">
-                  {selfieDataUrl ? (
-                    <div className="aspect-[4/3] w-full bg-neutral-950">
-                      <img
-                        src={selfieDataUrl}
-                        alt="Live selfie capture preview"
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleOpenSelfieCapturePage}
-                      className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
-                    >
-                      <Camera className="h-5 w-5 text-neutral-400" />
-                      <span className="font-medium">Take live selfie</span>
-                      <span className="text-[11px] text-neutral-400">Dedicated capture view</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-3">
-                  <Button
+                ) : (
+                  <button
                     type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={submitting}
-                    onClick={handleOpenSelfieCapturePage}
-                    className="w-full"
+                    disabled={loadingIdImage || submitting}
+                    onClick={() => idFileInputRef.current?.click()}
+                    className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
                   >
-                    <Camera className="h-3.5 w-3.5" />
-                    {selfieDataUrl ? 'Retake live selfie' : 'Open selfie capture'}
-                  </Button>
-                </div>
+                    {loadingIdImage ? (
+                      <RefreshCw className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <Upload className="h-5 w-5 text-neutral-400" />
+                    )}
+                    <span className="font-medium">
+                      {loadingIdImage ? 'Preparing image…' : 'Upload or capture ID card front'}
+                    </span>
+                    <span className="text-[11px] text-neutral-400">JPEG, PNG, or WEBP</span>
+                  </button>
+                )}
+              </div>
+
+              {ocrStatus === 'reading' && (
+                <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+                  <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
+                  <span>Reading ID number from front card…</span>
+                </p>
+              )}
+              {ocrStatus !== 'reading' && ocrHint && (
+                <p
+                  className={`mt-2 text-xs ${
+                    ocrStatus === 'extracted'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {ocrHint}
+                </p>
+              )}
+
+              <input
+                ref={idFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleIdFileSelected(file);
+                }}
+              />
+
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingIdImage || submitting}
+                  onClick={() => idFileInputRef.current?.click()}
+                  className="w-full"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {idCardDataUrl ? 'Replace ID card photo' : 'Choose ID card photo'}
+                </Button>
               </div>
             </div>
 
-            {/* Layer 2: Captured / Confirmed Document Number */}
+            {/* Step 2: Captured / Confirmed Document Number */}
             <div className="space-y-2 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="nid-verify-number"
                   className="text-sm font-semibold text-neutral-900 dark:text-white"
                 >
-                  3. Document number (captured from front ID or enter manually)
+                  2. Document number (captured from front ID or enter manually)
                 </label>
                 {isNationalIdLocked ? (
                   <button
@@ -1059,7 +899,7 @@ export const NationalIdVerificationPage: React.FC = () => {
               )}
             </div>
 
-            {/* Layer 3: Consent & encrypted ID retention */}
+            {/* Step 3: Consent & encrypted ID retention */}
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs leading-relaxed text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/50 dark:text-neutral-300">
               <input
                 type="checkbox"
@@ -1071,7 +911,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>
-                I agree that the system may read my ID number, compare my ID photo with my live selfie, and keep encrypted copies on my account for future Huduma services.
+                I agree that the system may read my ID number from the uploaded photo, match it against my registered National ID, and keep encrypted copies of my ID photo on my account for future Huduma services.
               </span>
             </label>
 
@@ -1087,7 +927,7 @@ export const NationalIdVerificationPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
               <span className="text-xs text-neutral-500 dark:text-neutral-400">
                 {submitting
-                  ? 'Matching ID portrait & live selfie automatically…'
+                  ? 'Matching the captured ID number automatically…'
                   : 'Verification runs automatically as soon as all items are ready.'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -1106,7 +946,6 @@ export const NationalIdVerificationPage: React.FC = () => {
                     !isOnline ||
                     !idValidation.valid ||
                     !idCardDataUrl ||
-                    !selfieDataUrl ||
                     !consentAccepted
                   }
                 >

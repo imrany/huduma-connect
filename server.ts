@@ -1551,6 +1551,7 @@ async function startServer() {
       '/api/auth/devices/link',
       '/api/auth/national-id/extract',
       '/api/auth/national-id/verify',
+      '/api/public/national-id/extract',
       '/api/auth/data-export-requests',
       '/api/auth/my-data-export',
       '/api/channels/:slug/inquiries/:citizenId/data-access/request',
