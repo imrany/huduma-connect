@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
@@ -345,7 +346,7 @@ export const NationalIdVerificationPage: React.FC = () => {
           setOcrHint(
             isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()
               ? `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`
-              : `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`,
+              : null,
           );
         } else {
           setOcrStatus('not_found');
@@ -382,7 +383,7 @@ export const NationalIdVerificationPage: React.FC = () => {
 
     let nextIdInput = idInput;
     let nextOcrStatus: 'idle' | 'reading' | 'extracted' | 'not_found' = 'not_found';
-    let nextOcrHint: string;
+    let nextOcrHint: string | null = null;
 
     if (ocrRes?.extractedIdNumber) {
       if (!isNationalIdLocked) {
@@ -395,7 +396,7 @@ export const NationalIdVerificationPage: React.FC = () => {
       if (isNationalIdLocked && ocrRes.extractedIdNumber !== initialNationalId.trim()) {
         nextOcrHint = `Read ${label} (${maskValue(ocrRes.extractedIdNumber, 'id')}) from card — does not match your saved account ID.`;
       } else {
-        nextOcrHint = `Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`;
+        nextOcrHint = null;
       }
       setOcrHint(nextOcrHint);
     } else {
@@ -541,7 +542,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 </div>
                 {storedIdCardUrl && (
                   <div
-                    className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
+                    className="max-w-[260px] overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
                     title="Blurred for privacy and security"
                   >
                     <div className="relative aspect-[16/10] w-full overflow-hidden">
@@ -707,7 +708,7 @@ export const NationalIdVerificationPage: React.FC = () => {
 
             {storedIdCardUrl && (
               <div
-                className="max-w-xs overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
+                className="max-w-[260px] overflow-hidden rounded-lg border border-emerald-200 bg-neutral-950 dark:border-emerald-900/60"
                 title="Blurred for privacy and security"
               >
                 <div className="relative aspect-[16/10] w-full overflow-hidden">
@@ -776,11 +777,11 @@ export const NationalIdVerificationPage: React.FC = () => {
                 }`}
               >
                 {idCardDataUrl ? (
-                  <div className="relative aspect-[4/3] w-full bg-neutral-950">
+                  <div className="flex justify-center bg-neutral-950/95 p-2.5">
                     <img
                       src={idCardDataUrl}
                       alt="Uploaded physical ID card front preview"
-                      className="h-full w-full object-contain"
+                      className="h-36 w-auto max-w-full rounded object-contain sm:h-40"
                     />
                   </div>
                 ) : (
@@ -788,7 +789,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                     type="button"
                     disabled={loadingIdImage || submitting}
                     onClick={() => idFileInputRef.current?.click()}
-                    className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+                    className="flex min-h-[140px] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
                   >
                     {loadingIdImage ? (
                       <RefreshCw className="h-5 w-5 animate-spin" />
@@ -810,13 +811,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 </p>
               )}
               {ocrStatus !== 'reading' && ocrHint && (
-                <p
-                  className={`mt-2 text-xs ${
-                    ocrStatus === 'extracted'
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                   {ocrHint}
                 </p>
               )}
@@ -856,6 +851,26 @@ export const NationalIdVerificationPage: React.FC = () => {
                   <Camera className="h-3.5 w-3.5" />
                   {idCardDataUrl ? 'Retake live photo' : 'Capture live photo'}
                 </Button>
+                {idCardDataUrl && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label="Remove ID card photo"
+                    disabled={loadingIdImage || submitting}
+                    onClick={() => {
+                      const wasExtracted = ocrStatus === 'extracted';
+                      setIdCardDataUrl(null);
+                      setOcrStatus('idle');
+                      setOcrHint(null);
+                      if (!isNationalIdLocked && (wasExtracted || mandatoryNationalIdVerification)) {
+                        setIdInput('');
+                      }
+                    }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -866,11 +881,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   htmlFor="nid-verify-number"
                   className="text-sm font-semibold text-neutral-900 dark:text-white"
                 >
-                  {isNationalIdLocked
-                    ? '2. Registered document number'
-                    : mandatoryNationalIdVerification
-                      ? '2. Document number (captured from front ID photo)'
-                      : '2. Document number (captured from front ID or enter manually)'}
+                  {isNationalIdLocked ? '2. Registered document number' : '2. Document number'}
                 </label>
                 {isNationalIdLocked ? (
                   <button
@@ -906,31 +917,28 @@ export const NationalIdVerificationPage: React.FC = () => {
                   value={revealLockedId ? initialNationalId : maskValue(initialNationalId, 'id')}
                   className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
                 />
-              ) : mandatoryNationalIdVerification ? (
-                <Input
-                  id="nid-verify-number"
-                  type="text"
-                  readOnly
-                  value={idInput}
-                  placeholder="Captured automatically from your front ID card photo"
-                  className="bg-neutral-50 font-mono text-sm dark:bg-neutral-900"
-                />
               ) : (
                 <Input
                   id="nid-verify-number"
                   type="text"
                   inputMode="numeric"
                   required
+                  disabled={Boolean(idCardDataUrl && ocrStatus === 'extracted') || ocrStatus === 'reading' || submitting}
                   value={idInput}
                   onChange={(e) => {
                     setIdInput(e.target.value);
                     setErrorMessage(null);
                   }}
                   placeholder="Auto-fills from front ID photo or enter 7–9 digits"
-                  className="font-mono text-sm"
+                  className="font-mono text-sm disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-700 dark:disabled:bg-neutral-800/70 dark:disabled:text-neutral-300"
                 />
               )}
 
+              {!isNationalIdLocked && idCardDataUrl && ocrStatus === 'extracted' && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Captured from ID photo · retake or remove photo to edit.
+                </p>
+              )}
               {!isNationalIdLocked && idInput.trim() && !idValidation.valid && (
                 <p className="text-xs text-red-600 dark:text-red-400">{idValidation.error}</p>
               )}

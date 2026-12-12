@@ -603,9 +603,7 @@ export const RegisterPage: React.FC = () => {
       setNationalId(ocrRes.extractedIdNumber);
       setRegIdKind(ocrRes.idKind);
       setRegIdOcrStatus('extracted');
-      setRegIdOcrHint(
-        `Captured ${formatKenyanNationalIdKind(ocrRes.idKind)} ${ocrRes.extractedIdNumber} automatically from the front ID photo.`,
-      );
+      setRegIdOcrHint(null);
     } else {
       if (mandatoryNationalIdVerification) {
         setNationalId('');
@@ -667,19 +665,13 @@ export const RegisterPage: React.FC = () => {
     resetFeedback();
   };
 
+  const isRegIdCaptured = Boolean(regIdCardDataUrl && regIdOcrStatus === 'extracted');
+  const isRegIdLockedInput = isRegIdCaptured || regIdOcrStatus === 'reading';
+
   const handleNextCitizenStep = () => {
     setError(null);
-    if (
-      !fullName.trim() ||
-      !location.trim() ||
-      !phone.trim() ||
-      (!mandatoryNationalIdVerification && !nationalId.trim())
-    ) {
-      setError(
-        mandatoryNationalIdVerification
-          ? 'Fill in your name, phone number, and location before continuing.'
-          : 'Fill in your name, phone number, ID and location before continuing.',
-      );
+    if (!fullName.trim() || !location.trim() || !phone.trim() || !nationalId.trim()) {
+      setError('Fill in your name, phone number, National ID, and location before continuing.');
       return;
     }
     const phoneCheck = validateKenyanPhone(phone);
@@ -769,7 +761,7 @@ export const RegisterPage: React.FC = () => {
         name: fullName,
         email,
         phone: phoneCheck.normalized,
-        ...(mandatoryNationalIdVerification ? {} : {nationalId: idCheck.normalized}),
+        nationalId: idCheck.normalized,
         location,
         password,
         passcode: citizenPasscode.trim() || undefined,
@@ -1128,7 +1120,7 @@ export const RegisterPage: React.FC = () => {
         form.append('email', email);
         if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
         form.append('phone', normalizedOfficerPhone);
-        if (!mandatoryNationalIdVerification && normalizedId) {
+        if (normalizedId) {
           form.append('nationalId', normalizedId);
         }
         form.append('password', password);
@@ -1665,15 +1657,33 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                       </Field>
-                      {!mandatoryNationalIdVerification && (
-                        <Field label="National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
-                          {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
-                        </Field>
-                      )}
                       <Field
-                        label="County / residence"
-                        className={mandatoryNationalIdVerification ? 'sm:col-span-2' : undefined}
+                        label="National ID"
+                        hint={
+                          isRegIdCaptured
+                            ? 'Captured from ID photo · retake or remove photo to edit'
+                            : '7–8 digit ID or 9-digit Maisha Namba'
+                        }
                       >
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            disabled={isRegIdLockedInput}
+                            value={nationalId}
+                            onChange={(e) => setNationalId(e.target.value)}
+                            placeholder={
+                              mandatoryNationalIdVerification
+                                ? 'Auto-fills from ID photo or enter 7–9 digits'
+                                : 'e.g. 34567890'
+                            }
+                            className={`${inputCls} disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-700 dark:disabled:bg-neutral-800/70 dark:disabled:text-neutral-300`}
+                          />
+                        )}
+                      </Field>
+                      <Field label="County / residence">
                         {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
                       </Field>
                     </div>
@@ -1688,14 +1698,18 @@ export const RegisterPage: React.FC = () => {
                         </span>
                         {regIdCardDataUrl && (
                           <span className={`text-xs font-semibold ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                            {regIdOcrStatus === 'extracted' ? 'ID captured' : regIdOcrStatus === 'reading' ? 'Reading…' : 'Number not read'}
+                            {regIdOcrStatus === 'extracted'
+                              ? `ID captured${regIdKind ? ` · ${formatKenyanNationalIdKind(regIdKind)}` : ''}`
+                              : regIdOcrStatus === 'reading'
+                                ? 'Reading…'
+                                : 'Number not read'}
                           </span>
                         )}
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                         {mandatoryNationalIdVerification
-                          ? 'Mandatory National ID verification is enabled. Capture a live photo or upload a clear photo of the front of your ID card — manual ID entry is disabled and your ID number is read automatically.'
-                          : 'Upload or capture a clear photo of the front of your ID card. We read the ID number automatically and verify your account instantly when it matches the ID you entered.'}
+                          ? 'Mandatory National ID verification is enabled. Capture a live photo or upload a clear photo of the front of your ID card — once captured, the ID field locks to match your card.'
+                          : 'Upload or capture a clear photo of the front of your ID card. We read the ID number automatically and verify your account when it matches the ID you entered.'}
                       </p>
                       <div
                         onDragOver={(e) => {
@@ -1711,8 +1725,12 @@ export const RegisterPage: React.FC = () => {
                         className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${regIdDragging ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20' : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'}`}
                       >
                         {regIdCardDataUrl ? (
-                          <div className="relative aspect-[4/3] w-full bg-neutral-950">
-                            <img src={regIdCardDataUrl} alt="Uploaded ID card front preview" className="h-full w-full object-contain" />
+                          <div className="flex justify-center bg-neutral-950/95 p-2.5">
+                            <img
+                              src={regIdCardDataUrl}
+                              alt="Uploaded ID card front preview"
+                              className="h-36 w-auto max-w-full rounded object-contain sm:h-40"
+                            />
                           </div>
                         ) : (
                           <button
@@ -1739,18 +1757,10 @@ export const RegisterPage: React.FC = () => {
                           <span>Reading ID number from front card…</span>
                         </p>
                       )}
-                      {regIdOcrStatus !== 'reading' && regIdOcrHint && (
-                        <p className={`mt-2 text-xs ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                      {regIdOcrStatus === 'not_found' && regIdOcrHint && (
+                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                           {regIdOcrHint}
                         </p>
-                      )}
-                      {mandatoryNationalIdVerification && regIdOcrStatus === 'extracted' && nationalId && (
-                        <div className="mt-2 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-                          <span>
-                            Detected {formatKenyanNationalIdKind(regIdKind || 'national_id')}:
-                          </span>
-                          <span className="font-mono font-semibold">{nationalId}</span>
-                        </div>
                       )}
                       <input
                         ref={regIdFileInputRef}
@@ -1788,11 +1798,12 @@ export const RegisterPage: React.FC = () => {
                             aria-label="Remove ID photo"
                             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
                             onClick={() => {
+                              const wasExtracted = regIdOcrStatus === 'extracted';
                               setRegIdCardDataUrl(null);
                               setRegIdKind(null);
                               setRegIdOcrStatus('idle');
                               setRegIdOcrHint(null);
-                              if (mandatoryNationalIdVerification) setNationalId('');
+                              if (wasExtracted || mandatoryNationalIdVerification) setNationalId('');
                             }}
                           >
                             <X className="h-4 w-4" />
@@ -2620,14 +2631,35 @@ export const RegisterPage: React.FC = () => {
                         <Field label="Officer login email">
                           {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
                         </Field>
-                        <Field label="Officer phone number" className={mandatoryNationalIdVerification ? 'sm:col-span-2' : undefined}>
+                        <Field label="Officer phone number">
                           {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                         </Field>
-                        {!mandatoryNationalIdVerification && (
-                          <Field label="Officer National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
-                            {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
-                          </Field>
-                        )}
+                        <Field
+                          label="Officer National ID"
+                          hint={
+                            isRegIdCaptured
+                              ? 'Captured from ID photo · retake or remove photo to edit'
+                              : '7–8 digit ID or 9-digit Maisha Namba'
+                          }
+                        >
+                          {(id) => (
+                            <input
+                              id={id}
+                              type="text"
+                              inputMode="numeric"
+                              required
+                              disabled={isRegIdLockedInput}
+                              value={nationalId}
+                              onChange={(e) => setNationalId(e.target.value)}
+                              placeholder={
+                                mandatoryNationalIdVerification
+                                  ? 'Auto-fills from ID photo or enter 7–9 digits'
+                                  : 'e.g. 34567890'
+                              }
+                              className={`${inputCls} disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-700 dark:disabled:bg-neutral-800/70 dark:disabled:text-neutral-300`}
+                            />
+                          )}
+                        </Field>
 
                         <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
                           <div className="flex items-center justify-between gap-2">
@@ -2639,13 +2671,17 @@ export const RegisterPage: React.FC = () => {
                             </span>
                             {regIdCardDataUrl && (
                               <span className={`text-xs font-semibold ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                                {regIdOcrStatus === 'extracted' ? 'ID captured' : regIdOcrStatus === 'reading' ? 'Reading…' : 'Number not read'}
+                                {regIdOcrStatus === 'extracted'
+                                  ? `ID captured${regIdKind ? ` · ${formatKenyanNationalIdKind(regIdKind)}` : ''}`
+                                  : regIdOcrStatus === 'reading'
+                                    ? 'Reading…'
+                                    : 'Number not read'}
                               </span>
                             )}
                           </div>
                           <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                             {mandatoryNationalIdVerification
-                              ? 'Mandatory National ID verification is enabled. Capture or upload a clear photo of the front of the officer’s ID card to read and verify it automatically.'
+                              ? 'Mandatory National ID verification is enabled. Capture or upload a clear photo of the front of the officer’s ID card — once captured, the ID field locks to match the card.'
                               : 'Upload or capture a clear photo of the front of the officer’s ID card to verify their National ID automatically at signup.'}
                           </p>
                           <div
@@ -2662,8 +2698,12 @@ export const RegisterPage: React.FC = () => {
                             className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${regIdDragging ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20' : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'}`}
                           >
                             {regIdCardDataUrl ? (
-                              <div className="relative aspect-[4/3] w-full bg-neutral-950">
-                                <img src={regIdCardDataUrl} alt="Officer ID card front preview" className="h-full w-full object-contain" />
+                              <div className="flex justify-center bg-neutral-950/95 p-2.5">
+                                <img
+                                  src={regIdCardDataUrl}
+                                  alt="Officer ID card front preview"
+                                  className="h-36 w-auto max-w-full rounded object-contain sm:h-40"
+                                />
                               </div>
                             ) : (
                               <button
@@ -2690,18 +2730,10 @@ export const RegisterPage: React.FC = () => {
                               <span>Reading ID number from front card…</span>
                             </p>
                           )}
-                          {regIdOcrStatus !== 'reading' && regIdOcrHint && (
-                            <p className={`mt-2 text-xs ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                          {regIdOcrStatus === 'not_found' && regIdOcrHint && (
+                            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                               {regIdOcrHint}
                             </p>
-                          )}
-                          {mandatoryNationalIdVerification && regIdOcrStatus === 'extracted' && nationalId && (
-                            <div className="mt-2 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-                              <span>
-                                Detected {formatKenyanNationalIdKind(regIdKind || 'national_id')}:
-                              </span>
-                              <span className="font-mono font-semibold">{nationalId}</span>
-                            </div>
                           )}
                           <input
                             ref={regIdFileInputRef}
@@ -2739,11 +2771,12 @@ export const RegisterPage: React.FC = () => {
                                 aria-label="Remove officer ID photo"
                                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
                                 onClick={() => {
+                                  const wasExtracted = regIdOcrStatus === 'extracted';
                                   setRegIdCardDataUrl(null);
                                   setRegIdKind(null);
                                   setRegIdOcrStatus('idle');
                                   setRegIdOcrHint(null);
-                                  if (mandatoryNationalIdVerification) setNationalId('');
+                                  if (wasExtracted || mandatoryNationalIdVerification) setNationalId('');
                                 }}
                               >
                                 <X className="h-4 w-4" />

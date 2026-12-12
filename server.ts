@@ -2276,13 +2276,13 @@ async function startServer() {
         !cleanName ||
         !cleanEmail.includes('@') ||
         !rawPhone ||
-        (!mandatoryIdVerification && !cleanNationalId) ||
+        !cleanNationalId ||
         !cleanLocation ||
         !password
       ) {
         res.status(400).json({
           error: mandatoryIdVerification
-            ? 'Full name, email, phone number, location, password, and a clear front ID photo are required.'
+            ? 'Full name, email, phone number, National ID, location, password, and a clear front ID photo are required.'
             : 'Full name, email, phone number, National ID, location, and password are required.',
         });
         return;
@@ -2310,7 +2310,11 @@ async function startServer() {
 
       let idCardParsed: ParsedDataUrlImage | null = null;
       let idMatchStatus: NationalIdStatus | null = null;
-      let nationalIdCheck: ReturnType<typeof validateKenyanNationalId>;
+      let nationalIdCheck = validateKenyanNationalId(cleanNationalId);
+      if (!nationalIdCheck.valid) {
+        res.status(400).json({error: nationalIdCheck.error});
+        return;
+      }
 
       if (mandatoryIdVerification) {
         if (typeof idCardDataUrl !== 'string' || !idCardDataUrl.trim()) {
@@ -2329,18 +2333,20 @@ async function startServer() {
           });
           return;
         }
-        nationalIdCheck = validateKenyanNationalId(extracted.extractedIdNumber);
-        if (!nationalIdCheck.valid) {
-          res.status(400).json({error: nationalIdCheck.error});
+        const extractedCheck = validateKenyanNationalId(extracted.extractedIdNumber);
+        if (!extractedCheck.valid) {
+          res.status(400).json({error: extractedCheck.error});
           return;
         }
+        if (extractedCheck.normalized !== nationalIdCheck.normalized) {
+          res.status(400).json({
+            error:
+              'The National ID on your registration form does not match the number captured from your front ID card photo.',
+          });
+          return;
+        }
+        nationalIdCheck = extractedCheck;
         idMatchStatus = 'verified';
-      } else {
-        nationalIdCheck = validateKenyanNationalId(cleanNationalId);
-        if (!nationalIdCheck.valid) {
-          res.status(400).json({error: nationalIdCheck.error});
-          return;
-        }
       }
       const normalizedNationalId = nationalIdCheck.normalized;
 
@@ -2926,13 +2932,13 @@ async function startServer() {
             !officerEmail.includes('@') ||
             !recoveryEmail.includes('@') ||
             !rawOfficerPhone ||
-            (!mandatoryIdVerification && !officerNationalId) ||
+            !officerNationalId ||
             !password
           ) {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({
               error: mandatoryIdVerification
-                ? 'Officer full name, login email, valid recovery email, phone, password, and a clear front ID photo are required.'
+                ? 'Officer full name, login email, valid recovery email, phone, National ID, password, and a clear front ID photo are required.'
                 : 'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
             });
             return;
@@ -2965,7 +2971,12 @@ async function startServer() {
           }
 
           let officerIdParsed: ParsedDataUrlImage | null = null;
-          let officerIdCheck: ReturnType<typeof validateKenyanNationalId>;
+          let officerIdCheck = validateKenyanNationalId(officerNationalId);
+          if (!officerIdCheck.valid) {
+            deleteOldLogoFile(uploadedLogoUrl);
+            res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
+            return;
+          }
           if (mandatoryIdVerification) {
             if (typeof body.idCardDataUrl !== 'string' || !body.idCardDataUrl.trim()) {
               deleteOldLogoFile(uploadedLogoUrl);
@@ -2986,12 +2997,21 @@ async function startServer() {
                 });
                 return;
               }
-              officerIdCheck = validateKenyanNationalId(extracted.extractedIdNumber);
-              if (!officerIdCheck.valid) {
+              const extractedCheck = validateKenyanNationalId(extracted.extractedIdNumber);
+              if (!extractedCheck.valid) {
                 deleteOldLogoFile(uploadedLogoUrl);
-                res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
+                res.status(400).json({error: `Officer National ID: ${extractedCheck.error}`});
                 return;
               }
+              if (extractedCheck.normalized !== officerIdCheck.normalized) {
+                deleteOldLogoFile(uploadedLogoUrl);
+                res.status(400).json({
+                  error:
+                    'The officer National ID entered does not match the number captured from the officer ID card photo.',
+                });
+                return;
+              }
+              officerIdCheck = extractedCheck;
             } catch (idErr) {
               deleteOldLogoFile(uploadedLogoUrl);
               const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
@@ -3001,12 +3021,6 @@ async function startServer() {
               return;
             }
           } else {
-            officerIdCheck = validateKenyanNationalId(officerNationalId);
-            if (!officerIdCheck.valid) {
-              deleteOldLogoFile(uploadedLogoUrl);
-              res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
-              return;
-            }
             if (typeof body.idCardDataUrl === 'string' && body.idCardDataUrl.trim()) {
               try {
                 const idMatch = await verifyIdCardNumberMatchesOcr({
