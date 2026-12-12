@@ -55,7 +55,6 @@ import {
   ScanFace,
   Search,
   Settings,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -85,7 +84,6 @@ import {
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
-import {KenyaLocationPicker, LocationSourceBadge} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -108,7 +106,6 @@ import {
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {validateKenyanLocationInput} from '../data/kenyaLocations.ts';
 import {
   api,
   maskValue,
@@ -599,8 +596,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [pendingRole, setPendingRole] = useState<{userId: number; role: UserRole} | null>(null);
   const [userToDelete, setUserToDelete] = useState<{id: number; name: string} | null>(null);
-  const [userToDeverify, setUserToDeverify] = useState<{id: number; name: string} | null>(null);
-  const [deverifyReason, setDeverifyReason] = useState('');
   const [deptToDelete, setDeptToDelete] = useState<Dept | null>(null);
   const [deptToDeny, setDeptToDeny] = useState<Dept | null>(null);
   const [deskMenu, setDeskMenu] = useState<{
@@ -645,7 +640,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [configDraft, setConfigDraft] = useState<
     (Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean}) | null
   >(null);
-  const [nationalIdPolicyDraft, setNationalIdPolicyDraft] = useState<boolean | null>(null);
 
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
@@ -1069,19 +1063,10 @@ export const AdminDashboardPage: React.FC = () => {
           configDraft.odpcRegistrationNumber !== (savedConfig.odpcRegistrationNumber || ''))),
   );
 
-  const savedMandatoryNationalId = Boolean(savedConfig?.mandatoryNationalIdVerification);
-  const mandatoryNationalIdValue =
-    nationalIdPolicyDraft !== null ? nationalIdPolicyDraft : savedMandatoryNationalId;
-  const nationalIdPolicyDirty =
-    savedConfig !== undefined &&
-    nationalIdPolicyDraft !== null &&
-    nationalIdPolicyDraft !== savedMandatoryNationalId;
-
   const unsavedSettingSections = [
     policyDirty ? 'Department desk sign-up policy' : null,
     mediaLimitDirty ? 'Chat media upload limit' : null,
     profileDirty ? 'Centre public profile' : null,
-    nationalIdPolicyDirty ? 'National ID verification policy' : null,
     configDirty ? 'Platform settings' : null,
   ].filter((item): item is string => Boolean(item));
 
@@ -1563,25 +1548,6 @@ export const AdminDashboardPage: React.FC = () => {
         ? configuredLocation
         : staffForm.location.trim() || configuredLocation;
 
-    let locationPayload: {location: string; county?: string; subCounty?: string} = {
-      location: resolvedStaffLocation,
-    };
-    if (staffForm.role === 'citizen') {
-      const locCheck = validateKenyanLocationInput(
-        {location: staffForm.location},
-        {requireSubCounty: true},
-      );
-      if (!locCheck.valid) {
-        toast.warning(locCheck.error);
-        return;
-      }
-      locationPayload = {
-        location: locCheck.formatted,
-        county: locCheck.county,
-        subCounty: locCheck.subCounty,
-      };
-    }
-
     await runAction(
       'create-user',
       async () => {
@@ -1590,7 +1556,7 @@ export const AdminDashboardPage: React.FC = () => {
           email: staffForm.email.trim(),
           phone,
           nationalId: staffIdCheck.normalized,
-          ...locationPayload,
+          location: resolvedStaffLocation,
           password: staffForm.password,
           passcode: cleanPasscode || undefined,
           role: staffForm.role,
@@ -1621,25 +1587,6 @@ export const AdminDashboardPage: React.FC = () => {
       'info',
     );
     if (ok) setUserToDelete(null);
-  };
-
-  const handleDeverifyUser = async () => {
-    if (!userToDeverify) return;
-    const target = userToDeverify;
-    const ok = await runAction(
-      'user-deverify',
-      async () => {
-        await api.deverifyUserNationalId(target.id, deverifyReason.trim() || undefined);
-        await refreshAll();
-        return `De-verified ${target.name}’s National ID. They will be prompted to verify again.`;
-      },
-      'Failed to de-verify National ID',
-      'info',
-    );
-    if (ok) {
-      setUserToDeverify(null);
-      setDeverifyReason('');
-    }
   };
 
   const handleBroadcast = async (e: React.FormEvent) => {
@@ -2015,40 +1962,11 @@ export const AdminDashboardPage: React.FC = () => {
         setConfigDraft(null);
         await Promise.all([
           queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
-          queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'}),
           queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
         ]);
-        toast.success('Platform settings saved.');
         return 'Platform settings updated.';
       },
       'Failed to save platform settings',
-    );
-  };
-
-  const handleSaveNationalIdPolicy = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nationalIdPolicyDirty || !savedConfig) return;
-    await runAction(
-      'national-id-policy',
-      async () => {
-        const updated = await api.updateAdminConfig({
-          mandatoryNationalIdVerification: mandatoryNationalIdValue,
-        });
-        queryClient.setQueryData(['admin-config'], updated);
-        setNationalIdPolicyDraft(null);
-        await Promise.all([
-          queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
-          queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'}),
-          queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
-        ]);
-        toast.success(
-          updated.mandatoryNationalIdVerification
-            ? 'Mandatory National ID photo verification enabled.'
-            : 'Mandatory National ID photo verification turned off.',
-        );
-        return 'National ID verification policy updated.';
-      },
-      'Failed to save National ID verification policy',
     );
   };
 
@@ -2056,7 +1974,6 @@ export const AdminDashboardPage: React.FC = () => {
     setPolicyDraft(null);
     setMediaLimitDraft(null);
     setProfileDraft(null);
-    setNationalIdPolicyDraft(null);
     setConfigDraft(null);
     setNavGuardError(null);
   };
@@ -2192,14 +2109,6 @@ export const AdminDashboardPage: React.FC = () => {
           old ? {...old, branding: {...old.branding, ...res.branding}} : old,
         );
         setProfileDraft(null);
-      }
-
-      if (nationalIdPolicyDirty) {
-        const updatedPolicy = await api.updateAdminConfig({
-          mandatoryNationalIdVerification: mandatoryNationalIdValue,
-        });
-        queryClient.setQueryData(['admin-config'], updatedPolicy);
-        setNationalIdPolicyDraft(null);
       }
 
       if (configDirty && configForm) {
@@ -4358,20 +4267,6 @@ export const AdminDashboardPage: React.FC = () => {
                               className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
                             />
                           </div>
-                        ) : staffForm.role === 'citizen' ? (
-                          <Field label="County / residence" className="sm:col-span-2">
-                            <KenyaLocationPicker
-                              compact
-                              value={staffForm.location}
-                              required
-                              showGpsButton={false}
-                              idPrefix="admin-staff-citizen-location"
-                              onChange={(next) => {
-                                staffLocationTouchedRef.current = true;
-                                editStaff({location: next.location});
-                              }}
-                            />
-                          </Field>
                         ) : (
                           <Field label="County / branch location (optional)" className="sm:col-span-2">
                             <Input
@@ -4660,12 +4555,7 @@ export const AdminDashboardPage: React.FC = () => {
                                             : 'ID rejected'}
                                       </div>
                                     )}
-                                    {u.location && (
-                                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
-                                        <span>{u.location}</span>
-                                        <LocationSourceBadge source={u.locationSource} compact />
-                                      </div>
-                                    )}
+                                    {u.location && <div className="text-neutral-500 dark:text-neutral-400">{u.location}</div>}
                                   </td>
                                   <td className="px-4 py-3 text-xs">
                                     {!canEditRow ? (
@@ -5419,67 +5309,6 @@ export const AdminDashboardPage: React.FC = () => {
                   </Section>
                 )}
 
-                {canManageSettings && savedConfig && (
-                  <Section
-                    title="National ID verification policy"
-                    description="Control whether new registrants must capture or upload a front National ID photo during registration."
-                    actions={
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          mandatoryNationalIdValue
-                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
-                        }`}
-                      >
-                        <CreditCard className="h-3 w-3" aria-hidden />
-                        <span>{mandatoryNationalIdValue ? 'Mandatory photo' : 'Optional photo'}</span>
-                      </span>
-                    }
-                  >
-                    <form onSubmit={(e) => void handleSaveNationalIdPolicy(e)} className="space-y-4 pt-5">
-                      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
-                        <input
-                          type="checkbox"
-                          checked={mandatoryNationalIdValue}
-                          onChange={(e) => setNationalIdPolicyDraft(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
-                        />
-                        <span className="min-w-0">
-                          <span className="block font-semibold text-black dark:text-white">
-                            Require front National ID photo capture during registration
-                          </span>
-                          <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            When enabled, registrants must capture or upload a clear photo of their front National ID card during citizen and department officer signup. The ID number is read from the card and locked against manual edits unless retaken or removed.
-                          </span>
-                        </span>
-                      </label>
-
-                      <div className="flex flex-wrap items-center justify-end gap-3">
-                        {nationalIdPolicyDirty && (
-                          <>
-                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                              Unsaved policy change
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={() => setNationalIdPolicyDraft(null)}
-                            >
-                              Discard
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          type="submit"
-                          disabled={!nationalIdPolicyDirty || isBusy('national-id-policy') || !isOnline}
-                        >
-                          {isBusy('national-id-policy') ? 'Saving…' : 'Save ID policy'}
-                        </Button>
-                      </div>
-                    </form>
-                  </Section>
-                )}
-
                 {canManageSettings && configForm && (
                   <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-10">
                     {/* 1. Theme & Appearance */}
@@ -6163,21 +5992,6 @@ export const AdminDashboardPage: React.FC = () => {
                       },
                     ] satisfies AdminMenuEntry[])
                   : []),
-                ...(target.nationalIdStatus === 'verified' ||
-                target.nationalIdStatus === 'pending_review'
-                  ? ([
-                      {
-                        id: 'user-deverify-nid',
-                        label: 'De-verify National ID…',
-                        icon: <CreditCard />,
-                        disabled: busy,
-                        onSelect: () => {
-                          setDeverifyReason('');
-                          setUserToDeverify({id: target.id, name: target.name});
-                        },
-                      },
-                    ] satisfies AdminMenuEntry[])
-                  : []),
                 {
                   id: 'user-block',
                   label: target.isBlocked ? 'Unblock user' : 'Block user',
@@ -6367,70 +6181,6 @@ export const AdminDashboardPage: React.FC = () => {
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{isBusy('user-delete') ? 'Deleting…' : 'Delete account'}</span>
-              </button>
-            </DialogFooter>
-          </>
-        )}
-      </Dialog>
-
-      {/* De-verify National ID confirmation */}
-      <Dialog
-        open={Boolean(userToDeverify)}
-        onOpenChange={(open) => {
-          if (!open && !isBusy('user-deverify')) {
-            setUserToDeverify(null);
-            setDeverifyReason('');
-          }
-        }}
-        maxWidthClassName="max-w-md"
-      >
-        {userToDeverify && (
-          <>
-            <DialogHeader
-              onClose={() => {
-                if (!isBusy('user-deverify')) {
-                  setUserToDeverify(null);
-                  setDeverifyReason('');
-                }
-              }}
-            >
-              <DialogTitle>De-verify {userToDeverify.name}’s National ID?</DialogTitle>
-              <DialogDescription>
-                This resets their National ID verification status to unverified, deletes saved ID card photos, and prompts them to verify their National ID again.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody>
-              <Field label="Reason (optional)" hint="Shown in the compliance audit trail.">
-                <Input
-                  value={deverifyReason}
-                  maxLength={240}
-                  onChange={(e) => setDeverifyReason(e.target.value)}
-                  placeholder="e.g. Blurry card photo or document update required"
-                  className={FIELD}
-                />
-              </Field>
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isBusy('user-deverify')}
-                onClick={() => {
-                  setUserToDeverify(null);
-                  setDeverifyReason('');
-                }}
-              >
-                Cancel
-              </Button>
-              <button
-                type="button"
-                disabled={isBusy('user-deverify') || !isOnline}
-                onClick={() => void handleDeverifyUser()}
-                className={ROW_SOLID_DANGER}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                <span>{isBusy('user-deverify') ? 'De-verifying…' : 'De-verify National ID'}</span>
               </button>
             </DialogFooter>
           </>

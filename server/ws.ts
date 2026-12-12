@@ -605,21 +605,6 @@ export function broadcastFaceVerificationUpdated(params: {
   }
 }
 
-export function broadcastSessionsUpdated(userId: number, currentDeviceId?: string) {
-  if (clients.size === 0) return;
-  const payload = JSON.stringify({
-    type: 'sessions:updated',
-    userId,
-    ...(currentDeviceId ? {currentDeviceId} : {}),
-  });
-  for (const c of clients) {
-    if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (c.user.id === userId) {
-      safeWsSend(c.ws, payload);
-    }
-  }
-}
-
 export function disconnectUserSockets(
   userId: number,
   reason = 'Account blocked',

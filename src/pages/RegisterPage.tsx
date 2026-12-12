@@ -7,7 +7,6 @@ import {
   Camera,
   Check,
   Copy,
-  CreditCard,
   Download,
   KeyRound,
   Lock,
@@ -18,16 +17,13 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Upload,
   UserCheck,
   WifiOff,
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
-import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
-import {KenyaLocationPicker} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {NumberedTitle, StepProgressHeader} from '../components/StepProgressHeader.tsx';
@@ -49,13 +45,11 @@ import {
 } from '../lib/faceCaptureBridge.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
-import {formatKenyanNationalIdKind, validateKenyanNationalId} from '../lib/nationalId.ts';
-import {validateKenyanLocationInput, type LocationSource} from '../data/kenyaLocations.ts';
+import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
 import {useDocumentSeo} from '../lib/seo.ts';
-import {writeCachedBootstrap} from '../lib/pwaCache.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
@@ -73,57 +67,6 @@ type VerifiedDeptAccountState = {
   user: UserProfile;
   linkToken: string;
 };
-
-const MAX_REG_ID_CARD_DIM = 960;
-
-async function normalizeRegIdCardFileToDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please upload a JPEG, PNG, or WEBP photo of the front of your ID card.');
-  }
-  if (file.size > 12 * 1024 * 1024) {
-    throw new Error('ID card photo must be under 12 MB.');
-  }
-
-  const drawToCanvas = (source: HTMLImageElement | ImageBitmap, w: number, h: number) => {
-    const ratio = Math.min(1, MAX_REG_ID_CARD_DIM / Math.max(w, h));
-    const width = Math.max(240, Math.round(w * ratio));
-    const height = Math.max(180, Math.round(h * ratio));
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Image processing is unavailable in this browser.');
-    }
-    ctx.drawImage(source, 0, 0, width, height);
-    return canvas.toDataURL('image/jpeg', 0.85);
-  };
-
-  if (typeof createImageBitmap === 'function') {
-    let bitmap: ImageBitmap | null = null;
-    try {
-      bitmap = await createImageBitmap(file);
-      return drawToCanvas(bitmap, bitmap.width || 240, bitmap.height || 180);
-    } catch {
-      // Fall through to HTMLImageElement decoding
-    } finally {
-      bitmap?.close();
-    }
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not read the selected ID card image.'));
-      el.src = objectUrl;
-    });
-    return drawToCanvas(img, img.naturalWidth || 240, img.naturalHeight || 180);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 function isDeptLinkTokenUnexpired(token: string): boolean {
   if (!token.startsWith('dlt_')) return false;
@@ -182,14 +125,7 @@ export const RegisterPage: React.FC = () => {
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
-    queryFn: async () => {
-      const res = await api.getBootstrapStatus();
-      writeCachedBootstrap(res);
-      return res;
-    },
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
   const backNav = useGoBack(
@@ -243,18 +179,6 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
-  const [locationSourceRaw, setLocationSourceRaw] = usePersistedInput('self_declared', {
-    storageKey: 'reg-locationSource',
-  });
-  const locationSource: LocationSource =
-    locationSourceRaw === 'gps_verified' ? 'gps_verified' : 'self_declared';
-  const setLocationSource = (next: LocationSource) => setLocationSourceRaw(next);
-  const [locationVerificationTokenRaw, setLocationVerificationTokenRaw] = usePersistedInput('', {
-    storageKey: 'reg-locationToken',
-  });
-  const locationVerificationToken = locationVerificationTokenRaw || null;
-  const setLocationVerificationToken = (next: string | null) =>
-    setLocationVerificationTokenRaw(next ?? '');
   const [registerDraft] = useState(() =>
     peekRouteDraft<{
       password: string;
@@ -285,16 +209,6 @@ export const RegisterPage: React.FC = () => {
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
     registerDraft?.faceCaptureDataUrl ?? null,
   );
-  const [regIdCardDataUrl, setRegIdCardDataUrl] = useState<string | null>(null);
-  const [regIdKind, setRegIdKind] = useState<'national_id' | 'maisha_namba' | null>(null);
-  const [regIdOcrStatus, setRegIdOcrStatus] = useState<'idle' | 'reading' | 'extracted' | 'not_found'>(
-    'idle',
-  );
-  const [regIdOcrHint, setRegIdOcrHint] = useState<string | null>(null);
-  const [regIdProcessing, setRegIdProcessing] = useState(false);
-  const regIdFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [regIdDragging, setRegIdDragging] = useState(false);
-  const [idCameraOpen, setIdCameraOpen] = useState(false);
 
   useConsumeFaceCaptureResults(['register_face'], (capture) => {
     if (capture.status === 'captured') {
@@ -375,9 +289,6 @@ export const RegisterPage: React.FC = () => {
   const deptSignupMode = bootstrap?.departmentSignupMode || 'open';
   const deptSignupDisabled = deptSignupMode === 'disabled';
   const deptSignupRestricted = deptSignupMode === 'restricted';
-  const mandatoryNationalIdVerification = Boolean(
-    bootstrap?.capabilities?.mandatoryNationalIdVerification,
-  );
 
   const brandingCenterLocation =
     bootstrap?.branding?.centerLocation?.trim() || bootstrap?.branding?.centerName?.trim() || '';
@@ -565,17 +476,12 @@ export const RegisterPage: React.FC = () => {
     setCitizenStepRaw('1');
     setDeptStepRaw('1');
     setDeptUserModeRaw('new');
-    setLocationSourceRaw('self_declared');
-    setLocationVerificationTokenRaw('');
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     setFaceCaptureDataUrl(null);
-    setRegIdCardDataUrl(null);
-    setRegIdOcrStatus('idle');
-    setRegIdOcrHint(null);
     autoPulledUserIdRef.current = null;
     deptCodeTouchedRef.current = false;
     lastPulledContactRef.current = {email: '', phone: ''};
@@ -609,60 +515,6 @@ export const RegisterPage: React.FC = () => {
     });
   };
 
-  const processRegIdDataUrl = async (dataUrl: string) => {
-    if (submitting) return;
-    setError(null);
-    setRegIdCardDataUrl(dataUrl);
-    setRegIdProcessing(false);
-    setRegIdOcrStatus('reading');
-    setRegIdOcrHint('Reading ID number from front card photo…');
-
-    const ocrRes = isOnline
-      ? await api
-          .extractNationalIdFromFrontPhoto({idCardDataUrl: dataUrl}, {public: true})
-          .catch(() => null)
-      : null;
-
-    if (ocrRes?.extractedIdNumber) {
-      setNationalId(ocrRes.extractedIdNumber);
-      setRegIdKind(ocrRes.idKind);
-      setRegIdOcrStatus('extracted');
-      setRegIdOcrHint(null);
-    } else {
-      if (mandatoryNationalIdVerification) {
-        setNationalId('');
-        setRegIdKind(null);
-      }
-      setRegIdOcrStatus('not_found');
-      setRegIdOcrHint(
-        mandatoryNationalIdVerification
-          ? isOnline
-            ? 'Could not read an ID number from this photo — capture or upload a sharper, well-lit photo of the front of your ID card.'
-            : 'Reconnect to extract and verify your ID number automatically from the ID card photo.'
-          : isOnline
-            ? 'Could not read the ID number automatically — confirm or enter it manually.'
-            : 'Offline — enter your ID number manually. Your ID photo will still be checked at verification.',
-      );
-    }
-  };
-
-  const handleRegIdFileSelected = async (file: File | undefined) => {
-    if (!file || submitting) return;
-    setError(null);
-    setRegIdProcessing(true);
-    setRegIdOcrStatus('reading');
-    setRegIdOcrHint('Reading ID number from front card photo…');
-    try {
-      const dataUrl = await normalizeRegIdCardFileToDataUrl(file);
-      await processRegIdDataUrl(dataUrl);
-    } catch (err) {
-      setRegIdProcessing(false);
-      setRegIdOcrStatus('idle');
-      setRegIdOcrHint(null);
-      setError(err instanceof Error ? err.message : 'Unable to process the ID card photo.');
-    }
-  };
-
   const handleFilePreview = (file: File | undefined) => {
     if (!file) return;
     setDeptLogoFile(file);
@@ -678,8 +530,9 @@ export const RegisterPage: React.FC = () => {
     setNotice(null);
   };
 
-  const fail = (msg: string) => {
+  const fail = (msg: string, title?: string) => {
     setError(msg);
+    toast.warning(msg, title ? {title} : undefined);
   };
 
   /* ----- Citizen flow ----- */
@@ -689,55 +542,28 @@ export const RegisterPage: React.FC = () => {
     resetFeedback();
   };
 
-  const isRegIdCaptured = Boolean(regIdCardDataUrl && regIdOcrStatus === 'extracted');
-  const isRegIdLockedInput = isRegIdCaptured || regIdOcrStatus === 'reading';
-
   const handleNextCitizenStep = () => {
     setError(null);
-    if (!fullName.trim() || !location.trim() || !phone.trim() || !nationalId.trim()) {
-      setError('Fill in your name, phone number, National ID, and county / sub-county before continuing.');
+    if (!fullName.trim() || !nationalId.trim() || !location.trim() || !phone.trim()) {
+      setError('Fill in your name, phone number, ID and location before continuing.');
       return;
     }
-    const locationCheck = validateKenyanLocationInput({location}, {requireSubCounty: true});
-    if (!locationCheck.valid) {
-      fail(locationCheck.error);
-      return;
-    }
-    setLocation(locationCheck.formatted);
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
-      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.');
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
-    if (mandatoryNationalIdVerification) {
-      if (!regIdCardDataUrl) {
-        fail('Capture or upload a clear photo of the front of your National ID card to continue.');
-        return;
-      }
-      if (regIdOcrStatus === 'reading') {
-        fail('Still reading your ID number from the photo. Hold on for a moment.');
-        return;
-      }
-      const idCheck = validateKenyanNationalId(nationalId);
-      if (!idCheck.valid) {
-        fail(
-          'Could not read a valid Kenyan National ID or Maisha Namba from your photo. Capture or upload a clearer photo of the front of your ID card.',
-        );
-        return;
-      }
-      setNationalId(idCheck.normalized);
-    } else {
-      const idCheck = validateKenyanNationalId(nationalId);
-      if (!idCheck.valid) {
-        fail(
-          idCheck.error ||
-            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
-        );
-        return;
-      }
-      setNationalId(idCheck.normalized);
+    const idCheck = validateKenyanNationalId(nationalId);
+    if (!idCheck.valid) {
+      fail(
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
+      );
+      return;
     }
     setPhone(phoneCheck.normalized);
+    setNationalId(idCheck.normalized);
     goToCitizenStep(2);
   };
 
@@ -752,43 +578,30 @@ export const RegisterPage: React.FC = () => {
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
       goToCitizenStep(1);
-      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.');
-      return;
-    }
-    if (mandatoryNationalIdVerification && !regIdCardDataUrl) {
-      goToCitizenStep(1);
-      fail('Capture or upload a clear photo of the front of your National ID card to register.');
+      fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
     if (!idCheck.valid) {
       goToCitizenStep(1);
       fail(
-        mandatoryNationalIdVerification
-          ? 'Could not read a valid Kenyan National ID or Maisha Namba from your photo. Capture or upload a clearer photo.'
-          : idCheck.error ||
-              'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        idCheck.error ||
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
       );
       return;
     }
     const strength = evaluatePasswordStrength(password);
     if (!strength.valid) {
-      fail(strength.error || 'Please choose a strong password.');
+      fail(strength.error || 'Please choose a strong password.', 'Weak password');
       return;
     }
     if (password !== confirmPassword) {
-      fail('Passwords do not match. Re-enter the same password.');
+      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
       return;
     }
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to register.');
-      return;
-    }
-
-    const locationCheck = validateKenyanLocationInput({location}, {requireSubCounty: true});
-    if (!locationCheck.valid) {
-      goToCitizenStep(1);
-      fail(locationCheck.error);
+      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
       return;
     }
 
@@ -799,15 +612,11 @@ export const RegisterPage: React.FC = () => {
         email,
         phone: phoneCheck.normalized,
         nationalId: idCheck.normalized,
-        location: locationCheck.formatted,
-        county: locationCheck.county,
-        subCounty: locationCheck.subCounty,
-        locationVerificationToken: locationVerificationToken || undefined,
+        location,
         password,
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
         faceCaptureDataUrl: faceCaptureDataUrl || undefined,
-        idCardDataUrl: regIdCardDataUrl || undefined,
       });
       fireCelebrationConfetti();
       clearSavedInputs();
@@ -844,6 +653,7 @@ export const RegisterPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Citizen registration failed';
       setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -873,6 +683,7 @@ export const RegisterPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not save your selected departments';
       setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -923,7 +734,7 @@ export const RegisterPage: React.FC = () => {
       }
       const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
       if (!companyPhoneCheck.valid) {
-        fail(`Department phone: ${companyPhoneCheck.error}`);
+        fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
         return;
       }
       setCompanyPhone(companyPhoneCheck.normalized);
@@ -979,6 +790,7 @@ export const RegisterPage: React.FC = () => {
         existingAuthMethod === 'passcode'
           ? 'Enter your email, phone number, or National ID and your quick-login passcode.'
           : 'Enter your email, phone number, or National ID and your password.',
+        'Account credentials required',
       );
       return;
     }
@@ -996,10 +808,13 @@ export const RegisterPage: React.FC = () => {
       setExistingPassword('');
       setExistingPasscode('');
       pullContactFromAccount(res.user, false);
-      setNotice(`Authenticated ${res.user.name}. Officer profile details pulled for setup.`);
+      const msg = `Authenticated ${res.user.name}. Officer profile details pulled for setup.`;
+      setNotice(msg);
+      toast.success(`Details pulled from ${res.user.name}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
+      toast.error(msg);
     } finally {
       setVerifyingAccount(false);
     }
@@ -1023,6 +838,7 @@ export const RegisterPage: React.FC = () => {
     if (deptSignupDisabled) {
       const msg = 'Department desk self-registration is disabled by centre administration.';
       setError(msg);
+      toast.error(msg);
       return;
     }
     if (deptSignupRestricted && !deptSignupCode.trim()) {
@@ -1054,7 +870,7 @@ export const RegisterPage: React.FC = () => {
     const companyPhoneCheck = validateKenyanSupportPhone(companyPhone);
     if (!companyPhoneCheck.valid) {
       goToDeptStep(2);
-      fail(`Department phone: ${companyPhoneCheck.error}`);
+      fail(`Department phone: ${companyPhoneCheck.error}`, 'Invalid support phone number');
       return;
     }
     if (!lockedLocation) {
@@ -1072,59 +888,43 @@ export const RegisterPage: React.FC = () => {
       ) {
         fail(
           'Authenticate your existing Huduma Hub account or enter your credentials to link it.',
+          'Officer account required',
         );
         return;
       }
     } else {
       const officerPhoneCheck = validateKenyanPhone(phone);
       if (!officerPhoneCheck.valid) {
-        fail(`Officer phone: ${officerPhoneCheck.error}`);
+        fail(`Officer phone: ${officerPhoneCheck.error}`, 'Invalid Kenyan phone number');
         return;
       }
       normalizedOfficerPhone = officerPhoneCheck.normalized;
-      if (mandatoryNationalIdVerification) {
-        if (!regIdCardDataUrl) {
-          fail('Capture or upload a clear photo of the officer’s front National ID card.');
-          return;
-        }
-        if (regIdOcrStatus === 'reading') {
-          fail('Still reading the officer ID number from the photo. Hold on for a moment.');
-          return;
-        }
-        const officerIdCheck = validateKenyanNationalId(nationalId);
-        if (!officerIdCheck.valid) {
-          fail(
-            'Could not read a valid Kenyan National ID or Maisha Namba from the officer ID photo. Capture or upload a clearer front photo.',
-          );
-          return;
-        }
-      } else {
-        const officerIdCheck = validateKenyanNationalId(nationalId);
-        if (!officerIdCheck.valid) {
-          fail(
-            officerIdCheck.error ||
-              'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
-          );
-          return;
-        }
+      const officerIdCheck = validateKenyanNationalId(nationalId);
+      if (!officerIdCheck.valid) {
+        fail(
+          officerIdCheck.error ||
+            'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+          'Invalid National ID',
+        );
+        return;
       }
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
-        fail(strength.error || 'Please choose a strong password.');
+        fail(strength.error || 'Please choose a strong password.', 'Weak password');
         return;
       }
       if (password !== confirmPassword) {
-        fail('Passwords do not match. Re-enter the same password.');
+        fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
         return;
       }
       const cleanOfficerPasscode = officerPasscode.trim();
       if (cleanOfficerPasscode && (cleanOfficerPasscode.length < 4 || cleanOfficerPasscode.length > 12)) {
-        fail('Quick-login passcode must be between 4 and 12 characters or digits.');
+        fail('Quick-login passcode must be between 4 and 12 characters or digits.', 'Invalid passcode');
         return;
       }
     }
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to register.');
+      fail('Accept the Terms & Conditions and Privacy Policy to register.', 'Terms required');
       return;
     }
 
@@ -1160,13 +960,10 @@ export const RegisterPage: React.FC = () => {
         form.append('email', email);
         if (recoveryEmail.trim()) form.append('recoveryEmail', recoveryEmail.trim());
         form.append('phone', normalizedOfficerPhone);
-        if (normalizedId) {
-          form.append('nationalId', normalizedId);
-        }
+        form.append('nationalId', normalizedId);
         form.append('password', password);
         if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
         if (faceCaptureDataUrl) form.append('faceCaptureDataUrl', faceCaptureDataUrl);
-        if (regIdCardDataUrl) form.append('idCardDataUrl', regIdCardDataUrl);
       }
       form.append('acceptedTerms', 'true');
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
@@ -1213,6 +1010,9 @@ export const RegisterPage: React.FC = () => {
             title: `Save ${createdDeptCode} officer recovery codes`,
           });
         } else if (staySignedInTarget) {
+          toast.success(
+            `${createdDeptName} registration submitted for approval by the centre Administrator or Manager.`,
+          );
           if (staySignedInTarget === '/admin') {
             void navigate({to: '/admin'});
           } else {
@@ -1252,6 +1052,7 @@ export const RegisterPage: React.FC = () => {
         setUseDifferentAccount(true);
       }
       setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -1302,6 +1103,9 @@ export const RegisterPage: React.FC = () => {
     setPendingRecoveryGate(null);
     if (pendingApproval || !token) {
       if (staySignedInReturnTo) {
+        toast.success(
+          `${pendingDepartmentName || 'Department desk'} registration submitted for approval.`,
+        );
         if (staySignedInReturnTo === '/admin') {
           void navigate({to: '/admin'});
         } else {
@@ -1697,173 +1501,12 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Phone number">
                         {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                       </Field>
-                      <Field
-                        label="National ID"
-                        hint={
-                          isRegIdCaptured
-                            ? 'Captured from ID photo · retake or remove photo to edit'
-                            : '7–8 digit ID or 9-digit Maisha Namba'
-                        }
-                      >
-                        {(id) => (
-                          <input
-                            id={id}
-                            type="text"
-                            inputMode="numeric"
-                            required
-                            disabled={isRegIdLockedInput}
-                            value={nationalId}
-                            onChange={(e) => setNationalId(e.target.value)}
-                            placeholder={
-                              mandatoryNationalIdVerification
-                                ? 'Auto-fills from ID photo or enter 7–9 digits'
-                                : 'e.g. 34567890'
-                            }
-                            className={`${inputCls} disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-700 dark:disabled:bg-neutral-800/70 dark:disabled:text-neutral-300`}
-                          />
-                        )}
+                      <Field label="National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
+                        {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                       </Field>
-                      <Field label="County / residence" className="sm:col-span-2">
-                        {() => (
-                          <KenyaLocationPicker
-                            value={location}
-                            locationSource={locationSource}
-                            verificationToken={locationVerificationToken}
-                            required
-                            disabled={submitting}
-                            idPrefix="citizen-reg-location"
-                            onChange={(next) => {
-                              setLocation(next.location);
-                              setLocationSource(next.locationSource);
-                              setLocationVerificationToken(next.verificationToken);
-                            }}
-                          />
-                        )}
+                      <Field label="County / residence">
+                        {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
                       </Field>
-                    </div>
-
-                    <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
-                          <CreditCard className="h-4 w-4 text-red-600" />
-                          {mandatoryNationalIdVerification
-                            ? 'National ID photo verification (required)'
-                            : 'Upload ID photo (optional)'}
-                        </span>
-                        {regIdCardDataUrl && (
-                          <span className={`text-xs font-semibold ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                            {regIdOcrStatus === 'extracted'
-                              ? `ID captured${regIdKind ? ` · ${formatKenyanNationalIdKind(regIdKind)}` : ''}`
-                              : regIdOcrStatus === 'reading'
-                                ? 'Reading…'
-                                : 'Number not read'}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                        {mandatoryNationalIdVerification
-                          ? 'Mandatory National ID verification is enabled. Capture a live photo or upload a clear photo of the front of your ID card — once captured, the ID field locks to match your card.'
-                          : 'Upload or capture a clear photo of the front of your ID card. We read the ID number automatically and verify your account when it matches the ID you entered.'}
-                      </p>
-                      <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setRegIdDragging(true);
-                        }}
-                        onDragLeave={() => setRegIdDragging(false)}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          setRegIdDragging(false);
-                          void handleRegIdFileSelected(e.dataTransfer.files?.[0]);
-                        }}
-                        className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${regIdDragging ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20' : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'}`}
-                      >
-                        {regIdCardDataUrl ? (
-                          <div className="flex justify-center bg-neutral-950/95 p-2.5">
-                            <img
-                              src={regIdCardDataUrl}
-                              alt="Uploaded ID card front preview"
-                              className="h-36 w-auto max-w-full rounded object-contain sm:h-40"
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={regIdProcessing || submitting}
-                            onClick={() => regIdFileInputRef.current?.click()}
-                            className="flex aspect-[5/2] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
-                          >
-                            {regIdProcessing ? (
-                              <RefreshCw className="h-5 w-5 animate-spin" />
-                            ) : (
-                              <Upload className="h-5 w-5 text-neutral-400" />
-                            )}
-                            <span className="font-medium">
-                              {regIdProcessing ? 'Reading ID number…' : 'Upload or capture ID card front'}
-                            </span>
-                            <span className="text-[11px] text-neutral-400">JPEG, PNG, or WEBP</span>
-                          </button>
-                        )}
-                      </div>
-                      {regIdOcrStatus === 'reading' && (
-                        <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
-                          <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
-                          <span>Reading ID number from front card…</span>
-                        </p>
-                      )}
-                      {regIdOcrStatus === 'not_found' && regIdOcrHint && (
-                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-                          {regIdOcrHint}
-                        </p>
-                      )}
-                      <input
-                        ref={regIdFileInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          void handleRegIdFileSelected(file);
-                        }}
-                      />
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className={`${outlineBtn} flex-1 min-w-[140px]`}
-                          disabled={regIdProcessing || submitting}
-                          onClick={() => regIdFileInputRef.current?.click()}
-                        >
-                          <Upload className="h-3.5 w-3.5" />
-                          <span>{regIdCardDataUrl ? 'Replace ID photo' : 'Choose ID photo'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`${outlineBtn} flex-1 min-w-[140px]`}
-                          disabled={regIdProcessing || submitting}
-                          onClick={() => setIdCameraOpen(true)}
-                        >
-                          <Camera className="h-3.5 w-3.5" />
-                          <span>{regIdCardDataUrl ? 'Retake live photo' : 'Capture live photo'}</span>
-                        </button>
-                        {regIdCardDataUrl && (
-                          <button
-                            type="button"
-                            aria-label="Remove ID photo"
-                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
-                            onClick={() => {
-                              const wasExtracted = regIdOcrStatus === 'extracted';
-                              setRegIdCardDataUrl(null);
-                              setRegIdKind(null);
-                              setRegIdOcrStatus('idle');
-                              setRegIdOcrHint(null);
-                              if (wasExtracted || mandatoryNationalIdVerification) setNationalId('');
-                            }}
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-2">
@@ -2330,7 +1973,7 @@ export const RegisterPage: React.FC = () => {
                           setDeptLogoFile(null);
                           setDeptLogoPreview(null);
                         }}
-                        onError={(msg) => fail(msg)}
+                        onError={(msg) => fail(msg, 'Invalid department logo')}
                       />
                     </div>
 
@@ -2688,157 +2331,9 @@ export const RegisterPage: React.FC = () => {
                         <Field label="Officer phone number">
                           {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                         </Field>
-                        <Field
-                          label="Officer National ID"
-                          hint={
-                            isRegIdCaptured
-                              ? 'Captured from ID photo · retake or remove photo to edit'
-                              : '7–8 digit ID or 9-digit Maisha Namba'
-                          }
-                        >
-                          {(id) => (
-                            <input
-                              id={id}
-                              type="text"
-                              inputMode="numeric"
-                              required
-                              disabled={isRegIdLockedInput}
-                              value={nationalId}
-                              onChange={(e) => setNationalId(e.target.value)}
-                              placeholder={
-                                mandatoryNationalIdVerification
-                                  ? 'Auto-fills from ID photo or enter 7–9 digits'
-                                  : 'e.g. 34567890'
-                              }
-                              className={`${inputCls} disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-700 dark:disabled:bg-neutral-800/70 dark:disabled:text-neutral-300`}
-                            />
-                          )}
+                        <Field label="Officer National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
+                          {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
                         </Field>
-
-                        <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
-                              <CreditCard className="h-4 w-4 text-red-600" />
-                              {mandatoryNationalIdVerification
-                                ? 'Officer National ID photo verification (required)'
-                                : 'Upload officer ID photo (optional)'}
-                            </span>
-                            {regIdCardDataUrl && (
-                              <span className={`text-xs font-semibold ${regIdOcrStatus === 'extracted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                                {regIdOcrStatus === 'extracted'
-                                  ? `ID captured${regIdKind ? ` · ${formatKenyanNationalIdKind(regIdKind)}` : ''}`
-                                  : regIdOcrStatus === 'reading'
-                                    ? 'Reading…'
-                                    : 'Number not read'}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            {mandatoryNationalIdVerification
-                              ? 'Mandatory National ID verification is enabled. Capture or upload a clear photo of the front of the officer’s ID card — once captured, the ID field locks to match the card.'
-                              : 'Upload or capture a clear photo of the front of the officer’s ID card to verify their National ID automatically at signup.'}
-                          </p>
-                          <div
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setRegIdDragging(true);
-                            }}
-                            onDragLeave={() => setRegIdDragging(false)}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              setRegIdDragging(false);
-                              void handleRegIdFileSelected(e.dataTransfer.files?.[0]);
-                            }}
-                            className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${regIdDragging ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20' : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'}`}
-                          >
-                            {regIdCardDataUrl ? (
-                              <div className="flex justify-center bg-neutral-950/95 p-2.5">
-                                <img
-                                  src={regIdCardDataUrl}
-                                  alt="Officer ID card front preview"
-                                  className="h-36 w-auto max-w-full rounded object-contain sm:h-40"
-                                />
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={regIdProcessing || submitting}
-                                onClick={() => regIdFileInputRef.current?.click()}
-                                className="flex aspect-[5/2] w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
-                              >
-                                {regIdProcessing ? (
-                                  <RefreshCw className="h-5 w-5 animate-spin" />
-                                ) : (
-                                  <Upload className="h-5 w-5 text-neutral-400" />
-                                )}
-                                <span className="font-medium">
-                                  {regIdProcessing ? 'Reading ID number…' : 'Upload or capture officer ID card front'}
-                                </span>
-                                <span className="text-[11px] text-neutral-400">JPEG, PNG, or WEBP</span>
-                              </button>
-                            )}
-                          </div>
-                          {regIdOcrStatus === 'reading' && (
-                            <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300">
-                              <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
-                              <span>Reading ID number from front card…</span>
-                            </p>
-                          )}
-                          {regIdOcrStatus === 'not_found' && regIdOcrHint && (
-                            <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-                              {regIdOcrHint}
-                            </p>
-                          )}
-                          <input
-                            ref={regIdFileInputRef}
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              void handleRegIdFileSelected(file);
-                            }}
-                          />
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              className={`${outlineBtn} flex-1 min-w-[140px]`}
-                              disabled={regIdProcessing || submitting}
-                              onClick={() => regIdFileInputRef.current?.click()}
-                            >
-                              <Upload className="h-3.5 w-3.5" />
-                              <span>{regIdCardDataUrl ? 'Replace ID photo' : 'Choose ID photo'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={`${outlineBtn} flex-1 min-w-[140px]`}
-                              disabled={regIdProcessing || submitting}
-                              onClick={() => setIdCameraOpen(true)}
-                            >
-                              <Camera className="h-3.5 w-3.5" />
-                              <span>{regIdCardDataUrl ? 'Retake live photo' : 'Capture live photo'}</span>
-                            </button>
-                            {regIdCardDataUrl && (
-                              <button
-                                type="button"
-                                aria-label="Remove officer ID photo"
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
-                                onClick={() => {
-                                  const wasExtracted = regIdOcrStatus === 'extracted';
-                                  setRegIdCardDataUrl(null);
-                                  setRegIdKind(null);
-                                  setRegIdOcrStatus('idle');
-                                  setRegIdOcrHint(null);
-                                  if (wasExtracted || mandatoryNationalIdVerification) setNationalId('');
-                                }}
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
                         <Field label="Recovery email (optional)" className="sm:col-span-2">
                           {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
                         </Field>
@@ -2927,11 +2422,6 @@ export const RegisterPage: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
-      <IdCardCaptureModal
-        open={idCameraOpen}
-        onClose={() => setIdCameraOpen(false)}
-        onCapture={(dataUrl) => void processRegIdDataUrl(dataUrl)}
-      />
     </div>
   );
 };

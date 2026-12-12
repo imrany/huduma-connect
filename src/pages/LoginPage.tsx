@@ -468,11 +468,11 @@ export const LoginPage: React.FC = () => {
       (lowerType && !lowerType.startsWith('image/') && !isIcoFallback) ||
       !allowedExts.some((ext) => lowerName.endsWith(ext))
     ) {
-      fail('Choose a PNG, JPG, WEBP, SVG, or ICO emblem image.');
+      fail('Choose a PNG, JPG, WEBP, SVG, or ICO emblem image.', 'Unsupported image format');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      fail('Huduma Centre emblem must be 5 MB or smaller.');
+      fail('Huduma Centre emblem must be 5 MB or smaller.', 'File too large');
       return;
     }
     setError(null);
@@ -494,8 +494,9 @@ export const LoginPage: React.FC = () => {
     setNotice(null);
   };
 
-  const fail = (msg: string) => {
+  const fail = (msg: string, title?: string) => {
     setError(msg);
+    toast.warning(msg, title ? {title} : undefined);
   };
 
   const handleLocationPicked = (loc: string) => {
@@ -535,7 +536,7 @@ export const LoginPage: React.FC = () => {
       }
       const check = validateKenyanSupportPhone(supportPhone);
       if (!check.valid) {
-        fail(`Support phone: ${check.error}`);
+        fail(`Support phone: ${check.error}`, 'Invalid support phone number');
         return;
       }
       setSupportPhone(check.normalized);
@@ -557,7 +558,7 @@ export const LoginPage: React.FC = () => {
 
     const adminPhoneCheck = validateKenyanPhone(phone);
     if (!adminPhoneCheck.valid) {
-      fail(adminPhoneCheck.error || 'Enter a valid Kenyan phone number.');
+      fail(adminPhoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
@@ -565,6 +566,7 @@ export const LoginPage: React.FC = () => {
       fail(
         idCheck.error ||
           'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits).',
+        'Invalid National ID',
       );
       return;
     }
@@ -572,20 +574,20 @@ export const LoginPage: React.FC = () => {
       ? validateKenyanSupportPhone(supportPhone)
       : adminPhoneCheck;
     if (!supportPhoneCheck.valid) {
-      fail(`Support phone: ${supportPhoneCheck.error}`);
+      fail(`Support phone: ${supportPhoneCheck.error}`, 'Invalid support phone number');
       return;
     }
     const strength = evaluatePasswordStrength(password);
     if (!strength.valid) {
-      fail(strength.error || 'Please choose a strong password.');
+      fail(strength.error || 'Please choose a strong password.', 'Weak password');
       return;
     }
     if (password !== confirmPassword) {
-      fail('Passwords do not match. Re-enter the same password.');
+      fail('Passwords do not match. Re-enter the same password.', 'Password mismatch');
       return;
     }
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to continue.');
+      fail('Accept the Terms & Conditions and Privacy Policy to continue.', 'Terms required');
       return;
     }
 
@@ -608,7 +610,7 @@ export const LoginPage: React.FC = () => {
         const cleanQuick = quickPasscode.trim();
         if (cleanQuick.length < 4 || cleanQuick.length > 12) {
           setSubmitting(false);
-          fail('Quick-login passcode must be between 4 and 12 characters or digits.');
+          fail('Quick-login passcode must be between 4 and 12 characters or digits.', 'Invalid passcode');
           return;
         }
         form.append('quickPasscode', cleanQuick);
@@ -652,6 +654,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Initial setup failed';
       setError(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -714,10 +717,12 @@ export const LoginPage: React.FC = () => {
       if (nextUnlockId) setUnlockIdentifier(nextUnlockId);
       setUnlockMethod(faceAuthEnabled && err.canUnlockWithFace ? 'face' : 'recovery_code');
       setError(err.message);
+      toast.warning(err.message, {title: 'Account Locked'});
       return;
     }
     const msg = err instanceof Error ? err.message : fallbackTitle;
     setError(msg);
+    toast.error(msg, {title: fallbackTitle});
   };
 
   const launchLoginFaceCapture = (
@@ -791,16 +796,23 @@ export const LoginPage: React.FC = () => {
     ['login_face', 'login_unlock', 'login_recovery', 'login_device_challenge'],
     (capture) => {
       if (capture.status === 'signed_in') {
+        if (capture.purpose === 'login_device_challenge') {
+          toast.info('Previous device session signed out. This device is now linked.', {
+            title: 'Device Linked',
+          });
+        }
         void finishSignIn(capture.token, capture.user);
       } else if (capture.status === 'unlocked') {
         setLockedState(null);
         setLoginMethod('password');
         setNotice(capture.message);
+        toast.success(capture.message, {title: 'Account Unlocked'});
       } else if (capture.status === 'recovery_verified') {
         setFaceRecoveryToken(capture.resetToken);
         setEmail(capture.email);
         setFaceStepRaw('3');
         setNotice(capture.message);
+        toast.success('Identity verified. Set your new password.');
       } else if (capture.status === 'auth_error') {
         if (capture.error instanceof AccountLockedError) {
           setDeviceChallenge(null);
@@ -842,7 +854,7 @@ export const LoginPage: React.FC = () => {
     resetFeedback();
     setLockedState(null);
     if (!acceptedTerms) {
-      fail('Accept the Terms & Conditions and Privacy Policy to sign in.');
+      fail('Accept the Terms & Conditions and Privacy Policy to sign in.', 'Terms required');
       return;
     }
 
@@ -892,7 +904,9 @@ export const LoginPage: React.FC = () => {
         ...(activeMethod === 'email_code' ? {emailCode: challengeEmailCode} : {}),
       });
       if (res.revokedOtherDevice) {
-        setNotice('Previous device session signed out. This device is now linked.');
+        toast.info('Previous device session signed out. This device is now linked.', {
+          title: 'Device Linked',
+        });
       }
       await finishSignIn(res.token, res.user);
     } catch (err) {
@@ -923,6 +937,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to send device verification code.';
       setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -957,9 +972,11 @@ export const LoginPage: React.FC = () => {
       setUnlockRecoveryCode('');
       setLoginMethod('password');
       setNotice(res.message);
+      toast.success(res.message, {title: 'Account Unlocked'});
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not unlock account.';
       setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -991,6 +1008,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not send the reset code';
       setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -1009,11 +1027,11 @@ export const LoginPage: React.FC = () => {
 
     const strength = evaluatePasswordStrength(newResetPassword);
     if (!strength.valid) {
-      fail(strength.error || 'Please choose a strong password.');
+      fail(strength.error || 'Please choose a strong password.', 'Weak password');
       return;
     }
     if (newResetPassword !== confirmNewResetPassword) {
-      fail('New password and confirmation do not match.');
+      fail('New password and confirmation do not match.', 'Password mismatch');
       return;
     }
 
@@ -1052,6 +1070,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Password reset failed';
       setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -1526,7 +1545,7 @@ export const LoginPage: React.FC = () => {
                       filledDescription="Click, paste, or drag & drop a new image to replace, or remove to use the default crest."
                       onSelectFile={handleFilePreview}
                       onRemove={handleRemoveLogo}
-                      onError={(msg) => fail(msg)}
+                      onError={(msg) => fail(msg, 'Emblem upload')}
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

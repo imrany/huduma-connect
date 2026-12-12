@@ -10,7 +10,6 @@ import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore} f
 import {createPortal} from 'react-dom';
 import {Button} from './ui/button.tsx';
 import {AccountLockedError, DeviceVerificationChallengeError, api} from '../lib/api.ts';
-import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   clearPendingFaceCaptureRequest,
   getActiveFaceCaptureRequest,
@@ -275,7 +274,6 @@ export const FaceCaptureModal: React.FC = () => {
           }
           case 'settings_enroll': {
             const res = await api.uploadFaceReference(dataUrl);
-            fireCelebrationConfetti();
             payload = {
               purpose: 'settings_enroll',
               status: 'completed',
@@ -292,9 +290,6 @@ export const FaceCaptureModal: React.FC = () => {
                   ? 'phone_change'
                   : 'self_check',
             });
-            if (res.verification.status === 'verified') {
-              fireCelebrationConfetti();
-            }
             payload = {
               purpose: session.purpose,
               status: 'completed',
@@ -308,19 +303,10 @@ export const FaceCaptureModal: React.FC = () => {
               imageDataUrl: dataUrl,
               source: 'camera',
             });
-            fireCelebrationConfetti();
             payload = {
               purpose: 'settings_link_device',
               status: 'completed',
               message: res.message,
-              sessionsData:
-                res.sessions && res.devices
-                  ? {
-                      currentDeviceId: res.currentDeviceId,
-                      sessions: res.sessions,
-                      devices: res.devices,
-                    }
-                  : undefined,
             };
             break;
           }
@@ -338,9 +324,6 @@ export const FaceCaptureModal: React.FC = () => {
                 source: 'camera',
               },
             );
-            if (res.verification.status === 'verified') {
-              fireCelebrationConfetti();
-            }
             payload = {
               purpose: 'chat_inquiry',
               status: 'completed',
@@ -387,7 +370,6 @@ export const FaceCaptureModal: React.FC = () => {
               imageDataUrl: dataUrl,
               source: 'camera',
             });
-            fireCelebrationConfetti();
             payload = {
               purpose: 'login_unlock',
               status: 'unlocked',
@@ -401,7 +383,6 @@ export const FaceCaptureModal: React.FC = () => {
               imageDataUrl: dataUrl,
               source: 'camera',
             });
-            fireCelebrationConfetti();
             payload = {
               purpose: 'login_recovery',
               status: 'recovery_verified',

@@ -10,7 +10,6 @@ import {
   type UserProfile,
   type UserRole,
 } from '../lib/api.ts';
-import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {clearAllFaceCaptureBridgeState} from '../lib/faceCaptureBridge.ts';
 import {
   clearAllOfflineCache,
@@ -55,7 +54,6 @@ interface HudumaContextValue {
   faceVerificationMode: FaceVerificationMode;
   faceVerificationAutoSupported: boolean;
   faceAuthEnabled: boolean;
-  mandatoryNationalIdVerification: boolean;
   developerEmail: string;
   centerName: string | null;
   themeMode: ThemeMode;
@@ -134,8 +132,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const syncingOutboxRef = useRef(false);
-  const nationalIdStatusRef = useRef(user?.nationalIdStatus);
-  nationalIdStatusRef.current = user?.nationalIdStatus;
   const toastRef = useRef(toast);
 
   useEffect(() => {
@@ -151,8 +147,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       writeCachedBootstrap(res);
       return res;
     },
-    staleTime: 5_000,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
     retry: false,
   });
 
@@ -170,9 +165,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     bootstrap?.capabilities?.faceVerificationAutoSupported,
   );
   const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
-  const mandatoryNationalIdVerification = Boolean(
-    bootstrap?.capabilities?.mandatoryNationalIdVerification,
-  );
   const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
   const centerName = bootstrap?.branding?.centerName ?? null;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
@@ -670,7 +662,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (payload.type === 'config:updated') {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
-            void queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'});
             void queryClient.invalidateQueries({queryKey: ['admin-config']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (payload.type === 'phone-change:updated') {
@@ -699,21 +690,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             if (payload.userId === wsUserId) {
               void api
                 .me()
-                .then((res) => {
-                  const becameVerified =
-                    res.user.nationalIdStatus === 'verified' &&
-                    nationalIdStatusRef.current !== 'verified';
-                  setUser(res.user);
-                  writeCachedSessionUser(res.user);
-                  if (becameVerified) {
-                    fireCelebrationConfetti();
-                  }
-                  if (typeof window !== 'undefined') {
-                    window.dispatchEvent(
-                      new CustomEvent('huduma:national-id-updated', {detail: res.user}),
-                    );
-                  }
-                })
+                .then((res) => setUser(res.user))
                 .catch(() => {});
             }
           } else if (payload.type === 'data-export:updated') {
@@ -723,8 +700,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
-          } else if (payload.type === 'sessions:updated') {
-            void queryClient.invalidateQueries({queryKey: ['my-sessions']});
           }
         } catch {
           // ignore invalid frame
@@ -842,7 +817,6 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceVerificationMode,
         faceVerificationAutoSupported,
         faceAuthEnabled,
-        mandatoryNationalIdVerification,
         developerEmail,
         centerName,
         themeMode,

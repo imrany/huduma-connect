@@ -76,7 +76,6 @@ import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
-import {LocationSourceBadge} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
@@ -5414,14 +5413,6 @@ export const ChatWorkspacePage: React.FC = () => {
                           <span className={item.isLocked ? 'text-neutral-500 dark:text-neutral-400' : ''}>
                             {item.value}
                           </span>
-                          {item.key === 'location' &&
-                            !item.isLocked &&
-                            selectedInquiry.citizenLocation && (
-                              <LocationSourceBadge
-                                source={selectedInquiry.citizenLocationSource}
-                                compact
-                              />
-                            )}
                           {item.key === 'national_id' &&
                             selectedInquiry.citizenNationalIdStatus &&
                             selectedInquiry.citizenNationalIdStatus !== 'unverified' && (

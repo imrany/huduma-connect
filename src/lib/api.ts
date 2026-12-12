@@ -1,10 +1,9 @@
-import type {LocationSource} from '../data/kenyaLocations.ts';
 import type {FaceQualityReport} from './faceQuality.ts';
 import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
-export type {LocationSource, ManagerPermissionKey, ManagerPermissions};
+export type {ManagerPermissionKey, ManagerPermissions};
 export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
 
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
@@ -43,11 +42,9 @@ export interface UserProfile {
   nationalIdStatus?: NationalIdVerificationStatus;
   nationalIdKind?: NationalIdKind | '';
   nationalIdVerifiedAt?: string | null;
-  nationalIdVerifiedMethod?: 'auto_ocr' | 'auto_biometric' | 'admin_review' | null;
+  nationalIdVerifiedMethod?: 'auto_biometric' | 'admin_review' | null;
   nationalIdCardUrl?: string | null;
   location: string;
-  locationSource?: LocationSource;
-  locationVerifiedAt?: string | null;
   role: UserRole;
   departmentId: number | null;
   permissions?: ManagerPermissions;
@@ -105,7 +102,6 @@ export interface BootstrapStatus {
     faceVerificationMode?: FaceVerificationMode;
     faceVerificationAutoSupported?: boolean;
     faceAuthEnabled?: boolean;
-    mandatoryNationalIdVerification?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -262,7 +258,6 @@ export interface InquirySummary {
   citizenNationalIdKind?: NationalIdKind | '';
   citizenNationalIdCardUrl?: string | null;
   citizenLocation: string;
-  citizenLocationSource?: LocationSource;
   avatarColor: string;
   avatarUrl?: string | null;
   citizenHasFaceReference?: boolean;
@@ -819,7 +814,6 @@ export type AdminConfig = {
   faceVerificationMode?: FaceVerificationMode;
   faceVerificationAutoSupported?: boolean;
   faceAuthEnabled?: boolean;
-  mandatoryNationalIdVerification?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
   vapidKeysConfigured?: boolean;
@@ -910,33 +904,16 @@ export const api = {
     name: string;
     email: string;
     phone: string;
-    nationalId?: string;
+    nationalId: string;
     location: string;
-    county?: string;
-    subCounty?: string;
-    locationVerificationToken?: string;
     password: string;
     passcode?: string;
     acceptedTerms: boolean;
     faceCaptureDataUrl?: string;
-    idCardDataUrl?: string;
   }) =>
     apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
-    }),
-
-  reverseGeocodeLocation: (lat: number, lng: number) =>
-    apiFetch<{
-      county: string;
-      subCounty: string;
-      formatted: string;
-      locationSource: LocationSource;
-      locationVerificationToken: string;
-      matchedPrecision: 'sub_county' | 'county';
-    }>('/api/location/reverse-geocode', {
-      method: 'POST',
-      body: JSON.stringify({lat, lng}),
     }),
 
   verifyDepartmentAccount: (body: {
@@ -1113,47 +1090,24 @@ export const api = {
     currentPassword?: string;
     source?: 'camera';
   }) =>
-    apiFetch<{
-      ok: boolean;
-      currentDeviceId: string;
-      message: string;
-      sessions?: UserSessionItem[];
-      devices?: UserDeviceItem[];
-    }>('/api/auth/devices/link', {
+    apiFetch<{ok: boolean; currentDeviceId: string; message: string}>('/api/auth/devices/link', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
   revokeSession: (sessionId: number) =>
-    apiFetch<{
-      ok: boolean;
-      revokedCurrent: boolean;
-      currentDeviceId?: string;
-      sessions?: UserSessionItem[];
-      devices?: UserDeviceItem[];
-    }>(`/api/auth/sessions/${sessionId}`, {
+    apiFetch<{ok: boolean; revokedCurrent: boolean}>(`/api/auth/sessions/${sessionId}`, {
       method: 'DELETE',
     }),
 
   revokeOtherSessions: () =>
-    apiFetch<{
-      ok: boolean;
-      currentDeviceId?: string;
-      sessions?: UserSessionItem[];
-      devices?: UserDeviceItem[];
-    }>('/api/auth/sessions/revoke-others', {
+    apiFetch<{ok: boolean}>('/api/auth/sessions/revoke-others', {
       method: 'POST',
       body: JSON.stringify({}),
     }),
 
   unlinkDevice: (deviceRowId: number) =>
-    apiFetch<{
-      ok: boolean;
-      unlinkedCurrent: boolean;
-      currentDeviceId?: string;
-      sessions?: UserSessionItem[];
-      devices?: UserDeviceItem[];
-    }>(`/api/auth/devices/${deviceRowId}`, {
+    apiFetch<{ok: boolean; unlinkedCurrent: boolean}>(`/api/auth/devices/${deviceRowId}`, {
       method: 'DELETE',
     }),
 
@@ -1251,9 +1205,6 @@ export const api = {
     phone?: string;
     nationalId?: string;
     location?: string;
-    county?: string;
-    subCounty?: string;
-    locationVerificationToken?: string;
     emailNotifications?: boolean;
     pushNotifications?: boolean;
     avatarColor?: string;
@@ -1287,12 +1238,12 @@ export const api = {
       nationalIdStatus: NationalIdVerificationStatus;
       nationalIdKind: NationalIdKind | '';
       nationalIdVerifiedAt: string | null;
-      nationalIdVerifiedMethod: 'auto_ocr' | 'auto_biometric' | 'admin_review' | null;
+      nationalIdVerifiedMethod: 'auto_biometric' | 'admin_review' | null;
       nationalIdCardUrl: string | null;
       requests: NationalIdVerificationItem[];
     }>('/api/auth/national-id/status'),
 
-  extractNationalIdFromFrontPhoto: (body: {idCardDataUrl: string}, options?: {public?: boolean}) =>
+  extractNationalIdFromFrontPhoto: (body: {idCardDataUrl: string}) =>
     apiFetch<{
       extractedIdNumber: string | null;
       idKind: NationalIdKind | null;
@@ -1302,7 +1253,7 @@ export const api = {
       portraitDetected: boolean;
       issueSummary: string | null;
       durationMs: number;
-    }>(options?.public ? '/api/public/national-id/extract' : '/api/auth/national-id/extract', {
+    }>('/api/auth/national-id/extract', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -1310,6 +1261,7 @@ export const api = {
   verifyNationalId: (body: {
     nationalId?: string;
     idCardDataUrl: string;
+    selfieDataUrl: string;
     consentAccepted: boolean;
   }) =>
     apiFetch<{
@@ -1863,9 +1815,6 @@ export const api = {
     phone?: string;
     nationalId?: string;
     location?: string;
-    county?: string;
-    subCounty?: string;
-    locationVerificationToken?: string;
     password: string;
     passcode?: string;
     role: UserRole;
@@ -1885,9 +1834,6 @@ export const api = {
       phone?: string;
       nationalId?: string;
       location?: string;
-      county?: string;
-      subCounty?: string;
-      locationVerificationToken?: string;
       role?: UserRole;
       departmentId?: number | null;
       permissions?: Partial<ManagerPermissions>;
@@ -1903,15 +1849,6 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-
-  deverifyUserNationalId: (userId: number, reason?: string) =>
-    apiFetch<{ok: boolean; user: UserProfile}>(
-      `/api/admin/users/${userId}/deverify-national-id`,
-      {
-        method: 'POST',
-        body: JSON.stringify(reason ? {reason} : {}),
-      },
-    ),
 
   deleteUser: (userId: number) =>
     apiFetch<{ok: boolean}>(`/api/admin/users/${userId}`, {

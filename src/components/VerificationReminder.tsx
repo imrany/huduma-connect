@@ -22,10 +22,6 @@ function reminderStorageKey(userId: number): string {
   return `huduma-verify-reminder:${userId}`;
 }
 
-function lastNidStatusStorageKey(userId: number): string {
-  return `huduma-last-nid-status:${userId}`;
-}
-
 function readSnoozedUntil(userId: number): number {
   if (typeof window === 'undefined') return 0;
   try {
@@ -41,24 +37,6 @@ function writeSnoozedUntil(userId: number, ts: number): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(reminderStorageKey(userId), String(ts));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function readLastNidStatus(userId: number): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(lastNidStatusStorageKey(userId));
-  } catch {
-    return null;
-  }
-}
-
-function writeLastNidStatus(userId: number, status: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(lastNidStatusStorageKey(userId), status);
   } catch {
     // Ignore storage quota errors
   }
@@ -95,7 +73,6 @@ export const VerificationReminder: React.FC = () => {
   });
 
   const [visible, setVisible] = useState(false);
-  const [deverifiedPrompt, setDeverifiedPrompt] = useState(false);
   const handledEnrollRef = useRef(false);
 
   const effectiveFaceAuthEnabled =
@@ -138,49 +115,6 @@ export const VerificationReminder: React.FC = () => {
     }
   });
 
-  // Detect admin de-verification (or immediate WS broadcast) so snooze is cleared and prompt displays immediately
-  useEffect(() => {
-    if (!user) return;
-    const currentStatus = user.nationalIdStatus || 'unverified';
-    const prevStatus = readLastNidStatus(user.id);
-    if (
-      (prevStatus === 'verified' || prevStatus === 'pending_review') &&
-      (currentStatus === 'unverified' || currentStatus === 'rejected')
-    ) {
-      writeSnoozedUntil(user.id, 0);
-      setDeverifiedPrompt(true);
-      if (isEligible) {
-        setVisible(true);
-      }
-    } else if (currentStatus === 'verified' || currentStatus === 'pending_review') {
-      setDeverifiedPrompt(false);
-    }
-    writeLastNidStatus(user.id, currentStatus);
-  }, [user, isEligible]);
-
-  useEffect(() => {
-    const onNationalIdUpdated = (event: Event) => {
-      const updated = (event as CustomEvent<{id?: number; nationalIdStatus?: string}>).detail;
-      if (!user || (updated?.id && updated.id !== user.id)) return;
-      const nextStatus = updated?.nationalIdStatus || user.nationalIdStatus || 'unverified';
-      const prevStatus = readLastNidStatus(user.id);
-      if (
-        (prevStatus === 'verified' || prevStatus === 'pending_review' || prevStatus === null) &&
-        (nextStatus === 'unverified' || nextStatus === 'rejected')
-      ) {
-        writeSnoozedUntil(user.id, 0);
-        setDeverifiedPrompt(true);
-        if (!isExcludedRoute && !isReadOnlyManager && !activeCapture) {
-          setVisible(true);
-        }
-      }
-      writeLastNidStatus(user.id, nextStatus);
-    };
-
-    window.addEventListener('huduma:national-id-updated', onNationalIdUpdated);
-    return () => window.removeEventListener('huduma:national-id-updated', onNationalIdUpdated);
-  }, [user, isExcludedRoute, isReadOnlyManager, activeCapture]);
-
   useEffect(() => {
     if (!isEligible || !user) {
       setVisible(false);
@@ -194,10 +128,6 @@ export const VerificationReminder: React.FC = () => {
       }
     };
 
-    if (deverifiedPrompt && Date.now() >= readSnoozedUntil(user.id)) {
-      setVisible(true);
-    }
-
     const delayTimer = window.setTimeout(evaluateReminder, INITIAL_APPEAR_DELAY_MS);
     const intervalTimer = window.setInterval(evaluateReminder, CHECK_INTERVAL_MS);
 
@@ -205,7 +135,7 @@ export const VerificationReminder: React.FC = () => {
       window.clearTimeout(delayTimer);
       window.clearInterval(intervalTimer);
     };
-  }, [isEligible, user, pathname, deverifiedPrompt]);
+  }, [isEligible, user, pathname]);
 
   if (!visible || !isEligible || !user) {
     return null;
@@ -238,17 +168,15 @@ export const VerificationReminder: React.FC = () => {
     });
   };
 
-  const heading = deverifiedPrompt && needsNationalId
-    ? 'Re-verify your Kenyan National ID'
-    : needsNationalId && needsFaceSetup
+  const heading =
+    needsNationalId && needsFaceSetup
       ? 'Strengthen your account security'
       : needsNationalId
         ? 'Verify your Kenyan National ID'
         : 'Set up live face verification';
 
-  const summary = deverifiedPrompt && needsNationalId
-    ? 'An administrator reset your National ID verification. Capture or upload your physical ID card and a live selfie to verify again.'
-    : needsNationalId && needsFaceSetup
+  const summary =
+    needsNationalId && needsFaceSetup
       ? 'Verify your National ID and enroll live face security to unlock trusted desk support and instant account recovery.'
       : needsNationalId
         ? 'Verify your Kenyan National ID or Maisha Namba to confirm your identity across Huduma desks.'

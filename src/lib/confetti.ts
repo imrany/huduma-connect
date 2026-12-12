@@ -1,15 +1,10 @@
 import confetti from 'canvas-confetti';
 
-let lastFiredAt = 0;
-
 export function fireCelebrationConfetti() {
   if (typeof window === 'undefined') return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     return;
   }
-  const now = Date.now();
-  if (now - lastFiredAt < 800) return;
-  lastFiredAt = now;
 
   const colors = ['#059669', '#10B981', '#D97706', '#0284C7', '#0F172A'];
 
@@ -18,7 +13,6 @@ export function fireCelebrationConfetti() {
     spread: 68,
     origin: {y: 0.62},
     colors,
-    zIndex: 2000,
     disableForReducedMotion: true,
   });
 
@@ -29,7 +23,6 @@ export function fireCelebrationConfetti() {
       spread: 55,
       origin: {x: 0.15, y: 0.68},
       colors,
-      zIndex: 2000,
       disableForReducedMotion: true,
     });
     void confetti({
@@ -38,7 +31,6 @@ export function fireCelebrationConfetti() {
       spread: 55,
       origin: {x: 0.85, y: 0.68},
       colors,
-      zIndex: 2000,
       disableForReducedMotion: true,
     });
   }, 180);

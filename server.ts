@@ -36,14 +36,12 @@ import {
   revokeAccessToken,
   revokeAllUserSessions,
   setSessionCookie,
-  signLocationVerificationToken,
   signUploadFilename,
   upsertUserDevice,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
   verifyDepartmentLinkToken,
   verifyDeviceChallengeToken,
-  verifyLocationVerificationToken,
   verifyPassword,
   verifyUploadSignature,
   type AuthenticatedRequest,
@@ -88,15 +86,13 @@ import {
   verifyLiveFaceAgainstReference,
   warmBiometricEngine,
   type FaceVerificationMode,
-  type ParsedDataUrlImage,
 } from './server/faceVerification.ts';
 import {
   deleteIdDocFiles,
   extractFrontIdDetails,
   inferIdDocMimeFromFilename,
-  parseIdCardImageDataUrl,
-  storeEncryptedIdCard,
-  verifyIdCardNumberMatchesOcr,
+  storeEncryptedIdDocPair,
+  verifyIdCardAgainstSelfie,
 } from './server/nationalIdVerification.ts';
 import {warmOcrEngine} from './server/nationalIdOcr.ts';
 import {
@@ -115,7 +111,6 @@ import {
   broadcastNewMessage,
   broadcastPhoneChangeUpdated,
   broadcastReactionUpdate,
-  broadcastSessionsUpdated,
   canUserReceiveChannelMessage,
   closeWebSocketServer,
   disconnectDepartmentSockets,
@@ -141,14 +136,6 @@ import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from './src/lib/nationalId.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
 import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
-import {
-  findNearestKenyanCounty,
-  formatKenyanLocation,
-  isCoordinatesInKenya,
-  matchNominatimAddressToKenya,
-  validateKenyanLocationInput,
-  type LocationSource,
-} from './src/data/kenyaLocations.ts';
 import {
   centreEvents,
   complianceAuditLogs,
@@ -705,8 +692,6 @@ async function serializeUser(row: typeof users.$inferSelect) {
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
-    locationSource: (row.locationSource === 'gps_verified' ? 'gps_verified' : 'self_declared') as LocationSource,
-    locationVerifiedAt: row.locationVerifiedAt || null,
     role: row.role,
     departmentId: row.departmentId,
     permissions: parsePermissions(row.permissions),
@@ -964,50 +949,6 @@ function isAcceptedTerms(value: unknown): boolean {
   return value === true || value === 'true';
 }
 
-function resolveSubmittedUserLocation(
-  input: {
-    county?: string;
-    subCounty?: string;
-    location?: string;
-    locationVerificationToken?: string;
-  },
-  options?: {requireSubCounty?: boolean},
-):
-  | {
-      valid: true;
-      county: string;
-      subCounty: string;
-      formatted: string;
-      locationSource: LocationSource;
-      locationVerifiedAt: string | null;
-    }
-  | {valid: false; error: string} {
-  const check = validateKenyanLocationInput(input, options);
-  if (!check.valid) return check;
-  const tokenMatch = verifyLocationVerificationToken(
-    input.locationVerificationToken,
-    check.county,
-  );
-  if (tokenMatch) {
-    return {
-      valid: true,
-      county: check.county,
-      subCounty: check.subCounty,
-      formatted: check.formatted,
-      locationSource: 'gps_verified',
-      locationVerifiedAt: new Date().toISOString(),
-    };
-  }
-  return {
-    valid: true,
-    county: check.county,
-    subCounty: check.subCounty,
-    formatted: check.formatted,
-    locationSource: 'self_declared',
-    locationVerifiedAt: null,
-  };
-}
-
 /** Checks if email, phone, or national_id is already in use by another user. */
 async function findDuplicateUser(
   email: string,
@@ -1107,11 +1048,6 @@ async function getFaceAuthEnabled(): Promise<boolean> {
     return cfg.face_auth_enabled === 'true';
   }
   return true;
-}
-
-async function getMandatoryNationalIdVerification(): Promise<boolean> {
-  const cfg = await getAppConfigMap();
-  return cfg.mandatory_national_id_verification === 'true';
 }
 
 function stripBiometricPercentageText(text: string): string {
@@ -1527,7 +1463,7 @@ async function startServer() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
     if (
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/admin') ||
@@ -1613,86 +1549,14 @@ async function startServer() {
       '/api/auth/devices/link',
       '/api/auth/national-id/extract',
       '/api/auth/national-id/verify',
-      '/api/public/national-id/extract',
       '/api/auth/data-export-requests',
       '/api/auth/my-data-export',
       '/api/channels/:slug/inquiries/:citizenId/data-access/request',
       '/api/users/lookup',
       '/api/auth/transfer-candidates',
-      '/api/location/reverse-geocode',
     ],
     heavyActionLimiter,
   );
-
-  app.post('/api/location/reverse-geocode', async (req: Request, res: Response) => {
-    const body = req.body as {lat?: unknown; lng?: unknown};
-    const lat = typeof body.lat === 'number' ? body.lat : Number(body.lat);
-    const lng = typeof body.lng === 'number' ? body.lng : Number(body.lng);
-
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      res.status(400).json({error: 'Valid GPS coordinates are required.'});
-      return;
-    }
-    if (!isCoordinatesInKenya(lat, lng)) {
-      res.status(400).json({
-        error:
-          'Detected GPS coordinates are outside Kenya. Select your Kenyan county and sub-county manually.',
-      });
-      return;
-    }
-
-    let resolvedCounty = '';
-    let resolvedSubCounty = '';
-    let matchedPrecision: 'sub_county' | 'county' = 'county';
-
-    try {
-      const url = new URL('https://nominatim.openstreetmap.org/reverse');
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('lat', String(lat));
-      url.searchParams.set('lon', String(lng));
-      url.searchParams.set('zoom', '14');
-      url.searchParams.set('addressdetails', '1');
-      url.searchParams.set('accept-language', 'en');
-
-      const response = await fetch(url.toString(), {
-        headers: {'User-Agent': 'HudumaHubKenya/1.0 (Kenyan civic service directory)'},
-        signal: AbortSignal.timeout(4500),
-      });
-      if (response.ok) {
-        const data = (await response.json()) as {address?: Record<string, unknown>};
-        const matched = matchNominatimAddressToKenya(data.address);
-        if (matched.county) {
-          resolvedCounty = matched.county.name;
-          resolvedSubCounty = matched.subCounty;
-          if (matched.subCounty) matchedPrecision = 'sub_county';
-        }
-      }
-    } catch {
-      // Fall back to nearest Kenyan county centroid when offline or Nominatim is unreachable
-    }
-
-    if (!resolvedCounty) {
-      const nearest = findNearestKenyanCounty(lat, lng);
-      resolvedCounty = nearest.name;
-    }
-
-    const formatted = formatKenyanLocation(resolvedCounty, resolvedSubCounty);
-    const token = signLocationVerificationToken({
-      county: resolvedCounty,
-      subCounty: resolvedSubCounty,
-      lat,
-      lng,
-    });
-
-    res.json({
-      county: resolvedCounty,
-      subCounty: resolvedSubCounty,
-      formatted,
-      locationSource: 'gps_verified' as const,
-      locationVerificationToken: token,
-      matchedPrecision,
-    });
-  });
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -2082,7 +1946,6 @@ async function startServer() {
         faceVerificationMode: await getFaceVerificationMode(),
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         faceAuthEnabled: await getFaceAuthEnabled(),
-        mandatoryNationalIdVerification: await getMandatoryNationalIdVerification(),
       },
       theme: await getThemePayload(),
       stats: {
@@ -2334,31 +2197,9 @@ async function startServer() {
     },
   );
 
-  // Public: OCR extraction of Kenyan National ID / Maisha Namba from an uploaded front ID photo.
-  // Used during registration (before the user has an account) to auto-fill the ID number.
-  app.post(
-    '/api/public/national-id/extract',
-    async (req: Request, res: Response) => {
-      const {idCardDataUrl} = (req.body || {}) as {idCardDataUrl?: unknown};
-      try {
-        const extracted = await extractFrontIdDetails({idCardDataUrl});
-        res.json(extracted);
-      } catch (err) {
-        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
-        res.status(statusCode).json({
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Could not read details from the uploaded front ID photo.',
-        });
-      }
-    },
-  );
-
   // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode & Face Reference)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     let savedFaceUrl: string | null = null;
-    let savedIdCardUrl: string | null = null;
     try {
       const {
         name,
@@ -2366,14 +2207,10 @@ async function startServer() {
         phone,
         nationalId,
         location,
-        county,
-        subCounty,
-        locationVerificationToken,
         password,
         passcode,
         acceptedTerms,
         faceCaptureDataUrl,
-        idCardDataUrl,
         deviceId,
       } = req.body as {
         name?: string;
@@ -2381,14 +2218,10 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
-        county?: string;
-        subCounty?: string;
-        locationVerificationToken?: string;
         password?: string;
         passcode?: string;
         acceptedTerms?: boolean;
         faceCaptureDataUrl?: string;
-        idCardDataUrl?: string;
         deviceId?: string;
       };
 
@@ -2397,7 +2230,6 @@ async function startServer() {
         return;
       }
 
-      const mandatoryIdVerification = await getMandatoryNationalIdVerification();
       const cleanName = (name || '').trim();
       const cleanEmail = (email || '').trim().toLowerCase();
       const rawPhone = (phone || '').trim();
@@ -2410,28 +2242,13 @@ async function startServer() {
         !cleanEmail.includes('@') ||
         !rawPhone ||
         !cleanNationalId ||
-        (!cleanLocation && !(county || '').trim()) ||
+        !cleanLocation ||
         !password
       ) {
         res.status(400).json({
-          error: mandatoryIdVerification
-            ? 'Full name, email, phone number, National ID, county and sub-county, password, and a clear front ID photo are required.'
-            : 'Full name, email, phone number, National ID, county and sub-county, and password are required.',
+          error:
+            'Full name, email, phone number, National ID, location, and password are required.',
         });
-        return;
-      }
-
-      const locationCheck = resolveSubmittedUserLocation(
-        {
-          county,
-          subCounty,
-          location: cleanLocation,
-          locationVerificationToken,
-        },
-        {requireSubCounty: true},
-      );
-      if (!locationCheck.valid) {
-        res.status(400).json({error: locationCheck.error});
         return;
       }
 
@@ -2441,6 +2258,13 @@ async function startServer() {
         return;
       }
       const cleanPhone = phoneCheck.normalized;
+
+      const nationalIdCheck = validateKenyanNationalId(cleanNationalId);
+      if (!nationalIdCheck.valid) {
+        res.status(400).json({error: nationalIdCheck.error});
+        return;
+      }
+      const normalizedNationalId = nationalIdCheck.normalized;
 
       const strength = evaluatePasswordStrength(password);
       if (!strength.valid) {
@@ -2454,48 +2278,6 @@ async function startServer() {
         });
         return;
       }
-
-      let idCardParsed: ParsedDataUrlImage | null = null;
-      let idMatchStatus: NationalIdStatus | null = null;
-      let nationalIdCheck = validateKenyanNationalId(cleanNationalId);
-      if (!nationalIdCheck.valid) {
-        res.status(400).json({error: nationalIdCheck.error});
-        return;
-      }
-
-      if (mandatoryIdVerification) {
-        if (typeof idCardDataUrl !== 'string' || !idCardDataUrl.trim()) {
-          res.status(400).json({
-            error:
-              'Mandatory National ID verification is enabled. Capture or upload a clear photo of the front of your ID card to register.',
-          });
-          return;
-        }
-        idCardParsed = parseIdCardImageDataUrl(idCardDataUrl);
-        const extracted = await extractFrontIdDetails({idCardDataUrl});
-        if (!extracted.extractedIdNumber) {
-          res.status(400).json({
-            error:
-              'Could not read a valid Kenyan National ID or Maisha Namba from the ID photo. Capture or upload a clearer, well-lit photo of the front of your ID card.',
-          });
-          return;
-        }
-        const extractedCheck = validateKenyanNationalId(extracted.extractedIdNumber);
-        if (!extractedCheck.valid) {
-          res.status(400).json({error: extractedCheck.error});
-          return;
-        }
-        if (extractedCheck.normalized !== nationalIdCheck.normalized) {
-          res.status(400).json({
-            error:
-              'The National ID on your registration form does not match the number captured from your front ID card photo.',
-          });
-          return;
-        }
-        nationalIdCheck = extractedCheck;
-        idMatchStatus = 'verified';
-      }
-      const normalizedNationalId = nationalIdCheck.normalized;
 
       const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, normalizedNationalId);
       if (duplicate) {
@@ -2527,35 +2309,6 @@ async function startServer() {
 
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
-
-      // Optional ID photo when mandatory mode is off: verify the ID number read from the photo matches.
-      if (!mandatoryIdVerification && typeof idCardDataUrl === 'string' && idCardDataUrl.trim()) {
-        const idMatch = await verifyIdCardNumberMatchesOcr({
-          idCardDataUrl,
-          expectedNationalId: normalizedNationalId,
-        });
-        if (idMatch.status === 'rejected') {
-          res.status(400).json({
-            error: idMatch.ocrExtraction.extractedIdNumber
-              ? 'The ID number read from your uploaded ID photo does not match the National ID you entered. Upload a clear photo of your own valid ID card front.'
-              : 'Could not read an ID number from the uploaded photo. Upload a clearer, well-lit photo of the front of your ID card or continue without an ID photo.',
-          });
-          return;
-        }
-        idCardParsed = idMatch.idCardParsed;
-        idMatchStatus = 'verified';
-      }
-
-      if (idCardParsed) {
-        try {
-          savedIdCardUrl = await storeEncryptedIdCard({idCard: idCardParsed});
-        } catch (storeErr) {
-          console.error('ID card storage failed:', storeErr);
-          res.status(500).json({error: 'Could not save the uploaded ID photo. Please try again.'});
-          return;
-        }
-      }
-
       const inserted = (await db
         .insert(users)
         .values({
@@ -2564,9 +2317,7 @@ async function startServer() {
           phone: cleanPhone,
           nationalId: normalizedNationalId,
           nationalIdKind: nationalIdCheck.kind ?? '',
-          location: locationCheck.formatted,
-          locationSource: locationCheck.locationSource,
-          locationVerifiedAt: locationCheck.locationVerifiedAt,
+          location: cleanLocation,
           passwordHash,
           passcodeHash,
           faceReferenceUrl: savedFaceUrl,
@@ -2578,48 +2329,13 @@ async function startServer() {
           pushNotifications: true,
           termsAcceptedAt: now,
           privacyAcceptedAt: now,
-          biometricConsentAt: savedFaceUrl || savedIdCardUrl ? now : null,
+          biometricConsentAt: savedFaceUrl ? now : null,
           consentVersion: CONSENT_POLICY_VERSION,
           createdAt: now,
-          ...(savedIdCardUrl
-            ? {
-                nationalIdStatus: 'verified' as NationalIdStatus,
-                nationalIdVerifiedAt: now,
-                nationalIdVerifiedMethod: 'auto_ocr' as const,
-                nationalIdCardUrl: savedIdCardUrl,
-              }
-            : {}),
         })
         .returning())[0];
 
-      if (savedIdCardUrl) {
-        await db.insert(nationalIdVerifications).values({
-          userId: inserted.id,
-          nationalIdNumber: normalizedNationalId,
-          idKind: nationalIdCheck.kind ?? 'national_id',
-          idCardImageUrl: savedIdCardUrl,
-          selfieSnapshotUrl: null,
-          status: 'verified',
-          decisionMode: 'auto_verified',
-          matchConfidence: 100,
-          idFaceDetected: false,
-          livenessPassed: false,
-          summary:
-            'Verified at registration: the ID number read from the uploaded card photo matched the registered National ID.',
-          consentAcceptedAt: now,
-          photoDeletedAt: null,
-          photoDeletionReason: null,
-          reviewedById: null,
-          reviewNote: '',
-          reviewedAt: null,
-          expiresAt: now,
-          createdAt: now,
-          completedAt: now,
-        });
-      }
-
       savedFaceUrl = null; // committed
-      savedIdCardUrl = null; // committed
       const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
       const {token} = await issueSingleDeviceSession({
         userId: inserted.id,
@@ -2637,7 +2353,7 @@ async function startServer() {
         targetUserId: inserted.id,
         category: 'consent',
         action: 'citizen_registered',
-        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${savedIdCardUrl || idMatchStatus ? ' and automatic ID photo number match' : ''}${faceCapturedAt ? ' and face verification consent' : ''}.`,
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}.`,
       });
 
       void sendEmailNotification({
@@ -2656,13 +2372,6 @@ async function startServer() {
     } catch (err) {
       if (savedFaceUrl) {
         await deleteFaceFile(savedFaceUrl);
-      }
-      if (savedIdCardUrl) {
-        await deleteIdDocFiles([savedIdCardUrl]);
-      }
-      if (err instanceof FaceVerificationError) {
-        res.status(err.statusCode).json({error: err.message});
-        return;
       }
       console.error('Registration failed:', err);
       res.status(500).json({error: 'Registration failed.'});
@@ -2793,7 +2502,6 @@ async function startServer() {
           signupCode?: string;
           acceptedTerms?: boolean | string;
           faceCaptureDataUrl?: string;
-          idCardDataUrl?: string;
         };
 
         const signupPolicy = await getDepartmentSignupPolicy();
@@ -2903,7 +2611,6 @@ async function startServer() {
           return;
         }
 
-        let savedOfficerIdCardUrl: string | null = null;
         let existingUserRow: typeof users.$inferSelect | null = null;
         let newOfficerValues: {
           name: string;
@@ -2915,7 +2622,6 @@ async function startServer() {
           passwordHash: string;
           passcodeHash: string | null;
           faceReferenceUrl: string | null;
-          nationalIdCardUrl: string | null;
         } | null = null;
 
         const {token: currentReqToken} = extractRequestToken(req);
@@ -3068,7 +2774,6 @@ async function startServer() {
             }
           }
         } else {
-          const mandatoryIdVerification = await getMandatoryNationalIdVerification();
           const officerName = (body.name || '').trim();
           const officerEmail = (body.email || '').trim().toLowerCase();
           const recoveryEmail = (body.recoveryEmail || '').trim().toLowerCase() || officerEmail;
@@ -3086,9 +2791,8 @@ async function startServer() {
           ) {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({
-              error: mandatoryIdVerification
-                ? 'Officer full name, login email, valid recovery email, phone, National ID, password, and a clear front ID photo are required.'
-                : 'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
+              error:
+                'Officer full name, login email, valid recovery email, phone, National ID, and password are required.',
             });
             return;
           }
@@ -3097,6 +2801,13 @@ async function startServer() {
           if (!officerPhoneCheck.valid) {
             deleteOldLogoFile(uploadedLogoUrl);
             res.status(400).json({error: `Officer phone: ${officerPhoneCheck.error}`});
+            return;
+          }
+
+          const officerIdCheck = validateKenyanNationalId(officerNationalId);
+          if (!officerIdCheck.valid) {
+            deleteOldLogoFile(uploadedLogoUrl);
+            res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
             return;
           }
 
@@ -3117,84 +2828,6 @@ async function startServer() {
               error: 'Quick-login passcode must be between 4 and 12 characters or digits.',
             });
             return;
-          }
-
-          let officerIdParsed: ParsedDataUrlImage | null = null;
-          let officerIdCheck = validateKenyanNationalId(officerNationalId);
-          if (!officerIdCheck.valid) {
-            deleteOldLogoFile(uploadedLogoUrl);
-            res.status(400).json({error: `Officer National ID: ${officerIdCheck.error}`});
-            return;
-          }
-          if (mandatoryIdVerification) {
-            if (typeof body.idCardDataUrl !== 'string' || !body.idCardDataUrl.trim()) {
-              deleteOldLogoFile(uploadedLogoUrl);
-              res.status(400).json({
-                error:
-                  'Mandatory National ID verification is enabled. Capture or upload a clear photo of the officer’s front ID card.',
-              });
-              return;
-            }
-            try {
-              officerIdParsed = parseIdCardImageDataUrl(body.idCardDataUrl);
-              const extracted = await extractFrontIdDetails({idCardDataUrl: body.idCardDataUrl});
-              if (!extracted.extractedIdNumber) {
-                deleteOldLogoFile(uploadedLogoUrl);
-                res.status(400).json({
-                  error:
-                    'Could not read a valid Kenyan National ID or Maisha Namba from the officer ID photo. Capture or upload a clearer front photo.',
-                });
-                return;
-              }
-              const extractedCheck = validateKenyanNationalId(extracted.extractedIdNumber);
-              if (!extractedCheck.valid) {
-                deleteOldLogoFile(uploadedLogoUrl);
-                res.status(400).json({error: `Officer National ID: ${extractedCheck.error}`});
-                return;
-              }
-              if (extractedCheck.normalized !== officerIdCheck.normalized) {
-                deleteOldLogoFile(uploadedLogoUrl);
-                res.status(400).json({
-                  error:
-                    'The officer National ID entered does not match the number captured from the officer ID card photo.',
-                });
-                return;
-              }
-              officerIdCheck = extractedCheck;
-            } catch (idErr) {
-              deleteOldLogoFile(uploadedLogoUrl);
-              const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
-              res.status(statusCode).json({
-                error: idErr instanceof Error ? idErr.message : 'Invalid officer ID photo.',
-              });
-              return;
-            }
-          } else {
-            if (typeof body.idCardDataUrl === 'string' && body.idCardDataUrl.trim()) {
-              try {
-                const idMatch = await verifyIdCardNumberMatchesOcr({
-                  idCardDataUrl: body.idCardDataUrl,
-                  expectedNationalId: officerIdCheck.normalized,
-                });
-                if (idMatch.status === 'rejected') {
-                  deleteOldLogoFile(uploadedLogoUrl);
-                  res.status(400).json({
-                    error: idMatch.ocrExtraction.extractedIdNumber
-                      ? 'The ID number read from the uploaded officer ID photo does not match the National ID entered.'
-                      : 'Could not read an ID number from the uploaded officer ID photo. Capture a clearer photo or continue without an ID photo.',
-                  });
-                  return;
-                }
-                officerIdParsed = idMatch.idCardParsed;
-              } catch (idErr) {
-                deleteOldLogoFile(uploadedLogoUrl);
-                const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
-                res.status(statusCode).json({
-                  error: idErr instanceof Error ? idErr.message : 'Invalid officer ID photo.',
-                });
-                return;
-              }
-            }
           }
 
           const officerDuplicate = await findDuplicateUser(
@@ -3231,18 +2864,6 @@ async function startServer() {
             }
           }
 
-          if (officerIdParsed) {
-            try {
-              savedOfficerIdCardUrl = await storeEncryptedIdCard({idCard: officerIdParsed});
-            } catch (storeErr) {
-              deleteOldLogoFile(uploadedLogoUrl);
-              if (officerFaceRefUrl) await deleteFaceFile(officerFaceRefUrl);
-              console.error('Officer ID card storage failed:', storeErr);
-              res.status(500).json({error: 'Could not save the officer ID photo. Please try again.'});
-              return;
-            }
-          }
-
           newOfficerValues = {
             name: officerName,
             email: officerEmail,
@@ -3253,7 +2874,6 @@ async function startServer() {
             passwordHash: await hashPassword(password),
             passcodeHash: cleanOfficerPasscode ? await hashPassword(cleanOfficerPasscode) : null,
             faceReferenceUrl: officerFaceRefUrl,
-            nationalIdCardUrl: savedOfficerIdCardUrl,
           };
         }
 
@@ -3331,62 +2951,21 @@ async function startServer() {
                   pushNotifications: true,
                   termsAcceptedAt: now,
                   privacyAcceptedAt: now,
-                  biometricConsentAt:
-                    newOfficerValues!.faceReferenceUrl || newOfficerValues!.nationalIdCardUrl
-                      ? now
-                      : null,
+                  biometricConsentAt: newOfficerValues!.faceReferenceUrl ? now : null,
                   consentVersion: CONSENT_POLICY_VERSION,
                   createdAt: now,
-                  ...(newOfficerValues!.nationalIdCardUrl
-                    ? {
-                        nationalIdStatus: 'verified' as NationalIdStatus,
-                        nationalIdVerifiedAt: now,
-                        nationalIdVerifiedMethod: 'auto_ocr' as const,
-                        nationalIdCardUrl: newOfficerValues!.nationalIdCardUrl,
-                      }
-                    : {}),
                 })
                 .returning())[0];
-
-              if (newOfficerValues!.nationalIdCardUrl) {
-                await tx.insert(nationalIdVerifications).values({
-                  userId: officerRow.id,
-                  nationalIdNumber: newOfficerValues!.nationalId,
-                  idKind: (newOfficerValues!.nationalIdKind || 'national_id') as NationalIdKind,
-                  idCardImageUrl: newOfficerValues!.nationalIdCardUrl,
-                  selfieSnapshotUrl: null,
-                  status: 'verified',
-                  decisionMode: 'auto_verified',
-                  matchConfidence: 100,
-                  idFaceDetected: false,
-                  livenessPassed: false,
-                  summary:
-                    'Verified at registration: the ID number read from the ID card photo matched the registered National ID.',
-                  consentAcceptedAt: now,
-                  photoDeletedAt: null,
-                  photoDeletionReason: null,
-                  reviewedById: null,
-                  reviewNote: '',
-                  reviewedAt: null,
-                  expiresAt: now,
-                  createdAt: now,
-                  completedAt: now,
-                });
-              }
             }
 
             return {createdDept: insertedDept, attachedOfficer: officerRow};
           });
-          savedOfficerIdCardUrl = null; // committed
           createdDept = txRes.createdDept;
           attachedOfficer = txRes.attachedOfficer;
         } catch (txErr) {
           deleteOldLogoFile(uploadedLogoUrl);
           if (newOfficerValues?.faceReferenceUrl) {
             await deleteFaceFile(newOfficerValues.faceReferenceUrl);
-          }
-          if (savedOfficerIdCardUrl) {
-            await deleteIdDocFiles([savedOfficerIdCardUrl]);
           }
           throw txErr;
         }
@@ -4051,7 +3630,6 @@ async function startServer() {
       disconnectUserSockets(userRow.id, 'Signed in on another verified device', {
         exceptTokenHash: tokenHash,
       });
-      broadcastSessionsUpdated(userRow.id, device.deviceId);
       setSessionCookie(res, token);
 
       if (userRow.emailNotifications && await isEmailConfigured()) {
@@ -5156,29 +4734,30 @@ async function startServer() {
     });
   });
 
-  async function buildUserSessionsPayload(
-    userId: number,
-    currentDeviceId: string,
-    currentHash: string,
-  ) {
+  // Session & Linked Devices Manager (authenticated)
+  app.get('/api/auth/sessions', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const currentDevice = extractDeviceMetadata(req);
+    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
     const nowSec = Math.floor(Date.now() / 1000);
+
     const [sessionRows, deviceRows] = await Promise.all([
       db
         .select()
         .from(userSessions)
-        .where(eq(userSessions.userId, userId))
+        .where(eq(userSessions.userId, user.id))
         .orderBy(desc(userSessions.id))
         .limit(25),
       db
         .select()
         .from(userDevices)
-        .where(eq(userDevices.userId, userId))
+        .where(eq(userDevices.userId, user.id))
         .orderBy(desc(userDevices.lastSeenAt))
         .limit(25),
     ]);
 
-    return {
-      currentDeviceId,
+    res.json({
+      currentDeviceId: currentDevice.deviceId,
       sessions: sessionRows.map((s) => ({
         id: s.id,
         deviceId: s.deviceId,
@@ -5206,19 +4785,10 @@ async function startServer() {
         lastSeenAt: d.lastSeenAt,
         lastVerifiedAt: d.lastVerifiedAt,
         revokedAt: d.revokedAt,
-        isCurrent: d.deviceId === currentDeviceId,
+        isCurrent: d.deviceId === currentDevice.deviceId,
         isLinked: !d.revokedAt,
       })),
-    };
-  }
-
-  // Session & Linked Devices Manager (authenticated)
-  app.get('/api/auth/sessions', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const currentDevice = extractDeviceMetadata(req);
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
-    const payload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
-    res.json(payload);
+    });
   });
 
   // Explicitly verify and link the current device using live Face Verification or Password
@@ -5340,16 +4910,9 @@ async function startServer() {
         .where(eq(userSessions.tokenHash, req.authTokenHash));
     }
 
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
-    const sessionsPayload = await buildUserSessionsPayload(user.id, device.deviceId, currentHash);
-    if (method === 'face') {
-      broadcastFaceVerificationUpdated({userId: user.id});
-    }
-    broadcastSessionsUpdated(user.id, device.deviceId);
-
     res.json({
       ok: true,
-      ...sessionsPayload,
+      currentDeviceId: device.deviceId,
       message: `${device.deviceName} is now verified and linked to your account.`,
     });
   });
@@ -5387,15 +4950,8 @@ async function startServer() {
     const revokedCurrent = Boolean(req.authTokenHash && row.tokenHash === req.authTokenHash);
     if (revokedCurrent) {
       clearSessionCookie(res);
-      broadcastSessionsUpdated(user.id);
-      res.json({ok: true, revokedCurrent});
-      return;
     }
-    const currentDevice = extractDeviceMetadata(req);
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
-    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
-    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
-    res.json({ok: true, revokedCurrent, ...sessionsPayload});
+    res.json({ok: true, revokedCurrent});
   });
 
   // Revoke all other sessions except the current one
@@ -5418,11 +4974,7 @@ async function startServer() {
       'Signed out from another device',
       req.authTokenHash ? {exceptTokenHash: req.authTokenHash} : undefined,
     );
-    const currentDevice = extractDeviceMetadata(req);
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
-    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
-    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
-    res.json({ok: true, ...sessionsPayload});
+    res.json({ok: true});
   });
 
   // Unlink a device and revoke its sessions
@@ -5484,17 +5036,10 @@ async function startServer() {
       }
       disconnectUserSockets(user.id, 'Device unlinked', {onlyTokenHash: ms.tokenHash});
     }
-    const currentDevice = extractDeviceMetadata(req);
-    const currentHash = req.authTokenHash || (req.authToken ? hashSessionToken(req.authToken) : '');
-    if (unlinkedCurrent || deviceRow.deviceId === currentDevice.deviceId) {
+    if (unlinkedCurrent || deviceRow.deviceId === extractDeviceMetadata(req).deviceId) {
       clearSessionCookie(res);
-      broadcastSessionsUpdated(user.id);
-      res.json({ok: true, unlinkedCurrent});
-      return;
     }
-    const sessionsPayload = await buildUserSessionsPayload(user.id, currentDevice.deviceId, currentHash);
-    broadcastSessionsUpdated(user.id, currentDevice.deviceId);
-    res.json({ok: true, unlinkedCurrent, ...sessionsPayload});
+    res.json({ok: true, unlinkedCurrent});
   });
 
   // Panic lock: user immediately locks their own account and signs out everywhere
@@ -5701,9 +5246,6 @@ async function startServer() {
         phone,
         nationalId,
         location,
-        county,
-        subCounty,
-        locationVerificationToken,
         emailNotifications,
         pushNotifications,
         avatarColor,
@@ -5712,9 +5254,6 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
-        county?: string;
-        subCounty?: string;
-        locationVerificationToken?: string;
         emailNotifications?: boolean;
         pushNotifications?: boolean;
         avatarColor?: string;
@@ -5762,13 +5301,6 @@ async function startServer() {
           return;
         }
         if (!existingNationalId && rawNextId) {
-          if (await getMandatoryNationalIdVerification()) {
-            res.status(403).json({
-              error:
-                'Mandatory National ID verification is enabled. Verify your National ID with a front ID photo under Settings -> National ID verification.',
-            });
-            return;
-          }
           const idCheck = validateKenyanNationalId(rawNextId);
           if (!idCheck.valid) {
             res.status(400).json({error: idCheck.error});
@@ -5779,31 +5311,8 @@ async function startServer() {
         }
       }
 
-      const hasLocationInput =
-        typeof county === 'string' ||
-        typeof subCounty === 'string' ||
-        typeof locationVerificationToken === 'string' ||
-        (typeof location === 'string' && location.trim() !== (user.location || '').trim());
-      if (hasLocationInput) {
-        const cleanLocInput = typeof location === 'string' ? location.trim() : '';
-        if (cleanLocInput || (county || '').trim() || user.role === 'citizen') {
-          const locCheck = resolveSubmittedUserLocation(
-            {
-              county,
-              subCounty,
-              location: cleanLocInput,
-              locationVerificationToken,
-            },
-            {requireSubCounty: user.role === 'citizen' || Boolean((county || '').trim())},
-          );
-          if (!locCheck.valid) {
-            res.status(400).json({error: locCheck.error});
-            return;
-          }
-          updates.location = locCheck.formatted;
-          updates.locationSource = locCheck.locationSource;
-          updates.locationVerifiedAt = locCheck.locationVerifiedAt;
-        }
+      if (typeof location === 'string' && location.trim().length > 0) {
+        updates.location = location.trim().slice(0, 80);
       }
       if (typeof emailNotifications === 'boolean') {
         updates.emailNotifications = emailNotifications;
@@ -6099,21 +5608,30 @@ async function startServer() {
         return;
       }
 
-      const {nationalId, idCardDataUrl, consentAccepted} = (req.body || {}) as {
+      const {nationalId, idCardDataUrl, selfieDataUrl, consentAccepted, source, selfieSource} = (req.body || {}) as {
         nationalId?: string;
         idCardDataUrl?: unknown;
+        selfieDataUrl?: unknown;
         consentAccepted?: boolean;
+        source?: string;
+        selfieSource?: string;
       };
 
-      if (consentAccepted !== true) {
+      if (source === 'upload' || selfieSource === 'upload') {
         res.status(400).json({
-          error:
-            'You must confirm consent for automated ID number matching and encrypted storage of your ID photo for future service activities.',
+          error: 'Live selfie verification requires your live camera. Uploading a saved selfie photo is not permitted.',
         });
         return;
       }
 
-      const mandatoryIdVerification = await getMandatoryNationalIdVerification();
+      if (consentAccepted !== true) {
+        res.status(400).json({
+          error:
+            'You must confirm consent for automated ID matching and encrypted storage of your ID photos for future service activities.',
+        });
+        return;
+      }
+
       const existingId = (user.nationalId || '').trim();
       const rawSubmittedId = typeof nationalId === 'string' ? nationalId.trim() : '';
 
@@ -6128,63 +5646,53 @@ async function startServer() {
         return;
       }
 
-      let candidateIdForValidation = existingId || rawSubmittedId;
-      if (!existingId && (mandatoryIdVerification || !rawSubmittedId)) {
-        try {
-          const extracted = await extractFrontIdDetails({idCardDataUrl});
-          if (!extracted.extractedIdNumber) {
-            res.status(400).json({
-              error:
-                'Could not read a valid Kenyan National ID or Maisha Namba from the ID photo. Capture or upload a clearer photo of the front of your ID card.',
-            });
-            return;
-          }
-          candidateIdForValidation = extracted.extractedIdNumber;
-        } catch (extractErr) {
-          const statusCode =
-            extractErr instanceof FaceVerificationError ? extractErr.statusCode : 400;
-          res.status(statusCode).json({
-            error:
-              extractErr instanceof Error
-                ? extractErr.message
-                : 'Could not read details from the uploaded front ID photo.',
-          });
+      if (existingId || rawSubmittedId) {
+        const preCheck = validateKenyanNationalId(existingId || rawSubmittedId);
+        if (!preCheck.valid) {
+          res.status(400).json({error: preCheck.error});
+          return;
+        }
+        const preDup = await findDuplicateUser('', '', preCheck.normalized, user.id);
+        if (preDup) {
+          res.status(409).json({error: `An account with this ${preDup} already exists.`});
           return;
         }
       }
 
-      if (!candidateIdForValidation) {
-        res.status(400).json({
-          error: 'No National ID is registered on this account. Enter your ID number to verify it.',
-        });
-        return;
-      }
-
-      const preCheck = validateKenyanNationalId(candidateIdForValidation);
-      if (!preCheck.valid) {
-        res.status(400).json({error: preCheck.error});
-        return;
-      }
-      const preDup = await findDuplicateUser('', '', preCheck.normalized, user.id);
-      if (preDup) {
-        res.status(409).json({error: `An account with this ${preDup} already exists.`});
-        return;
-      }
-
-      let storedIdCardUrl: string | null = null;
+      let storedUrls: {idCardUrl: string; selfieUrl: string} | null = null;
       try {
-        const match = await verifyIdCardNumberMatchesOcr({
+        const match = await verifyIdCardAgainstSelfie({
           idCardDataUrl,
-          expectedNationalId: preCheck.normalized,
+          selfieDataUrl,
+          mode: 'auto',
         });
 
-        const idCheck = preCheck;
+        const candidateId =
+          existingId || rawSubmittedId || match.ocrExtraction.extractedIdNumber || '';
+        const idCheck = validateKenyanNationalId(candidateId);
+        if (!idCheck.valid || !idCheck.kind) {
+          res.status(400).json({
+            error:
+              'Could not extract a valid Kenyan National ID or Maisha Namba from the front ID photo. Upload a clearer photo of the front of the card or enter the ID number manually.',
+          });
+          return;
+        }
+
+        const dup = await findDuplicateUser('', '', idCheck.normalized, user.id);
+        if (dup) {
+          res.status(409).json({error: `An account with this ${dup} already exists.`});
+          return;
+        }
+
         const now = new Date().toISOString();
         const expiresAt = now;
         const isPendingReview = match.status === 'pending_review';
 
-        // Always encrypt and retain the ID photo securely at rest for future requests and audit
-        storedIdCardUrl = await storeEncryptedIdCard({idCard: match.idCardParsed});
+        // Always encrypt and retain both ID photos securely at rest for future requests and audit
+        storedUrls = await storeEncryptedIdDocPair({
+          idCard: match.idCardParsed,
+          selfie: match.selfieParsed,
+        });
 
         const {record, refreshedUser} = await runTransaction(async (tx) => {
           const inserted = (await tx
@@ -6193,8 +5701,8 @@ async function startServer() {
               userId: user.id,
               nationalIdNumber: idCheck.normalized,
               idKind: idCheck.kind!,
-              idCardImageUrl: storedIdCardUrl,
-              selfieSnapshotUrl: null,
+              idCardImageUrl: storedUrls!.idCardUrl,
+              selfieSnapshotUrl: storedUrls!.selfieUrl,
               status: match.status,
               decisionMode: match.decisionMode,
               matchConfidence: match.confidence,
@@ -6227,10 +5735,10 @@ async function startServer() {
               nationalIdKind: idCheck.kind!,
               nationalIdStatus: nextStatus,
               nationalIdVerifiedAt: nextStatus === 'verified' ? now : null,
-              nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_ocr' : null,
+              nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_biometric' : null,
               biometricConsentAt: now,
               consentVersion: user.consentVersion || CONSENT_POLICY_VERSION,
-              ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedIdCardUrl} : {}),
+              ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedUrls!.idCardUrl} : {}),
             })
             .where(eq(users.id, user.id))
             .returning())[0];
@@ -6238,7 +5746,7 @@ async function startServer() {
           return {record: inserted, refreshedUser: updatedUser};
         });
 
-        storedIdCardUrl = null; // committed
+        storedUrls = null; // committed
         invalidateAuthUserCache(user.id);
         broadcastNationalIdVerificationUpdated(user.id);
         void recordComplianceAudit({
@@ -6247,7 +5755,7 @@ async function startServer() {
           targetUserId: user.id,
           category: 'consent',
           action: 'national_id_submitted',
-          summary: `Submitted ${formatKenyanNationalIdKind(idCheck.kind)} verification by ID photo number match (status: ${record.status}).`,
+          summary: `Submitted ${formatKenyanNationalIdKind(idCheck.kind)} verification with consent and encrypted storage (status: ${record.status}).`,
         });
 
         if (isPendingReview) {
@@ -6281,8 +5789,8 @@ async function startServer() {
           user: await serializeUser(refreshedUser),
         });
       } catch (err) {
-        if (storedIdCardUrl) {
-          await deleteIdDocFiles([storedIdCardUrl]);
+        if (storedUrls) {
+          await deleteIdDocFiles([storedUrls.idCardUrl, storedUrls.selfieUrl]);
         }
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
         if (!(err instanceof FaceVerificationError)) {
@@ -6292,7 +5800,7 @@ async function startServer() {
           error:
             err instanceof FaceVerificationError
               ? err.message
-              : 'National ID verification failed. Please retry with a clear, well-lit ID photo.',
+              : 'National ID verification failed. Please retry in clear, even lighting.',
         });
       }
     },
@@ -7299,7 +6807,6 @@ async function startServer() {
             nationalIdKind: users.nationalIdKind,
             nationalIdCardUrl: users.nationalIdCardUrl,
             location: users.location,
-            locationSource: users.locationSource,
             avatarColor: users.avatarColor,
             avatarUrl: users.avatarUrl,
             faceReferenceUrl: users.faceReferenceUrl,
@@ -7401,9 +6908,6 @@ async function startServer() {
           citizenNationalIdKind: (profile?.nationalIdKind || '') as NationalIdKind | '',
           citizenNationalIdCardUrl: hasNationalIdAccess ? profile?.nationalIdCardUrl || null : null,
           citizenLocation: hasContactAccess ? profile?.location || '' : '',
-          citizenLocationSource: hasContactAccess
-            ? ((profile?.locationSource === 'gps_verified' ? 'gps_verified' : 'self_declared') as LocationSource)
-            : undefined,
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
           citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
@@ -10226,8 +9730,6 @@ async function startServer() {
           nationalIdVerifiedAt: users.nationalIdVerifiedAt,
           nationalIdVerifiedMethod: users.nationalIdVerifiedMethod,
           location: users.location,
-          locationSource: users.locationSource,
-          locationVerifiedAt: users.locationVerifiedAt,
           role: users.role,
           departmentId: users.departmentId,
           permissions: users.permissions,
@@ -11952,9 +11454,6 @@ async function startServer() {
           phone,
           nationalId,
           location,
-          county,
-          subCounty,
-          locationVerificationToken,
           password,
           passcode,
           role,
@@ -11966,9 +11465,6 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           location?: string;
-          county?: string;
-          subCounty?: string;
-          locationVerificationToken?: string;
           password?: string;
           passcode?: string;
           role?: UserRole;
@@ -12055,28 +11551,8 @@ async function startServer() {
         }
 
         const branding = await getBrandingPayload();
-        let resolvedUserLocation =
+        const resolvedUserLocation =
           cleanLocation || (validRole !== 'citizen' ? branding.centerLocation.trim() : '');
-        let resolvedLocationSource: LocationSource = 'self_declared';
-        let resolvedLocationVerifiedAt: string | null = null;
-        if ((county || '').trim() || (subCounty || '').trim() || (validRole === 'citizen' && cleanLocation)) {
-          const locCheck = resolveSubmittedUserLocation(
-            {
-              county,
-              subCounty,
-              location: cleanLocation,
-              locationVerificationToken,
-            },
-            {requireSubCounty: validRole === 'citizen' || Boolean((county || '').trim())},
-          );
-          if (!locCheck.valid) {
-            res.status(400).json({error: locCheck.error});
-            return;
-          }
-          resolvedUserLocation = locCheck.formatted;
-          resolvedLocationSource = locCheck.locationSource;
-          resolvedLocationVerifiedAt = locCheck.locationVerifiedAt;
-        }
         const serializedPermissions =
           validRole === 'manager' ? serializePermissions(permissions) : '{}';
         const passwordHash = await hashPassword(password);
@@ -12091,8 +11567,6 @@ async function startServer() {
             nationalId: normalizedNationalId,
             nationalIdKind: idCheck.kind ?? '',
             location: resolvedUserLocation,
-            locationSource: resolvedLocationSource,
-            locationVerifiedAt: resolvedLocationVerifiedAt,
             passwordHash,
             passcodeHash,
             role: validRole,
@@ -12165,9 +11639,6 @@ async function startServer() {
           phone,
           nationalId,
           location,
-          county,
-          subCounty,
-          locationVerificationToken,
           role,
           departmentId,
           permissions,
@@ -12183,9 +11654,6 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           location?: string;
-          county?: string;
-          subCounty?: string;
-          locationVerificationToken?: string;
           role?: UserRole;
           departmentId?: number | null;
           permissions?: Partial<ManagerPermissions>;
@@ -12305,35 +11773,8 @@ async function startServer() {
           }
         }
 
-        const hasAdminLocationChange =
-          typeof county === 'string' ||
-          typeof subCounty === 'string' ||
-          typeof locationVerificationToken === 'string' ||
-          (typeof location === 'string' && location.trim() !== (target.location || '').trim());
-        if (hasAdminLocationChange) {
-          const cleanLoc = typeof location === 'string' ? location.trim().slice(0, 80) : '';
-          if ((county || '').trim() || (subCounty || '').trim() || (nextRole === 'citizen' && cleanLoc)) {
-            const locCheck = resolveSubmittedUserLocation(
-              {
-                county,
-                subCounty,
-                location: cleanLoc,
-                locationVerificationToken,
-              },
-              {requireSubCounty: nextRole === 'citizen' || Boolean((county || '').trim())},
-            );
-            if (!locCheck.valid) {
-              res.status(400).json({error: locCheck.error});
-              return;
-            }
-            updates.location = locCheck.formatted;
-            updates.locationSource = locCheck.locationSource;
-            updates.locationVerifiedAt = locCheck.locationVerifiedAt;
-          } else if (typeof location === 'string') {
-            updates.location = cleanLoc;
-            updates.locationSource = 'self_declared';
-            updates.locationVerifiedAt = null;
-          }
+        if (typeof location === 'string') {
+          updates.location = location.trim().slice(0, 80);
         }
 
         let resolvedDeptId: number | null = null;
@@ -12474,125 +11915,6 @@ async function startServer() {
         console.error('Failed to update user account:', err);
         res.status(500).json({error: 'Failed to update user account'});
       }
-    },
-  );
-
-  // Admin & authorized Manager: De-verify a user's National ID so they are prompted to verify again
-  app.post(
-    '/api/admin/users/:id/deverify-national-id',
-    requireAuth,
-    requireRight('canManageUsers'),
-    async (req: AuthenticatedRequest, res: Response) => {
-      const actor = req.user!;
-      const targetId = Number(req.params.id);
-      if (!Number.isFinite(targetId)) {
-        res.status(400).json({error: 'Invalid user ID'});
-        return;
-      }
-
-      const target = (await db.select().from(users).where(eq(users.id, targetId)))[0];
-      if (!target) {
-        res.status(404).json({error: 'User not found'});
-        return;
-      }
-
-      const primaryAdminId = await getPrimaryAdminId();
-      if (primaryAdminId !== null && target.id === primaryAdminId) {
-        res.status(403).json({
-          error: 'The primary centre administrator account cannot be de-verified here.',
-        });
-        return;
-      }
-      if (targetId === actor.id) {
-        res.status(400).json({
-          error: 'You cannot de-verify your own currently signed-in account here.',
-        });
-        return;
-      }
-      if (actor.role !== 'admin' && (target.role === 'admin' || target.role === 'manager')) {
-        res.status(403).json({
-          error: 'Only administrators can modify administrator or centre manager accounts.',
-        });
-        return;
-      }
-
-      if ((target.nationalIdStatus || 'unverified') === 'unverified' && !target.nationalIdCardUrl) {
-        res.status(400).json({error: 'This account does not currently have a verified or pending National ID.'});
-        return;
-      }
-
-      const reasonRaw = (req.body as {reason?: unknown} | undefined)?.reason;
-      const cleanReason =
-        typeof reasonRaw === 'string' ? reasonRaw.trim().slice(0, 240) : '';
-      const now = new Date().toISOString();
-
-      await cleanupUserIdDocFiles(targetId);
-
-      const updated = await runTransaction(async (tx) => {
-        await tx
-          .update(nationalIdVerifications)
-          .set({
-            status: 'cancelled',
-            decisionMode: 'cancelled',
-            idCardImageUrl: null,
-            selfieSnapshotUrl: null,
-            photoDeletedAt: now,
-            photoDeletionReason: 'cancelled',
-            completedAt: now,
-            ...(cleanReason ? {reviewNote: cleanReason} : {}),
-          })
-          .where(
-            and(
-              eq(nationalIdVerifications.userId, targetId),
-              eq(nationalIdVerifications.status, 'pending_review'),
-            ),
-          );
-
-        await tx
-          .update(nationalIdVerifications)
-          .set({
-            idCardImageUrl: null,
-            selfieSnapshotUrl: null,
-            photoDeletedAt: now,
-            photoDeletionReason: 'cancelled',
-          })
-          .where(eq(nationalIdVerifications.userId, targetId));
-
-        return (await tx
-          .update(users)
-          .set({
-            nationalIdStatus: 'unverified',
-            nationalIdVerifiedAt: null,
-            nationalIdVerifiedMethod: null,
-            nationalIdCardUrl: null,
-          })
-          .where(eq(users.id, targetId))
-          .returning())[0];
-      });
-
-      invalidateAuthUserCache(targetId);
-      broadcastNationalIdVerificationUpdated(targetId);
-
-      void recordComplianceAudit({
-        req,
-        actorUserId: actor.id,
-        targetUserId: targetId,
-        category: 'identity_access',
-        action: 'national_id_deverified',
-        summary: `De-verified National ID for account #${targetId} and cleared stored ID card files${cleanReason ? ` (${cleanReason})` : ''}.`,
-      });
-
-      const branding = await getBrandingPayload();
-      if (target.emailNotifications) {
-        void sendEmailNotification({
-          to: target.email,
-          subject: `[${branding.appName}] National ID Re-verification Required`,
-          text: `Hello ${target.name}, a centre administrator has reset your National ID verification status.${cleanReason ? ` Reason: ${cleanReason}.` : ''} Please sign in and verify your Kenyan National ID or Maisha Namba again in Settings.`,
-          html: `<p>Hello <strong>${escapeHtml(target.name)}</strong>,</p><p>A centre administrator has reset your National ID verification status.${cleanReason ? ` Reason: <em>${escapeHtml(cleanReason)}</em>.` : ''}</p><p>Please sign in and verify your Kenyan National ID or Maisha Namba again in <strong>Settings &rarr; National ID verification</strong>.</p>`,
-        });
-      }
-
-      res.json({ok: true, user: await serializeUser(updated)});
     },
   );
 
@@ -13569,7 +12891,6 @@ async function startServer() {
     const theme = await getThemePayload();
     const faceVerificationMode = await getFaceVerificationMode();
     const faceAuthEnabled = await getFaceAuthEnabled();
-    const mandatoryNationalIdVerification = await getMandatoryNationalIdVerification();
     const webpushStatus = await getWebPushAdminStatus();
     const hasEnvVapid = Boolean(
       process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
@@ -13588,7 +12909,6 @@ async function startServer() {
       themeForced: theme.forced,
       faceVerificationMode,
       faceAuthEnabled,
-      mandatoryNationalIdVerification,
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported: await isEmailConfigured(),
       webpushSupported: await isWebPushConfigured(),
@@ -13620,7 +12940,6 @@ async function startServer() {
         themeForced?: boolean;
         faceVerificationMode?: string;
         faceAuthEnabled?: boolean;
-        mandatoryNationalIdVerification?: boolean;
         dpoName?: string;
         dpoEmail?: string;
         dpoPhone?: string;
@@ -13718,12 +13037,6 @@ async function startServer() {
       if (typeof body.faceAuthEnabled === 'boolean') {
         await setAppConfigValue('face_auth_enabled', body.faceAuthEnabled ? 'true' : 'false');
       }
-      if (typeof body.mandatoryNationalIdVerification === 'boolean') {
-        await setAppConfigValue(
-          'mandatory_national_id_verification',
-          body.mandatoryNationalIdVerification ? 'true' : 'false',
-        );
-      }
       if (typeof body.dpoName === 'string') {
         await setAppConfigValue('dpo_name', body.dpoName.trim().slice(0, 120));
       }
@@ -13758,7 +13071,6 @@ async function startServer() {
       const theme = await getThemePayload();
       const faceVerificationMode = await getFaceVerificationMode();
       const faceAuthEnabled = await getFaceAuthEnabled();
-      const mandatoryNationalIdVerification = await getMandatoryNationalIdVerification();
       const webpushStatus = await getWebPushAdminStatus();
       res.json({
         smtpHost: cfg.smtp_host || '',
@@ -13774,7 +13086,6 @@ async function startServer() {
         themeForced: theme.forced,
         faceVerificationMode,
         faceAuthEnabled,
-        mandatoryNationalIdVerification,
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported: await isEmailConfigured(),
         webpushSupported: await isWebPushConfigured(),
