@@ -79,3 +79,32 @@ export async function normalizeIdCardFileToCanvas(file: File): Promise<{
     URL.revokeObjectURL(objectUrl);
   }
 }
+
+export async function loadCanvasFromImageDataUrl(dataUrl: string): Promise<HTMLCanvasElement> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not read the captured ID card image.'));
+    el.src = dataUrl;
+  });
+
+  const natW = img.naturalWidth || 0;
+  const natH = img.naturalHeight || 0;
+  if (natW < 240 || natH < 180) {
+    throw new Error('ID card photo resolution is too low. Capture a sharper, closer photo.');
+  }
+
+  const ratio = Math.min(1, MAX_ID_CARD_DIM / Math.max(natW, natH));
+  const width = Math.max(240, Math.round(natW * ratio));
+  const height = Math.max(180, Math.round(natH * ratio));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  if (!ctx) {
+    throw new Error('Canvas image processing is unavailable.');
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas;
+}
+
