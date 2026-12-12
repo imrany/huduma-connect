@@ -141,7 +141,7 @@ import {
   type MessageAttachment,
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
-import {checkTextAppropriateness} from '../lib/profanityFilter.ts';
+import {checkTextAppropriateness, checkUrlSafety} from '../lib/profanityFilter.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
 import {
   readCachedChannelsPayload,
@@ -352,7 +352,7 @@ function attachmentSummaryLabel(
 }
 
 const URL_PATTERN =
-  /\b(?:https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|ai|info|biz|co|me|tv|be|ly|gg|uk|za|tz|ug|rw|ke|go\.ke|co\.ke|ac\.ke|or\.ke|ne\.ke|sc\.ke)(?:\/[^\s<>"']*)?)/gi;
+  /\b(?:(?:https?|hxxps?):\/\/[^\s<>"']+|www\.[^\s<>"']+|(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:\/[^\s<>"']*)|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|ai|info|biz|co|me|tv|be|ly|gg|uk|za|tz|ug|rw|ke|go\.ke|co\.ke|ac\.ke|or\.ke|ne\.ke|sc\.ke|xxx|porn|sex|adult|sexy|top|xyz|click|loan|work|buzz|icu|cfd|rest|sbs|cam|monster|vip|win|bid|club|online|site|tk|ml|ga|cf|gq)(?:\/[^\s<>"']*)?)/gi;
 
 /** Splits trailing punctuation off a matched URL so "see https://x.go.ke." links correctly. */
 function cleanUrlMatch(raw: string): string {
@@ -367,9 +367,14 @@ function cleanUrlMatch(raw: string): string {
   return url;
 }
 
+function getCurrentAllowHost(): string | undefined {
+  return typeof window !== 'undefined' ? window.location.host || undefined : undefined;
+}
+
 /** Only http(s) links are ever made clickable. */
 function normalizeUrl(raw: string): string | null {
-  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  const cleaned = raw.replace(/^hxxp(s?):\/\//i, 'http$1://');
+  const withScheme = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
   try {
     const u = new URL(withScheme);
     return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
@@ -380,11 +385,14 @@ function normalizeUrl(raw: string): string | null {
 
 function extractUrls(text: string): string[] {
   const out: string[] = [];
+  const allowHost = getCurrentAllowHost();
   for (const m of text.matchAll(URL_PATTERN)) {
     const start = m.index ?? 0;
     if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
     const href = normalizeUrl(cleanUrlMatch(m[0]));
-    if (href && !out.includes(href)) out.push(href);
+    if (!href) continue;
+    if (!checkUrlSafety(href, {allowHost}).allowed) continue;
+    if (!out.includes(href)) out.push(href);
   }
   return out;
 }
@@ -473,6 +481,7 @@ function renderMessageText(
   };
 
   let last = 0;
+  const allowHost = getCurrentAllowHost();
   for (const m of text.matchAll(URL_PATTERN)) {
     const start = m.index ?? 0;
     if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
@@ -480,24 +489,37 @@ function renderMessageText(
     const href = normalizeUrl(shown);
     if (!href) continue;
     if (start > last) pushPlain(text.slice(last, start));
-    out.push(
-      <a
-        key={`u${k++}`}
-        href={href}
-        data-link-url={href}
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-        onClick={(e) => {
-          // Let modified clicks use the browser's own behaviour.
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-          e.preventDefault();
-          onOpenLink(href);
-        }}
-        className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
-      >
-        {shown}
-      </a>,
-    );
+    const linkSafety = checkUrlSafety(href, {allowHost});
+    if (!linkSafety.allowed) {
+      out.push(
+        <span
+          key={`ub${k++}`}
+          title={linkSafety.reason || 'Blocked unsafe or inappropriate link'}
+          className="inline-block rounded bg-neutral-200/80 px-1.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
+        >
+          [Blocked link]
+        </span>,
+      );
+    } else {
+      out.push(
+        <a
+          key={`u${k++}`}
+          href={href}
+          data-link-url={href}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          onClick={(e) => {
+            // Let modified clicks use the browser's own behaviour.
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            onOpenLink(href);
+          }}
+          className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
+        >
+          {shown}
+        </a>,
+      );
+    }
     last = start + shown.length;
   }
   if (last < text.length) pushPlain(text.slice(last));
@@ -2442,6 +2464,13 @@ export const ChatWorkspacePage: React.FC = () => {
   };
 
   const handleOpenLink = (url: string) => {
+    const safety = checkUrlSafety(url, {allowHost: window.location.host});
+    if (!safety.allowed) {
+      toast.error(safety.reason || 'This link was blocked for safety.', {
+        title: 'Link blocked',
+      });
+      return;
+    }
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -2644,7 +2673,10 @@ export const ChatWorkspacePage: React.FC = () => {
       return;
     }
     if (next) {
-      const check = checkTextAppropriateness(next, {fieldLabel: 'Message'});
+      const check = checkTextAppropriateness(next, {
+        fieldLabel: 'Message',
+        allowHost: window.location.host,
+      });
       if (!check.allowed) {
         toast.error(check.reason || 'Please remove offensive or abusive language.', {
           title: 'Message blocked',
@@ -2757,7 +2789,10 @@ export const ChatWorkspacePage: React.FC = () => {
     if (!text && filesToSend.length === 0) return;
 
     if (text) {
-      const check = checkTextAppropriateness(text, {fieldLabel: 'Message'});
+      const check = checkTextAppropriateness(text, {
+        fieldLabel: 'Message',
+        allowHost: window.location.host,
+      });
       if (!check.allowed) {
         const msg = check.reason || 'Please remove offensive or abusive language.';
         setSendError(msg);

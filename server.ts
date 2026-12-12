@@ -7832,7 +7832,13 @@ async function startServer() {
         }
 
         if (content) {
-          const contentCheck = checkTextAppropriateness(content, {fieldLabel: 'Message'});
+          const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+            .split(',')[0]
+            ?.trim();
+          const contentCheck = checkTextAppropriateness(content, {
+            fieldLabel: 'Message',
+            allowHost: reqHost || undefined,
+          });
           if (!contentCheck.allowed) {
             cleanupUploadedFiles();
             res.status(400).json({error: contentCheck.reason});
@@ -8649,7 +8655,13 @@ async function startServer() {
       }
 
       if (nextContent) {
-        const editCheck = checkTextAppropriateness(nextContent, {fieldLabel: 'Message'});
+        const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+          .split(',')[0]
+          ?.trim();
+        const editCheck = checkTextAppropriateness(nextContent, {
+          fieldLabel: 'Message',
+          allowHost: reqHost || undefined,
+        });
         if (!editCheck.allowed) {
           res.status(400).json({error: editCheck.reason});
           return;

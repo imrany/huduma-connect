@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import type {Request, Response} from 'express';
+import {checkTextAppropriateness, checkUrlSafety} from '../src/lib/profanityFilter.ts';
 
 const MAX_BYTES = 1280 * 1024; // enough for large <head> tags (e.g. YouTube)
 const MAX_REDIRECTS = 5;
@@ -207,6 +208,9 @@ async function fetchWithSafeRedirects(
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (!checkUrlSafety(currentUrl.href).allowed) {
+      return null;
+    }
     if (!(await assertPublicUrl(currentUrl))) {
       return null;
     }
@@ -304,6 +308,10 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       }
     }
 
+    if (!checkUrlSafety(url.href).allowed) {
+      return res.json(null);
+    }
+
     const hit = cache.get(url.href);
     if (hit && Date.now() - hit.at < TTL_MS) return res.json(hit.data);
 
@@ -314,6 +322,10 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       if (isYoutubeUrl(url)) {
         const yt = await fetchYoutubeOembed(url, deadlineAt);
         if (yt) {
+          const ytText = [yt.title, yt.description, yt.siteName].filter(Boolean).join(' ');
+          if (!checkTextAppropriateness(ytText).allowed) {
+            return res.json(null);
+          }
           storeInCache(url.href, yt);
           return res.json(yt);
         }
@@ -323,6 +335,10 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       if (!result) return res.json(null);
 
       const {response, finalUrl} = result;
+      if (!checkUrlSafety(finalUrl.href).allowed) {
+        void response.body?.cancel();
+        return res.json(null);
+      }
       const contentType = (response.headers.get('content-type') || '').toLowerCase();
       if (
         !response.ok ||
@@ -378,7 +394,7 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       if (rawImage) {
         try {
           const resolved = new URL(rawImage, finalUrl.href);
-          if (resolved.protocol === 'https:') {
+          if (resolved.protocol === 'https:' && checkUrlSafety(resolved.href).allowed) {
             imageUrl = resolved.href;
           }
         } catch {
@@ -387,6 +403,11 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       }
 
       if (!title && !description && !imageUrl) {
+        return res.json(null);
+      }
+
+      const metadataText = [title, description, siteName].filter(Boolean).join(' ');
+      if (metadataText && !checkTextAppropriateness(metadataText).allowed) {
         return res.json(null);
       }
 
