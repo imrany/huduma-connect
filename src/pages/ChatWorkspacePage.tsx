@@ -66,6 +66,7 @@ import {
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
+import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
 import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
@@ -6219,7 +6220,8 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F6F2] dark:bg-[#0B0C0E]">
+              <ChatDoodleBackdrop />
               {/* Contextual next-event spotlight bar inside #general or event-linked rooms */}
               {(() => {
                 if (!activeChannel) return null;
@@ -6241,7 +6243,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     !spotlightEvent.isRsvped,
                 );
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50/90 px-4 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-900/70">
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-white/92 px-4 py-2 text-xs backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-900/90">
                     <button
                       type="button"
                       onClick={() => openEventsHub(spotlightEvent.id)}
@@ -6383,12 +6385,12 @@ export const ChatWorkspacePage: React.FC = () => {
 
                   return (
                     <div
-                      className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+                      className={`relative z-10 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs backdrop-blur-xs ${
                         isPending || needsRequiredCheck || isMismatch
-                          ? 'border-amber-200 bg-amber-50/90 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-100'
+                          ? 'border-amber-200 bg-amber-50/95 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-100'
                           : isVerified
-                            ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100'
-                            : 'border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200'
+                            ? 'border-emerald-200 bg-emerald-50/90 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/50 dark:text-emerald-100'
+                            : 'border-neutral-200 bg-white/92 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/90 dark:text-neutral-200'
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -6449,7 +6451,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     'Pinned message';
 
                 return (
-                  <div className="relative border-b border-neutral-200 bg-neutral-50/75 dark:border-neutral-800 dark:bg-neutral-900/55">
+                  <div className="relative z-10 border-b border-neutral-200 bg-white/92 backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-900/90">
                     <div className="flex items-center justify-between gap-2 px-4 py-1.5 text-xs">
                       <button
                         type="button"
@@ -6563,7 +6565,7 @@ export const ChatWorkspacePage: React.FC = () => {
               })()}
 
               {/* Message feed */}
-              <div className="relative flex min-h-0 flex-1 flex-col">
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col">
                 <div
                   ref={feedRef}
                   role="log"
@@ -6772,9 +6774,11 @@ export const ChatWorkspacePage: React.FC = () => {
                             role="separator"
                             className="mx-4 my-3 flex items-center gap-3 text-[11px] font-semibold text-neutral-500 first:mt-4 dark:text-neutral-400"
                           >
-                            <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
-                            <span>{formatDayLabel(msg.createdAt)}</span>
-                            <span className="h-px flex-1 bg-neutral-200 dark:bg-neutral-800" />
+                            <span className="h-px flex-1 bg-neutral-300/80 dark:bg-neutral-800" />
+                            <span className="rounded bg-[#F7F6F2]/90 px-2 py-0.5 dark:bg-[#0B0C0E]/90">
+                              {formatDayLabel(msg.createdAt)}
+                            </span>
+                            <span className="h-px flex-1 bg-neutral-300/80 dark:bg-neutral-800" />
                           </div>
                         )}
 
@@ -6790,10 +6794,10 @@ export const ChatWorkspacePage: React.FC = () => {
                             grouped ? '' : 'mt-3.5'
                           } ${
                             isHighlighted
-                              ? 'bg-red-50 ring-1 ring-inset ring-red-200 dark:bg-red-950/30 dark:ring-red-900'
+                              ? 'bg-red-50/95 ring-1 ring-inset ring-red-200 dark:bg-red-950/45 dark:ring-red-900'
                               : contextMenu?.msg.id === msg.id
-                                ? 'bg-neutral-100 dark:bg-neutral-900'
-                                : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/60'
+                                ? 'bg-black/[0.055] dark:bg-white/[0.06]'
+                                : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
                           }`}
                         >
                           <div className="w-10 shrink-0">
@@ -6963,7 +6967,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   rsvpBusyId === linkedEvent.id;
 
                                 return (
-                                  <div className="mt-1.5 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900">
+                                  <div className="mt-1.5 max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-white/95 shadow-xs dark:border-neutral-800 dark:bg-neutral-900/95">
                                     <div className="h-0.5 w-full" style={{backgroundColor: accent}} />
 
                                     {/* Event text & details sit cleanly above the cover image */}
@@ -7528,7 +7532,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
               {/* Composer */}
               {activeChannel && (
-                <div className="shrink-0 px-4 pb-1 pt-1">
+                <div className="relative z-10 shrink-0 px-4 pb-1 pt-1">
                   {isReadOnlyManager ? (
                     <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
                       <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
@@ -7925,7 +7929,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           )}
 
                           <div
-                            className={`relative flex items-end gap-1 bg-neutral-100 px-2 py-1.5 focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-neutral-900 dark:focus-within:ring-neutral-700 ${
+                            className={`relative flex items-end gap-1 bg-white px-2 py-1.5 shadow-xs ring-1 ring-neutral-200/90 focus-within:ring-neutral-400 dark:bg-neutral-900 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 ${
                               hasComposerTray ? 'rounded-b-lg' : 'rounded-lg'
                             }`}
                           >
