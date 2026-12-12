@@ -25,6 +25,7 @@ import {
   writeCachedBootstrap,
   writeCachedSessionUser,
 } from '../lib/pwaCache.ts';
+import {getUiThemeMetaColor, isUiThemeId, type UiThemeId} from '../lib/themes.ts';
 import {useOnlineStatus} from '../lib/useOnlineStatus.ts';
 import {useToast} from './ToastContext.tsx';
 
@@ -60,6 +61,8 @@ interface HudumaContextValue {
   userThemePreference: ThemeMode;
   effectiveTheme: 'light' | 'dark';
   setUserThemePreference: (mode: ThemeMode) => void;
+  uiTheme: UiThemeId;
+  setUiTheme: (theme: UiThemeId) => void;
   doodleBackdropEnabled: boolean;
   setDoodleBackdropEnabled: (enabled: boolean) => void;
   signInWithSession: (token: string, profile: UserProfile) => void;
@@ -72,6 +75,7 @@ interface HudumaContextValue {
 }
 
 const USER_THEME_STORAGE_KEY = 'huduma-user-theme';
+const USER_UI_THEME_STORAGE_KEY = 'huduma-ui-theme';
 const USER_DOODLE_BACKDROP_STORAGE_KEY = 'huduma-doodle-backdrop';
 
 function readStoredUserTheme(): ThemeMode {
@@ -82,6 +86,16 @@ function readStoredUserTheme(): ThemeMode {
     // ignore storage errors
   }
   return 'system';
+}
+
+function readStoredUiTheme(): UiThemeId {
+  try {
+    const raw = window.localStorage.getItem(USER_UI_THEME_STORAGE_KEY);
+    if (isUiThemeId(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'classic';
 }
 
 function readStoredDoodleBackdrop(): boolean {
@@ -106,6 +120,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
+  const [uiTheme, setUiThemeState] = useState<UiThemeId>(readStoredUiTheme);
   const [doodleBackdropEnabled, setDoodleBackdropState] = useState<boolean>(
     readStoredDoodleBackdrop,
   );
@@ -174,6 +189,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     }
   }, []);
 
+  const setUiTheme = useCallback((theme: UiThemeId) => {
+    setUiThemeState(theme);
+    try {
+      window.localStorage.setItem(USER_UI_THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const setDoodleBackdropEnabled = useCallback((enabled: boolean) => {
     setDoodleBackdropState(enabled);
     try {
@@ -195,11 +219,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     const isDark = effectiveTheme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
+    if (uiTheme === 'classic') {
+      document.documentElement.removeAttribute('data-ui-theme');
+    } else {
+      document.documentElement.setAttribute('data-ui-theme', uiTheme);
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', isDark ? '#0a0a0a' : '#FFFFFF');
+      meta.setAttribute('content', getUiThemeMetaColor(uiTheme, effectiveTheme));
     }
-  }, [effectiveTheme]);
+  }, [effectiveTheme, uiTheme]);
 
   // Restore persistent session from HttpOnly cookie across page reloads / browser restarts
   useEffect(() => {
@@ -795,6 +824,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         userThemePreference,
         effectiveTheme,
         setUserThemePreference,
+        uiTheme,
+        setUiTheme,
         doodleBackdropEnabled,
         setDoodleBackdropEnabled,
         signInWithSession,

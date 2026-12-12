@@ -93,6 +93,7 @@ import {
   subscribeToWebPush,
   unsubscribeFromWebPush,
 } from '../lib/pushClient.ts';
+import {UI_THEMES} from '../lib/themes.ts';
 
 /* ---------- Page ---------- */
 
@@ -113,7 +114,10 @@ export const SettingsPage: React.FC = () => {
     faceAuthEnabled,
     developerEmail,
     userThemePreference,
+    effectiveTheme,
     setUserThemePreference,
+    uiTheme,
+    setUiTheme,
     doodleBackdropEnabled,
     setDoodleBackdropEnabled,
     syncOutbox,
@@ -1490,43 +1494,112 @@ export const SettingsPage: React.FC = () => {
             id="appearance"
             icon={<Palette className="h-4 w-4" />}
             title="Appearance"
-            description="Choose your color theme and optional background scribble and doodle pattern."
+            description="Choose your light or dark mode, surface theme palette, and optional scribble and doodle background."
           >
             {themeForced ? (
               <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-                Theme is currently locked to{' '}
+                Display mode is currently locked to{' '}
                 <span className="font-semibold capitalize text-black dark:text-white">{themeMode}</span>{' '}
                 by your Huduma Centre administrator.
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2.5">
-                {(
-                  [
-                    {value: 'light', label: 'Light', icon: <Sun className="h-4 w-4" />},
-                    {value: 'dark', label: 'Dark', icon: <Moon className="h-4 w-4" />},
-                    {value: 'system', label: 'System', icon: <Monitor className="h-4 w-4" />},
-                  ] as const satisfies ReadonlyArray<{value: ThemeMode; label: string; icon: React.ReactNode}>
-                ).map((opt) => {
-                  const active = userThemePreference === opt.value;
+              <div className="space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  Display mode
+                </p>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {value: 'light', label: 'Light', icon: <Sun className="h-4 w-4" />},
+                      {value: 'dark', label: 'Dark', icon: <Moon className="h-4 w-4" />},
+                      {value: 'system', label: 'System', icon: <Monitor className="h-4 w-4" />},
+                    ] as const satisfies ReadonlyArray<{value: ThemeMode; label: string; icon: React.ReactNode}>
+                  ).map((opt) => {
+                    const active = userThemePreference === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setUserThemePreference(opt.value)}
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                          active
+                            ? 'border-red-600 bg-red-600 text-white'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        {opt.icon}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2.5 border-t border-neutral-100 pt-6 dark:border-neutral-800">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  Theme palette
+                </p>
+                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Applies across all pages &amp; chatrooms
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {UI_THEMES.map((theme) => {
+                  const active = uiTheme === theme.id;
+                  const swatch = effectiveTheme === 'dark' ? theme.dark : theme.light;
                   return (
                     <button
-                      key={opt.value}
+                      key={theme.id}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setUserThemePreference(opt.value)}
-                      className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                      onClick={() => setUiTheme(theme.id)}
+                      className={`group flex items-start gap-3 rounded-xl border p-3 text-left transition ${
                         active
-                          ? 'border-red-600 bg-red-600 text-white'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                          ? 'border-red-600 bg-red-50/60 ring-1 ring-red-600 dark:border-red-500 dark:bg-red-950/30 dark:ring-red-500'
+                          : 'border-neutral-200 bg-white hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 dark:hover:bg-neutral-800/80'
                       }`}
                     >
-                      {opt.icon}
-                      <span>{opt.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 flex h-10 w-12 shrink-0 flex-col justify-between overflow-hidden rounded-lg border p-1.5 shadow-xs"
+                        style={{
+                          backgroundColor: swatch.canvas,
+                          borderColor: swatch.border,
+                        }}
+                      >
+                        <span
+                          className="block h-1.5 w-6 rounded-xs"
+                          style={{backgroundColor: swatch.ink}}
+                        />
+                        <span
+                          className="block h-3 w-full rounded-xs border"
+                          style={{
+                            backgroundColor: swatch.surface,
+                            borderColor: swatch.border,
+                          }}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-black dark:text-white">
+                            {theme.label}
+                          </span>
+                          {active && (
+                            <Check className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                          {theme.description}
+                        </span>
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            )}
+            </div>
 
             <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
               <SettingRow
