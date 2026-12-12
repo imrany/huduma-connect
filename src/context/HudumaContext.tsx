@@ -10,6 +10,7 @@ import {
   type UserProfile,
   type UserRole,
 } from '../lib/api.ts';
+import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {clearAllFaceCaptureBridgeState} from '../lib/faceCaptureBridge.ts';
 import {
   clearAllOfflineCache,
@@ -133,6 +134,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const syncingOutboxRef = useRef(false);
+  const nationalIdStatusRef = useRef(user?.nationalIdStatus);
+  nationalIdStatusRef.current = user?.nationalIdStatus;
   const toastRef = useRef(toast);
 
   useEffect(() => {
@@ -697,8 +700,14 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
               void api
                 .me()
                 .then((res) => {
+                  const becameVerified =
+                    res.user.nationalIdStatus === 'verified' &&
+                    nationalIdStatusRef.current !== 'verified';
                   setUser(res.user);
                   writeCachedSessionUser(res.user);
+                  if (becameVerified) {
+                    fireCelebrationConfetti();
+                  }
                   if (typeof window !== 'undefined') {
                     window.dispatchEvent(
                       new CustomEvent('huduma:national-id-updated', {detail: res.user}),

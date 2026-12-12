@@ -26,6 +26,7 @@ import {
   type NationalIdVerificationItem,
   type UserProfile,
 } from '../lib/api.ts';
+import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {clearRouteDraft, peekRouteDraft, saveRouteDraft} from '../lib/faceCaptureBridge.ts';
 import {
   formatKenyanNationalIdKind,
@@ -234,6 +235,9 @@ export const NationalIdVerificationPage: React.FC = () => {
         consentAccepted: true,
       });
       setResult(res);
+      if (res.verification.status === 'verified') {
+        fireCelebrationConfetti();
+      }
       if (res.verification.status === 'verified' || res.verification.status === 'pending_review') {
         clearRouteDraft('national_id');
       }
