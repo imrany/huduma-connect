@@ -136,6 +136,7 @@ import {
 import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from './src/lib/nationalId.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
+import {checkTextAppropriateness, validateCleanFields} from './src/lib/profanityFilter.ts';
 import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
 import {
   centreEvents,
@@ -2354,6 +2355,15 @@ async function startServer() {
         return;
       }
 
+      const regTextCheck = validateCleanFields([
+        {label: 'Full name', value: cleanName, isPersonName: true},
+        {label: 'Residency location', value: cleanLocation},
+      ]);
+      if (!regTextCheck.allowed) {
+        res.status(400).json({error: regTextCheck.reason});
+        return;
+      }
+
       const phoneCheck = validateKenyanPhone(rawPhone);
       if (!phoneCheck.valid) {
         res.status(400).json({error: phoneCheck.error});
@@ -2854,6 +2864,23 @@ async function startServer() {
         if (shortCode === 'GEN') {
           deleteOldLogoFile(uploadedLogoUrl);
           res.status(400).json({error: 'Short code GEN is reserved for the #general lobby.'});
+          return;
+        }
+
+        const deptRegCheck = validateCleanFields([
+          {label: 'Department name', value: deptName},
+          {label: 'Short code', value: shortCode},
+          {label: 'Description', value: description},
+          {label: 'Office location', value: officeLocation},
+          {label: 'Counter number', value: counterNumber},
+          {label: 'Floor or wing', value: floorWing},
+          {label: 'Service hours', value: serviceHours},
+          {label: 'Services offered', value: servicesOffered},
+          ...(userMode === 'new' ? [{label: 'Full name', value: body.name || '', isPersonName: true}] : []),
+        ]);
+        if (!deptRegCheck.allowed) {
+          deleteOldLogoFile(uploadedLogoUrl);
+          res.status(400).json({error: deptRegCheck.reason});
           return;
         }
 
@@ -5537,6 +5564,14 @@ async function startServer() {
       const existingPhone = (user.phone || '').trim();
 
       const updates: Partial<typeof users.$inferInsert> = {};
+      const prefCheck = validateCleanFields([
+        {label: 'Full name', value: typeof name === 'string' ? name.trim() : undefined, isPersonName: true},
+        {label: 'Residency location', value: typeof location === 'string' ? location.trim() : undefined},
+      ]);
+      if (!prefCheck.allowed) {
+        res.status(400).json({error: prefCheck.reason});
+        return;
+      }
       if (typeof name === 'string' && name.trim().length > 0) {
         updates.name = name.trim().slice(0, 80);
       }
@@ -5719,6 +5754,11 @@ async function startServer() {
 
       const now = new Date().toISOString();
       const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+      const reasonCheck = checkTextAppropriateness(cleanReason, {fieldLabel: 'Reason'});
+      if (!reasonCheck.allowed) {
+        res.status(400).json({error: reasonCheck.reason});
+        return;
+      }
       const created = (await db
         .insert(phoneChangeRequests)
         .values({
@@ -6709,6 +6749,21 @@ async function startServer() {
         requiresFaceVerification?: boolean | string;
       };
 
+      const deptSettingsCheck = validateCleanFields([
+        {label: 'Department name', value: body.name},
+        {label: 'Short code', value: body.shortCode},
+        {label: 'Description', value: body.description},
+        {label: 'Room rules', value: body.rules},
+        {label: 'Counter number', value: body.counterNumber},
+        {label: 'Floor or wing', value: body.floorWing},
+        {label: 'Service hours', value: body.serviceHours},
+        {label: 'Services offered', value: body.servicesOffered},
+      ]);
+      if (!deptSettingsCheck.allowed) {
+        res.status(400).json({error: deptSettingsCheck.reason});
+        return;
+      }
+
       const updates: Partial<typeof departments.$inferInsert> = {};
       if (typeof body.name === 'string' && body.name.trim()) {
         updates.name = body.name.trim().slice(0, 100);
@@ -6889,6 +6944,16 @@ async function startServer() {
       };
       if (typeof body.description !== 'string' || typeof body.rules !== 'string') {
         res.status(400).json({error: 'Both description and rules text fields are required.'});
+        return;
+      }
+
+      const rulesCheck = validateCleanFields([
+        {label: 'Room name', value: typeof body.name === 'string' ? body.name : undefined},
+        {label: 'Description', value: body.description},
+        {label: 'Room rules', value: body.rules},
+      ]);
+      if (!rulesCheck.allowed) {
+        res.status(400).json({error: rulesCheck.reason});
         return;
       }
 
@@ -7766,6 +7831,26 @@ async function startServer() {
           return;
         }
 
+        if (content) {
+          const contentCheck = checkTextAppropriateness(content, {fieldLabel: 'Message'});
+          if (!contentCheck.allowed) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: contentCheck.reason});
+            return;
+          }
+        }
+        for (const f of uploadedFiles) {
+          const fileNameCheck = checkTextAppropriateness(
+            path.basename(f.originalname || '', path.extname(f.originalname || '')).replace(/[_-]+/g, ' '),
+            {fieldLabel: 'Attachment filename'},
+          );
+          if (!fileNameCheck.allowed) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: fileNameCheck.reason});
+            return;
+          }
+        }
+
         if (clientTempId) {
           const existing = (await db
             .select()
@@ -8563,6 +8648,14 @@ async function startServer() {
         return;
       }
 
+      if (nextContent) {
+        const editCheck = checkTextAppropriateness(nextContent, {fieldLabel: 'Message'});
+        if (!editCheck.allowed) {
+          res.status(400).json({error: editCheck.reason});
+          return;
+        }
+      }
+
       if (nextContent === msg.content) {
         const [hydrated] = await hydrateMessages([msg], dept.slug);
         res.json({message: hydrated});
@@ -8970,6 +9063,11 @@ async function startServer() {
       }
 
       if (typeof body.internalNotes === 'string') {
+        const notesCheck = checkTextAppropriateness(body.internalNotes, {fieldLabel: 'Internal notes'});
+        if (!notesCheck.allowed) {
+          res.status(400).json({error: notesCheck.reason});
+          return;
+        }
         updates.internalNotes = body.internalNotes.trim().slice(0, 2000);
       }
 
@@ -8992,6 +9090,11 @@ async function startServer() {
           typeof body.transferNote === 'string' && body.transferNote.trim()
             ? body.transferNote.trim().slice(0, 400)
             : 'Escalated / transferred for specialist desk handling.';
+        const transferCheck = checkTextAppropriateness(cleanTransferNote, {fieldLabel: 'Transfer note'});
+        if (!transferCheck.allowed) {
+          res.status(400).json({error: transferCheck.reason});
+          return;
+        }
 
         updates.queueLane = 'escalated';
         updates.status = 'escalated';
@@ -11269,6 +11372,20 @@ async function startServer() {
           return;
         }
 
+        const adminDeptCheck = validateCleanFields([
+          {label: 'Department name', value: cleanName},
+          {label: 'Short code', value: cleanCode},
+          {label: 'Description', value: cleanDesc},
+          {label: 'Room rules', value: cleanRules},
+          {label: 'Services offered', value: body.servicesOffered},
+          {label: 'Manager name', value: body.managerName, isPersonName: true},
+        ]);
+        if (!adminDeptCheck.allowed) {
+          cleanupLogo();
+          res.status(400).json({error: adminDeptCheck.reason});
+          return;
+        }
+
         const slug = cleanName
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
@@ -11790,6 +11907,15 @@ async function startServer() {
           return;
         }
 
+        const adminCreateUserCheck = validateCleanFields([
+          {label: 'Full name', value: cleanName, isPersonName: true},
+          {label: 'Residency location', value: cleanLocation},
+        ]);
+        if (!adminCreateUserCheck.allowed) {
+          res.status(400).json({error: adminCreateUserCheck.reason});
+          return;
+        }
+
         const idCheck = validateKenyanNationalId(cleanNationalId);
         if (!idCheck.valid) {
           res.status(400).json({error: idCheck.error});
@@ -11977,7 +12103,24 @@ async function startServer() {
             res.status(400).json({error: 'Full name cannot be empty.'});
             return;
           }
+          const nameCheck = checkTextAppropriateness(cleanName, {
+            fieldLabel: 'Full name',
+            isPersonName: true,
+          });
+          if (!nameCheck.allowed) {
+            res.status(400).json({error: nameCheck.reason});
+            return;
+          }
           updates.name = cleanName;
+        }
+        if (typeof location === 'string' && location.trim()) {
+          const locCheck = checkTextAppropriateness(location.trim(), {
+            fieldLabel: 'Residency location',
+          });
+          if (!locCheck.allowed) {
+            res.status(400).json({error: locCheck.reason});
+            return;
+          }
         }
 
         let checkEmail = '';
@@ -12300,6 +12443,15 @@ async function startServer() {
       const cleanContent = (content || '').trim();
       if (!cleanContent) {
         res.status(400).json({error: 'Announcement message is required.'});
+        return;
+      }
+
+      const broadcastCheck = validateCleanFields([
+        {label: 'Announcement title', value: cleanTitle},
+        {label: 'Announcement message', value: cleanContent},
+      ]);
+      if (!broadcastCheck.allowed) {
+        res.status(400).json({error: broadcastCheck.reason});
         return;
       }
 
@@ -13651,6 +13803,15 @@ async function startServer() {
       showContactFooter: typeof body.showContactFooter === 'boolean' ? body.showContactFooter : true,
       updatedAt: new Date().toISOString(),
     };
+    const posterCheck = validateCleanFields([
+      {label: 'Poster headline', value: sanitized.headline},
+      {label: 'Brief info', value: sanitized.briefInfo},
+      {label: 'Placement subtitle', value: sanitized.placementSubtitle},
+    ]);
+    if (!posterCheck.allowed) {
+      res.status(400).json({error: posterCheck.reason});
+      return;
+    }
 
     const key = rawTarget === 'centre' ? 'poster_centre' : `poster_dept_${matchDept![1]}`;
     await setAppConfigValue(key, JSON.stringify(sanitized));
@@ -13735,6 +13896,17 @@ async function startServer() {
         if (!cleanName || !cleanDesc) {
           cleanupLogo();
           res.status(400).json({error: 'Chatroom name and description are required.'});
+          return;
+        }
+        const chatroomCreateCheck = validateCleanFields([
+          {label: 'Chatroom name', value: cleanName},
+          {label: 'Short code', value: body.shortCode},
+          {label: 'Description', value: cleanDesc},
+          {label: 'Room rules', value: cleanRules},
+        ]);
+        if (!chatroomCreateCheck.allowed) {
+          cleanupLogo();
+          res.status(400).json({error: chatroomCreateCheck.reason});
           return;
         }
 
@@ -13937,6 +14109,18 @@ async function startServer() {
         isBlocked?: boolean | string;
         removeLogo?: boolean | string;
       };
+
+      const chatroomPatchCheck = validateCleanFields([
+        {label: 'Chatroom name', value: body.name},
+        {label: 'Short code', value: body.shortCode},
+        {label: 'Description', value: body.description},
+        {label: 'Room rules', value: body.rules},
+      ]);
+      if (!chatroomPatchCheck.allowed) {
+        cleanupLogo();
+        res.status(400).json({error: chatroomPatchCheck.reason});
+        return;
+      }
 
       const updates: Partial<typeof departments.$inferInsert> = {};
       if (typeof body.name === 'string' && body.name.trim()) {
@@ -14370,6 +14554,18 @@ async function startServer() {
           return;
         }
 
+        const eventCreateCheck = validateCleanFields([
+          {label: 'Event title', value: title},
+          {label: 'Event summary', value: summary},
+          {label: 'Event venue', value: location},
+          {label: 'Requirements', value: body.requirements},
+        ]);
+        if (!eventCreateCheck.allowed) {
+          cleanupCover();
+          res.status(400).json({error: eventCreateCheck.reason});
+          return;
+        }
+
         const isAllDay = body.isAllDay === true || body.isAllDay === 'true';
         const startTime = isAllDay ? '' : (body.startTime || '').trim().slice(0, 10);
         const endTime = isAllDay ? '' : (body.endTime || '').trim().slice(0, 10);
@@ -14516,6 +14712,18 @@ async function startServer() {
         isCancelled?: boolean | string;
         removeCoverImage?: boolean | string;
       };
+
+      const eventPatchCheck = validateCleanFields([
+        {label: 'Event title', value: body.title},
+        {label: 'Event summary', value: body.summary},
+        {label: 'Event venue', value: body.location},
+        {label: 'Requirements', value: body.requirements},
+      ]);
+      if (!eventPatchCheck.allowed) {
+        cleanupCover();
+        res.status(400).json({error: eventPatchCheck.reason});
+        return;
+      }
 
       const updates: Partial<typeof centreEvents.$inferInsert> = {
         updatedAt: new Date().toISOString(),

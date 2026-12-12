@@ -98,6 +98,7 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 │   ├── rate-limit.ts          # Bounded sliding-window rate limiters for API, auth, and uploads
 │   ├── storage.ts             # Async local disk & zero-dependency SigV4 S3-compatible object storage
 │   └── ws.ts                  # WebSocket server (/ws) with delta presence & channel/room fan-out
+├── migrations/                # Versioned SQL migrations & README.md (auto-applied on server startup)
 ├── src/
 │   ├── App.tsx                # TanStack Router route tree & global providers
 │   ├── main.tsx               # React entry point & Service Worker registration
@@ -105,7 +106,9 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
 │   ├── index.css              # Tailwind CSS v4 entry & theme tokens
 │   ├── db/
 │   │   ├── driver.ts          # Automatic SQLite / PostgreSQL engine detection
-│   │   ├── index.ts           # Engine init, SQLite PRAGMA/PostgreSQL pool tuning, composite indexes, close hook
+│   │   ├── index.ts           # Engine init, migration invocation, SQLite/PostgreSQL pool tuning, close hook
+│   │   ├── migrator.ts        # Dual-driver SQL migration runner (schema_migrations + checksums)
+│   │   ├── migrate.ts         # CLI entrypoint for applying or inspecting migrations
 │   │   ├── schema.ts          # Active Drizzle schema barrel export
 │   │   ├── schema.sqlite.ts   # SQLite Drizzle ORM schema
 │   │   └── schema.pg.ts       # PostgreSQL Drizzle ORM schema
@@ -193,6 +196,8 @@ npm run start:prod
 | `npm run build` | Build production React PWA into `dist/` |
 | `npm run start` | Start Node.js production server (`node server.ts`, requires `npm run build` first) |
 | `npm run start:prod` | Supervised production runner (auto-creates `.env`, builds `dist/` if needed, runs `server.ts`) |
+| `npm run migrate` | Apply pending database migrations manually (also runs automatically on server startup) |
+| `npm run migrate:status` | Inspect applied and pending migrations in `migrations/` |
 | `npm run preview` | Preview the built `dist/` bundle statically |
 
 ---

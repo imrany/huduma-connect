@@ -235,4 +235,4 @@ Copy `.env.example` to `.env` (or let `npm run start:prod` create it on first ru
 
 - **SQLite Backups**: Stop the server (`SIGTERM` automatically flushes `PRAGMA wal_checkpoint(TRUNCATE)`) and copy `DATA_DIR` (`huduma.db` + `uploads/`).
 - **PostgreSQL Backups**: Run `pg_dump --format=custom --no-owner "$DATABASE_URL" -f huduma-backup.dump`. If using `STORAGE_DRIVER=s3`, ensure bucket versioning or lifecycle backups are enabled on your object bucket.
-- **Upgrades**: Pull the latest code, run `npm install && npm run build`, and restart the process (schema tables and composite indexes are created idempotently on startup).
+- **Upgrades**: Pull the latest code, run `npm install && npm run build`, and restart the process (pending SQL migrations in `migrations/` run automatically on startup; see `migrations/README.md` or run `npm run migrate:status` to inspect applied versions).

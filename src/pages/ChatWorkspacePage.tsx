@@ -141,6 +141,7 @@ import {
   type MessageAttachment,
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
+import {checkTextAppropriateness} from '../lib/profanityFilter.ts';
 import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
 import {
   readCachedChannelsPayload,
@@ -2642,6 +2643,15 @@ export const ChatWorkspacePage: React.FC = () => {
       toast.warning('Message text cannot be empty. Use delete if you want to remove it.');
       return;
     }
+    if (next) {
+      const check = checkTextAppropriateness(next, {fieldLabel: 'Message'});
+      if (!check.allowed) {
+        toast.error(check.reason || 'Please remove offensive or abusive language.', {
+          title: 'Message blocked',
+        });
+        return;
+      }
+    }
     if (next === (msg.content || '').trim()) {
       setEditingMsgId(null);
       setEditingDraft('');
@@ -2745,6 +2755,16 @@ export const ChatWorkspacePage: React.FC = () => {
     const text = draft.trim();
     const filesToSend = attachedFiles;
     if (!text && filesToSend.length === 0) return;
+
+    if (text) {
+      const check = checkTextAppropriateness(text, {fieldLabel: 'Message'});
+      if (!check.allowed) {
+        const msg = check.reason || 'Please remove offensive or abusive language.';
+        setSendError(msg);
+        toast.error(msg, {title: 'Message not sent'});
+        return;
+      }
+    }
 
     const totalMediaBytes = filesToSend.reduce((sum, item) => sum + item.file.size, 0);
     if (totalMediaBytes >= maxMessageMediaBytes) {
