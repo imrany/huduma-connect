@@ -586,6 +586,7 @@ export const ChatWorkspacePage: React.FC = () => {
     themeForced,
     userThemePreference,
     setUserThemePreference,
+    doodleBackdropEnabled,
     refreshUser,
     logout,
     sendTyping,
@@ -6220,8 +6221,8 @@ export const ChatWorkspacePage: React.FC = () => {
           )}
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F6F2] dark:bg-[#0B0C0E]">
-              <ChatDoodleBackdrop />
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-black">
+              {doodleBackdropEnabled && <ChatDoodleBackdrop />}
               {/* Contextual next-event spotlight bar inside #general or event-linked rooms */}
               {(() => {
                 if (!activeChannel) return null;
@@ -6775,7 +6776,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             className="mx-4 my-3 flex items-center gap-3 text-[11px] font-semibold text-neutral-500 first:mt-4 dark:text-neutral-400"
                           >
                             <span className="h-px flex-1 bg-neutral-300/80 dark:bg-neutral-800" />
-                            <span className="rounded bg-[#F7F6F2]/90 px-2 py-0.5 dark:bg-[#0B0C0E]/90">
+                            <span className="rounded bg-white/90 px-2 py-0.5 dark:bg-black/90">
                               {formatDayLabel(msg.createdAt)}
                             </span>
                             <span className="h-px flex-1 bg-neutral-300/80 dark:bg-neutral-800" />

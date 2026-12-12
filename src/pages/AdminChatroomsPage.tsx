@@ -367,7 +367,7 @@ export const AdminChatroomsPage: React.FC = () => {
   if (isAuthLoading || !user || !hasMonitorAccess) return null;
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-black dark:text-neutral-100">
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         {/* Back button replaces the navbar */}
         <div className="flex items-center justify-between gap-3">

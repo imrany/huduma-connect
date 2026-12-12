@@ -11,6 +11,7 @@ import {
 import {motion, MotionConfig} from 'motion/react';
 import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
+import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
@@ -116,6 +117,11 @@ function AnimatedRootShell() {
     recordVisitedRoute(href);
     lastRecordedHrefRef.current = href;
   }
+  const {doodleBackdropEnabled} = useHuduma();
+  const isChatWorkspace =
+    pathname.startsWith('/channels/') &&
+    !pathname.endsWith('/rules') &&
+    !pathname.endsWith('/members');
   const topRouteKey = pathname.endsWith('/rules')
     ? pathname
     : pathname.startsWith('/channels/')
@@ -124,6 +130,9 @@ function AnimatedRootShell() {
 
   return (
     <>
+      {doodleBackdropEnabled && !isChatWorkspace && (
+        <ChatDoodleBackdrop variant="app" className="fixed inset-0 z-0 print:hidden" />
+      )}
       {hasMountedRef.current && (
         <motion.div
           key={`route-bar-${pathname}`}
@@ -139,7 +148,7 @@ function AnimatedRootShell() {
         initial={hasMountedRef.current ? {opacity: 0, y: 10} : false}
         animate={{opacity: 1, y: 0}}
         transition={PAGE_TRANSITION}
-        className="print:transform-none print:opacity-100"
+        className="relative z-10 print:transform-none print:opacity-100"
       >
         <Outlet />
       </motion.div>

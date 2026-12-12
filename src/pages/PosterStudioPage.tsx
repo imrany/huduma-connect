@@ -178,7 +178,7 @@ export const PosterStudioPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100 print:bg-white print:text-black">
+    <div className="min-h-screen text-black dark:text-neutral-100 print:bg-white print:text-black">
       <main className="mx-auto max-w-5xl px-6 py-8 sm:py-10 print:max-w-none print:p-0">
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800 print:hidden">
           <div>

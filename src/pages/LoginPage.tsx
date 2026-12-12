@@ -1215,7 +1215,7 @@ export const LoginPage: React.FC = () => {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
       {!isOnline && (
         <div role="status" className="border-b border-red-200 bg-red-50 px-6 py-2.5 text-xs font-medium text-red-900 dark:border-red-900/50 dark:bg-red-950/60 dark:text-red-200">
           <div className="mx-auto flex max-w-6xl items-center gap-2">

@@ -230,7 +230,7 @@ export const InfoPage: React.FC = () => {
   const activeRole = ROLE_DATA[roleTab];
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
       <SiteHeader
         branding={branding}
         activeTab="info"

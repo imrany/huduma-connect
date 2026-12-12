@@ -126,7 +126,7 @@ export const DeleteAccountPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-neutral-900 dark:text-neutral-100">
       <main className="mx-auto max-w-2xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           <Button variant="ghost" size="sm" onClick={backNav.goBack} disabled={deleting}>

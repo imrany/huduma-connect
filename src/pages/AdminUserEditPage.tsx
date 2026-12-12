@@ -256,7 +256,7 @@ export const AdminUserEditPage: React.FC = () => {
   if (isAuthLoading || !user || !canManageUsers) return null;
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-black dark:text-neutral-100">
       <main className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" size="sm" onClick={backNav.goBack} disabled={saving}>

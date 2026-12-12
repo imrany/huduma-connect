@@ -60,6 +60,8 @@ interface HudumaContextValue {
   userThemePreference: ThemeMode;
   effectiveTheme: 'light' | 'dark';
   setUserThemePreference: (mode: ThemeMode) => void;
+  doodleBackdropEnabled: boolean;
+  setDoodleBackdropEnabled: (enabled: boolean) => void;
   signInWithSession: (token: string, profile: UserProfile) => void;
   refreshUser: () => Promise<void>;
   logout: () => void;
@@ -70,6 +72,7 @@ interface HudumaContextValue {
 }
 
 const USER_THEME_STORAGE_KEY = 'huduma-user-theme';
+const USER_DOODLE_BACKDROP_STORAGE_KEY = 'huduma-doodle-backdrop';
 
 function readStoredUserTheme(): ThemeMode {
   try {
@@ -79,6 +82,14 @@ function readStoredUserTheme(): ThemeMode {
     // ignore storage errors
   }
   return 'system';
+}
+
+function readStoredDoodleBackdrop(): boolean {
+  try {
+    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 const HudumaContext = createContext<HudumaContextValue | null>(null);
@@ -95,6 +106,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
+  const [doodleBackdropEnabled, setDoodleBackdropState] = useState<boolean>(
+    readStoredDoodleBackdrop,
+  );
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -155,6 +169,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setUserThemeState(mode);
     try {
       window.localStorage.setItem(USER_THEME_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setDoodleBackdropEnabled = useCallback((enabled: boolean) => {
+    setDoodleBackdropState(enabled);
+    try {
+      window.localStorage.setItem(USER_DOODLE_BACKDROP_STORAGE_KEY, enabled ? 'true' : 'false');
     } catch {
       // ignore storage errors
     }
@@ -772,6 +795,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         userThemePreference,
         effectiveTheme,
         setUserThemePreference,
+        doodleBackdropEnabled,
+        setDoodleBackdropEnabled,
         signInWithSession,
         refreshUser,
         logout,

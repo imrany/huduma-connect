@@ -388,7 +388,7 @@ export const DepartmentSettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-black dark:text-neutral-100">
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8 sm:py-10">
         {/* Back button at top, followed by title and desk actions */}
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">

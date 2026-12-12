@@ -204,7 +204,7 @@ export const RoomRulesPage: React.FC = () => {
   const liveDisplayName = (canRenameRoom && cleanEditedName) || channel?.name || '';
 
   return (
-    <div className="min-h-screen bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-black dark:text-neutral-100">
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-center justify-between gap-3">

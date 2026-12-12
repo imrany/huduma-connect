@@ -349,7 +349,7 @@ export const CentrePublicPage: React.FC = () => {
   const hasFilters = searchQuery.trim() !== '' || activeWing !== 'all';
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
       <a
         href="#desks"
         className="sr-only z-[60] rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-neutral-900 dark:text-white"

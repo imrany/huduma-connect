@@ -1,36 +1,49 @@
-import React from 'react';
+import React, {useId} from 'react';
+
+export type DoodleBackdropVariant = 'chat' | 'app';
 
 /**
  * Seamless WhatsApp-inspired doodle, scribble, and civic-desk vector wallpaper
- * for the live chat workspace canvas (light & dark mode adaptive).
+ * for the live chat canvas and general app background (light & dark mode adaptive).
  */
-export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = ''}) => {
+export const ChatDoodleBackdrop: React.FC<{
+  className?: string;
+  variant?: DoodleBackdropVariant;
+}> = ({className = '', variant = 'chat'}) => {
+  const reactId = useId();
+  const patternId = `huduma-doodle-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const toneClass =
+    variant === 'app'
+      ? 'text-neutral-900/[0.072] dark:text-white/[0.065]'
+      : 'text-neutral-900/[0.085] dark:text-white/[0.075]';
+
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 z-0 overflow-hidden select-none text-neutral-900/[0.06] dark:text-white/[0.052] ${className}`}
+      className={`pointer-events-none absolute inset-0 z-0 overflow-hidden select-none print:hidden ${toneClass} ${className}`}
     >
       <svg className="h-full w-full" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <pattern
-            id="huduma-chat-doodle"
+            id={patternId}
             width="360"
             height="360"
             patternUnits="userSpaceOnUse"
+            patternTransform="scale(0.55)"
           >
             <g
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.4"
+              strokeWidth="1.65"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
               {/* Speech bubble with dots */}
               <g transform="translate(22 24) rotate(-10)">
                 <path d="M4 6a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H15l-7 6v-6H10a6 6 0 0 1-6-6V6z" />
-                <circle cx="14" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                <circle cx="20" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                <circle cx="26" cy="12" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="14" cy="12" r="1.6" fill="currentColor" stroke="none" />
+                <circle cx="20" cy="12" r="1.6" fill="currentColor" stroke="none" />
+                <circle cx="26" cy="12" r="1.6" fill="currentColor" stroke="none" />
               </g>
 
               {/* Hand-drawn spring loop scribble */}
@@ -47,8 +60,8 @@ export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = 
               <g transform="translate(234 22)">
                 <path d="M2 14c8-10 16 10 24 0s16 8 24-2" />
                 <path d="M14 26c0 4-3 7-3 7s-3-3-3-7a3 3 0 0 1 6 0z" />
-                <circle cx="38" cy="25" r="1.5" fill="currentColor" stroke="none" />
-                <circle cx="46" cy="21" r="1" fill="currentColor" stroke="none" />
+                <circle cx="38" cy="25" r="1.9" fill="currentColor" stroke="none" />
+                <circle cx="46" cy="21" r="1.4" fill="currentColor" stroke="none" />
               </g>
 
               {/* Paper plane send */}
@@ -83,8 +96,8 @@ export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = 
               {/* Smiley doodle */}
               <g transform="translate(24 182) rotate(-12)">
                 <circle cx="14" cy="14" r="13" />
-                <circle cx="9.5" cy="11" r="1.2" fill="currentColor" stroke="none" />
-                <circle cx="18.5" cy="11" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="9.5" cy="11" r="1.6" fill="currentColor" stroke="none" />
+                <circle cx="18.5" cy="11" r="1.6" fill="currentColor" stroke="none" />
                 <path d="M9 17.5c1.5 2.5 8.5 2.5 10 0" />
               </g>
 
@@ -114,8 +127,8 @@ export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = 
               {/* Sparkle starburst & scatter dots */}
               <g transform="translate(56 234)">
                 <path d="M10 1v6M10 13v6M1 10h6M13 10h6M4 4l3 3M13 13l3 3M16 4l-3 3M7 13l-3 3" />
-                <circle cx="-12" cy="18" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="24" cy="-4" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="-12" cy="18" r="1.8" fill="currentColor" stroke="none" />
+                <circle cx="24" cy="-4" r="1.8" fill="currentColor" stroke="none" />
               </g>
 
               {/* Double reply chat bubbles */}
@@ -127,8 +140,8 @@ export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = 
               {/* Organic wave scribble & dribble drops */}
               <g transform="translate(204 224)">
                 <path d="M0 8c7-9 14 9 21 0s14 9 21 0 14 8 21-1" />
-                <circle cx="14" cy="20" r="1.5" fill="currentColor" stroke="none" />
-                <circle cx="48" cy="-4" r="1.3" fill="currentColor" stroke="none" />
+                <circle cx="14" cy="20" r="1.9" fill="currentColor" stroke="none" />
+                <circle cx="48" cy="-4" r="1.7" fill="currentColor" stroke="none" />
               </g>
 
               {/* Calendar event card */}
@@ -172,19 +185,19 @@ export const ChatDoodleBackdrop: React.FC<{className?: string}> = ({className = 
               </g>
 
               {/* Subtle scattered micro-dots & scribbles filling negative space */}
-              <circle cx="152" cy="52" r="1.4" fill="currentColor" stroke="none" />
-              <circle cx="72" cy="140" r="1.5" fill="currentColor" stroke="none" />
-              <circle cx="338" cy="204" r="1.4" fill="currentColor" stroke="none" />
-              <circle cx="144" cy="336" r="1.5" fill="currentColor" stroke="none" />
+              <circle cx="152" cy="52" r="1.8" fill="currentColor" stroke="none" />
+              <circle cx="72" cy="140" r="1.9" fill="currentColor" stroke="none" />
+              <circle cx="338" cy="204" r="1.8" fill="currentColor" stroke="none" />
+              <circle cx="144" cy="336" r="1.9" fill="currentColor" stroke="none" />
               <path d="M148 118l4 4m0-4l-4 4" />
               <path d="M280 154l4 4m0-4l-4 4" />
               <path d="M64 334c4-5 9 4 13-1" />
-              <circle cx="282" cy="340" r="2.2" />
-              <circle cx="196" cy="58" r="2" />
+              <circle cx="282" cy="340" r="2.4" />
+              <circle cx="196" cy="58" r="2.2" />
             </g>
           </pattern>
         </defs>
-        <rect width="100%" height="100%" fill="url(#huduma-chat-doodle)" />
+        <rect width="100%" height="100%" fill={`url(#${patternId})`} />
       </svg>
     </div>
   );

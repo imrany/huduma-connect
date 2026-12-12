@@ -27,6 +27,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
   User,
@@ -113,6 +114,8 @@ export const SettingsPage: React.FC = () => {
     developerEmail,
     userThemePreference,
     setUserThemePreference,
+    doodleBackdropEnabled,
+    setDoodleBackdropEnabled,
     syncOutbox,
     refreshUser,
     logout,
@@ -854,7 +857,7 @@ export const SettingsPage: React.FC = () => {
   const offlineHint = !isOnline ? 'You are offline. Reconnect to save changes.' : null;
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-neutral-900 dark:text-neutral-100">
       <motion.main
         variants={staggerContainer}
         initial="hidden"
@@ -1487,7 +1490,7 @@ export const SettingsPage: React.FC = () => {
             id="appearance"
             icon={<Palette className="h-4 w-4" />}
             title="Appearance"
-            description="Choose light mode, dark mode, or follow your device system setting."
+            description="Choose your color theme and optional background scribble and doodle pattern."
           >
             {themeForced ? (
               <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
@@ -1524,6 +1527,25 @@ export const SettingsPage: React.FC = () => {
                 })}
               </div>
             )}
+
+            <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
+              <SettingRow
+                icon={<Sparkles className="h-4 w-4" />}
+                title="Scribble & doodle background"
+                description={
+                  doodleBackdropEnabled
+                    ? 'On. Faint civic doodles and scribbles appear across chat and app backgrounds.'
+                    : 'Off. Turn on to show faint civic doodles and scribbles across chat and app backgrounds.'
+                }
+                control={
+                  <Switch
+                    checked={doodleBackdropEnabled}
+                    onChange={() => setDoodleBackdropEnabled(!doodleBackdropEnabled)}
+                    label="Scribble and doodle background"
+                  />
+                }
+              />
+            </div>
           </Section>
 
           {/* Notifications */}

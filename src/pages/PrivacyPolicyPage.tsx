@@ -41,7 +41,7 @@ export const PrivacyPolicyPage: React.FC = () => {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
       <SiteHeader branding={branding} activeTab="none" isFirstRunSetup={isFirstRunSetup} />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-12">

@@ -247,8 +247,8 @@ export const CentreEventsPage: React.FC = () => {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-black dark:bg-neutral-950 dark:text-neutral-100">
-      <header className="shrink-0 border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
+      <header className="shrink-0 border-b border-neutral-200 bg-white/85 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85">
         <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Button variant="ghost" size="sm" onClick={backNav.goBack}>
