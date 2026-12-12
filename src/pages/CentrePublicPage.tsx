@@ -357,7 +357,13 @@ export const CentrePublicPage: React.FC = () => {
         Skip to service desks
       </a>
 
-      <SiteHeader branding={branding} activeTab="centre" isFirstRunSetup={isFirstRunSetup} overlay />
+      <SiteHeader
+        branding={branding}
+        activeTab="centre"
+        isFirstRunSetup={isFirstRunSetup}
+        overlay
+        hideExplore
+      />
 
       {/* Hero: runs under the navbar */}
       <section
