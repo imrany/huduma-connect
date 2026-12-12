@@ -27,6 +27,7 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
 import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {KenyaLocationPicker} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {NumberedTitle, StepProgressHeader} from '../components/StepProgressHeader.tsx';
@@ -49,10 +50,12 @@ import {
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from '../lib/nationalId.ts';
+import {validateKenyanLocationInput, type LocationSource} from '../data/kenyaLocations.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
 import {useDocumentSeo} from '../lib/seo.ts';
+import {writeCachedBootstrap} from '../lib/pwaCache.ts';
 import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput.ts';
 
 type RegisterMode = 'citizen' | 'department';
@@ -179,7 +182,14 @@ export const RegisterPage: React.FC = () => {
 
   const {data: bootstrap} = useQuery({
     queryKey: ['bootstrap-status'],
-    queryFn: () => api.getBootstrapStatus(),
+    queryFn: async () => {
+      const res = await api.getBootstrapStatus();
+      writeCachedBootstrap(res);
+      return res;
+    },
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
     retry: 1,
   });
   const backNav = useGoBack(
@@ -233,6 +243,8 @@ export const RegisterPage: React.FC = () => {
   const [phone, setPhone] = usePersistedInput('', {storageKey: 'reg-phone'});
   const [nationalId, setNationalId] = usePersistedInput('', {storageKey: 'reg-nationalId'});
   const [location, setLocation] = usePersistedInput('', {storageKey: 'reg-location'});
+  const [locationSource, setLocationSource] = useState<LocationSource>('self_declared');
+  const [locationVerificationToken, setLocationVerificationToken] = useState<string | null>(null);
   const [registerDraft] = useState(() =>
     peekRouteDraft<{
       password: string;
@@ -543,6 +555,8 @@ export const RegisterPage: React.FC = () => {
     setCitizenStepRaw('1');
     setDeptStepRaw('1');
     setDeptUserModeRaw('new');
+    setLocationSource('self_declared');
+    setLocationVerificationToken(null);
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);
@@ -671,9 +685,15 @@ export const RegisterPage: React.FC = () => {
   const handleNextCitizenStep = () => {
     setError(null);
     if (!fullName.trim() || !location.trim() || !phone.trim() || !nationalId.trim()) {
-      setError('Fill in your name, phone number, National ID, and location before continuing.');
+      setError('Fill in your name, phone number, National ID, and county / sub-county before continuing.');
       return;
     }
+    const locationCheck = validateKenyanLocationInput({location}, {requireSubCounty: true});
+    if (!locationCheck.valid) {
+      fail(locationCheck.error);
+      return;
+    }
+    setLocation(locationCheck.formatted);
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
       fail(phoneCheck.error || 'Enter a valid Kenyan phone number.');
@@ -755,6 +775,13 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
+    const locationCheck = validateKenyanLocationInput({location}, {requireSubCounty: true});
+    if (!locationCheck.valid) {
+      goToCitizenStep(1);
+      fail(locationCheck.error);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await api.registerCitizen({
@@ -762,7 +789,10 @@ export const RegisterPage: React.FC = () => {
         email,
         phone: phoneCheck.normalized,
         nationalId: idCheck.normalized,
-        location,
+        location: locationCheck.formatted,
+        county: locationCheck.county,
+        subCounty: locationCheck.subCounty,
+        locationVerificationToken: locationVerificationToken || undefined,
         password,
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
@@ -1683,8 +1713,22 @@ export const RegisterPage: React.FC = () => {
                           />
                         )}
                       </Field>
-                      <Field label="County / residence">
-                        {(id) => <input id={id} type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Westlands, Nairobi" className={inputCls} />}
+                      <Field label="County / residence" className="sm:col-span-2">
+                        {() => (
+                          <KenyaLocationPicker
+                            value={location}
+                            locationSource={locationSource}
+                            verificationToken={locationVerificationToken}
+                            required
+                            disabled={submitting}
+                            idPrefix="citizen-reg-location"
+                            onChange={(next) => {
+                              setLocation(next.location);
+                              setLocationSource(next.locationSource);
+                              setLocationVerificationToken(next.verificationToken);
+                            }}
+                          />
+                        )}
                       </Field>
                     </div>
 

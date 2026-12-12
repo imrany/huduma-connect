@@ -9,6 +9,7 @@ import {
   userDevices,
   userSessions,
   users,
+  type LocationSource,
   type NationalIdKind,
   type NationalIdStatus,
   type NationalIdVerifiedMethod,
@@ -124,6 +125,8 @@ export interface AuthUser {
   nationalIdVerifiedMethod: NationalIdVerifiedMethod | null;
   nationalIdCardUrl: string | null;
   location: string;
+  locationSource: LocationSource;
+  locationVerifiedAt: string | null;
   role: UserRole;
   departmentId: number | null;
   permissions: ManagerPermissions;
@@ -923,6 +926,69 @@ export function verifyUploadSignature(filename: string, expStr: string, sig: str
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
+export function signLocationVerificationToken(payload: {
+  county: string;
+  subCounty: string;
+  lat: number;
+  lng: number;
+}): string {
+  const exp = Math.floor(Date.now() / 1000) + 60 * 30; // 30 minutes
+  const body = Buffer.from(
+    JSON.stringify({
+      county: payload.county,
+      subCounty: payload.subCounty,
+      lat: Math.round(payload.lat * 1000) / 1000,
+      lng: Math.round(payload.lng * 1000) / 1000,
+      exp,
+    }),
+    'utf8',
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`loc:${body}`)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyLocationVerificationToken(
+  token: string | undefined | null,
+  expectedCounty: string,
+): {county: string; subCounty: string} | null {
+  if (typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`loc:${body}`)
+    .digest('base64url');
+  const bufA = Buffer.from(sig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+      county?: string;
+      subCounty?: string;
+      exp?: number;
+    };
+    if (
+      typeof parsed.exp !== 'number' ||
+      parsed.exp < Math.floor(Date.now() / 1000) ||
+      typeof parsed.county !== 'string' ||
+      parsed.county.trim().toLowerCase() !== expectedCounty.trim().toLowerCase()
+    ) {
+      return null;
+    }
+    return {
+      county: parsed.county,
+      subCounty: typeof parsed.subCounty === 'string' ? parsed.subCounty : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function hashResetToken(token: string): string {
   return crypto.createHash('sha256').update(token.trim()).digest('hex');
 }
@@ -1059,6 +1125,8 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
+    locationSource: row.locationSource === 'gps_verified' ? 'gps_verified' : 'self_declared',
+    locationVerifiedAt: row.locationVerifiedAt || null,
     role: row.role,
     departmentId: row.departmentId,
     permissions: parsePermissions(row.permissions),

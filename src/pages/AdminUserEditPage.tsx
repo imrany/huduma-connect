@@ -10,12 +10,14 @@ import {
   AdminSection,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
+import {KenyaLocationPicker} from '../components/KenyaLocationPicker.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {UserAvatar} from '../components/ui/avatar.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {validateKenyanLocationInput, type LocationSource} from '../data/kenyaLocations.ts';
 import {api, type AdminOverviewData, type UserRole} from '../lib/api.ts';
 import {validateKenyanNationalId} from '../lib/nationalId.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
@@ -40,6 +42,8 @@ type EditUserDraft = {
   phone: string;
   nationalId: string;
   location: string;
+  locationSource: LocationSource;
+  locationVerificationToken: string | null;
   avatarColor: string;
   avatarUrl: string | null;
   role: UserRole;
@@ -137,6 +141,8 @@ export const AdminUserEditPage: React.FC = () => {
       phone: target.phone || '',
       nationalId: target.nationalId || '',
       location: target.location || data?.branding?.centerLocation?.trim() || '',
+      locationSource: target.locationSource || 'self_declared',
+      locationVerificationToken: null,
       avatarColor: target.avatarColor,
       avatarUrl: target.avatarUrl ?? null,
       role: target.role,
@@ -222,6 +228,38 @@ export const AdminUserEditPage: React.FC = () => {
       return;
     }
 
+    let locationPayload: {
+      location?: string;
+      county?: string;
+      subCounty?: string;
+      locationVerificationToken?: string;
+    } = {};
+    const locationModified =
+      draft.location.trim() !== (target?.location || '').trim() ||
+      Boolean(draft.locationVerificationToken);
+    if (locationModified || draft.role === 'citizen') {
+      const locCheck = validateKenyanLocationInput(
+        {location: draft.location},
+        {requireSubCounty: draft.role === 'citizen'},
+      );
+      if (draft.role === 'citizen' && !locCheck.valid) {
+        toast.warning(locCheck.error);
+        return;
+      }
+      if (locCheck.valid) {
+        locationPayload = {
+          location: locCheck.formatted,
+          county: locCheck.county,
+          subCounty: locCheck.subCounty,
+          ...(draft.locationVerificationToken
+            ? {locationVerificationToken: draft.locationVerificationToken}
+            : {}),
+        };
+      } else {
+        locationPayload = {location: draft.location.trim()};
+      }
+    }
+
     setSaving(true);
     try {
       await api.updateUserRole(draft.id, {
@@ -229,7 +267,7 @@ export const AdminUserEditPage: React.FC = () => {
         email: cleanEmail,
         phone,
         nationalId: normalizedEditNationalId,
-        location: draft.location.trim(),
+        ...locationPayload,
         role: draft.role,
         departmentId: draft.role === 'department' ? Number(draft.departmentId) : null,
         ...(isAdminAccount && draft.role === 'manager' ? {permissions: draft.permissions} : {}),
@@ -421,12 +459,22 @@ export const AdminUserEditPage: React.FC = () => {
                     className={ADMIN_FIELD}
                   />
                 </AdminField>
-                <AdminField label="County / branch location" className="sm:col-span-2">
-                  <Input
-                    placeholder="e.g. Nairobi, Mombasa, Kisumu"
+                <AdminField label="County / residence" className="sm:col-span-2">
+                  <KenyaLocationPicker
+                    compact
                     value={draft.location}
-                    onChange={(e) => patchDraft({location: e.target.value})}
-                    className={ADMIN_FIELD}
+                    locationSource={draft.locationSource}
+                    verificationToken={draft.locationVerificationToken}
+                    required={draft.role === 'citizen'}
+                    showGpsButton={false}
+                    idPrefix="admin-user-edit-location"
+                    onChange={(next) =>
+                      patchDraft({
+                        location: next.location,
+                        locationSource: next.locationSource,
+                        locationVerificationToken: next.verificationToken,
+                      })
+                    }
                   />
                 </AdminField>
               </div>

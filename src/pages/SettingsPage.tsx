@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import {motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
+import {KenyaLocationPicker} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
@@ -59,6 +60,7 @@ import {PasswordInput} from '../components/ui/password-input.tsx';
 import {Switch} from '../components/ui/switch.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {validateKenyanLocationInput, type LocationSource} from '../data/kenyaLocations.ts';
 import {
   api,
   maskValue,
@@ -137,6 +139,10 @@ export const SettingsPage: React.FC = () => {
   const [phone, setPhone] = useState(user?.phone || '');
   const [nationalId, setNationalId] = useState(user?.nationalId || '');
   const [location, setLocation] = useState(user?.location || '');
+  const [locationSource, setLocationSource] = useState<LocationSource>(
+    user?.locationSource || 'self_declared',
+  );
+  const [locationVerificationToken, setLocationVerificationToken] = useState<string | null>(null);
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor || '#DC2626');
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [nationalIdError, setNationalIdError] = useState<string | null>(null);
@@ -290,6 +296,8 @@ export const SettingsPage: React.FC = () => {
       setPhone(user.phone || '');
       setNationalId(user.nationalId || '');
       setLocation(user.location || '');
+      setLocationSource(user.locationSource || 'self_declared');
+      setLocationVerificationToken(null);
       setAvatarColor(user.avatarColor);
       setEmailNotifications(user.emailNotifications);
       setRecoveryEmail(user.recoveryEmail || '');
@@ -447,6 +455,8 @@ export const SettingsPage: React.FC = () => {
     name !== user.name ||
     (!isCitizenPhoneLocked && phone !== (user.phone || '')) ||
     location !== (user.location || '') ||
+    locationSource !== (user.locationSource || 'self_declared') ||
+    Boolean(locationVerificationToken) ||
     avatarColor !== user.avatarColor;
 
   const failMessage = (err: unknown, fallback: string) =>
@@ -520,16 +530,43 @@ export const SettingsPage: React.FC = () => {
       normalizedPhone = check.normalized;
     }
 
+    const locationChanged =
+      location !== (user.location || '') || Boolean(locationVerificationToken);
+    let locationPayload: {
+      location?: string;
+      county?: string;
+      subCounty?: string;
+      locationVerificationToken?: string;
+    } = {};
+    if (locationChanged) {
+      const locCheck = validateKenyanLocationInput(
+        {location},
+        {requireSubCounty: user.role === 'citizen'},
+      );
+      if (!locCheck.valid) {
+        toast.warning(locCheck.error);
+        return;
+      }
+      locationPayload = {
+        location: locCheck.formatted,
+        county: locCheck.county,
+        subCounty: locCheck.subCounty,
+        ...(locationVerificationToken ? {locationVerificationToken} : {}),
+      };
+    }
+
     setSaving(true);
     try {
       await api.updatePreferences({
         name,
         ...(isCitizenPhoneLocked ? {} : {phone: normalizedPhone}),
-        location,
+        ...locationPayload,
         avatarColor,
       });
       if (!isCitizenPhoneLocked && normalizedPhone) setPhone(normalizedPhone);
+      setLocationVerificationToken(null);
       await refreshUser();
+      toast.success('Profile changes saved.');
     } catch (err) {
       toast.error(failMessage(err, 'Could not save your profile. Try again.'));
     } finally {
@@ -700,6 +737,8 @@ export const SettingsPage: React.FC = () => {
     setName(user.name);
     setPhone(user.phone || '');
     setLocation(user.location || '');
+    setLocationSource(user.locationSource || 'self_declared');
+    setLocationVerificationToken(null);
     setAvatarColor(user.avatarColor);
     setPhoneError(null);
   };
@@ -1085,8 +1124,23 @@ export const SettingsPage: React.FC = () => {
                     )
                   }
                 </Field>
-                <Field label="County or location" className="sm:col-span-2">
-                  {(p) => <Input {...p} type="text" value={location} onChange={(e) => setLocation(e.target.value)} />}
+                <Field label="County / residence" className="sm:col-span-2">
+                  {() => (
+                    <KenyaLocationPicker
+                      value={location}
+                      locationSource={locationSource}
+                      verificationToken={locationVerificationToken}
+                      required={user.role === 'citizen'}
+                      disabled={isReadOnly || saving}
+                      showGpsButton={!isReadOnly}
+                      idPrefix="settings-profile-location"
+                      onChange={(next) => {
+                        setLocation(next.location);
+                        setLocationSource(next.locationSource);
+                        setLocationVerificationToken(next.verificationToken);
+                      }}
+                    />
+                  )}
                 </Field>
 
                 <div className="sm:col-span-2">
@@ -1437,7 +1491,9 @@ export const SettingsPage: React.FC = () => {
                       hint={
                         isNationalIdLocked
                           ? 'Locked after setup — verified against your physical National ID or Maisha Namba.'
-                          : 'Manual ID entry is disabled by administrator policy. Your ID number is read directly from your physical ID photo when you verify.'
+                          : nationalId
+                            ? 'Mandatory verification is enabled. Verify with your front ID photo under National ID verification to lock this number.'
+                            : 'Manual ID entry is disabled by administrator policy. Your ID number is read from your front ID photo when you verify.'
                       }
                       labelAside={
                         nationalId ? (
@@ -1461,14 +1517,14 @@ export const SettingsPage: React.FC = () => {
                       }
                     >
                       {(p) =>
-                        isNationalIdLocked ? (
+                        isNationalIdLocked || nationalId ? (
                           <Input
                             {...p}
                             type="text"
                             readOnly
                             value={revealNationalId ? nationalId : maskValue(nationalId, 'id')}
                             onClick={() => setRevealNationalId((v) => !v)}
-                            title="Locked after setup"
+                            title={isNationalIdLocked ? 'Locked after setup' : 'Click Reveal to view'}
                             className="cursor-pointer bg-neutral-50 font-mono dark:bg-neutral-900"
                           />
                         ) : (

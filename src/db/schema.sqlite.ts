@@ -68,6 +68,7 @@ export type FaceVerificationStatus =
   | 'declined';
 export type FaceVerificationMethod = 'local_biometric' | 'manual_review' | 'device_capture';
 export type NationalIdKind = 'national_id' | 'maisha_namba';
+export type LocationSource = 'self_declared' | 'gps_verified';
 export type NationalIdStatus = 'unverified' | 'pending_review' | 'verified' | 'rejected';
 export type NationalIdVerificationRecordStatus = 'pending_review' | 'verified' | 'rejected' | 'cancelled';
 export type NationalIdDecisionMode =
@@ -132,6 +133,8 @@ export const users = sqliteTable('users', {
   nationalIdVerifiedMethod: text('national_id_verified_method').$type<NationalIdVerifiedMethod>(),
   nationalIdCardUrl: text('national_id_card_url'),
   location: encryptedText('location').notNull().default(''),
+  locationSource: text('location_source').$type<LocationSource>().notNull().default('self_declared'),
+  locationVerifiedAt: text('location_verified_at'),
   recoveryEmail: text('recovery_email').notNull().default(''),
   passwordHash: text('password_hash').notNull(),
   passcodeHash: text('passcode_hash'),

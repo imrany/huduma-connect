@@ -1,9 +1,10 @@
+import type {LocationSource} from '../data/kenyaLocations.ts';
 import type {FaceQualityReport} from './faceQuality.ts';
 import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
 import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
-export type {ManagerPermissionKey, ManagerPermissions};
+export type {LocationSource, ManagerPermissionKey, ManagerPermissions};
 export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
 
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
@@ -45,6 +46,8 @@ export interface UserProfile {
   nationalIdVerifiedMethod?: 'auto_ocr' | 'auto_biometric' | 'admin_review' | null;
   nationalIdCardUrl?: string | null;
   location: string;
+  locationSource?: LocationSource;
+  locationVerifiedAt?: string | null;
   role: UserRole;
   departmentId: number | null;
   permissions?: ManagerPermissions;
@@ -259,6 +262,7 @@ export interface InquirySummary {
   citizenNationalIdKind?: NationalIdKind | '';
   citizenNationalIdCardUrl?: string | null;
   citizenLocation: string;
+  citizenLocationSource?: LocationSource;
   avatarColor: string;
   avatarUrl?: string | null;
   citizenHasFaceReference?: boolean;
@@ -908,6 +912,9 @@ export const api = {
     phone: string;
     nationalId?: string;
     location: string;
+    county?: string;
+    subCounty?: string;
+    locationVerificationToken?: string;
     password: string;
     passcode?: string;
     acceptedTerms: boolean;
@@ -917,6 +924,19 @@ export const api = {
     apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  reverseGeocodeLocation: (lat: number, lng: number) =>
+    apiFetch<{
+      county: string;
+      subCounty: string;
+      formatted: string;
+      locationSource: LocationSource;
+      locationVerificationToken: string;
+      matchedPrecision: 'sub_county' | 'county';
+    }>('/api/location/reverse-geocode', {
+      method: 'POST',
+      body: JSON.stringify({lat, lng}),
     }),
 
   verifyDepartmentAccount: (body: {
@@ -1231,6 +1251,9 @@ export const api = {
     phone?: string;
     nationalId?: string;
     location?: string;
+    county?: string;
+    subCounty?: string;
+    locationVerificationToken?: string;
     emailNotifications?: boolean;
     pushNotifications?: boolean;
     avatarColor?: string;
@@ -1840,6 +1863,9 @@ export const api = {
     phone?: string;
     nationalId?: string;
     location?: string;
+    county?: string;
+    subCounty?: string;
+    locationVerificationToken?: string;
     password: string;
     passcode?: string;
     role: UserRole;
@@ -1859,6 +1885,9 @@ export const api = {
       phone?: string;
       nationalId?: string;
       location?: string;
+      county?: string;
+      subCounty?: string;
+      locationVerificationToken?: string;
       role?: UserRole;
       departmentId?: number | null;
       permissions?: Partial<ManagerPermissions>;

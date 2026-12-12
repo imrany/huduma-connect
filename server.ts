@@ -36,12 +36,14 @@ import {
   revokeAccessToken,
   revokeAllUserSessions,
   setSessionCookie,
+  signLocationVerificationToken,
   signUploadFilename,
   upsertUserDevice,
   verifyAccessToken,
   verifyAndConsumeRecoveryCode,
   verifyDepartmentLinkToken,
   verifyDeviceChallengeToken,
+  verifyLocationVerificationToken,
   verifyPassword,
   verifyUploadSignature,
   type AuthenticatedRequest,
@@ -139,6 +141,14 @@ import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from './src/lib/nationalId.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
 import {deriveDepartmentShortCode} from './src/lib/shortCode.ts';
+import {
+  findNearestKenyanCounty,
+  formatKenyanLocation,
+  isCoordinatesInKenya,
+  matchNominatimAddressToKenya,
+  validateKenyanLocationInput,
+  type LocationSource,
+} from './src/data/kenyaLocations.ts';
 import {
   centreEvents,
   complianceAuditLogs,
@@ -695,6 +705,8 @@ async function serializeUser(row: typeof users.$inferSelect) {
     nationalIdVerifiedMethod: row.nationalIdVerifiedMethod || null,
     nationalIdCardUrl: row.nationalIdCardUrl || null,
     location: row.location,
+    locationSource: (row.locationSource === 'gps_verified' ? 'gps_verified' : 'self_declared') as LocationSource,
+    locationVerifiedAt: row.locationVerifiedAt || null,
     role: row.role,
     departmentId: row.departmentId,
     permissions: parsePermissions(row.permissions),
@@ -950,6 +962,50 @@ type DepartmentSignupMode = 'open' | 'restricted' | 'disabled';
 
 function isAcceptedTerms(value: unknown): boolean {
   return value === true || value === 'true';
+}
+
+function resolveSubmittedUserLocation(
+  input: {
+    county?: string;
+    subCounty?: string;
+    location?: string;
+    locationVerificationToken?: string;
+  },
+  options?: {requireSubCounty?: boolean},
+):
+  | {
+      valid: true;
+      county: string;
+      subCounty: string;
+      formatted: string;
+      locationSource: LocationSource;
+      locationVerifiedAt: string | null;
+    }
+  | {valid: false; error: string} {
+  const check = validateKenyanLocationInput(input, options);
+  if (!check.valid) return check;
+  const tokenMatch = verifyLocationVerificationToken(
+    input.locationVerificationToken,
+    check.county,
+  );
+  if (tokenMatch) {
+    return {
+      valid: true,
+      county: check.county,
+      subCounty: check.subCounty,
+      formatted: check.formatted,
+      locationSource: 'gps_verified',
+      locationVerifiedAt: new Date().toISOString(),
+    };
+  }
+  return {
+    valid: true,
+    county: check.county,
+    subCounty: check.subCounty,
+    formatted: check.formatted,
+    locationSource: 'self_declared',
+    locationVerifiedAt: null,
+  };
 }
 
 /** Checks if email, phone, or national_id is already in use by another user. */
@@ -1471,7 +1527,7 @@ async function startServer() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
     if (
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/admin') ||
@@ -1563,9 +1619,80 @@ async function startServer() {
       '/api/channels/:slug/inquiries/:citizenId/data-access/request',
       '/api/users/lookup',
       '/api/auth/transfer-candidates',
+      '/api/location/reverse-geocode',
     ],
     heavyActionLimiter,
   );
+
+  app.post('/api/location/reverse-geocode', async (req: Request, res: Response) => {
+    const body = req.body as {lat?: unknown; lng?: unknown};
+    const lat = typeof body.lat === 'number' ? body.lat : Number(body.lat);
+    const lng = typeof body.lng === 'number' ? body.lng : Number(body.lng);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(400).json({error: 'Valid GPS coordinates are required.'});
+      return;
+    }
+    if (!isCoordinatesInKenya(lat, lng)) {
+      res.status(400).json({
+        error:
+          'Detected GPS coordinates are outside Kenya. Select your Kenyan county and sub-county manually.',
+      });
+      return;
+    }
+
+    let resolvedCounty = '';
+    let resolvedSubCounty = '';
+    let matchedPrecision: 'sub_county' | 'county' = 'county';
+
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/reverse');
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('lat', String(lat));
+      url.searchParams.set('lon', String(lng));
+      url.searchParams.set('zoom', '14');
+      url.searchParams.set('addressdetails', '1');
+      url.searchParams.set('accept-language', 'en');
+
+      const response = await fetch(url.toString(), {
+        headers: {'User-Agent': 'HudumaHubKenya/1.0 (Kenyan civic service directory)'},
+        signal: AbortSignal.timeout(4500),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {address?: Record<string, unknown>};
+        const matched = matchNominatimAddressToKenya(data.address);
+        if (matched.county) {
+          resolvedCounty = matched.county.name;
+          resolvedSubCounty = matched.subCounty;
+          if (matched.subCounty) matchedPrecision = 'sub_county';
+        }
+      }
+    } catch {
+      // Fall back to nearest Kenyan county centroid when offline or Nominatim is unreachable
+    }
+
+    if (!resolvedCounty) {
+      const nearest = findNearestKenyanCounty(lat, lng);
+      resolvedCounty = nearest.name;
+    }
+
+    const formatted = formatKenyanLocation(resolvedCounty, resolvedSubCounty);
+    const token = signLocationVerificationToken({
+      county: resolvedCounty,
+      subCounty: resolvedSubCounty,
+      lat,
+      lng,
+    });
+
+    res.json({
+      county: resolvedCounty,
+      subCounty: resolvedSubCounty,
+      formatted,
+      locationSource: 'gps_verified' as const,
+      locationVerificationToken: token,
+      matchedPrecision,
+    });
+  });
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -2239,6 +2366,9 @@ async function startServer() {
         phone,
         nationalId,
         location,
+        county,
+        subCounty,
+        locationVerificationToken,
         password,
         passcode,
         acceptedTerms,
@@ -2251,6 +2381,9 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
+        county?: string;
+        subCounty?: string;
+        locationVerificationToken?: string;
         password?: string;
         passcode?: string;
         acceptedTerms?: boolean;
@@ -2277,14 +2410,28 @@ async function startServer() {
         !cleanEmail.includes('@') ||
         !rawPhone ||
         !cleanNationalId ||
-        !cleanLocation ||
+        (!cleanLocation && !(county || '').trim()) ||
         !password
       ) {
         res.status(400).json({
           error: mandatoryIdVerification
-            ? 'Full name, email, phone number, National ID, location, password, and a clear front ID photo are required.'
-            : 'Full name, email, phone number, National ID, location, and password are required.',
+            ? 'Full name, email, phone number, National ID, county and sub-county, password, and a clear front ID photo are required.'
+            : 'Full name, email, phone number, National ID, county and sub-county, and password are required.',
         });
+        return;
+      }
+
+      const locationCheck = resolveSubmittedUserLocation(
+        {
+          county,
+          subCounty,
+          location: cleanLocation,
+          locationVerificationToken,
+        },
+        {requireSubCounty: true},
+      );
+      if (!locationCheck.valid) {
+        res.status(400).json({error: locationCheck.error});
         return;
       }
 
@@ -2417,7 +2564,9 @@ async function startServer() {
           phone: cleanPhone,
           nationalId: normalizedNationalId,
           nationalIdKind: nationalIdCheck.kind ?? '',
-          location: cleanLocation,
+          location: locationCheck.formatted,
+          locationSource: locationCheck.locationSource,
+          locationVerifiedAt: locationCheck.locationVerifiedAt,
           passwordHash,
           passcodeHash,
           faceReferenceUrl: savedFaceUrl,
@@ -5552,6 +5701,9 @@ async function startServer() {
         phone,
         nationalId,
         location,
+        county,
+        subCounty,
+        locationVerificationToken,
         emailNotifications,
         pushNotifications,
         avatarColor,
@@ -5560,6 +5712,9 @@ async function startServer() {
         phone?: string;
         nationalId?: string;
         location?: string;
+        county?: string;
+        subCounty?: string;
+        locationVerificationToken?: string;
         emailNotifications?: boolean;
         pushNotifications?: boolean;
         avatarColor?: string;
@@ -5624,8 +5779,31 @@ async function startServer() {
         }
       }
 
-      if (typeof location === 'string' && location.trim().length > 0) {
-        updates.location = location.trim().slice(0, 80);
+      const hasLocationInput =
+        typeof county === 'string' ||
+        typeof subCounty === 'string' ||
+        typeof locationVerificationToken === 'string' ||
+        (typeof location === 'string' && location.trim() !== (user.location || '').trim());
+      if (hasLocationInput) {
+        const cleanLocInput = typeof location === 'string' ? location.trim() : '';
+        if (cleanLocInput || (county || '').trim() || user.role === 'citizen') {
+          const locCheck = resolveSubmittedUserLocation(
+            {
+              county,
+              subCounty,
+              location: cleanLocInput,
+              locationVerificationToken,
+            },
+            {requireSubCounty: user.role === 'citizen' || Boolean((county || '').trim())},
+          );
+          if (!locCheck.valid) {
+            res.status(400).json({error: locCheck.error});
+            return;
+          }
+          updates.location = locCheck.formatted;
+          updates.locationSource = locCheck.locationSource;
+          updates.locationVerifiedAt = locCheck.locationVerifiedAt;
+        }
       }
       if (typeof emailNotifications === 'boolean') {
         updates.emailNotifications = emailNotifications;
@@ -7121,6 +7299,7 @@ async function startServer() {
             nationalIdKind: users.nationalIdKind,
             nationalIdCardUrl: users.nationalIdCardUrl,
             location: users.location,
+            locationSource: users.locationSource,
             avatarColor: users.avatarColor,
             avatarUrl: users.avatarUrl,
             faceReferenceUrl: users.faceReferenceUrl,
@@ -7222,6 +7401,9 @@ async function startServer() {
           citizenNationalIdKind: (profile?.nationalIdKind || '') as NationalIdKind | '',
           citizenNationalIdCardUrl: hasNationalIdAccess ? profile?.nationalIdCardUrl || null : null,
           citizenLocation: hasContactAccess ? profile?.location || '' : '',
+          citizenLocationSource: hasContactAccess
+            ? ((profile?.locationSource === 'gps_verified' ? 'gps_verified' : 'self_declared') as LocationSource)
+            : undefined,
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
           citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
@@ -10044,6 +10226,8 @@ async function startServer() {
           nationalIdVerifiedAt: users.nationalIdVerifiedAt,
           nationalIdVerifiedMethod: users.nationalIdVerifiedMethod,
           location: users.location,
+          locationSource: users.locationSource,
+          locationVerifiedAt: users.locationVerifiedAt,
           role: users.role,
           departmentId: users.departmentId,
           permissions: users.permissions,
@@ -11768,6 +11952,9 @@ async function startServer() {
           phone,
           nationalId,
           location,
+          county,
+          subCounty,
+          locationVerificationToken,
           password,
           passcode,
           role,
@@ -11779,6 +11966,9 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           location?: string;
+          county?: string;
+          subCounty?: string;
+          locationVerificationToken?: string;
           password?: string;
           passcode?: string;
           role?: UserRole;
@@ -11865,8 +12055,28 @@ async function startServer() {
         }
 
         const branding = await getBrandingPayload();
-        const resolvedUserLocation =
+        let resolvedUserLocation =
           cleanLocation || (validRole !== 'citizen' ? branding.centerLocation.trim() : '');
+        let resolvedLocationSource: LocationSource = 'self_declared';
+        let resolvedLocationVerifiedAt: string | null = null;
+        if ((county || '').trim() || (subCounty || '').trim() || (validRole === 'citizen' && cleanLocation)) {
+          const locCheck = resolveSubmittedUserLocation(
+            {
+              county,
+              subCounty,
+              location: cleanLocation,
+              locationVerificationToken,
+            },
+            {requireSubCounty: validRole === 'citizen' || Boolean((county || '').trim())},
+          );
+          if (!locCheck.valid) {
+            res.status(400).json({error: locCheck.error});
+            return;
+          }
+          resolvedUserLocation = locCheck.formatted;
+          resolvedLocationSource = locCheck.locationSource;
+          resolvedLocationVerifiedAt = locCheck.locationVerifiedAt;
+        }
         const serializedPermissions =
           validRole === 'manager' ? serializePermissions(permissions) : '{}';
         const passwordHash = await hashPassword(password);
@@ -11881,6 +12091,8 @@ async function startServer() {
             nationalId: normalizedNationalId,
             nationalIdKind: idCheck.kind ?? '',
             location: resolvedUserLocation,
+            locationSource: resolvedLocationSource,
+            locationVerifiedAt: resolvedLocationVerifiedAt,
             passwordHash,
             passcodeHash,
             role: validRole,
@@ -11953,6 +12165,9 @@ async function startServer() {
           phone,
           nationalId,
           location,
+          county,
+          subCounty,
+          locationVerificationToken,
           role,
           departmentId,
           permissions,
@@ -11968,6 +12183,9 @@ async function startServer() {
           phone?: string;
           nationalId?: string;
           location?: string;
+          county?: string;
+          subCounty?: string;
+          locationVerificationToken?: string;
           role?: UserRole;
           departmentId?: number | null;
           permissions?: Partial<ManagerPermissions>;
@@ -12087,8 +12305,35 @@ async function startServer() {
           }
         }
 
-        if (typeof location === 'string') {
-          updates.location = location.trim().slice(0, 80);
+        const hasAdminLocationChange =
+          typeof county === 'string' ||
+          typeof subCounty === 'string' ||
+          typeof locationVerificationToken === 'string' ||
+          (typeof location === 'string' && location.trim() !== (target.location || '').trim());
+        if (hasAdminLocationChange) {
+          const cleanLoc = typeof location === 'string' ? location.trim().slice(0, 80) : '';
+          if ((county || '').trim() || (subCounty || '').trim() || (nextRole === 'citizen' && cleanLoc)) {
+            const locCheck = resolveSubmittedUserLocation(
+              {
+                county,
+                subCounty,
+                location: cleanLoc,
+                locationVerificationToken,
+              },
+              {requireSubCounty: nextRole === 'citizen' || Boolean((county || '').trim())},
+            );
+            if (!locCheck.valid) {
+              res.status(400).json({error: locCheck.error});
+              return;
+            }
+            updates.location = locCheck.formatted;
+            updates.locationSource = locCheck.locationSource;
+            updates.locationVerifiedAt = locCheck.locationVerifiedAt;
+          } else if (typeof location === 'string') {
+            updates.location = cleanLoc;
+            updates.locationSource = 'self_declared';
+            updates.locationVerifiedAt = null;
+          }
         }
 
         let resolvedDeptId: number | null = null;

@@ -85,6 +85,7 @@ import {
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
+import {KenyaLocationPicker, LocationSourceBadge} from '../components/KenyaLocationPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
@@ -107,6 +108,7 @@ import {
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {validateKenyanLocationInput} from '../data/kenyaLocations.ts';
 import {
   api,
   maskValue,
@@ -643,6 +645,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [configDraft, setConfigDraft] = useState<
     (Partial<AdminConfig> & {smtpPass?: string; clearSmtpPass?: boolean}) | null
   >(null);
+  const [nationalIdPolicyDraft, setNationalIdPolicyDraft] = useState<boolean | null>(null);
 
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
@@ -1057,9 +1060,6 @@ export const AdminDashboardPage: React.FC = () => {
           configDraft.faceVerificationMode !== (savedConfig.faceVerificationMode ?? 'auto')) ||
         (configDraft.faceAuthEnabled !== undefined &&
           configDraft.faceAuthEnabled !== (savedConfig.faceAuthEnabled !== false)) ||
-        (configDraft.mandatoryNationalIdVerification !== undefined &&
-          configDraft.mandatoryNationalIdVerification !==
-            Boolean(savedConfig.mandatoryNationalIdVerification)) ||
         (configDraft.dpoName !== undefined && configDraft.dpoName !== (savedConfig.dpoName || '')) ||
         (configDraft.dpoEmail !== undefined &&
           configDraft.dpoEmail !== (savedConfig.dpoEmail || '')) ||
@@ -1069,10 +1069,19 @@ export const AdminDashboardPage: React.FC = () => {
           configDraft.odpcRegistrationNumber !== (savedConfig.odpcRegistrationNumber || ''))),
   );
 
+  const savedMandatoryNationalId = Boolean(savedConfig?.mandatoryNationalIdVerification);
+  const mandatoryNationalIdValue =
+    nationalIdPolicyDraft !== null ? nationalIdPolicyDraft : savedMandatoryNationalId;
+  const nationalIdPolicyDirty =
+    savedConfig !== undefined &&
+    nationalIdPolicyDraft !== null &&
+    nationalIdPolicyDraft !== savedMandatoryNationalId;
+
   const unsavedSettingSections = [
     policyDirty ? 'Department desk sign-up policy' : null,
     mediaLimitDirty ? 'Chat media upload limit' : null,
     profileDirty ? 'Centre public profile' : null,
+    nationalIdPolicyDirty ? 'National ID verification policy' : null,
     configDirty ? 'Platform settings' : null,
   ].filter((item): item is string => Boolean(item));
 
@@ -1554,6 +1563,25 @@ export const AdminDashboardPage: React.FC = () => {
         ? configuredLocation
         : staffForm.location.trim() || configuredLocation;
 
+    let locationPayload: {location: string; county?: string; subCounty?: string} = {
+      location: resolvedStaffLocation,
+    };
+    if (staffForm.role === 'citizen') {
+      const locCheck = validateKenyanLocationInput(
+        {location: staffForm.location},
+        {requireSubCounty: true},
+      );
+      if (!locCheck.valid) {
+        toast.warning(locCheck.error);
+        return;
+      }
+      locationPayload = {
+        location: locCheck.formatted,
+        county: locCheck.county,
+        subCounty: locCheck.subCounty,
+      };
+    }
+
     await runAction(
       'create-user',
       async () => {
@@ -1562,7 +1590,7 @@ export const AdminDashboardPage: React.FC = () => {
           email: staffForm.email.trim(),
           phone,
           nationalId: staffIdCheck.normalized,
-          location: resolvedStaffLocation,
+          ...locationPayload,
           password: staffForm.password,
           passcode: cleanPasscode || undefined,
           role: staffForm.role,
@@ -1978,7 +2006,6 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
-          mandatoryNationalIdVerification: Boolean(configForm.mandatoryNationalIdVerification),
           dpoName: (configForm.dpoName || '').trim(),
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
@@ -1988,11 +2015,40 @@ export const AdminDashboardPage: React.FC = () => {
         setConfigDraft(null);
         await Promise.all([
           queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+          queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'}),
           queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
         ]);
+        toast.success('Platform settings saved.');
         return 'Platform settings updated.';
       },
       'Failed to save platform settings',
+    );
+  };
+
+  const handleSaveNationalIdPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nationalIdPolicyDirty || !savedConfig) return;
+    await runAction(
+      'national-id-policy',
+      async () => {
+        const updated = await api.updateAdminConfig({
+          mandatoryNationalIdVerification: mandatoryNationalIdValue,
+        });
+        queryClient.setQueryData(['admin-config'], updated);
+        setNationalIdPolicyDraft(null);
+        await Promise.all([
+          queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
+          queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'}),
+          queryClient.invalidateQueries({queryKey: ['compliance-audit']}),
+        ]);
+        toast.success(
+          updated.mandatoryNationalIdVerification
+            ? 'Mandatory National ID photo verification enabled.'
+            : 'Mandatory National ID photo verification turned off.',
+        );
+        return 'National ID verification policy updated.';
+      },
+      'Failed to save National ID verification policy',
     );
   };
 
@@ -2000,6 +2056,7 @@ export const AdminDashboardPage: React.FC = () => {
     setPolicyDraft(null);
     setMediaLimitDraft(null);
     setProfileDraft(null);
+    setNationalIdPolicyDraft(null);
     setConfigDraft(null);
     setNavGuardError(null);
   };
@@ -2137,6 +2194,14 @@ export const AdminDashboardPage: React.FC = () => {
         setProfileDraft(null);
       }
 
+      if (nationalIdPolicyDirty) {
+        const updatedPolicy = await api.updateAdminConfig({
+          mandatoryNationalIdVerification: mandatoryNationalIdValue,
+        });
+        queryClient.setQueryData(['admin-config'], updatedPolicy);
+        setNationalIdPolicyDraft(null);
+      }
+
       if (configDirty && configForm) {
         const rawDpoPhone = (configForm.dpoPhone || '').trim();
         let cleanDpoPhone = '';
@@ -2165,7 +2230,6 @@ export const AdminDashboardPage: React.FC = () => {
           themeForced: configForm.themeForced,
           faceVerificationMode: configForm.faceVerificationMode ?? 'auto',
           faceAuthEnabled: configForm.faceAuthEnabled !== false,
-          mandatoryNationalIdVerification: Boolean(configForm.mandatoryNationalIdVerification),
           dpoName: (configForm.dpoName || '').trim(),
           dpoEmail: (configForm.dpoEmail || '').trim(),
           dpoPhone: cleanDpoPhone,
@@ -4294,6 +4358,20 @@ export const AdminDashboardPage: React.FC = () => {
                               className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700 focus:outline-none dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
                             />
                           </div>
+                        ) : staffForm.role === 'citizen' ? (
+                          <Field label="County / residence" className="sm:col-span-2">
+                            <KenyaLocationPicker
+                              compact
+                              value={staffForm.location}
+                              required
+                              showGpsButton={false}
+                              idPrefix="admin-staff-citizen-location"
+                              onChange={(next) => {
+                                staffLocationTouchedRef.current = true;
+                                editStaff({location: next.location});
+                              }}
+                            />
+                          </Field>
                         ) : (
                           <Field label="County / branch location (optional)" className="sm:col-span-2">
                             <Input
@@ -4582,7 +4660,12 @@ export const AdminDashboardPage: React.FC = () => {
                                             : 'ID rejected'}
                                       </div>
                                     )}
-                                    {u.location && <div className="text-neutral-500 dark:text-neutral-400">{u.location}</div>}
+                                    {u.location && (
+                                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
+                                        <span>{u.location}</span>
+                                        <LocationSourceBadge source={u.locationSource} compact />
+                                      </div>
+                                    )}
                                   </td>
                                   <td className="px-4 py-3 text-xs">
                                     {!canEditRow ? (
@@ -5336,6 +5419,67 @@ export const AdminDashboardPage: React.FC = () => {
                   </Section>
                 )}
 
+                {canManageSettings && savedConfig && (
+                  <Section
+                    title="National ID verification policy"
+                    description="Control whether new registrants must capture or upload a front National ID photo during registration."
+                    actions={
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          mandatoryNationalIdValue
+                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400'
+                        }`}
+                      >
+                        <CreditCard className="h-3 w-3" aria-hidden />
+                        <span>{mandatoryNationalIdValue ? 'Mandatory photo' : 'Optional photo'}</span>
+                      </span>
+                    }
+                  >
+                    <form onSubmit={(e) => void handleSaveNationalIdPolicy(e)} className="space-y-4 pt-5">
+                      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                        <input
+                          type="checkbox"
+                          checked={mandatoryNationalIdValue}
+                          onChange={(e) => setNationalIdPolicyDraft(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-semibold text-black dark:text-white">
+                            Require front National ID photo capture during registration
+                          </span>
+                          <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            When enabled, registrants must capture or upload a clear photo of their front National ID card during citizen and department officer signup. The ID number is read from the card and locked against manual edits unless retaken or removed.
+                          </span>
+                        </span>
+                      </label>
+
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        {nationalIdPolicyDirty && (
+                          <>
+                            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                              Unsaved policy change
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setNationalIdPolicyDraft(null)}
+                            >
+                              Discard
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          type="submit"
+                          disabled={!nationalIdPolicyDirty || isBusy('national-id-policy') || !isOnline}
+                        >
+                          {isBusy('national-id-policy') ? 'Saving…' : 'Save ID policy'}
+                        </Button>
+                      </div>
+                    </form>
+                  </Section>
+                )}
+
                 {canManageSettings && configForm && (
                   <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-10">
                     {/* 1. Theme & Appearance */}
@@ -5642,32 +5786,6 @@ export const AdminDashboardPage: React.FC = () => {
                             </span>
                             <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
                               When enabled, users who enrolled a face reference photo can use live face verification on the login screen to sign in, unlock locked accounts, recover passwords, and approve single-device sign-in switches.
-                            </span>
-                          </span>
-                        </label>
-                      </div>
-                    </Section>
-
-                    <Section
-                      title="National ID verification policy"
-                      description="Control whether new registrants must capture or upload a physical National ID photo instead of entering an ID number manually."
-                    >
-                      <div className="space-y-4 pt-5">
-                        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(configForm.mandatoryNationalIdVerification)}
-                            onChange={(e) =>
-                              editConfig({mandatoryNationalIdVerification: e.target.checked})
-                            }
-                            className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
-                          />
-                          <span className="min-w-0">
-                            <span className="block font-semibold text-black dark:text-white">
-                              Require National ID photo capture during registration (disable manual ID entry)
-                            </span>
-                            <span className="mt-0.5 block leading-relaxed text-neutral-600 dark:text-neutral-400">
-                              When enabled, manual National ID number fields are removed during citizen and department officer registration. Registrants capture or upload their front National ID photo so the ID number is read directly from the card.
                             </span>
                           </span>
                         </label>

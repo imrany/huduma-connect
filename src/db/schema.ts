@@ -19,6 +19,7 @@ export type {
   InquiryPriority,
   InquiryQueueLane,
   InquiryStatus,
+  LocationSource,
   NationalIdDecisionMode,
   NationalIdKind,
   NationalIdPhotoDeletionReason,

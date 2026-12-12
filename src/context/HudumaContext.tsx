@@ -148,7 +148,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       writeCachedBootstrap(res);
       return res;
     },
-    staleTime: 60_000,
+    staleTime: 5_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -666,6 +667,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (payload.type === 'config:updated') {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+            void queryClient.refetchQueries({queryKey: ['bootstrap-status'], type: 'active'});
             void queryClient.invalidateQueries({queryKey: ['admin-config']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           } else if (payload.type === 'phone-change:updated') {
