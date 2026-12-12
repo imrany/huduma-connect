@@ -86,13 +86,15 @@ import {
   verifyLiveFaceAgainstReference,
   warmBiometricEngine,
   type FaceVerificationMode,
+  type ParsedDataUrlImage,
 } from './server/faceVerification.ts';
 import {
   deleteIdDocFiles,
   extractFrontIdDetails,
   inferIdDocMimeFromFilename,
-  storeEncryptedIdDocPair,
-  verifyIdCardAgainstSelfie,
+  parseIdCardImageDataUrl,
+  storeEncryptedIdCard,
+  verifyIdCardNumberMatchesOcr,
 } from './server/nationalIdVerification.ts';
 import {warmOcrEngine} from './server/nationalIdOcr.ts';
 import {
@@ -2197,9 +2199,31 @@ async function startServer() {
     },
   );
 
+  // Public: OCR extraction of Kenyan National ID / Maisha Namba from an uploaded front ID photo.
+  // Used during registration (before the user has an account) to auto-fill the ID number.
+  app.post(
+    '/api/public/national-id/extract',
+    async (req: Request, res: Response) => {
+      const {idCardDataUrl} = (req.body || {}) as {idCardDataUrl?: unknown};
+      try {
+        const extracted = await extractFrontIdDetails({idCardDataUrl});
+        res.json(extracted);
+      } catch (err) {
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        res.status(statusCode).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not read details from the uploaded front ID photo.',
+        });
+      }
+    },
+  );
+
   // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode & Face Reference)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     let savedFaceUrl: string | null = null;
+    let savedIdCardUrl: string | null = null;
     try {
       const {
         name,
@@ -2211,6 +2235,7 @@ async function startServer() {
         passcode,
         acceptedTerms,
         faceCaptureDataUrl,
+        idCardDataUrl,
         deviceId,
       } = req.body as {
         name?: string;
@@ -2222,6 +2247,7 @@ async function startServer() {
         passcode?: string;
         acceptedTerms?: boolean;
         faceCaptureDataUrl?: string;
+        idCardDataUrl?: string;
         deviceId?: string;
       };
 
@@ -2309,6 +2335,38 @@ async function startServer() {
 
       const passwordHash = await hashPassword(password);
       const passcodeHash = cleanPasscode ? await hashPassword(cleanPasscode) : null;
+
+      // Optional ID photo: when supplied, the registration verifies the account only if the
+      // ID number read from the photo matches the entered National ID. Mismatches reject signup.
+      let idCardParsed: ParsedDataUrlImage | null = null;
+      let idMatchStatus: NationalIdStatus | null = null;
+      if (typeof idCardDataUrl === 'string' && idCardDataUrl.trim()) {
+        const idMatch = await verifyIdCardNumberMatchesOcr({
+          idCardDataUrl,
+          expectedNationalId: normalizedNationalId,
+        });
+        if (idMatch.status === 'rejected') {
+          res.status(400).json({
+            error: idMatch.ocrExtraction.extractedIdNumber
+              ? 'The ID number read from your uploaded ID photo does not match the National ID you entered. Upload a clear photo of your own valid ID card front.'
+              : 'Could not read an ID number from the uploaded photo. Upload a clearer, well-lit photo of the front of your ID card or continue without an ID photo.',
+          });
+          return;
+        }
+        idCardParsed = idMatch.idCardParsed;
+        idMatchStatus = 'verified';
+      }
+
+      if (idCardParsed) {
+        try {
+          savedIdCardUrl = await storeEncryptedIdCard({idCard: idCardParsed});
+        } catch (storeErr) {
+          console.error('ID card storage failed:', storeErr);
+          res.status(500).json({error: 'Could not save the uploaded ID photo. Please try again.'});
+          return;
+        }
+      }
+
       const inserted = (await db
         .insert(users)
         .values({
@@ -2329,13 +2387,48 @@ async function startServer() {
           pushNotifications: true,
           termsAcceptedAt: now,
           privacyAcceptedAt: now,
-          biometricConsentAt: savedFaceUrl ? now : null,
+          biometricConsentAt: savedFaceUrl || savedIdCardUrl ? now : null,
           consentVersion: CONSENT_POLICY_VERSION,
           createdAt: now,
+          ...(savedIdCardUrl
+            ? {
+                nationalIdStatus: 'verified' as NationalIdStatus,
+                nationalIdVerifiedAt: now,
+                nationalIdVerifiedMethod: 'auto_ocr' as const,
+                nationalIdCardUrl: savedIdCardUrl,
+              }
+            : {}),
         })
         .returning())[0];
 
+      if (savedIdCardUrl) {
+        await db.insert(nationalIdVerifications).values({
+          userId: inserted.id,
+          nationalIdNumber: normalizedNationalId,
+          idKind: nationalIdCheck.kind ?? 'national_id',
+          idCardImageUrl: savedIdCardUrl,
+          selfieSnapshotUrl: null,
+          status: 'verified',
+          decisionMode: 'auto_verified',
+          matchConfidence: 100,
+          idFaceDetected: false,
+          livenessPassed: false,
+          summary:
+            'Verified at registration: the ID number read from the uploaded card photo matched the registered National ID.',
+          consentAcceptedAt: now,
+          photoDeletedAt: null,
+          photoDeletionReason: null,
+          reviewedById: null,
+          reviewNote: '',
+          reviewedAt: null,
+          expiresAt: now,
+          createdAt: now,
+          completedAt: now,
+        });
+      }
+
       savedFaceUrl = null; // committed
+      savedIdCardUrl = null; // committed
       const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
       const {token} = await issueSingleDeviceSession({
         userId: inserted.id,
@@ -2353,7 +2446,7 @@ async function startServer() {
         targetUserId: inserted.id,
         category: 'consent',
         action: 'citizen_registered',
-        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}.`,
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${savedIdCardUrl || idMatchStatus ? ' and automatic ID photo number match' : ''}${faceCapturedAt ? ' and face verification consent' : ''}.`,
       });
 
       void sendEmailNotification({
@@ -2372,6 +2465,13 @@ async function startServer() {
     } catch (err) {
       if (savedFaceUrl) {
         await deleteFaceFile(savedFaceUrl);
+      }
+      if (savedIdCardUrl) {
+        await deleteIdDocFiles([savedIdCardUrl]);
+      }
+      if (err instanceof FaceVerificationError) {
+        res.status(err.statusCode).json({error: err.message});
+        return;
       }
       console.error('Registration failed:', err);
       res.status(500).json({error: 'Registration failed.'});
@@ -5608,26 +5708,16 @@ async function startServer() {
         return;
       }
 
-      const {nationalId, idCardDataUrl, selfieDataUrl, consentAccepted, source, selfieSource} = (req.body || {}) as {
+      const {nationalId, idCardDataUrl, consentAccepted} = (req.body || {}) as {
         nationalId?: string;
         idCardDataUrl?: unknown;
-        selfieDataUrl?: unknown;
         consentAccepted?: boolean;
-        source?: string;
-        selfieSource?: string;
       };
-
-      if (source === 'upload' || selfieSource === 'upload') {
-        res.status(400).json({
-          error: 'Live selfie verification requires your live camera. Uploading a saved selfie photo is not permitted.',
-        });
-        return;
-      }
 
       if (consentAccepted !== true) {
         res.status(400).json({
           error:
-            'You must confirm consent for automated ID matching and encrypted storage of your ID photos for future service activities.',
+            'You must confirm consent for automated ID number matching and encrypted storage of your ID photo for future service activities.',
         });
         return;
       }
@@ -5646,53 +5736,38 @@ async function startServer() {
         return;
       }
 
-      if (existingId || rawSubmittedId) {
-        const preCheck = validateKenyanNationalId(existingId || rawSubmittedId);
-        if (!preCheck.valid) {
-          res.status(400).json({error: preCheck.error});
-          return;
-        }
-        const preDup = await findDuplicateUser('', '', preCheck.normalized, user.id);
-        if (preDup) {
-          res.status(409).json({error: `An account with this ${preDup} already exists.`});
-          return;
-        }
+      if (!existingId && !rawSubmittedId) {
+        res.status(400).json({
+          error: 'No National ID is registered on this account. Enter your ID number to verify it.',
+        });
+        return;
       }
 
-      let storedUrls: {idCardUrl: string; selfieUrl: string} | null = null;
+      const preCheck = validateKenyanNationalId(existingId || rawSubmittedId);
+      if (!preCheck.valid) {
+        res.status(400).json({error: preCheck.error});
+        return;
+      }
+      const preDup = await findDuplicateUser('', '', preCheck.normalized, user.id);
+      if (preDup) {
+        res.status(409).json({error: `An account with this ${preDup} already exists.`});
+        return;
+      }
+
+      let storedIdCardUrl: string | null = null;
       try {
-        const match = await verifyIdCardAgainstSelfie({
+        const match = await verifyIdCardNumberMatchesOcr({
           idCardDataUrl,
-          selfieDataUrl,
-          mode: 'auto',
+          expectedNationalId: preCheck.normalized,
         });
 
-        const candidateId =
-          existingId || rawSubmittedId || match.ocrExtraction.extractedIdNumber || '';
-        const idCheck = validateKenyanNationalId(candidateId);
-        if (!idCheck.valid || !idCheck.kind) {
-          res.status(400).json({
-            error:
-              'Could not extract a valid Kenyan National ID or Maisha Namba from the front ID photo. Upload a clearer photo of the front of the card or enter the ID number manually.',
-          });
-          return;
-        }
-
-        const dup = await findDuplicateUser('', '', idCheck.normalized, user.id);
-        if (dup) {
-          res.status(409).json({error: `An account with this ${dup} already exists.`});
-          return;
-        }
-
+        const idCheck = preCheck;
         const now = new Date().toISOString();
         const expiresAt = now;
         const isPendingReview = match.status === 'pending_review';
 
-        // Always encrypt and retain both ID photos securely at rest for future requests and audit
-        storedUrls = await storeEncryptedIdDocPair({
-          idCard: match.idCardParsed,
-          selfie: match.selfieParsed,
-        });
+        // Always encrypt and retain the ID photo securely at rest for future requests and audit
+        storedIdCardUrl = await storeEncryptedIdCard({idCard: match.idCardParsed});
 
         const {record, refreshedUser} = await runTransaction(async (tx) => {
           const inserted = (await tx
@@ -5701,8 +5776,8 @@ async function startServer() {
               userId: user.id,
               nationalIdNumber: idCheck.normalized,
               idKind: idCheck.kind!,
-              idCardImageUrl: storedUrls!.idCardUrl,
-              selfieSnapshotUrl: storedUrls!.selfieUrl,
+              idCardImageUrl: storedIdCardUrl,
+              selfieSnapshotUrl: null,
               status: match.status,
               decisionMode: match.decisionMode,
               matchConfidence: match.confidence,
@@ -5735,10 +5810,10 @@ async function startServer() {
               nationalIdKind: idCheck.kind!,
               nationalIdStatus: nextStatus,
               nationalIdVerifiedAt: nextStatus === 'verified' ? now : null,
-              nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_biometric' : null,
+              nationalIdVerifiedMethod: nextStatus === 'verified' ? 'auto_ocr' : null,
               biometricConsentAt: now,
               consentVersion: user.consentVersion || CONSENT_POLICY_VERSION,
-              ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedUrls!.idCardUrl} : {}),
+              ...(nextStatus === 'verified' ? {nationalIdCardUrl: storedIdCardUrl} : {}),
             })
             .where(eq(users.id, user.id))
             .returning())[0];
@@ -5746,7 +5821,7 @@ async function startServer() {
           return {record: inserted, refreshedUser: updatedUser};
         });
 
-        storedUrls = null; // committed
+        storedIdCardUrl = null; // committed
         invalidateAuthUserCache(user.id);
         broadcastNationalIdVerificationUpdated(user.id);
         void recordComplianceAudit({
@@ -5755,7 +5830,7 @@ async function startServer() {
           targetUserId: user.id,
           category: 'consent',
           action: 'national_id_submitted',
-          summary: `Submitted ${formatKenyanNationalIdKind(idCheck.kind)} verification with consent and encrypted storage (status: ${record.status}).`,
+          summary: `Submitted ${formatKenyanNationalIdKind(idCheck.kind)} verification by ID photo number match (status: ${record.status}).`,
         });
 
         if (isPendingReview) {
@@ -5789,8 +5864,8 @@ async function startServer() {
           user: await serializeUser(refreshedUser),
         });
       } catch (err) {
-        if (storedUrls) {
-          await deleteIdDocFiles([storedUrls.idCardUrl, storedUrls.selfieUrl]);
+        if (storedIdCardUrl) {
+          await deleteIdDocFiles([storedIdCardUrl]);
         }
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
         if (!(err instanceof FaceVerificationError)) {
@@ -5800,7 +5875,7 @@ async function startServer() {
           error:
             err instanceof FaceVerificationError
               ? err.message
-              : 'National ID verification failed. Please retry in clear, even lighting.',
+              : 'National ID verification failed. Please retry with a clear, well-lit ID photo.',
         });
       }
     },
