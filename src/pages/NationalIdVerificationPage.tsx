@@ -240,17 +240,14 @@ export const NationalIdVerificationPage: React.FC = () => {
     if (!idValidation.valid) {
       setErrorMessage(
         idValidation.error ||
-          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits), or upload a sharper front ID photo so the number is captured.',
+          'Enter a valid Kenyan National ID (7–8 digits) or Maisha Namba (9 digits) in Step 3.',
       );
-      return;
-    }
-    if (!selfieDataUrl) {
-      setErrorMessage('Capture a live selfie to match against your physical ID portrait.');
+      document.getElementById('nid-verify-number')?.focus();
       return;
     }
     if (!consentAccepted) {
       setErrorMessage(
-        'Confirm consent to match your ID portrait and store your encrypted ID photo securely for future Huduma services.',
+        'Confirm consent to verify your ID and store your encrypted ID photo securely for future Huduma services.',
       );
       return;
     }
@@ -260,7 +257,7 @@ export const NationalIdVerificationPage: React.FC = () => {
       const res = await api.verifyNationalId({
         ...(isNationalIdLocked ? {} : {nationalId: idValidation.normalized}),
         idCardDataUrl,
-        selfieDataUrl,
+        ...(selfieDataUrl ? {selfieDataUrl} : {}),
         consentAccepted: true,
       });
       setResult(res);
@@ -370,8 +367,13 @@ export const NationalIdVerificationPage: React.FC = () => {
   const resumedOcrRef = useRef(false);
   useEffect(() => {
     if (resumedOcrRef.current) return;
-    if (!user || !isOnline || !idCardDataUrl || result || pendingRequest) return;
+    if (!user || !idCardDataUrl || result || pendingRequest) return;
     if (ocrStatus !== 'reading') return;
+    if (!isOnline) {
+      setOcrStatus('not_found');
+      setOcrHint('Offline — enter your ID number manually below.');
+      return;
+    }
     resumedOcrRef.current = true;
     void api
       .extractNationalIdFromFrontPhoto({idCardDataUrl})
@@ -576,7 +578,7 @@ export const NationalIdVerificationPage: React.FC = () => {
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
-            Upload the front of your physical ID card to extract your ID number automatically, complete a live selfie match, and store your encrypted ID securely for future service requests.
+            Upload the front of your physical ID card to extract your ID number and verify automatically, or add a live selfie check for facial matching.
           </p>
         </header>
 
@@ -938,7 +940,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 dark:text-white">
                       <Camera className="h-4 w-4 text-red-600" />
-                      2. Live selfie check
+                      2. Live selfie check (optional)
                     </span>
                     {selfieDataUrl && (
                       <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -947,7 +949,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                     )}
                   </div>
                   <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Opens the dedicated capture screen, checks face pose &amp; clarity, and returns automatically to match your ID portrait.
+                    Optional: capture a live selfie to match against your physical ID portrait automatically.
                   </p>
                 </div>
 
@@ -1071,7 +1073,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
               />
               <span>
-                I agree that the system may read my ID number, compare my ID photo with my live selfie, and keep encrypted copies on my account for future Huduma services.
+                I agree that the system may read my ID number, verify my uploaded ID photo (and optional live selfie), and keep encrypted copies on my account for future Huduma services.
               </span>
             </label>
 
@@ -1087,8 +1089,22 @@ export const NationalIdVerificationPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
               <span className="text-xs text-neutral-500 dark:text-neutral-400">
                 {submitting
-                  ? 'Matching ID portrait & live selfie automatically…'
-                  : 'Verification runs automatically as soon as all items are ready.'}
+                  ? selfieDataUrl
+                    ? 'Matching ID portrait & live selfie…'
+                    : 'Verifying uploaded National ID…'
+                  : !isOnline
+                    ? 'Reconnect to the internet to verify your National ID.'
+                    : !idCardDataUrl
+                      ? 'Upload a photo of the front of your ID card to continue.'
+                      : ocrStatus === 'reading'
+                        ? 'Reading ID number from your front ID photo…'
+                        : !consentAccepted
+                          ? 'Check the consent agreement above to enable verification.'
+                          : !idValidation.valid
+                            ? 'Confirm or enter your 7–9 digit ID number in step 3, then click Verify National ID.'
+                            : selfieDataUrl
+                              ? 'All items ready for verification.'
+                              : 'Ready to verify from your front ID photo (live selfie is optional).'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -1104,10 +1120,9 @@ export const NationalIdVerificationPage: React.FC = () => {
                   disabled={
                     submitting ||
                     !isOnline ||
-                    !idValidation.valid ||
                     !idCardDataUrl ||
-                    !selfieDataUrl ||
-                    !consentAccepted
+                    !consentAccepted ||
+                    ocrStatus === 'reading'
                   }
                 >
                   {submitting ? (
@@ -1115,7 +1130,7 @@ export const NationalIdVerificationPage: React.FC = () => {
                   ) : (
                     <ShieldCheck className="h-3.5 w-3.5" />
                   )}
-                  {submitting ? 'Verifying ID automatically…' : 'Verify National ID'}
+                  {submitting ? 'Verifying National ID…' : 'Verify National ID'}
                 </Button>
               </div>
             </div>

@@ -1287,7 +1287,7 @@ export const api = {
   verifyNationalId: (body: {
     nationalId?: string;
     idCardDataUrl: string;
-    selfieDataUrl: string;
+    selfieDataUrl?: string;
     consentAccepted: boolean;
   }) =>
     apiFetch<{

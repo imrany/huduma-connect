@@ -171,8 +171,10 @@ import {
   type InquiryPriority,
   type InquiryQueueLane,
   type LocationSource,
+  type NationalIdDecisionMode,
   type NationalIdKind,
   type NationalIdStatus,
+  type NationalIdVerificationRecordStatus,
   type RoomType,
   type TicketStatus,
   type UserRole,
@@ -5976,16 +5978,52 @@ async function startServer() {
         }
       }
 
-      let storedUrls: {idCardUrl: string; selfieUrl: string} | null = null;
+      const hasSelfie = typeof selfieDataUrl === 'string' && selfieDataUrl.trim().length > 0;
+      let storedUrls: {idCardUrl: string; selfieUrl: string | null} | null = null;
       try {
-        const match = await verifyIdCardAgainstSelfie({
-          idCardDataUrl,
-          selfieDataUrl,
-          mode: 'auto',
-        });
+        let matchStatus: NationalIdVerificationRecordStatus;
+        let decisionMode: NationalIdDecisionMode;
+        let matchConfidence: number | null = null;
+        let idFaceDetected = false;
+        let livenessPassed = false;
+        let summary = '';
+        let extractedOcrId: string | null = null;
+        let idCardParsedForStore: ReturnType<typeof parseIdCardImageDataUrl> | null = null;
+        let selfieParsedForStore: Awaited<ReturnType<typeof verifyIdCardAgainstSelfie>>['selfieParsed'] | null = null;
 
-        const candidateId =
-          existingId || rawSubmittedId || match.ocrExtraction.extractedIdNumber || '';
+        if (hasSelfie) {
+          const match = await verifyIdCardAgainstSelfie({
+            idCardDataUrl,
+            selfieDataUrl,
+            mode: 'auto',
+          });
+          matchStatus = match.status;
+          decisionMode = match.decisionMode;
+          matchConfidence = match.confidence;
+          idFaceDetected = match.idFaceDetected;
+          livenessPassed = match.livenessPassed;
+          summary = match.summary;
+          extractedOcrId = match.ocrExtraction.extractedIdNumber;
+          idCardParsedForStore = match.idCardParsed;
+          selfieParsedForStore = match.selfieParsed;
+        } else {
+          idCardParsedForStore = parseIdCardImageDataUrl(idCardDataUrl);
+          const frontDetails = await extractFrontIdDetails({idCardDataUrl});
+          extractedOcrId = frontDetails.extractedIdNumber;
+          idFaceDetected = frontDetails.portraitDetected;
+          if (!frontDetails.portraitDetected && !frontDetails.extractedIdNumber && !existingId && !rawSubmittedId) {
+            throw new FaceVerificationError(
+              frontDetails.issueSummary ||
+                'Could not read the ID number or portrait on the front of the ID card. Upload a clear, glare-free photo of the card front.',
+              400,
+            );
+          }
+          // Evaluate after checking candidate ID below
+          matchStatus = 'pending_review';
+          decisionMode = 'auto_queued';
+        }
+
+        const candidateId = existingId || rawSubmittedId || extractedOcrId || '';
         const idCheck = validateKenyanNationalId(candidateId);
         if (!idCheck.valid || !idCheck.kind) {
           res.status(400).json({
@@ -6001,15 +6039,49 @@ async function startServer() {
           return;
         }
 
+        if (!hasSelfie) {
+          const ocrMatches = !extractedOcrId || extractedOcrId === idCheck.normalized;
+          const verifiedFromFrontPhoto = Boolean(
+            ocrMatches && (idFaceDetected || extractedOcrId === idCheck.normalized),
+          );
+          if (verifiedFromFrontPhoto) {
+            matchStatus = 'verified';
+            decisionMode = 'auto_verified';
+            summary =
+              'Kenyan National ID verified automatically from your uploaded front ID card photo. Your encrypted ID photo is retained securely for future requests.';
+          } else {
+            matchStatus = 'pending_review';
+            decisionMode = 'auto_queued';
+            summary =
+              extractedOcrId && extractedOcrId !== idCheck.normalized
+                ? 'Uploaded ID card number differed from the entered ID number; queued for administrator review.'
+                : 'Uploaded ID card photo stored securely and queued for administrator confirmation.';
+          }
+        }
+
         const now = new Date().toISOString();
         const expiresAt = now;
-        const isPendingReview = match.status === 'pending_review';
+        const isPendingReview = matchStatus === 'pending_review';
 
-        // Always encrypt and retain both ID photos securely at rest for future requests and audit
-        storedUrls = await storeEncryptedIdDocPair({
-          idCard: match.idCardParsed,
-          selfie: match.selfieParsed,
-        });
+        // Always encrypt and retain uploaded ID photos securely at rest for future requests and audit
+        if (selfieParsedForStore) {
+          storedUrls = await storeEncryptedIdDocPair({
+            idCard: idCardParsedForStore!,
+            selfie: selfieParsedForStore,
+          });
+        } else {
+          const idCardName = `idcard-${crypto.randomUUID()}${idCardParsedForStore!.ext}`;
+          await putStoredFile(
+            'id_docs',
+            idCardName,
+            idCardParsedForStore!.buffer,
+            idCardParsedForStore!.mimeType,
+          );
+          storedUrls = {
+            idCardUrl: `/api/id-docs/${encodeURIComponent(idCardName)}`,
+            selfieUrl: null,
+          };
+        }
 
         const {record, refreshedUser} = await runTransaction(async (tx) => {
           const inserted = (await tx
@@ -6020,12 +6092,12 @@ async function startServer() {
               idKind: idCheck.kind!,
               idCardImageUrl: storedUrls!.idCardUrl,
               selfieSnapshotUrl: storedUrls!.selfieUrl,
-              status: match.status,
-              decisionMode: match.decisionMode,
-              matchConfidence: match.confidence,
-              idFaceDetected: match.idFaceDetected,
-              livenessPassed: match.livenessPassed,
-              summary: match.summary,
+              status: matchStatus,
+              decisionMode,
+              matchConfidence,
+              idFaceDetected,
+              livenessPassed,
+              summary,
               consentAcceptedAt: now,
               photoDeletedAt: null,
               photoDeletionReason: null,
@@ -6039,9 +6111,9 @@ async function startServer() {
             .returning())[0];
 
           const nextStatus: NationalIdStatus =
-            match.status === 'verified'
+            matchStatus === 'verified'
               ? 'verified'
-              : match.status === 'rejected'
+              : matchStatus === 'rejected'
                 ? 'rejected'
                 : 'pending_review';
 
