@@ -38,163 +38,163 @@
 
   /* Multi-theme surface, border, and ink palettes (light & dark adaptive) */
   :root[data-ui-theme="paper"] {
-    --color-white: #faf4e6;
-    --color-neutral-50: #f4ecd9;
-    --color-neutral-100: #ece1c8;
-    --color-neutral-200: #ddd0b2;
-    --color-neutral-300: #c9b896;
-    --color-neutral-400: #a6977d;
-    --color-neutral-500: #786b56;
-    --color-neutral-600: #594e3d;
-    --color-neutral-700: #42392b;
-    --color-neutral-800: #362d22;
-    --color-neutral-900: #211b14;
-    --color-neutral-950: #16120d;
-    --color-black: #100d09;
+    --color-white: #fdfcf8;
+    --color-neutral-50: #f9f7f1;
+    --color-neutral-100: #f3efe6;
+    --color-neutral-200: #e7e2d6;
+    --color-neutral-300: #d7d0c1;
+    --color-neutral-400: #a6a092;
+    --color-neutral-500: #767064;
+    --color-neutral-600: #575248;
+    --color-neutral-700: #403c34;
+    --color-neutral-800: #2c2923;
+    --color-neutral-900: #1a1814;
+    --color-neutral-950: #11100d;
+    --color-black: #0c0b09;
 
-    --background: #faf4e6;
-    --foreground: #1f1912;
-    --card: #f4ecd9;
-    --card-foreground: #1f1912;
-    --secondary: #ece1c8;
-    --secondary-foreground: #1f1912;
-    --muted: #ece1c8;
-    --muted-foreground: #594e3d;
-    --border: #ddd0b2;
-    --input: #c9b896;
+    --background: #fdfcf8;
+    --foreground: #171511;
+    --card: #f9f7f1;
+    --card-foreground: #171511;
+    --secondary: #f3efe6;
+    --secondary-foreground: #171511;
+    --muted: #f3efe6;
+    --muted-foreground: #575248;
+    --border: #e7e2d6;
+    --input: #d7d0c1;
   }
 
   :root.dark[data-ui-theme="paper"] {
-    --background: #16120d;
-    --foreground: #faf4e6;
-    --card: #211b14;
-    --card-foreground: #faf4e6;
-    --secondary: #2c241b;
-    --secondary-foreground: #faf4e6;
-    --muted: #2c241b;
-    --muted-foreground: #b8a88e;
-    --border: #362d22;
-    --input: #4d4031;
+    --background: #11100d;
+    --foreground: #faf8f3;
+    --card: #1a1814;
+    --card-foreground: #faf8f3;
+    --secondary: #23201b;
+    --secondary-foreground: #faf8f3;
+    --muted: #23201b;
+    --muted-foreground: #a8a295;
+    --border: #2c2923;
+    --input: #403c34;
   }
 
   :root[data-ui-theme="sage"] {
-    --color-white: #f2f7f3;
-    --color-neutral-50: #e9f2eb;
-    --color-neutral-100: #ddebe0;
-    --color-neutral-200: #c8dccb;
-    --color-neutral-300: #b0ccb6;
-    --color-neutral-400: #88a890;
-    --color-neutral-500: #5a7862;
-    --color-neutral-600: #3f5947;
-    --color-neutral-700: #2d4434;
-    --color-neutral-800: #243a2b;
-    --color-neutral-900: #142219;
-    --color-neutral-950: #0c1610;
-    --color-black: #060d09;
+    --color-white: #fafcfa;
+    --color-neutral-50: #f4f8f5;
+    --color-neutral-100: #ecf2ed;
+    --color-neutral-200: #dde6df;
+    --color-neutral-300: #c9d6cc;
+    --color-neutral-400: #94a698;
+    --color-neutral-500: #657769;
+    --color-neutral-600: #4a594d;
+    --color-neutral-700: #364239;
+    --color-neutral-800: #242d26;
+    --color-neutral-900: #151c17;
+    --color-neutral-950: #0c110d;
+    --color-black: #080b09;
 
-    --background: #f2f7f3;
-    --foreground: #102116;
-    --card: #e9f2eb;
-    --card-foreground: #102116;
-    --secondary: #ddebe0;
-    --secondary-foreground: #102116;
-    --muted: #ddebe0;
-    --muted-foreground: #3f5947;
-    --border: #c8dccb;
-    --input: #b0ccb6;
+    --background: #fafcfa;
+    --foreground: #111a14;
+    --card: #f4f8f5;
+    --card-foreground: #111a14;
+    --secondary: #ecf2ed;
+    --secondary-foreground: #111a14;
+    --muted: #ecf2ed;
+    --muted-foreground: #4a594d;
+    --border: #dde6df;
+    --input: #c9d6cc;
   }
 
   :root.dark[data-ui-theme="sage"] {
-    --background: #0c1610;
-    --foreground: #f2f7f3;
-    --card: #142219;
-    --card-foreground: #f2f7f3;
-    --secondary: #1d3024;
-    --secondary-foreground: #f2f7f3;
-    --muted: #1d3024;
-    --muted-foreground: #96b59d;
-    --border: #243a2b;
-    --input: #365440;
+    --background: #0c110d;
+    --foreground: #f5f9f6;
+    --card: #151c17;
+    --card-foreground: #f5f9f6;
+    --secondary: #1d261f;
+    --secondary-foreground: #f5f9f6;
+    --muted: #1d261f;
+    --muted-foreground: #99aba0;
+    --border: #242d26;
+    --input: #364239;
   }
 
   :root[data-ui-theme="slate"] {
-    --color-white: #f2f6fb;
-    --color-neutral-50: #e9f0f8;
-    --color-neutral-100: #dde7f4;
-    --color-neutral-200: #ccd8ea;
-    --color-neutral-300: #b5c6df;
-    --color-neutral-400: #8c9fb8;
-    --color-neutral-500: #5d708a;
-    --color-neutral-600: #42526b;
-    --color-neutral-700: #2f3e56;
-    --color-neutral-800: #23324b;
-    --color-neutral-900: #131d2e;
-    --color-neutral-950: #0b1220;
-    --color-black: #060a14;
+    --color-white: #fafbfd;
+    --color-neutral-50: #f4f7fa;
+    --color-neutral-100: #ecf0f6;
+    --color-neutral-200: #dfe5ee;
+    --color-neutral-300: #cbd4e1;
+    --color-neutral-400: #94a0b2;
+    --color-neutral-500: #647082;
+    --color-neutral-600: #495466;
+    --color-neutral-700: #353f4f;
+    --color-neutral-800: #232a36;
+    --color-neutral-900: #141922;
+    --color-neutral-950: #0b0e14;
+    --color-black: #07090e;
 
-    --background: #f2f6fb;
-    --foreground: #0f172a;
-    --card: #e9f0f8;
-    --card-foreground: #0f172a;
-    --secondary: #dde7f4;
-    --secondary-foreground: #0f172a;
-    --muted: #dde7f4;
-    --muted-foreground: #42526b;
-    --border: #ccd8ea;
-    --input: #b5c6df;
+    --background: #fafbfd;
+    --foreground: #0f141c;
+    --card: #f4f7fa;
+    --card-foreground: #0f141c;
+    --secondary: #ecf0f6;
+    --secondary-foreground: #0f141c;
+    --muted: #ecf0f6;
+    --muted-foreground: #495466;
+    --border: #dfe5ee;
+    --input: #cbd4e1;
   }
 
   :root.dark[data-ui-theme="slate"] {
-    --background: #0b1220;
-    --foreground: #f2f6fb;
-    --card: #131d2e;
-    --card-foreground: #f2f6fb;
-    --secondary: #1b283f;
-    --secondary-foreground: #f2f6fb;
-    --muted: #1b283f;
-    --muted-foreground: #9cb0cc;
-    --border: #23324b;
-    --input: #34496b;
+    --background: #0b0e14;
+    --foreground: #f5f8fc;
+    --card: #141922;
+    --card-foreground: #f5f8fc;
+    --secondary: #1c2330;
+    --secondary-foreground: #f5f8fc;
+    --muted: #1c2330;
+    --muted-foreground: #98a4b8;
+    --border: #232a36;
+    --input: #353f4f;
   }
 
   :root[data-ui-theme="sand"] {
-    --color-white: #fbf3ee;
-    --color-neutral-50: #f6eae3;
-    --color-neutral-100: #efe0d6;
-    --color-neutral-200: #e3cbc0;
-    --color-neutral-300: #d1b0a1;
-    --color-neutral-400: #ad8f81;
-    --color-neutral-500: #846659;
-    --color-neutral-600: #654b40;
-    --color-neutral-700: #4d372f;
-    --color-neutral-800: #3e2923;
-    --color-neutral-900: #261814;
-    --color-neutral-950: #1b100d;
-    --color-black: #120a08;
+    --color-white: #fdfbfa;
+    --color-neutral-50: #f9f5f2;
+    --color-neutral-100: #f3ede9;
+    --color-neutral-200: #e8dfda;
+    --color-neutral-300: #d8cbc5;
+    --color-neutral-400: #a89992;
+    --color-neutral-500: #7a6b65;
+    --color-neutral-600: #5b4f4a;
+    --color-neutral-700: #443a36;
+    --color-neutral-800: #2e2623;
+    --color-neutral-900: #1c1614;
+    --color-neutral-950: #110d0c;
+    --color-black: #0c0908;
 
-    --background: #fbf3ee;
-    --foreground: #241613;
-    --card: #f6eae3;
-    --card-foreground: #241613;
-    --secondary: #efe0d6;
-    --secondary-foreground: #241613;
-    --muted: #efe0d6;
-    --muted-foreground: #654b40;
-    --border: #e3cbc0;
-    --input: #d1b0a1;
+    --background: #fdfbfa;
+    --foreground: #1a1412;
+    --card: #f9f5f2;
+    --card-foreground: #1a1412;
+    --secondary: #f3ede9;
+    --secondary-foreground: #1a1412;
+    --muted: #f3ede9;
+    --muted-foreground: #5b4f4a;
+    --border: #e8dfda;
+    --input: #d8cbc5;
   }
 
   :root.dark[data-ui-theme="sand"] {
-    --background: #1b100d;
-    --foreground: #fbf3ee;
-    --card: #261814;
-    --card-foreground: #fbf3ee;
-    --secondary: #33211b;
-    --secondary-foreground: #fbf3ee;
-    --muted: #33211b;
-    --muted-foreground: #bfa092;
-    --border: #3e2923;
-    --input: #573b32;
+    --background: #110d0c;
+    --foreground: #fbf8f6;
+    --card: #1c1614;
+    --card-foreground: #fbf8f6;
+    --secondary: #251e1b;
+    --secondary-foreground: #fbf8f6;
+    --muted: #251e1b;
+    --muted-foreground: #ac9d97;
+    --border: #2e2623;
+    --input: #443a36;
   }
 
   html,

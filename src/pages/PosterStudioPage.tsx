@@ -182,9 +182,14 @@ export const PosterStudioPage: React.FC = () => {
       <main className="mx-auto max-w-5xl px-6 py-8 sm:py-10 print:max-w-none print:p-0">
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800 print:hidden">
           <div>
-            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={backNav.goBack}
+              aria-label={backNav.label}
+              title={backNav.label}
+            >
               <ArrowLeft className="h-4 w-4" />
-              <span>{backNav.label}</span>
             </Button>
           </div>
 

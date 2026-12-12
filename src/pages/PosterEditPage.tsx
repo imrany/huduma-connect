@@ -257,9 +257,15 @@ export const PosterEditPage: React.FC = () => {
         {/* Top Navigation: Back to Poster */}
         <div className="mb-8 space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div>
-            <Button type="button" variant="ghost" size="sm" onClick={backToPoster}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={backToPoster}
+              aria-label={backNav.label}
+              title={backNav.label}
+            >
               <ArrowLeft className="h-4 w-4" />
-              <span>{backNav.label}</span>
             </Button>
           </div>
 

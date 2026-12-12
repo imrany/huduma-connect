@@ -208,9 +208,14 @@ export const RoomRulesPage: React.FC = () => {
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={backNav.goBack}
+              aria-label={backNav.label}
+              title={backNav.label}
+            >
               <ArrowLeft className="h-4 w-4" />
-              <span>{backNav.label}</span>
             </Button>
 
             {channel && isDeptRoom && (

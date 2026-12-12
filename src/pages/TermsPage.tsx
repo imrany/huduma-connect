@@ -48,10 +48,11 @@ export const TermsPage: React.FC = () => {
             <button
               type="button"
               onClick={backNav.goBack}
+              aria-label={backNav.label}
+              title={backNav.label}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{backNav.label}</span>
             </button>
             {!isFirstRunSetup && bootstrap?.hasAdmin && (
               <Link

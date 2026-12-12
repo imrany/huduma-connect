@@ -393,9 +393,14 @@ export const DepartmentSettingsPage: React.FC = () => {
         {/* Back button at top, followed by title and desk actions */}
         <div className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button variant="ghost" size="sm" onClick={backNav.goBack}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={backNav.goBack}
+              aria-label={backNav.label}
+              title={backNav.label}
+            >
               <ArrowLeft className="h-4 w-4" />
-              <span>{backNav.label}</span>
             </Button>
             <PWAInstallButton />
           </div>
