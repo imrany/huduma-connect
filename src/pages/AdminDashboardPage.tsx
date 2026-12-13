@@ -26,6 +26,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -55,9 +56,11 @@ import {
   ScanFace,
   Search,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -141,6 +144,7 @@ import {
 } from '../lib/permissions.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from '../lib/phone.ts';
 import {deriveDepartmentShortCode} from '../lib/shortCode.ts';
+import {useAdminAttention} from '../lib/useAdminAttention.ts';
 import {usePasswordVisibility, usePersistedInput} from '../lib/usePersistedInput.ts';
 
 const ADMIN_TABS = [
@@ -651,6 +655,13 @@ export const AdminDashboardPage: React.FC = () => {
   const canSendBroadcasts = hasAdminRight(user, 'canSendBroadcasts');
   const canManageSettings = hasAdminRight(user, 'canManageSettings');
   const hasMonitorAccess = user?.role === 'admin' || user?.role === 'manager';
+  const {
+    attention,
+    attentionCount,
+    unseenCount,
+    acknowledge: acknowledgeAttention,
+    isAcknowledging: isAcknowledgingAttention,
+  } = useAdminAttention();
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -2378,6 +2389,186 @@ export const AdminDashboardPage: React.FC = () => {
               Try again
             </button>
           </div>
+        )}
+
+        {attention && attention.hasAttention && (
+          <section
+            aria-label="Activity briefing and pending reviews"
+            className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white">
+                  <ShieldAlert className="h-4 w-4" aria-hidden />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-black dark:text-white">
+                    {unseenCount > 0
+                      ? 'What happened & needs your attention'
+                      : 'Pending items needing attention'}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                    Since{' '}
+                    {new Date(attention.sinceAt).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}{' '}
+                    ·{' '}
+                    <span className="font-semibold text-black tabular-nums dark:text-white">
+                      {attentionCount} {attentionCount === 1 ? 'item' : 'items'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              {unseenCount > 0 && (
+                <button
+                  type="button"
+                  disabled={isAcknowledgingAttention}
+                  onClick={() => {
+                    void acknowledgeAttention()
+                      .then(() => toast.success('Recent activity marked as reviewed.'))
+                      .catch((err) =>
+                        toast.error(
+                          err instanceof Error ? err.message : 'Failed to update briefing.',
+                        ),
+                      );
+                  }}
+                  className={ROW_NEUTRAL}
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span>
+                    {isAcknowledgingAttention ? 'Saving…' : 'Mark recent updates reviewed'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+              {attention.counts.pendingDepartments > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-black dark:text-white">
+                      <span className="tabular-nums">{attention.counts.pendingDepartments}</span>{' '}
+                      {attention.counts.pendingDepartments === 1
+                        ? 'department awaiting approval'
+                        : 'departments awaiting approval'}
+                    </span>
+                    {attention.pendingDepartmentItems.length > 0 && (
+                      <span className="ml-2 text-neutral-500 dark:text-neutral-400">
+                        {attention.pendingDepartmentItems
+                          .slice(0, 3)
+                          .map((d) => `${d.name} (${d.shortCode})`)
+                          .join(', ')}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => requestTabChange('departments')}
+                    className={ROW_NEUTRAL}
+                  >
+                    Review departments
+                  </button>
+                </div>
+              )}
+
+              {attention.counts.newMembers > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <UserPlus className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                      <span className="font-semibold text-black dark:text-white">
+                        <span className="tabular-nums">{attention.counts.newMembers}</span>{' '}
+                        {attention.counts.newMembers === 1
+                          ? 'new member joined'
+                          : 'new members joined'}
+                      </span>
+                      {attention.newMemberItems.length > 0 && (
+                        <span className="ml-2 text-neutral-500 dark:text-neutral-400">
+                          {attention.newMemberItems
+                            .slice(0, 4)
+                            .map((m) => m.name)
+                            .join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => requestTabChange('users')}
+                    className={ROW_NEUTRAL}
+                  >
+                    View members
+                  </button>
+                </div>
+              )}
+
+              {(attention.counts.pendingNationalIdVerifications > 0 ||
+                attention.counts.pendingPhoneChanges > 0 ||
+                attention.counts.pendingDataExports > 0 ||
+                attention.counts.lockedUsers > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+                    <span className="font-semibold text-black dark:text-white">
+                      Member & verification queues:
+                    </span>{' '}
+                    {[
+                      attention.counts.pendingNationalIdVerifications > 0
+                        ? `${attention.counts.pendingNationalIdVerifications} National ID review`
+                        : '',
+                      attention.counts.pendingPhoneChanges > 0
+                        ? `${attention.counts.pendingPhoneChanges} phone change`
+                        : '',
+                      attention.counts.pendingDataExports > 0
+                        ? `${attention.counts.pendingDataExports} data export`
+                        : '',
+                      attention.counts.lockedUsers > 0
+                        ? `${attention.counts.lockedUsers} locked account`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => requestTabChange('users')}
+                    className={ROW_NEUTRAL}
+                  >
+                    Open Users & verification
+                  </button>
+                </div>
+              )}
+
+              {attention.counts.recentSecurityEvents > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+                    <span className="font-semibold text-black dark:text-white">
+                      <span className="tabular-nums">{attention.counts.recentSecurityEvents}</span>{' '}
+                      security & compliance{' '}
+                      {attention.counts.recentSecurityEvents === 1 ? 'event' : 'events'}:
+                    </span>{' '}
+                    {attention.recentHighlights
+                      .filter(
+                        (h) =>
+                          h.action !== 'department_registered' && h.action !== 'citizen_registered',
+                      )
+                      .slice(0, 2)
+                      .map((h) => h.summary)
+                      .join(' · ')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => requestTabChange('settings')}
+                    className={ROW_NEUTRAL}
+                  >
+                    Inspect logs
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
         )}
 
         {/* Key figures: one line of numbers with hairline dividers, no tiles */}

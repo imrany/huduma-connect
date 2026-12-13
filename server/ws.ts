@@ -541,6 +541,20 @@ export function broadcastDepartmentDataAccessUpdated(params: {
   }
 }
 
+export function broadcastAdminAttentionUpdated(reason?: string) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'admin:attention',
+    reason: reason || 'updated',
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.user.role === 'admin' || c.user.role === 'manager') {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export async function broadcastInquiryTriage(params: {
   channelId: number;
   citizenId: number;

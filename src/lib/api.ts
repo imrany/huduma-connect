@@ -911,6 +911,51 @@ export type LinkPreview = {
   siteName?: string | null;
 };
 
+export interface AdminAttentionDepartmentItem {
+  id: number;
+  name: string;
+  shortCode: string;
+  officeLocation: string;
+  createdAt: string;
+}
+
+export interface AdminAttentionMemberItem {
+  id: number;
+  name: string;
+  role: UserRole;
+  createdAt: string;
+}
+
+export interface AdminAttentionHighlightItem {
+  id: number;
+  category: ComplianceAuditItem['category'];
+  action: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface AdminAttentionSummary {
+  hasAttention: boolean;
+  attentionCount: number;
+  pendingCount: number;
+  unseenCount: number;
+  sinceAt: string;
+  lastAckAt: string | null;
+  counts: {
+    pendingDepartments: number;
+    pendingNationalIdVerifications: number;
+    pendingPhoneChanges: number;
+    pendingDataExports: number;
+    lockedUsers: number;
+    newMembers: number;
+    recentSecurityEvents: number;
+    openInquiries: number;
+  };
+  pendingDepartmentItems: AdminAttentionDepartmentItem[];
+  newMemberItems: AdminAttentionMemberItem[];
+  recentHighlights: AdminAttentionHighlightItem[];
+}
+
 export const api = {
   getBootstrapStatus: () => apiFetch<BootstrapStatus>('/api/auth/bootstrap-status'),
   
@@ -2197,4 +2242,12 @@ export const api = {
         body: JSON.stringify({}),
       },
     ),
+
+  getAdminAttention: () => apiFetch<AdminAttentionSummary>('/api/admin/attention'),
+
+  ackAdminAttention: () =>
+    apiFetch<{ok: boolean; ackAt: string}>('/api/admin/attention/ack', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 };

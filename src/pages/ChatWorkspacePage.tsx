@@ -98,6 +98,7 @@ import {
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
+import {useAdminAttention} from '../lib/useAdminAttention.ts';
 import {
   api,
   getAuthToken,
@@ -618,6 +619,7 @@ export const ChatWorkspacePage: React.FC = () => {
   } = useHuduma();
   const toast = useToast();
   const prefersReducedMotion = useReducedMotion();
+  const {attentionCount: adminAttentionCount} = useAdminAttention();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
@@ -3610,6 +3612,7 @@ export const ChatWorkspacePage: React.FC = () => {
         id: 'ws-admin-console',
         label: 'Admin console',
         icon: <Shield />,
+        badge: adminAttentionCount > 0 ? adminAttentionCount : undefined,
         onSelect: () => void navigate({to: '/admin'}),
       });
     }
@@ -4172,6 +4175,24 @@ export const ChatWorkspacePage: React.FC = () => {
             </RailButton>
           )}
         </div>
+        {isAdminOrManager && (
+          <div className="shrink-0 border-t border-neutral-200 px-3 pt-2.5 dark:border-neutral-800">
+            <RailButton
+              label={
+                adminAttentionCount > 0
+                  ? `Admin console (${adminAttentionCount} ${adminAttentionCount === 1 ? 'update needs' : 'updates need'} attention)`
+                  : 'Admin console'
+              }
+              badge={adminAttentionCount > 0 ? adminAttentionCount : undefined}
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                void navigate({to: '/admin'});
+              }}
+            >
+              <Shield className="h-5 w-5" />
+            </RailButton>
+          </div>
+        )}
       </nav>
 
       {/* Channel sidebar */}
@@ -4193,12 +4214,22 @@ export const ChatWorkspacePage: React.FC = () => {
           <span className="min-w-0 truncate font-display text-[15px] font-bold text-black dark:text-white">
             {inDept && activeChannel ? activeChannel.name : centreName}
           </span>
-          <ChevronDown
-            aria-hidden
-            className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
-              workspaceContextMenu ? 'rotate-180 text-black dark:text-white' : ''
-            }`}
-          />
+          <span className="flex shrink-0 items-center gap-1.5">
+            {isAdminOrManager && adminAttentionCount > 0 && (
+              <span
+                aria-label={`${adminAttentionCount} admin updates need attention`}
+                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+              >
+                {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden
+              className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
+                workspaceContextMenu ? 'rotate-180 text-black dark:text-white' : ''
+              }`}
+            />
+          </span>
         </button>
 
         <div className="flex-1 overflow-y-auto px-2 pb-3">
@@ -4527,6 +4558,14 @@ export const ChatWorkspacePage: React.FC = () => {
                     : 'Offline'}
               </div>
             </div>
+            {isAdminOrManager && adminAttentionCount > 0 && (
+              <span
+                aria-label={`${adminAttentionCount} admin updates need attention`}
+                className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+              >
+                {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+              </span>
+            )}
             <ChevronDown
               aria-hidden
               className={`h-3.5 w-3.5 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
@@ -5858,11 +5897,21 @@ export const ChatWorkspacePage: React.FC = () => {
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
-                aria-label="Open rooms and conversations"
+                aria-label={
+                  isAdminOrManager && adminAttentionCount > 0
+                    ? `Open rooms and conversations (${adminAttentionCount} admin updates need attention)`
+                    : 'Open rooms and conversations'
+                }
                 onClick={() => setMobileDrawerOpen(true)}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
+                className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-600 transition hover:bg-neutral-100 hover:text-black lg:hidden dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <Menu className="h-5 w-5" />
+                {isAdminOrManager && adminAttentionCount > 0 && (
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-600 ring-2 ring-white dark:ring-neutral-950"
+                  />
+                )}
               </button>
 
               {activeChannel ? (
@@ -6078,6 +6127,31 @@ export const ChatWorkspacePage: React.FC = () => {
               >
                 {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
               </button>
+
+              {isAdminOrManager && (
+                <button
+                  type="button"
+                  aria-label={
+                    adminAttentionCount > 0
+                      ? `Admin console (${adminAttentionCount} updates need attention)`
+                      : 'Admin console'
+                  }
+                  onClick={() => void navigate({to: '/admin'})}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition ${FOCUS_RING} ${
+                    adminAttentionCount > 0
+                      ? 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80'
+                      : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Shield className="h-4 w-4" />
+                  <span className="hidden lg:inline">Admin console</span>
+                  {adminAttentionCount > 0 && (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                      {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -8893,6 +8967,7 @@ export const ChatWorkspacePage: React.FC = () => {
             id: 'usr-admin',
             label: 'Admin console',
             icon: <Shield />,
+            badge: adminAttentionCount > 0 ? adminAttentionCount : undefined,
             onSelect: () => {
               setMobileDrawerOpen(false);
               void navigate({to: '/admin'});

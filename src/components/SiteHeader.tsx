@@ -16,6 +16,7 @@ import React, {useEffect, useState} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type AppBranding} from '../lib/api.ts';
 import {formatManagerRightsSummary} from '../lib/permissions.ts';
+import {useAdminAttention} from '../lib/useAdminAttention.ts';
 import {HudumaLogo, HudumaWordmark} from './HudumaLogo.tsx';
 import {UserAvatar} from './ui/avatar.tsx';
 import {Button} from './ui/button.tsx';
@@ -71,6 +72,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 }) => {
   const navigate = useNavigate();
   const {user, logout} = useHuduma();
+  const {attentionCount: adminAttentionCount} = useAdminAttention();
   const scrolled = useScrolled();
 
   const {data: bootstrap} = useQuery({
@@ -136,6 +138,14 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               <UserAvatar name={user.name} color={user.avatarColor} src={user.avatarUrl} size="xs" />
               <span className="hidden max-w-[120px] truncate sm:inline">{user.name}</span>
               <span className="sm:hidden">Account</span>
+              {adminAttentionCount > 0 && (
+                <span
+                  aria-label={`${adminAttentionCount} admin updates need attention`}
+                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
+                >
+                  {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                </span>
+              )}
               <ChevronDown
                 aria-hidden
                 className={`h-3.5 w-3.5 transition-transform duration-150 ${
@@ -188,6 +198,18 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               {(user.role === 'admin' || user.role === 'manager') && (
                 <DropdownMenuItem
                   icon={<Shield className="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />}
+                  description={
+                    adminAttentionCount > 0
+                      ? `${adminAttentionCount} ${adminAttentionCount === 1 ? 'update needs' : 'updates need'} attention`
+                      : undefined
+                  }
+                  trailing={
+                    adminAttentionCount > 0 ? (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 font-mono text-[11px] font-bold text-white tabular-nums">
+                        {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
+                      </span>
+                    ) : undefined
+                  }
                   onClick={() => {
                     close();
                     void navigate({to: '/admin'});

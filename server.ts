@@ -104,6 +104,7 @@ import {
 import {warmOcrEngine} from './server/nationalIdOcr.ts';
 import {
   attachWebSocketServer,
+  broadcastAdminAttentionUpdated,
   broadcastConfigUpdated,
   broadcastDataExportUpdated,
   broadcastDepartmentDataAccessUpdated,
@@ -1118,6 +1119,7 @@ async function recordFailedLoginAttempt(userRow: typeof users.$inferSelect): Pro
     invalidateAuthUserCache(userRow.id);
     await revokeAllUserSessions(userRow.id, 'account_locked');
     disconnectUserSockets(userRow.id, 'Account locked after multiple failed attempts');
+    broadcastAdminAttentionUpdated('account_locked');
     return {lockedNow: true, lockedUntil, remainingAttempts: 0};
   }
   await db
@@ -2645,6 +2647,7 @@ async function startServer() {
         action: 'citizen_registered',
         summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : frontOnlyVerif ? ` and National ID card verification (${frontOnlyVerif.status})` : ''}.`,
       });
+      broadcastAdminAttentionUpdated('citizen_registered');
 
       void sendEmailNotification({
         to: inserted.email,
@@ -3496,6 +3499,7 @@ async function startServer() {
           ? undefined
           : await generateRecoveryCodesForUser(attachedOfficer.id, 6);
         broadcastDepartmentUpdated(createdDept.id);
+        broadcastAdminAttentionUpdated('department_registered');
         void recordComplianceAudit({
           req,
           actorUserId: attachedOfficer.id,
@@ -4491,6 +4495,7 @@ async function startServer() {
       }
 
       await clearLoginFailuresAndLocks(userRow.id);
+      broadcastAdminAttentionUpdated('account_unlocked');
       if (userRow.emailNotifications && await isEmailConfigured()) {
         const branding = await getBrandingPayload();
         void sendEmailNotification({
@@ -11082,6 +11087,262 @@ async function startServer() {
     },
   );
 
+  // Admin & Manager Login Briefing / Attention Summary (strictly filtered by caller rights)
+  app.get(
+    '/api/admin/attention',
+    requireAuth,
+    requireMonitorAccess,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const caller = req.user!;
+        const canManageDepartments =
+          caller.role === 'admin' || hasAdminRight(caller, 'canManageDepartments');
+        const canManageUsers =
+          caller.role === 'admin' || hasAdminRight(caller, 'canManageUsers');
+        const canManageSettings =
+          caller.role === 'admin' || hasAdminRight(caller, 'canManageSettings');
+        const canReadAudit = caller.role === 'admin' || canManageUsers || canManageSettings;
+
+        const cfg = await getAppConfigMap();
+        const storedSeenRaw = (cfg[`admin_briefing_seen:${caller.id}`] || '').trim();
+        const storedSeenValid =
+          storedSeenRaw && Number.isFinite(Date.parse(storedSeenRaw)) ? storedSeenRaw : null;
+
+        let sinceAt = storedSeenValid;
+        if (!sinceAt) {
+          const recentSessions = await db
+            .select({createdAt: userSessions.createdAt})
+            .from(userSessions)
+            .where(eq(userSessions.userId, caller.id))
+            .orderBy(desc(userSessions.createdAt))
+            .limit(2);
+          sinceAt =
+            recentSessions[1]?.createdAt ||
+            new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        }
+        const nowIso = new Date().toISOString();
+
+        const allDepts = await db.select().from(departments).orderBy(desc(departments.id));
+        const pendingDeptRows = canManageDepartments
+          ? allDepts.filter(
+              (d) => !d.isGeneral && getDeptRoomType(d) === 'department' && !d.isApproved,
+            )
+          : [];
+        const pendingDepartmentItems = pendingDeptRows.slice(0, 10).map((d) => ({
+          id: d.id,
+          name: d.name,
+          shortCode: d.shortCode,
+          officeLocation: d.officeLocation || '',
+          createdAt: d.createdAt,
+        }));
+
+        let pendingNationalIdVerifications = 0;
+        let pendingPhoneChanges = 0;
+        let pendingDataExports = 0;
+        let lockedUsers = 0;
+        let newMembers = 0;
+        let newMemberItems: Array<{
+          id: number;
+          name: string;
+          role: UserRole;
+          createdAt: string;
+        }> = [];
+
+        if (canManageUsers) {
+          pendingNationalIdVerifications =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(nationalIdVerifications)
+                .where(eq(nationalIdVerifications.status, 'pending_review'))
+            )[0]?.count || 0;
+
+          pendingPhoneChanges =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(phoneChangeRequests)
+                .where(eq(phoneChangeRequests.status, 'pending'))
+            )[0]?.count || 0;
+
+          pendingDataExports =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(dataExportRequests)
+                .where(eq(dataExportRequests.status, 'pending'))
+            )[0]?.count || 0;
+
+          lockedUsers =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(users)
+                .where(
+                  and(
+                    eq(users.isBlocked, false),
+                    isNotNull(users.lockedUntil),
+                    gt(users.lockedUntil, nowIso),
+                  ),
+                )
+            )[0]?.count || 0;
+
+          const newMemberRows = await db
+            .select({
+              id: users.id,
+              name: users.name,
+              role: users.role,
+              createdAt: users.createdAt,
+            })
+            .from(users)
+            .where(and(gt(users.createdAt, sinceAt), ne(users.id, caller.id)))
+            .orderBy(desc(users.id))
+            .limit(200);
+          newMembers = newMemberRows.length;
+          newMemberItems = newMemberRows.slice(0, 10);
+        }
+
+        let recentHighlights: Array<{
+          id: number;
+          category: ComplianceAuditCategory;
+          action: string;
+          summary: string;
+          createdAt: string;
+        }> = [];
+        let recentNotableEventsCount = 0;
+
+        if (canReadAudit) {
+          const notableActions = new Set([
+            'department_registered',
+            'citizen_registered',
+            'account_locked',
+            'face_2fa_enabled',
+            'face_2fa_disabled',
+            'phone_change_requested',
+            'data_export_requested',
+            'account_erased',
+          ]);
+          const auditRows = await db
+            .select({
+              id: complianceAuditLogs.id,
+              actorUserId: complianceAuditLogs.actorUserId,
+              category: complianceAuditLogs.category,
+              action: complianceAuditLogs.action,
+              summary: complianceAuditLogs.summary,
+              createdAt: complianceAuditLogs.createdAt,
+            })
+            .from(complianceAuditLogs)
+            .where(gt(complianceAuditLogs.createdAt, sinceAt))
+            .orderBy(desc(complianceAuditLogs.id))
+            .limit(80);
+
+          const filteredHighlights = auditRows.filter((row) => {
+            if (row.action === 'department_registered' && !canManageDepartments) return false;
+            if (row.action === 'citizen_registered' && !canManageUsers) return false;
+            if (
+              row.actorUserId === caller.id &&
+              row.action !== 'department_registered' &&
+              row.category !== 'security'
+            ) {
+              return false;
+            }
+            return (
+              row.category === 'security' ||
+              row.category === 'erasure' ||
+              notableActions.has(row.action)
+            );
+          });
+
+          recentHighlights = filteredHighlights.slice(0, 8).map((row) => ({
+            id: row.id,
+            category: row.category,
+            action: row.action,
+            summary: row.summary,
+            createdAt: row.createdAt,
+          }));
+
+          recentNotableEventsCount = filteredHighlights.filter(
+            (row) => row.action !== 'department_registered' && row.action !== 'citizen_registered',
+          ).length;
+        }
+
+        const approvedDeptIds = new Set(
+          allDepts
+            .filter((d) => !d.isGeneral && getDeptRoomType(d) === 'department' && d.isApproved)
+            .map((d) => d.id),
+        );
+        const openInquiryRows =
+          approvedDeptIds.size > 0
+            ? await db
+                .select({
+                  channelId: messages.channelId,
+                  citizenId: messages.citizenId,
+                  status: messages.status,
+                })
+                .from(messages)
+            : [];
+        const openInquiryKeys = new Set<string>();
+        for (const m of openInquiryRows) {
+          if (m.citizenId && m.status !== 'resolved' && approvedDeptIds.has(m.channelId)) {
+            openInquiryKeys.add(`${m.channelId}:${m.citizenId}`);
+          }
+        }
+
+        const pendingDepartments = pendingDeptRows.length;
+        const pendingCount =
+          pendingDepartments +
+          pendingNationalIdVerifications +
+          pendingPhoneChanges +
+          pendingDataExports +
+          lockedUsers;
+        const unseenCount = newMembers + recentNotableEventsCount;
+        const attentionCount = pendingCount + unseenCount;
+
+        res.json({
+          hasAttention: attentionCount > 0,
+          attentionCount,
+          pendingCount,
+          unseenCount,
+          sinceAt,
+          lastAckAt: storedSeenValid,
+          counts: {
+            pendingDepartments,
+            pendingNationalIdVerifications,
+            pendingPhoneChanges,
+            pendingDataExports,
+            lockedUsers,
+            newMembers,
+            recentSecurityEvents: recentNotableEventsCount,
+            openInquiries: openInquiryKeys.size,
+          },
+          pendingDepartmentItems,
+          newMemberItems,
+          recentHighlights,
+        });
+      } catch (err) {
+        console.error('Failed to compute admin attention summary:', err);
+        res.status(500).json({error: 'Failed to load admin briefing summary.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/attention/ack',
+    requireAuth,
+    requireMonitorAccess,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const caller = req.user!;
+        const ackAt = new Date().toISOString();
+        await setAppConfigValue(`admin_briefing_seen:${caller.id}`, ackAt);
+        res.json({ok: true, ackAt});
+      } catch (err) {
+        console.error('Failed to acknowledge admin briefing:', err);
+        res.status(500).json({error: 'Failed to mark admin updates as reviewed.'});
+      }
+    },
+  );
+
   // Admin & authorized Manager: Restrict, disable, or enable Department desk self-sign-up
   app.patch(
     '/api/admin/department-signup',
@@ -12570,6 +12831,7 @@ async function startServer() {
           html: `<p>Hello <strong>${escapeHtml(created.name)}</strong>,</p><p>An administrator created your <strong>${escapeHtml(roleDescription)}</strong> account on ${escapeHtml(branding.appName)}.</p>`,
         });
 
+        broadcastAdminAttentionUpdated('user_created');
         res.status(201).json({user: await serializeUser(created)});
       } catch (err) {
         console.error('Failed to create user:', err);

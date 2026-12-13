@@ -73,7 +73,20 @@ export const VerificationReminder: React.FC = () => {
   });
 
   const [visible, setVisible] = useState(false);
+  const [adminBriefingActive, setAdminBriefingActive] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.body.dataset.adminBriefingVisible === 'true' : false,
+  );
   const handledEnrollRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      setAdminBriefingActive(Boolean(detail));
+    };
+    window.addEventListener('huduma:admin-briefing-visibility', handler);
+    return () => window.removeEventListener('huduma:admin-briefing-visibility', handler);
+  }, []);
 
   const effectiveFaceAuthEnabled =
     bootstrapQuery.data?.capabilities?.faceAuthEnabled ?? faceAuthEnabled;
@@ -137,7 +150,7 @@ export const VerificationReminder: React.FC = () => {
     };
   }, [isEligible, user, pathname]);
 
-  if (!visible || !isEligible || !user) {
+  if (!visible || !isEligible || !user || adminBriefingActive) {
     return null;
   }
 

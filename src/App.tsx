@@ -11,6 +11,7 @@ import {
 import {motion, MotionConfig} from 'motion/react';
 import {useEffect, useRef} from 'react';
 import {Toaster} from './components/Toaster.tsx';
+import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
 import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
@@ -155,6 +156,7 @@ function AnimatedRootShell() {
       >
         <Outlet />
       </motion.div>
+      <AdminAttentionReminder />
       <VerificationReminder />
     </>
   );
@@ -312,11 +314,11 @@ const adminRoute = createRoute({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
-    tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'settings';
+    tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'posters' | 'settings';
     create?: 'department' | 'user';
   } => {
     const out: {
-      tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'settings';
+      tab?: 'communications' | 'departments' | 'users' | 'broadcasts' | 'posters' | 'settings';
       create?: 'department' | 'user';
     } = {};
     if (
@@ -324,6 +326,7 @@ const adminRoute = createRoute({
       search.tab === 'departments' ||
       search.tab === 'users' ||
       search.tab === 'broadcasts' ||
+      search.tab === 'posters' ||
       search.tab === 'settings'
     ) {
       out.tab = search.tab;

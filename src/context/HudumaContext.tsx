@@ -66,6 +66,7 @@ interface HudumaContextValue {
   doodleBackdropEnabled: boolean;
   setDoodleBackdropEnabled: (enabled: boolean) => void;
   signInWithSession: (token: string, profile: UserProfile) => void;
+  lastLoginAt: number;
   refreshUser: () => Promise<void>;
   logout: () => void;
   sendTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
@@ -114,6 +115,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const isOnline = useOnlineStatus();
   const [user, setUser] = useState<UserProfile | null>(() => readCachedSessionUser());
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => !readCachedSessionUser());
+  const [lastLoginAt, setLastLoginAt] = useState<number>(0);
   const [wsConnected, setWsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
@@ -656,10 +658,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['channel-rules']});
             void queryClient.invalidateQueries({queryKey: ['public-department']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
           } else if (payload.type === 'event:updated') {
             void queryClient.invalidateQueries({queryKey: ['events']});
             void queryClient.invalidateQueries({queryKey: ['admin-events']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
           } else if (payload.type === 'config:updated') {
             void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
             void queryClient.invalidateQueries({queryKey: ['admin-config']});
@@ -667,6 +671,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'phone-change:updated') {
             void queryClient.invalidateQueries({queryKey: ['phone-change-requests']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             if (payload.userId === wsUserId) {
               void api
                 .me()
@@ -678,6 +683,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             void queryClient.invalidateQueries({queryKey: ['messages']});
             void queryClient.invalidateQueries({queryKey: ['channels']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
           } else if (payload.type === 'face-verification:updated') {
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['my-face-verifications']});
@@ -686,6 +692,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'national-id:updated') {
             void queryClient.invalidateQueries({queryKey: ['my-national-id-status']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             if (payload.userId === wsUserId) {
               void api
@@ -696,9 +703,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'data-export:updated') {
             void queryClient.invalidateQueries({queryKey: ['my-data-export-requests']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
           } else if (payload.type === 'dept-data-access:updated') {
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
+            void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'admin:attention') {
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
           }
         } catch {
@@ -725,6 +736,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setUser(profile);
     writeCachedSessionUser(profile);
     setIsAuthLoading(false);
+    setLastLoginAt(Date.now());
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -738,6 +750,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setAuthToken(null);
     setUser(null);
     setIsAuthLoading(false);
+    setLastLoginAt(0);
     setOnlineUserIds([]);
     setTypingUsers([]);
     queryClient.clear();
@@ -752,7 +765,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             key.startsWith('login-') ||
             key.startsWith('huduma_face_capture_') ||
             key.startsWith('huduma-route-draft:') ||
-            key.startsWith('admin-add-')
+            key.startsWith('admin-add-') ||
+            key.startsWith('huduma-admin-briefing-')
           ) {
             window.sessionStorage.removeItem(key);
           }
@@ -829,6 +843,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         doodleBackdropEnabled,
         setDoodleBackdropEnabled,
         signInWithSession,
+        lastLoginAt,
         refreshUser,
         logout,
         sendTyping,

@@ -6,6 +6,7 @@ export type MenuEntry =
       id: string;
       label: string;
       icon?: React.ReactNode;
+      badge?: number;
       danger?: boolean;
       disabled?: boolean;
       active?: boolean;
@@ -199,7 +200,16 @@ export const MessageContextMenu: React.FC<{
             }`}
           >
             <span className="truncate">{item.label}</span>
-            {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
+            {(typeof item.badge === 'number' && item.badge > 0) || item.icon ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {typeof item.badge === 'number' && item.badge > 0 && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
+                {item.icon && <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>}
+              </span>
+            ) : null}
           </button>
         ),
       )}
