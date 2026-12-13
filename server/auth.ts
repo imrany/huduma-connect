@@ -135,6 +135,7 @@ export interface AuthUser {
   faceReferenceUrl: string | null;
   faceCapturedAt: string | null;
   hasFaceReference: boolean;
+  face2faEnabled: boolean;
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked: boolean;
@@ -665,10 +666,15 @@ export async function verifyAccessToken(token: string): Promise<TokenPayload | n
   }
 }
 
-export function createDepartmentLinkToken(userId: number, ttlSeconds = 1800): string {
+export function createDepartmentLinkToken(
+  userId: number,
+  options?: {ttlSeconds?: number; face2faVerified?: boolean},
+): string {
+  const ttlSeconds = options?.ttlSeconds ?? 1800;
   const payload = {
     purpose: 'dept_link' as const,
     uid: userId,
+    face2faVerified: Boolean(options?.face2faVerified),
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -679,7 +685,9 @@ export function createDepartmentLinkToken(userId: number, ttlSeconds = 1800): st
   return `dlt_${encoded}.${sig}`;
 }
 
-export function verifyDepartmentLinkToken(token: string): number | null {
+export function verifyDepartmentLinkToken(
+  token: string,
+): {uid: number; face2faVerified: boolean} | null {
   if (!token || !token.startsWith('dlt_')) return null;
   const raw = token.slice('dlt_'.length);
   const parts = raw.split('.');
@@ -698,6 +706,7 @@ export function verifyDepartmentLinkToken(token: string): number | null {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       purpose?: string;
       uid?: number;
+      face2faVerified?: boolean;
       exp?: number;
     };
     if (
@@ -710,7 +719,151 @@ export function verifyDepartmentLinkToken(token: string): number | null {
     if (parsed.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
-    return parsed.uid;
+    return {
+      uid: parsed.uid,
+      face2faVerified: Boolean(parsed.face2faVerified),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export type FaceTwoFactorChallengePurpose = 'login_face_2fa' | 'dept_link_2fa';
+
+export interface FaceTwoFactorChallengePayload {
+  purpose: FaceTwoFactorChallengePurpose;
+  uid: number;
+  authMethod?: 'password' | 'passcode';
+  deviceId?: string;
+  jti: string;
+  exp: number;
+}
+
+const face2faFailureMap = new Map<string, {count: number; expiresAt: number}>();
+const face2faConsumedMap = new Map<string, number>();
+const FACE_2FA_CHALLENGE_MAX_FAILURES = 5;
+
+export function isFaceTwoFactorChallengeBlocked(challengeToken: string): boolean {
+  const key = hashSessionToken(challengeToken);
+  const entry = face2faFailureMap.get(key);
+  if (!entry) return false;
+  if (Date.now() > entry.expiresAt) {
+    face2faFailureMap.delete(key);
+    return false;
+  }
+  return entry.count >= FACE_2FA_CHALLENGE_MAX_FAILURES;
+}
+
+export function recordFaceTwoFactorChallengeFailure(challengeToken: string): number {
+  const key = hashSessionToken(challengeToken);
+  const now = Date.now();
+  if (face2faFailureMap.size > AUTH_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of face2faFailureMap.entries()) {
+      if (v.expiresAt < now) face2faFailureMap.delete(k);
+    }
+  }
+  const existing = face2faFailureMap.get(key);
+  const nextCount = existing && existing.expiresAt > now ? existing.count + 1 : 1;
+  face2faFailureMap.set(key, {count: nextCount, expiresAt: now + 10 * 60_000});
+  return nextCount;
+}
+
+export function isFaceTwoFactorChallengeConsumed(jti: string): boolean {
+  const expMs = face2faConsumedMap.get(jti);
+  if (!expMs) return false;
+  if (Date.now() > expMs) {
+    face2faConsumedMap.delete(jti);
+    return false;
+  }
+  return true;
+}
+
+export function consumeFaceTwoFactorChallenge(jti: string, expUnixSeconds: number): void {
+  const now = Date.now();
+  if (face2faConsumedMap.size > AUTH_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of face2faConsumedMap.entries()) {
+      if (v < now) face2faConsumedMap.delete(k);
+    }
+  }
+  face2faConsumedMap.set(jti, Math.max(now + 60_000, expUnixSeconds * 1000 + 60_000));
+}
+
+export function createFaceTwoFactorToken(
+  params: {
+    purpose: FaceTwoFactorChallengePurpose;
+    uid: number;
+    authMethod?: 'password' | 'passcode';
+    deviceId?: string;
+  },
+  ttlSeconds = 300,
+): string {
+  const payload: FaceTwoFactorChallengePayload = {
+    purpose: params.purpose,
+    uid: params.uid,
+    ...(params.authMethod ? {authMethod: params.authMethod} : {}),
+    ...(params.deviceId ? {deviceId: params.deviceId} : {}),
+    jti: crypto.randomBytes(16).toString('base64url'),
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`face_2fa:${encoded}`)
+    .digest('base64url');
+  return `f2f_${encoded}.${sig}`;
+}
+
+export function verifyFaceTwoFactorToken(
+  token: string,
+  expectedPurpose: FaceTwoFactorChallengePurpose,
+): FaceTwoFactorChallengePayload | null {
+  if (!token || !token.startsWith('f2f_')) return null;
+  const raw = token.slice('f2f_'.length);
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`face_2fa:${encoded}`)
+    .digest('base64url');
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8'),
+    ) as Partial<FaceTwoFactorChallengePayload>;
+    if (
+      parsed.purpose !== expectedPurpose ||
+      typeof parsed.uid !== 'number' ||
+      typeof parsed.jti !== 'string' ||
+      !parsed.jti ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (expectedPurpose === 'login_face_2fa') {
+      if (
+        (parsed.authMethod !== 'password' && parsed.authMethod !== 'passcode') ||
+        typeof parsed.deviceId !== 'string' ||
+        !parsed.deviceId
+      ) {
+        return null;
+      }
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return {
+      purpose: parsed.purpose,
+      uid: parsed.uid,
+      authMethod: parsed.authMethod,
+      deviceId: parsed.deviceId,
+      jti: parsed.jti,
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
@@ -1071,6 +1224,7 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     faceReferenceUrl: row.faceReferenceUrl || null,
     faceCapturedAt: row.faceCapturedAt || null,
     hasFaceReference: Boolean(row.faceReferenceUrl),
+    face2faEnabled: Boolean(row.face2faEnabled),
     emailNotifications: Boolean(row.emailNotifications),
     pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),

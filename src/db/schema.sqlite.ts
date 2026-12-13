@@ -58,6 +58,8 @@ export type FaceVerificationPurpose =
   | 'passcode_setup'
   | 'account_recovery'
   | 'face_login'
+  | 'face_2fa_login'
+  | 'dept_setup_2fa'
   | 'account_unlock'
   | 'device_link';
 export type FaceVerificationStatus =
@@ -147,6 +149,7 @@ export const users = sqliteTable('users', {
   avatarUrl: text('avatar_url'),
   faceReferenceUrl: text('face_reference_url'),
   faceCapturedAt: text('face_captured_at'),
+  face2faEnabled: integer('face_2fa_enabled', {mode: 'boolean'}).notNull().default(false),
   emailNotifications: integer('email_notifications', {mode: 'boolean'})
     .notNull()
     .default(true),

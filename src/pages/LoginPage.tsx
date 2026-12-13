@@ -33,10 +33,12 @@ import {
   AccountLockedError,
   api,
   DeviceVerificationChallengeError,
+  FaceTwoFactorChallengeError,
   setAuthToken,
   type BootstrapStatus,
   type DeviceChallengeMethod,
   type DeviceChallengePayload,
+  type FaceTwoFactorChallengePayload,
   type UserProfile,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
@@ -238,6 +240,7 @@ export const LoginPage: React.FC = () => {
   const [loginDraft] = useState(() =>
     peekRouteDraft<{
       deviceChallenge: DeviceChallengePayload | null;
+      face2faChallenge: FaceTwoFactorChallengePayload | null;
       selectedChallengeMethod: DeviceChallengeMethod | null;
       lockedState: {
         identifier: string;
@@ -259,6 +262,9 @@ export const LoginPage: React.FC = () => {
 
   const [deviceChallenge, setDeviceChallenge] = useState<DeviceChallengePayload | null>(
     loginDraft?.deviceChallenge ?? null,
+  );
+  const [face2faChallenge, setFace2faChallenge] = useState<FaceTwoFactorChallengePayload | null>(
+    loginDraft?.face2faChallenge ?? null,
   );
   const [selectedChallengeMethod, setSelectedChallengeMethod] =
     useState<DeviceChallengeMethod | null>(loginDraft?.selectedChallengeMethod ?? null);
@@ -676,6 +682,7 @@ export const LoginPage: React.FC = () => {
     }
 
     setDeviceChallenge(null);
+    setFace2faChallenge(null);
     setSelectedChallengeMethod(null);
     setLockedState(null);
     clearSavedInputs();
@@ -693,8 +700,96 @@ export const LoginPage: React.FC = () => {
     void navigate({to: '/channels/$channelId', params: {channelId: targetSlug}});
   };
 
+  const launchLoginFaceCapture = (
+    purpose: 'login' | 'face_2fa' | 'unlock' | 'recovery' | 'device_challenge',
+    rawIdentifier?: string,
+    face2faOverride?: FaceTwoFactorChallengePayload | null,
+  ) => {
+    const activeFace2fa = face2faOverride ?? face2faChallenge;
+    saveRouteDraft('login', {
+      deviceChallenge,
+      face2faChallenge: activeFace2fa,
+      selectedChallengeMethod,
+      lockedState,
+      unlockIdentifier,
+      unlockMethod,
+      faceRecoveryIdentifier,
+      faceRecoveryToken,
+      challengePassword,
+      challengePasscode,
+      challengeRecoveryCode,
+      challengeEmailCode,
+      challengeEmailSent,
+    });
+    const bridgePurpose: FaceCapturePurposeKey =
+      purpose === 'login'
+        ? 'login_face'
+        : purpose === 'face_2fa'
+          ? 'login_face_2fa'
+          : purpose === 'unlock'
+            ? 'login_unlock'
+            : purpose === 'recovery'
+              ? 'login_recovery'
+              : 'login_device_challenge';
+    const returnTo =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '/login';
+    setPendingFaceCaptureRequest({
+      purpose: bridgePurpose,
+      returnTo,
+      returnLabel: 'Sign In',
+      title:
+        purpose === 'login'
+          ? 'Live face verification sign-in'
+          : purpose === 'face_2fa'
+            ? 'Two-factor face verification'
+            : purpose === 'unlock'
+              ? 'Verify face to unlock account'
+              : purpose === 'recovery'
+                ? 'Verify face for account recovery'
+                : 'Verify face to link this device',
+      description:
+        purpose === 'login'
+          ? 'Position your face clearly inside the frame to match against your enrolled portrait.'
+          : purpose === 'face_2fa'
+            ? 'Your credentials matched. Complete live two-factor face verification to finish signing in.'
+            : purpose === 'unlock'
+              ? 'Complete live face verification to clear the security lock on your account.'
+              : purpose === 'recovery'
+                ? 'Complete live face verification before setting a new password.'
+                : 'Confirm your identity to sign out the other active device and link this browser.',
+      confirmLabel:
+        purpose === 'login' || purpose === 'face_2fa'
+          ? 'Verify & sign in'
+          : purpose === 'unlock'
+            ? 'Verify & unlock'
+            : purpose === 'recovery'
+              ? 'Verify & continue'
+              : 'Verify & link device',
+      busyLabel: 'Verifying…',
+      meta: {
+        identifier: rawIdentifier?.trim() || '',
+        acceptedTerms: true,
+        challengeToken:
+          purpose === 'face_2fa'
+            ? activeFace2fa?.challengeToken || ''
+            : deviceChallenge?.challengeToken || '',
+      },
+    });
+  };
+
   const applyAuthFailure = (err: unknown, identifierHint: string, fallbackTitle: string) => {
+    if (err instanceof FaceTwoFactorChallengeError) {
+      setDeviceChallenge(null);
+      setFace2faChallenge(err.challenge);
+      setError(null);
+      setNotice(err.message);
+      launchLoginFaceCapture('face_2fa', identifierHint, err.challenge);
+      return;
+    }
     if (err instanceof DeviceVerificationChallengeError) {
+      setFace2faChallenge(null);
       setDeviceChallenge(err.challenge);
       setSelectedChallengeMethod(err.challenge.availableMethods[0] ?? 'recovery_code');
       setChallengePassword('');
@@ -708,6 +803,7 @@ export const LoginPage: React.FC = () => {
     }
     if (err instanceof AccountLockedError) {
       const nextUnlockId = identifierHint.trim();
+      setFace2faChallenge(null);
       setLockedState({
         identifier: nextUnlockId,
         canUnlockWithFace: err.canUnlockWithFace,
@@ -725,75 +821,8 @@ export const LoginPage: React.FC = () => {
     toast.error(msg, {title: fallbackTitle});
   };
 
-  const launchLoginFaceCapture = (
-    purpose: 'login' | 'unlock' | 'recovery' | 'device_challenge',
-    rawIdentifier?: string,
-  ) => {
-    saveRouteDraft('login', {
-      deviceChallenge,
-      selectedChallengeMethod,
-      lockedState,
-      unlockIdentifier,
-      unlockMethod,
-      faceRecoveryIdentifier,
-      faceRecoveryToken,
-      challengePassword,
-      challengePasscode,
-      challengeRecoveryCode,
-      challengeEmailCode,
-      challengeEmailSent,
-    });
-    const bridgePurpose: FaceCapturePurposeKey =
-      purpose === 'login'
-        ? 'login_face'
-        : purpose === 'unlock'
-          ? 'login_unlock'
-          : purpose === 'recovery'
-            ? 'login_recovery'
-            : 'login_device_challenge';
-    const returnTo =
-      typeof window !== 'undefined'
-        ? `${window.location.pathname}${window.location.search}`
-        : '/login';
-    setPendingFaceCaptureRequest({
-      purpose: bridgePurpose,
-      returnTo,
-      returnLabel: 'Sign In',
-      title:
-        purpose === 'login'
-          ? 'Live face verification sign-in'
-          : purpose === 'unlock'
-            ? 'Verify face to unlock account'
-            : purpose === 'recovery'
-              ? 'Verify face for account recovery'
-              : 'Verify face to link this device',
-      description:
-        purpose === 'login'
-          ? 'Position your face clearly inside the frame to match against your enrolled portrait.'
-          : purpose === 'unlock'
-            ? 'Complete live face verification to clear the security lock on your account.'
-            : purpose === 'recovery'
-              ? 'Complete live face verification before setting a new password.'
-              : 'Confirm your identity to sign out the other active device and link this browser.',
-      confirmLabel:
-        purpose === 'login'
-          ? 'Verify & sign in'
-          : purpose === 'unlock'
-            ? 'Verify & unlock'
-            : purpose === 'recovery'
-              ? 'Verify & continue'
-              : 'Verify & link device',
-      busyLabel: 'Verifying…',
-      meta: {
-        identifier: rawIdentifier?.trim() || '',
-        acceptedTerms: true,
-        challengeToken: deviceChallenge?.challengeToken || '',
-      },
-    });
-  };
-
   useConsumeFaceCaptureResults(
-    ['login_face', 'login_unlock', 'login_recovery', 'login_device_challenge'],
+    ['login_face', 'login_face_2fa', 'login_unlock', 'login_recovery', 'login_device_challenge'],
     (capture) => {
       if (capture.status === 'signed_in') {
         if (capture.purpose === 'login_device_challenge') {
@@ -1165,8 +1194,10 @@ export const LoginPage: React.FC = () => {
   };
 
   const isCompactLoginView = !isFirstRunSetup && !pendingRecoveryGate;
-  const isRecoveryView = isCompactLoginView && loginMethod === 'forgot' && !deviceChallenge;
-  const isUnlockView = isCompactLoginView && loginMethod === 'unlock' && !deviceChallenge;
+  const isRecoveryView =
+    isCompactLoginView && loginMethod === 'forgot' && !deviceChallenge && !face2faChallenge;
+  const isUnlockView =
+    isCompactLoginView && loginMethod === 'unlock' && !deviceChallenge && !face2faChallenge;
   const backCls =
     'mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white';
   const pageAnim = {
@@ -1230,11 +1261,12 @@ export const LoginPage: React.FC = () => {
           isCompactLoginView ? 'max-w-lg' : 'max-w-2xl'
         }`}
       >
-        {deviceChallenge ? (
+        {deviceChallenge || face2faChallenge ? (
           <button
             type="button"
             onClick={() => {
               setDeviceChallenge(null);
+              setFace2faChallenge(null);
               setSelectedChallengeMethod(null);
               resetFeedback();
             }}
@@ -1639,6 +1671,43 @@ export const LoginPage: React.FC = () => {
                 )}
               </AnimatePresence>
             </motion.form>
+          ) : face2faChallenge ? (
+            <motion.div key="face-2fa-challenge" {...pageAnim} className="space-y-5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Two-factor face verification</span>
+                </div>
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                  Verify your face to continue
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  {face2faChallenge.userName ? `${face2faChallenge.userName}, your` : 'Your'}{' '}
+                  {face2faChallenge.authMethod === 'passcode' ? 'passcode' : 'password'} matched.
+                  Complete a quick live face check to finish signing in.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
+                Two-factor face verification is enabled on this account in Settings. Capture a live
+                frame matching your enrolled reference photo to proceed.
+              </div>
+
+              <button
+                type="button"
+                disabled={submitting || !isOnline}
+                onClick={() =>
+                  launchLoginFaceCapture(
+                    'face_2fa',
+                    loginMethod === 'passcode' ? clientIdentifier : email,
+                  )
+                }
+                className={`${primaryBtn} w-full py-3`}
+              >
+                <ScanFace className="h-4 w-4" />
+                <span>Open camera &amp; verify face</span>
+              </button>
+            </motion.div>
           ) : deviceChallenge ? (
             <motion.div key="device-challenge" {...pageAnim} className="space-y-5">
               <div>

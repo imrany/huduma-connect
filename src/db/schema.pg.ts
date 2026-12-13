@@ -107,6 +107,7 @@ export const users = pgTable('users', {
   avatarUrl: text('avatar_url'),
   faceReferenceUrl: text('face_reference_url'),
   faceCapturedAt: text('face_captured_at'),
+  face2faEnabled: boolean('face_2fa_enabled').notNull().default(false),
   emailNotifications: boolean('email_notifications').notNull().default(true),
   pushNotifications: boolean('push_notifications').notNull().default(true),
   isBlocked: boolean('is_blocked').notNull().default(false),

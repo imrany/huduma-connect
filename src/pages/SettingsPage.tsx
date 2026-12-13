@@ -206,8 +206,12 @@ export const SettingsPage: React.FC = () => {
 
   // Face verification reference & checks
   const [faceBusy, setFaceBusy] = useState(false);
+  const [face2faBusy, setFace2faBusy] = useState(false);
   const [showRemoveFaceConfirm, setShowRemoveFaceConfirm] = useState(false);
   const [removeFacePassword, setRemoveFacePassword] = useState('');
+  const [showDisableFace2faConfirm, setShowDisableFace2faConfirm] = useState(false);
+  const [disableFace2faPassword, setDisableFace2faPassword] = useState('');
+  const pendingEnable2faAfterEnrollRef = useRef(false);
 
   // Device linking, active session control, & manual emergency account lock
   const [showPasswordLinkModal, setShowPasswordLinkModal] = useState(false);
@@ -325,14 +329,37 @@ export const SettingsPage: React.FC = () => {
     }
   }, [user, isAuthLoading, navigate]);
 
-  const handledCaptureBridgeRef = useRef(false);
   useConsumeFaceCaptureResults(
     ['settings_enroll', 'settings_self_check', 'settings_phone_change', 'settings_link_device'],
     (capture) => {
-      if (!user || handledCaptureBridgeRef.current) return;
-      handledCaptureBridgeRef.current = true;
+      if (!user) return;
 
       if (capture.purpose === 'settings_enroll' && capture.status === 'completed') {
+        const shouldEnable2fa = pendingEnable2faAfterEnrollRef.current;
+        pendingEnable2faAfterEnrollRef.current = false;
+        if (shouldEnable2fa) {
+          setFace2faBusy(true);
+          void api
+            .updateFaceTwoFactor({enabled: true})
+            .then(async () => {
+              await refreshUser();
+              await queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+              toast.success('Face reference saved and two-factor face verification enabled.');
+            })
+            .catch(async (err) => {
+              await refreshUser();
+              await queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : 'Face reference saved, but two-factor verification could not be enabled.',
+              );
+            })
+            .finally(() => {
+              setFace2faBusy(false);
+            });
+          return;
+        }
         void refreshUser();
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
         toast.success('Face reference saved securely to your account.');
@@ -2059,6 +2086,75 @@ export const SettingsPage: React.FC = () => {
                     </div>
                   </div>
 
+                  <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                    <SettingRow
+                      icon={<ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
+                      title="Two-factor face verification (2FA)"
+                      description={
+                        user.hasFaceReference
+                          ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details during department desk setup.'
+                          : 'Enroll your face reference photo above to require a live face check during sign-in and department desk setup.'
+                      }
+                      control={
+                        <div className="flex items-center gap-2.5">
+                          {!user.hasFaceReference ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={faceBusy || face2faBusy || !isOnline}
+                              onClick={() => {
+                                pendingEnable2faAfterEnrollRef.current = true;
+                                launchFaceCapture('enroll');
+                              }}
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              Enroll &amp; enable
+                            </Button>
+                          ) : (
+                            <span
+                              className={`text-xs font-semibold ${
+                                user.face2faEnabled
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-neutral-500 dark:text-neutral-400'
+                              }`}
+                            >
+                              {user.face2faEnabled ? 'Active' : 'Off'}
+                            </span>
+                          )}
+                          <Switch
+                            label="Two-factor face verification"
+                            checked={Boolean(user.face2faEnabled)}
+                            disabled={faceBusy || face2faBusy || !isOnline || !user.hasFaceReference}
+                            onChange={async () => {
+                              if (!user.hasFaceReference) return;
+                              const nextEnabled = !user.face2faEnabled;
+                              if (!nextEnabled) {
+                                setDisableFace2faPassword('');
+                                setShowDisableFace2faConfirm(true);
+                                return;
+                              }
+                              setFace2faBusy(true);
+                              try {
+                                await api.updateFaceTwoFactor({enabled: true});
+                                await refreshUser();
+                                toast.success(
+                                  'Two-factor face verification enabled for sign-in and department setup.',
+                                );
+                              } catch (err) {
+                                toast.error(
+                                  failMessage(err, 'Could not enable two-factor face verification.'),
+                                );
+                              } finally {
+                                setFace2faBusy(false);
+                              }
+                            }}
+                          />
+                        </div>
+                      }
+                    />
+                  </div>
+
                   {(myFaceVerificationsQuery.data?.verifications || []).length > 0 && (
                     <div className="space-y-1.5">
                       <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
@@ -2889,6 +2985,9 @@ export const SettingsPage: React.FC = () => {
           <DialogTitle>Remove enrolled face reference?</DialogTitle>
           <DialogDescription>
             Enter your current password to remove your enrolled portrait photo from Huduma Hub.
+            {user.face2faEnabled
+              ? ' Two-factor face verification will also be turned off.'
+              : ''}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -2937,6 +3036,75 @@ export const SettingsPage: React.FC = () => {
             </Button>
             <Button type="submit" size="sm" variant="destructive" disabled={faceBusy || !removeFacePassword}>
               {faceBusy ? 'Removing…' : 'Remove photo'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={showDisableFace2faConfirm}
+        onOpenChange={(open) => {
+          if (!open && !face2faBusy) setShowDisableFace2faConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => !face2faBusy && setShowDisableFace2faConfirm(false)}>
+          <DialogTitle>Turn off two-factor face verification?</DialogTitle>
+          <DialogDescription>
+            Enter your current password to stop requiring a live face check during password or passcode sign-in and department desk linking.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!disableFace2faPassword) return;
+            setFace2faBusy(true);
+            try {
+              await api.updateFaceTwoFactor({
+                enabled: false,
+                currentPassword: disableFace2faPassword,
+              });
+              await refreshUser();
+              setShowDisableFace2faConfirm(false);
+              setDisableFace2faPassword('');
+              toast.success('Two-factor face verification turned off.');
+            } catch (err) {
+              toast.error(failMessage(err, 'Could not turn off two-factor face verification.'));
+            } finally {
+              setFace2faBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <Field label="Current password">
+              {(p) => (
+                <PasswordInput
+                  {...p}
+                  required
+                  autoComplete="current-password"
+                  value={disableFace2faPassword}
+                  onChange={(e) => setDisableFace2faPassword(e.target.value)}
+                />
+              )}
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={face2faBusy}
+              onClick={() => setShowDisableFace2faConfirm(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              variant="destructive"
+              disabled={face2faBusy || !disableFace2faPassword}
+            >
+              {face2faBusy ? 'Updating…' : 'Turn off 2FA'}
             </Button>
           </DialogFooter>
         </form>

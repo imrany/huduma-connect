@@ -37,7 +37,14 @@ import {Input} from '../components/ui/input.tsx';
 import {AuthPasswordInput as PasswordInput} from '../components/ui/password-input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
-import {api, setAuthToken, type LocationSource, type UserProfile} from '../lib/api.ts';
+import {
+  api,
+  FaceTwoFactorChallengeError,
+  setAuthToken,
+  type FaceTwoFactorChallengePayload,
+  type LocationSource,
+  type UserProfile,
+} from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
 import {
   clearRouteDraft,
@@ -241,9 +248,28 @@ export const RegisterPage: React.FC = () => {
   const [gpsError, setGpsError] = useState<string | null>(null);
   const autoGpsAttemptedRef = useRef(false);
 
-  useConsumeFaceCaptureResults(['register_face'], (capture) => {
-    if (capture.status === 'captured') {
+  useConsumeFaceCaptureResults(['register_face', 'dept_verify_2fa'], (capture) => {
+    if (capture.purpose === 'register_face' && capture.status === 'captured') {
       setFaceCaptureDataUrl(capture.dataUrl);
+    } else if (capture.purpose === 'dept_verify_2fa' && capture.status === 'dept_verified') {
+      autoPulledUserIdRef.current = capture.user.id;
+      setVerifiedExistingAccount({user: capture.user, linkToken: capture.linkToken});
+      setUseDifferentAccount(Boolean(user && capture.user.id !== user.id));
+      setDeptUserMode('existing');
+      setExistingPassword('');
+      setExistingPasscode('');
+      pullContactFromAccount(capture.user, false);
+      const msg = `Two-factor face verification passed for ${capture.user.name}. Officer profile details pulled for setup.`;
+      setError(null);
+      setNotice(msg);
+      toast.success(`Details pulled from ${capture.user.name}`);
+    } else if (capture.purpose === 'dept_verify_2fa' && capture.status === 'auth_error') {
+      const msg =
+        capture.error instanceof Error
+          ? capture.error.message
+          : 'Two-factor face verification failed.';
+      setError(msg);
+      toast.error(msg);
     }
   });
 
@@ -977,6 +1003,31 @@ export const RegisterPage: React.FC = () => {
     resetFeedback();
   };
 
+  const launchDeptVerify2faCapture = (
+    challenge: FaceTwoFactorChallengePayload,
+    identifierHint: string,
+  ) => {
+    const returnTo =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '/register?mode=department';
+    setPendingFaceCaptureRequest({
+      purpose: 'dept_verify_2fa',
+      returnTo,
+      returnLabel: 'Department setup',
+      title: 'Two-factor face verification',
+      description: challenge.userName
+        ? `${challenge.userName} enabled two-factor face verification. Complete a live face check to pull their account details.`
+        : 'This account has two-factor face verification enabled. Complete a live face check to pull its account details.',
+      confirmLabel: 'Verify face & pull account',
+      busyLabel: 'Verifying…',
+      meta: {
+        challengeToken: challenge.challengeToken,
+        identifier: identifierHint,
+      },
+    });
+  };
+
   const handleVerifyExistingAccount = async () => {
     resetFeedback();
     const ident = existingIdentifier.trim();
@@ -1008,6 +1059,12 @@ export const RegisterPage: React.FC = () => {
       setNotice(msg);
       toast.success(`Details pulled from ${res.user.name}`);
     } catch (err) {
+      if (err instanceof FaceTwoFactorChallengeError) {
+        setError(null);
+        setNotice(err.message);
+        launchDeptVerify2faCapture(err.challenge, ident);
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
       toast.error(msg);
@@ -1236,6 +1293,13 @@ export const RegisterPage: React.FC = () => {
         });
       }
     } catch (err) {
+      if (err instanceof FaceTwoFactorChallengeError) {
+        setError(null);
+        setNotice(err.message);
+        setSubmitting(false);
+        launchDeptVerify2faCapture(err.challenge, existingIdentifier.trim());
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Department registration failed';
       if (
         /verification expired|re-verify|matches that verification|already manages an existing department|cannot be converted|account has been blocked/i.test(
@@ -2616,7 +2680,7 @@ export const RegisterPage: React.FC = () => {
                                         activeDeptAccount.faceCapturedAt
                                           ? ` (${new Date(activeDeptAccount.faceCapturedAt).toLocaleDateString()})`
                                           : ''
-                                      }`
+                                      }${activeDeptAccount.face2faEnabled ? ' · 2FA protection active' : ''}`
                                     : 'Not set up yet — optional in Settings later'}
                                 </span>
                               </dd>

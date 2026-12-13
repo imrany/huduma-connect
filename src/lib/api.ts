@@ -39,6 +39,7 @@ export interface UserProfile {
   hasFaceReference?: boolean;
   faceReferenceUrl?: string | null;
   faceCapturedAt?: string | null;
+  face2faEnabled?: boolean;
   phone: string;
   nationalId: string;
   nationalIdStatus?: NationalIdVerificationStatus;
@@ -155,6 +156,8 @@ export type FaceVerificationPurpose =
   | 'inquiry_check'
   | 'passcode_setup'
   | 'face_login'
+  | 'face_2fa_login'
+  | 'dept_setup_2fa'
   | 'account_unlock'
   | 'device_link'
   | 'account_recovery';
@@ -569,6 +572,27 @@ export interface SessionsAndDevicesResponse {
   devices: UserDeviceItem[];
 }
 
+export interface FaceTwoFactorChallengePayload {
+  requiresFace2fa: true;
+  challengeToken: string;
+  context: 'login' | 'dept_link';
+  authMethod?: 'password' | 'passcode';
+  userName?: string;
+}
+
+export class FaceTwoFactorChallengeError extends Error {
+  readonly challenge: FaceTwoFactorChallengePayload;
+
+  constructor(payload: FaceTwoFactorChallengePayload & {error?: string}) {
+    super(
+      payload.error ||
+        'Two-factor face verification is required. Complete a live face check to continue.',
+    );
+    this.name = 'FaceTwoFactorChallengeError';
+    this.challenge = payload;
+  }
+}
+
 export class DeviceVerificationChallengeError extends Error {
   readonly challenge: DeviceChallengePayload;
 
@@ -759,6 +783,11 @@ async function apiFetch<T>(
 
   if (!res.ok) {
     const rawObj = data as unknown as Record<string, unknown> | null;
+    if (res.status === 409 && rawObj && rawObj.requiresFace2fa) {
+      throw new FaceTwoFactorChallengeError(
+        rawObj as unknown as FaceTwoFactorChallengePayload & {error?: string},
+      );
+    }
     if (res.status === 409 && rawObj && rawObj.requiresDeviceVerification) {
       throw new DeviceVerificationChallengeError(
         rawObj as unknown as DeviceChallengePayload & {error?: string},
@@ -954,6 +983,19 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  verifyDepartmentAccountFace2fa: (body: {
+    challengeToken: string;
+    imageDataUrl: string;
+    source?: 'camera';
+  }) =>
+    apiFetch<{
+      user: UserProfile;
+      linkToken: string;
+    }>('/api/auth/verify-department-account/face-2fa', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   registerDepartment: (form: FormData) =>
     apiFetch<{
       token?: string;
@@ -1007,6 +1049,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  verifyFace2faLogin: (body: {
+    challengeToken: string;
+    imageDataUrl: string;
+    source?: 'camera';
+    deviceId?: string;
+  }) =>
+    apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>(
+      '/api/auth/verify-face-2fa',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
 
   sendDeviceVerificationEmailCode: (challengeToken: string) =>
     apiFetch<{ok: boolean; message: string}>('/api/auth/verify-device/email-code', {
@@ -1194,9 +1250,12 @@ export const api = {
     }),
 
   getSecurityStatus: () =>
-    apiFetch<{recoveryEmail: string; remainingRecoveryCodes: number; hasPasscode: boolean}>(
-      '/api/auth/security',
-    ),
+    apiFetch<{
+      recoveryEmail: string;
+      remainingRecoveryCodes: number;
+      hasPasscode: boolean;
+      face2faEnabled?: boolean;
+    }>('/api/auth/security'),
 
   updateRecoveryEmail: (body: {recoveryEmail: string; currentPassword: string}) =>
     apiFetch<{user: UserProfile; recoveryEmail: string}>('/api/auth/security/recovery-email', {
@@ -1221,6 +1280,12 @@ export const api = {
 
   updatePasscode: (body: {currentPassword: string; passcode: string}) =>
     apiFetch<{user: UserProfile; hasPasscode: boolean}>('/api/auth/security/passcode', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  updateFaceTwoFactor: (body: {enabled: boolean; currentPassword?: string}) =>
+    apiFetch<{user: UserProfile; face2faEnabled: boolean}>('/api/auth/security/face-2fa', {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),

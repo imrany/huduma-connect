@@ -392,6 +392,65 @@ export const FaceCaptureModal: React.FC = () => {
             };
             break;
           }
+          case 'login_face_2fa': {
+            try {
+              const res = await api.verifyFace2faLogin({
+                challengeToken: meta.challengeToken || '',
+                imageDataUrl: dataUrl,
+                source: 'camera',
+              });
+              payload = {
+                purpose: 'login_face_2fa',
+                status: 'signed_in',
+                token: res.token,
+                user: res.user,
+              };
+            } catch (err) {
+              if (
+                err instanceof DeviceVerificationChallengeError ||
+                err instanceof AccountLockedError
+              ) {
+                storeFaceCaptureResult({
+                  purpose: 'login_face_2fa',
+                  status: 'auth_error',
+                  error: err,
+                  identifierHint: meta.identifier || '',
+                });
+                closeSession();
+                return;
+              }
+              throw err;
+            }
+            break;
+          }
+          case 'dept_verify_2fa': {
+            try {
+              const res = await api.verifyDepartmentAccountFace2fa({
+                challengeToken: meta.challengeToken || '',
+                imageDataUrl: dataUrl,
+                source: 'camera',
+              });
+              payload = {
+                purpose: 'dept_verify_2fa',
+                status: 'dept_verified',
+                user: res.user,
+                linkToken: res.linkToken,
+              };
+            } catch (err) {
+              if (err instanceof AccountLockedError) {
+                storeFaceCaptureResult({
+                  purpose: 'dept_verify_2fa',
+                  status: 'auth_error',
+                  error: err,
+                  identifierHint: meta.identifier || '',
+                });
+                closeSession();
+                return;
+              }
+              throw err;
+            }
+            break;
+          }
           case 'login_device_challenge': {
             try {
               const res = await api.verifyDeviceChallenge({

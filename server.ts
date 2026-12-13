@@ -9,8 +9,10 @@ import path from 'path';
 import {
   clearDeviceChallengeFailures,
   clearSessionCookie,
+  consumeFaceTwoFactorChallenge,
   createDepartmentLinkToken,
   createDeviceChallengeToken,
+  createFaceTwoFactorToken,
   DUMMY_PASSWORD_HASH,
   evaluateSingleDeviceLogin,
   extractDeviceMetadata,
@@ -24,11 +26,14 @@ import {
   invalidateDeptApprovalCache,
   isDepartmentApprovedForUser,
   isDeviceChallengeBlocked,
+  isFaceTwoFactorChallengeBlocked,
+  isFaceTwoFactorChallengeConsumed,
   isSameOriginSafeForCookieMutation,
   isUserAccountLocked,
   issueSingleDeviceSession,
   loadUserById,
   recordDeviceChallengeFailure,
+  recordFaceTwoFactorChallengeFailure,
   requireAdmin,
   requireAuth,
   requireMonitorAccess,
@@ -42,6 +47,7 @@ import {
   verifyAndConsumeRecoveryCode,
   verifyDepartmentLinkToken,
   verifyDeviceChallengeToken,
+  verifyFaceTwoFactorToken,
   verifyPassword,
   verifyUploadSignature,
   type AuthenticatedRequest,
@@ -689,6 +695,7 @@ async function serializeUser(row: typeof users.$inferSelect) {
     hasFaceReference: Boolean(row.faceReferenceUrl),
     faceReferenceUrl: row.faceReferenceUrl || null,
     faceCapturedAt: row.faceCapturedAt || null,
+    face2faEnabled: Boolean(row.face2faEnabled),
     phone: row.phone,
     nationalId: row.nationalId,
     nationalIdStatus: (row.nationalIdStatus || 'unverified') as NationalIdStatus,
@@ -1187,7 +1194,7 @@ async function completeLoginWithSingleDeviceCheck(params: {
 
   const faceAuthEnabled = await getFaceAuthEnabled();
   const emailSupported = await isEmailConfigured();
-  const canUseFaceVerification = Boolean(faceAuthEnabled && userRow.faceReferenceUrl);
+  const canUseFaceVerification = Boolean((faceAuthEnabled || faceVerified) && userRow.faceReferenceUrl);
   const availableMethods: string[] = [];
   if (faceVerified && canUseFaceVerification) {
     availableMethods.push('face_confirm');
@@ -1531,12 +1538,14 @@ async function startServer() {
       '/api/auth/login',
       '/api/auth/login-passcode',
       '/api/auth/login-face',
+      '/api/auth/verify-face-2fa',
       '/api/auth/face-check',
       '/api/auth/verify-device',
       '/api/auth/verify-device/email-code',
       '/api/auth/unlock',
       '/api/auth/register',
       '/api/auth/verify-department-account',
+      '/api/auth/verify-department-account/face-2fa',
       '/api/auth/register-department',
       '/api/auth/forgot-password',
       '/api/auth/reset-password',
@@ -2741,7 +2750,23 @@ async function startServer() {
 
       if (rawPasscode) clearPasscodeFailures(throttleKey);
 
-      const linkToken = createDepartmentLinkToken(matched.id);
+      if (matched.face2faEnabled && matched.faceReferenceUrl) {
+        const challengeToken = createFaceTwoFactorToken({
+          purpose: 'dept_link_2fa',
+          uid: matched.id,
+        });
+        res.status(409).json({
+          error:
+            'This account has two-factor face verification enabled. Complete a live face check to pull its details.',
+          requiresFace2fa: true,
+          challengeToken,
+          context: 'dept_link',
+          userName: matched.name,
+        });
+        return;
+      }
+
+      const linkToken = createDepartmentLinkToken(matched.id, {face2faVerified: false});
       res.json({
         user: await serializeUser(matched),
         linkToken,
@@ -2749,6 +2774,169 @@ async function startServer() {
     } catch (err) {
       console.error('Department account verification failed:', err);
       res.status(500).json({error: 'Account verification failed.'});
+    }
+  });
+
+  // Complete 2FA live face verification before pulling an existing account for department desk setup
+  app.post('/api/auth/verify-department-account/face-2fa', async (req: Request, res: Response) => {
+    try {
+      const signupPolicy = await getDepartmentSignupPolicy();
+      if (signupPolicy.mode === 'disabled') {
+        res.status(403).json({
+          error: 'Department desk sign-up is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+
+      const {challengeToken, imageDataUrl, source} = (req.body || {}) as {
+        challengeToken?: string;
+        imageDataUrl?: string;
+        source?: 'camera' | 'upload';
+      };
+
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+        });
+        return;
+      }
+
+      const rawChallenge = (challengeToken || '').trim();
+      const challenge = verifyFaceTwoFactorToken(rawChallenge, 'dept_link_2fa');
+      if (!challenge) {
+        res.status(401).json({
+          error: 'Two-factor face verification challenge expired. Re-enter credentials and try again.',
+        });
+        return;
+      }
+      if (isFaceTwoFactorChallengeConsumed(challenge.jti)) {
+        res.status(401).json({
+          error: 'This verification challenge has already been used. Start verification again.',
+        });
+        return;
+      }
+      if (isFaceTwoFactorChallengeBlocked(rawChallenge)) {
+        res.status(429).json({
+          error: 'Too many failed face verification attempts. Re-verify your credentials to try again.',
+        });
+        return;
+      }
+
+      const matched = (await db.select().from(users).where(eq(users.id, challenge.uid)))[0];
+      if (!matched || matched.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(matched)) {
+        await sendAccountLockedResponse(res, matched);
+        return;
+      }
+      if (matched.role === 'admin') {
+        res.status(403).json({
+          error: 'Primary administrator accounts cannot be converted to a department desk account.',
+        });
+        return;
+      }
+      if (matched.role === 'department' && matched.departmentId) {
+        res.status(409).json({
+          error: 'This user account already manages an existing department desk.',
+        });
+        return;
+      }
+      if (!matched.faceReferenceUrl) {
+        res.status(400).json({
+          error: 'No face reference is enrolled on this account.',
+        });
+        return;
+      }
+
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+      } catch (faceErr) {
+        const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+        res.status(statusCode).json({
+          error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: matched.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode: 'auto',
+          preAnalyzedLive: saved.analyzed,
+        });
+      } catch (verifyErr) {
+        await deleteFaceFile(saved.url);
+        const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+        res.status(statusCode).json({
+          error: verifyErr instanceof Error ? verifyErr.message : 'Face verification check failed.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await db.insert(faceVerifications).values({
+        userId: matched.id,
+        purpose: 'dept_setup_2fa',
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: assessment.status === 'verified' ? now : null,
+        reviewNote:
+          assessment.status === 'verified'
+            ? 'Verified two-factor face check for department desk setup'
+            : 'Denied two-factor face check for department desk setup',
+        completedAt: now,
+        createdAt: now,
+      });
+
+      if (assessment.status !== 'verified') {
+        recordFaceTwoFactorChallengeFailure(rawChallenge);
+        const failRes = await recordFailedLoginAttempt(matched);
+        if (failRes.lockedNow) {
+          const lockedRow = (await db.select().from(users).where(eq(users.id, matched.id)))[0] ?? matched;
+          await sendAccountLockedResponse(res, lockedRow);
+          return;
+        }
+        res.status(401).json({
+          error:
+            (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+            'Two-factor face verification failed. Retake a clear live portrait.',
+        });
+        return;
+      }
+
+      consumeFaceTwoFactorChallenge(challenge.jti, challenge.exp);
+      if ((matched.failedLoginAttempts || 0) > 0 || matched.lockedUntil) {
+        await clearLoginFailuresAndLocks(matched.id);
+      }
+      void recordComplianceAudit({
+        req,
+        actorUserId: matched.id,
+        targetUserId: matched.id,
+        category: 'security',
+        action: 'face_2fa_dept_link_verified',
+        summary: 'Completed two-factor face verification before pulling account for department desk setup.',
+      });
+
+      const linkToken = createDepartmentLinkToken(matched.id, {face2faVerified: true});
+      const freshMatched = (await db.select().from(users).where(eq(users.id, matched.id)))[0] ?? matched;
+      res.json({
+        user: await serializeUser(freshMatched),
+        linkToken,
+      });
+    } catch (err) {
+      console.error('Department account 2FA verification failed:', err);
+      res.status(500).json({error: 'Two-factor face verification failed.'});
     }
   });
 
@@ -2941,15 +3129,16 @@ async function startServer() {
               !body.existingPasscode);
 
           if (linkToken) {
-            const linkedUid = verifyDepartmentLinkToken(linkToken);
-            if (!linkedUid) {
+            const verifiedLink = verifyDepartmentLinkToken(linkToken);
+            if (!verifiedLink) {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({
                 error: 'Your account verification expired. Re-verify your account to continue.',
               });
               return;
             }
-            const matched = (await db.select().from(users).where(eq(users.id, linkedUid)))[0] ?? null;
+            const matched =
+              (await db.select().from(users).where(eq(users.id, verifiedLink.uid)))[0] ?? null;
             if (!matched || matched.isBlocked) {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(401).json({error: 'No active user account matches that verification.'});
@@ -2966,6 +3155,22 @@ async function startServer() {
               deleteOldLogoFile(uploadedLogoUrl);
               res.status(409).json({
                 error: 'This user account already manages an existing department desk.',
+              });
+              return;
+            }
+            if (matched.face2faEnabled && matched.faceReferenceUrl && !verifiedLink.face2faVerified) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              const challengeToken = createFaceTwoFactorToken({
+                purpose: 'dept_link_2fa',
+                uid: matched.id,
+              });
+              res.status(409).json({
+                error:
+                  'This account has two-factor face verification enabled. Complete a live face check to pull its details.',
+                requiresFace2fa: true,
+                challengeToken,
+                context: 'dept_link',
+                userName: matched.name,
               });
               return;
             }
@@ -3069,6 +3274,22 @@ async function startServer() {
               return;
             }
             if (rawPasscode) clearPasscodeFailures(throttleKey);
+            if (matched.face2faEnabled && matched.faceReferenceUrl) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              const challengeToken = createFaceTwoFactorToken({
+                purpose: 'dept_link_2fa',
+                uid: matched.id,
+              });
+              res.status(409).json({
+                error:
+                  'This account has two-factor face verification enabled. Complete a live face check to pull its details.',
+                requiresFace2fa: true,
+                challengeToken,
+                context: 'dept_link',
+                userName: matched.name,
+              });
+              return;
+            }
             existingUserRow = matched;
             if (currentSessionPayload && currentSessionPayload.uid === matched.id) {
               usedCurrentSession = true;
@@ -3377,6 +3598,26 @@ async function startServer() {
         return;
       }
 
+      if (userRow.face2faEnabled && userRow.faceReferenceUrl) {
+        const device = extractDeviceMetadata(req, deviceId);
+        const challengeToken = createFaceTwoFactorToken({
+          purpose: 'login_face_2fa',
+          uid: userRow.id,
+          authMethod: 'password',
+          deviceId: device.deviceId,
+        });
+        res.status(409).json({
+          error:
+            'Two-factor face verification is enabled on this account. Verify your face to complete sign-in.',
+          requiresFace2fa: true,
+          challengeToken,
+          context: 'login',
+          authMethod: 'password',
+          userName: userRow.name,
+        });
+        return;
+      }
+
       await completeLoginWithSingleDeviceCheck({
         req,
         res,
@@ -3454,6 +3695,26 @@ async function startServer() {
         res.status(403).json({
           error:
             'Your department desk registration is pending approval by the centre administrator or manager.',
+        });
+        return;
+      }
+
+      if (userRow.face2faEnabled && userRow.faceReferenceUrl) {
+        const device = extractDeviceMetadata(req, deviceId);
+        const challengeToken = createFaceTwoFactorToken({
+          purpose: 'login_face_2fa',
+          uid: userRow.id,
+          authMethod: 'passcode',
+          deviceId: device.deviceId,
+        });
+        res.status(409).json({
+          error:
+            'Two-factor face verification is enabled on this account. Verify your face to complete sign-in.',
+          requiresFace2fa: true,
+          challengeToken,
+          context: 'login',
+          authMethod: 'passcode',
+          userName: userRow.name,
         });
         return;
       }
@@ -3644,6 +3905,163 @@ async function startServer() {
     }
   });
 
+  // Two-Factor Face Verification Challenge during Password/Passcode Sign-In
+  app.post('/api/auth/verify-face-2fa', async (req: Request, res: Response) => {
+    try {
+      const {challengeToken, imageDataUrl, source, deviceId} = (req.body || {}) as {
+        challengeToken?: string;
+        imageDataUrl?: string;
+        source?: 'camera' | 'upload';
+        deviceId?: string;
+      };
+
+      if (source === 'upload') {
+        res.status(400).json({
+          error: 'Live camera capture is required. Uploaded portrait photos are not accepted.',
+        });
+        return;
+      }
+
+      const rawChallenge = (challengeToken || '').trim();
+      const challenge = verifyFaceTwoFactorToken(rawChallenge, 'login_face_2fa');
+      if (!challenge) {
+        res.status(401).json({
+          error: 'Two-factor face verification challenge expired. Please sign in again.',
+        });
+        return;
+      }
+      if (isFaceTwoFactorChallengeConsumed(challenge.jti)) {
+        res.status(401).json({
+          error: 'This verification challenge has already been used. Please sign in again.',
+        });
+        return;
+      }
+      if (isFaceTwoFactorChallengeBlocked(rawChallenge)) {
+        res.status(429).json({
+          error: 'Too many failed two-factor verification attempts. Start a fresh sign-in.',
+        });
+        return;
+      }
+
+      const device = extractDeviceMetadata(req, deviceId || challenge.deviceId);
+      if (device.deviceId !== challenge.deviceId) {
+        res.status(403).json({
+          error: 'Two-factor verification must be completed on the same browser where sign-in started.',
+        });
+        return;
+      }
+
+      const userRow = (await db.select().from(users).where(eq(users.id, challenge.uid)))[0];
+      if (!userRow || userRow.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!await isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error: 'Your department desk registration is pending approval by the administrator.',
+        });
+        return;
+      }
+      if (!userRow.faceReferenceUrl) {
+        res.status(400).json({
+          error: 'No face reference is enrolled on this account.',
+        });
+        return;
+      }
+
+      let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+      } catch (faceErr) {
+        const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
+        res.status(statusCode).json({
+          error: faceErr instanceof Error ? faceErr.message : 'Invalid live face capture.',
+        });
+        return;
+      }
+
+      let assessment: Awaited<ReturnType<typeof verifyLiveFaceAgainstReference>>;
+      try {
+        assessment = await verifyLiveFaceAgainstReference({
+          referenceUrl: userRow.faceReferenceUrl,
+          liveBuffer: saved.buffer,
+          liveMimeType: saved.mimeType,
+          mode: 'auto',
+          preAnalyzedLive: saved.analyzed,
+        });
+      } catch (verifyErr) {
+        await deleteFaceFile(saved.url);
+        const statusCode = verifyErr instanceof FaceVerificationError ? verifyErr.statusCode : 502;
+        res.status(statusCode).json({
+          error: verifyErr instanceof Error ? verifyErr.message : 'Face verification check failed.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await db.insert(faceVerifications).values({
+        userId: userRow.id,
+        purpose: 'face_2fa_login',
+        channelId: null,
+        requestedById: null,
+        snapshotUrl: saved.url,
+        status: assessment.status,
+        confidence: assessment.confidence,
+        method: assessment.method,
+        summary: assessment.summary,
+        reviewedAt: assessment.status === 'verified' ? now : null,
+        reviewNote:
+          assessment.status === 'verified'
+            ? 'Verified for two-factor sign-in'
+            : 'Denied on two-factor sign-in',
+        completedAt: now,
+        createdAt: now,
+      });
+
+      if (assessment.status !== 'verified') {
+        recordFaceTwoFactorChallengeFailure(rawChallenge);
+        const failRes = await recordFailedLoginAttempt(userRow);
+        if (failRes.lockedNow) {
+          const lockedRow = (await db.select().from(users).where(eq(users.id, userRow.id)))[0] ?? userRow;
+          await sendAccountLockedResponse(res, lockedRow);
+          return;
+        }
+        res.status(401).json({
+          error:
+            (assessment.summary && stripBiometricPercentageText(assessment.summary)) ||
+            'Two-factor face verification did not match your enrolled reference.',
+        });
+        return;
+      }
+
+      consumeFaceTwoFactorChallenge(challenge.jti, challenge.exp);
+      void recordComplianceAudit({
+        req,
+        actorUserId: userRow.id,
+        targetUserId: userRow.id,
+        category: 'security',
+        action: 'face_2fa_login_verified',
+        summary: `Completed two-factor face verification after ${challenge.authMethod || 'password'} login.`,
+      });
+
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow,
+        authMethod: challenge.authMethod || 'password',
+        faceVerified: true,
+        explicitDeviceId: device.deviceId,
+      });
+    } catch (err) {
+      console.error('Two-factor face login verification failed:', err);
+      res.status(500).json({error: 'Two-factor face verification failed.'});
+    }
+  });
+
   // Single-Device Challenge: Dispatch 6-digit email verification code to link a new/second device
   app.post('/api/auth/verify-device/email-code', async (req: Request, res: Response) => {
     try {
@@ -3760,12 +4178,12 @@ async function startServer() {
       let verifiedVia: DeviceVerificationMethodUsed;
 
       if (method === 'face_confirm') {
-        if (!challenge.faceVerified || challenge.authMethod !== 'face') {
+        if (!challenge.faceVerified) {
           res.status(400).json({error: 'Choose a live verification factor for this device.'});
           return;
         }
-        if (!await getFaceAuthEnabled() || !userRow.faceReferenceUrl) {
-          res.status(403).json({error: 'Face verification is disabled or not enrolled.'});
+        if (!userRow.faceReferenceUrl) {
+          res.status(403).json({error: 'Face verification is not enrolled.'});
           return;
         }
         verifiedVia = 'face_verification';
@@ -4809,7 +5227,12 @@ async function startServer() {
     }
     const updated = (await db
       .update(users)
-      .set({faceReferenceUrl: null, faceCapturedAt: null, biometricConsentAt: null})
+      .set({
+        faceReferenceUrl: null,
+        faceCapturedAt: null,
+        biometricConsentAt: null,
+        face2faEnabled: false,
+      })
       .where(eq(users.id, user.id))
       .returning())[0];
     invalidateAuthUserCache(user.id);
@@ -5032,6 +5455,7 @@ async function startServer() {
       recoveryEmail: user.recoveryEmail,
       remainingRecoveryCodes,
       hasPasscode: user.hasPasscode,
+      face2faEnabled: user.face2faEnabled,
     });
   });
 
@@ -5528,6 +5952,71 @@ async function startServer() {
       invalidateAuthUserCache(user.id);
       const updated = (await db.select().from(users).where(eq(users.id, user.id)))[0]!;
       res.json({user: await serializeUser(updated), hasPasscode: Boolean(updated.passcodeHash)});
+    },
+  );
+
+  // Enable or disable per-account Two-Factor Face Verification (2FA)
+  app.patch(
+    '/api/auth/security/face-2fa',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const {enabled, currentPassword} = (req.body || {}) as {
+        enabled?: boolean;
+        currentPassword?: string;
+      };
+      if (typeof enabled !== 'boolean') {
+        res.status(400).json({error: 'Specify whether two-factor face verification should be enabled.'});
+        return;
+      }
+
+      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+      if (!row) {
+        res.status(404).json({error: 'Account not found'});
+        return;
+      }
+
+      if (enabled) {
+        if (!row.faceReferenceUrl) {
+          res.status(400).json({
+            error: 'Enroll a face verification reference photo before enabling two-factor face verification.',
+          });
+          return;
+        }
+      } else {
+        if (!currentPassword) {
+          res.status(400).json({
+            error: 'Enter your current password to disable two-factor face verification.',
+          });
+          return;
+        }
+        const valid = await verifyPassword(currentPassword, row.passwordHash);
+        if (!valid) {
+          res.status(401).json({error: 'Current password is incorrect.'});
+          return;
+        }
+      }
+
+      const updated = (await db
+        .update(users)
+        .set({face2faEnabled: enabled})
+        .where(eq(users.id, user.id))
+        .returning())[0];
+      invalidateAuthUserCache(user.id);
+      void recordComplianceAudit({
+        req,
+        actorUserId: user.id,
+        targetUserId: user.id,
+        category: 'security',
+        action: enabled ? 'face_2fa_enabled' : 'face_2fa_disabled',
+        summary: enabled
+          ? 'Enabled two-factor face verification for sign-in and department desk linking.'
+          : 'Disabled two-factor face verification on account.',
+      });
+      res.json({
+        user: await serializeUser(updated),
+        face2faEnabled: Boolean(updated.face2faEnabled),
+      });
     },
   );
 

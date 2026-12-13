@@ -10,9 +10,11 @@ export type FaceCapturePurposeKey =
   | 'settings_link_device'
   | 'chat_inquiry'
   | 'login_face'
+  | 'login_face_2fa'
   | 'login_unlock'
   | 'login_recovery'
-  | 'login_device_challenge';
+  | 'login_device_challenge'
+  | 'dept_verify_2fa';
 
 export interface FaceCaptureContextMeta {
   identifier?: string;
@@ -64,10 +66,16 @@ export type FaceCaptureResultPayload =
       verification: FaceVerificationItem;
     }
   | {
-      purpose: 'login_face' | 'login_device_challenge';
+      purpose: 'login_face' | 'login_face_2fa' | 'login_device_challenge';
       status: 'signed_in';
       token: string;
       user: UserProfile;
+    }
+  | {
+      purpose: 'dept_verify_2fa';
+      status: 'dept_verified';
+      user: UserProfile;
+      linkToken: string;
     }
   | {
       purpose: 'login_unlock';
@@ -82,7 +90,7 @@ export type FaceCaptureResultPayload =
       message: string;
     }
   | {
-      purpose: 'login_face' | 'login_device_challenge';
+      purpose: 'login_face' | 'login_face_2fa' | 'login_device_challenge' | 'dept_verify_2fa';
       status: 'auth_error';
       error: unknown;
       identifierHint: string;
