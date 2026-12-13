@@ -264,6 +264,16 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (/^\/events\/[^/]+$/.test(pathname)) {
+    return {
+      title: `Centre Event — ${centreName} | Huduma Hub`,
+      description: `Schedule, venue, attendance, and RSVP details for this ${centreName} event.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname.startsWith('/channels/') && pathname.endsWith('/rules')) {
     const slug = pathname.slice('/channels/'.length, -'/rules'.length);
     return {

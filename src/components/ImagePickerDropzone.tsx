@@ -226,7 +226,7 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
         }}
         onDrop={handleDrop}
         className={cn(
-          'group flex items-center gap-4 rounded-lg border border-dashed px-4 py-3.5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30',
+          'group flex flex-wrap items-center gap-3 rounded-lg border border-dashed px-3 py-3 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-3.5',
           isDisabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
           dragging
             ? 'border-red-500 bg-red-50/50 dark:border-red-500 dark:bg-red-950/30'
@@ -280,7 +280,7 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
         </div>
 
         {/* File / status text */}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-44">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
               {dragging
@@ -304,7 +304,7 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
               </span>
             )}
           </div>
-          <div className="mt-0.5 truncate text-xs text-neutral-500 dark:text-neutral-400">
+          <div className="mt-0.5 line-clamp-2 text-xs text-neutral-500 sm:truncate dark:text-neutral-400">
             {dragging
               ? 'Release to preview and attach this image.'
               : hasImage
@@ -315,7 +315,7 @@ export const ImagePickerDropzone: React.FC<ImagePickerDropzoneProps> = ({
 
         {/* Inline picker actions */}
         <div
-          className="flex shrink-0 items-center gap-1.5"
+          className="ml-auto flex shrink-0 items-center gap-1.5"
           onClick={(e) => e.stopPropagation()}
         >
           {hasImage ? (

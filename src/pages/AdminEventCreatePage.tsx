@@ -163,9 +163,9 @@ export const AdminEventCreatePage: React.FC = () => {
         onSubmit={(e) => void handleCreateEvent(e)}
         className="border-t border-neutral-200 pt-6 dark:border-neutral-800"
       >
-        <div className="grid items-start gap-8 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+          <div className="min-w-0 space-y-4 lg:col-span-7">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <AdminField label="Event title *" className="sm:col-span-2">
                 <Input
                   ref={titleInputRef}
@@ -173,7 +173,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   placeholder="e.g. Saturday Huduma Mashinani Passport & ID Clinic"
                   value={eventForm.title}
                   onChange={(e) => setEventForm((p) => ({...p, title: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
@@ -186,7 +186,7 @@ export const AdminEventCreatePage: React.FC = () => {
                       category: e.target.value as EventCategory,
                     }))
                   }
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   {ADMIN_EVENT_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -202,7 +202,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   required
                   value={eventForm.eventDate}
                   onChange={(e) => setEventForm((p) => ({...p, eventDate: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
@@ -212,7 +212,7 @@ export const AdminEventCreatePage: React.FC = () => {
                     type="checkbox"
                     checked={eventForm.isAllDay}
                     onChange={(e) => setEventForm((p) => ({...p, isAllDay: e.target.checked}))}
-                    className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                    className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                   />
                   <span>All-day event (no fixed start/end time)</span>
                 </label>
@@ -225,7 +225,7 @@ export const AdminEventCreatePage: React.FC = () => {
                       type="time"
                       value={eventForm.startTime}
                       onChange={(e) => setEventForm((p) => ({...p, startTime: e.target.value}))}
-                      className={ADMIN_FIELD}
+                      className={`${ADMIN_FIELD} min-w-0`}
                     />
                   </AdminField>
                   <AdminField label="End time">
@@ -233,7 +233,7 @@ export const AdminEventCreatePage: React.FC = () => {
                       type="time"
                       value={eventForm.endTime}
                       onChange={(e) => setEventForm((p) => ({...p, endTime: e.target.value}))}
-                      className={ADMIN_FIELD}
+                      className={`${ADMIN_FIELD} min-w-0`}
                     />
                   </AdminField>
                 </>
@@ -244,7 +244,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   placeholder={data?.branding?.centerLocation || 'Main Huduma Centre Courtyard'}
                   value={eventForm.location}
                   onChange={(e) => setEventForm((p) => ({...p, location: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
@@ -254,7 +254,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   onChange={(e) =>
                     setEventForm((p) => ({...p, linkedChannelId: e.target.value}))
                   }
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   <option value="">None</option>
                   {linkableChannels.map((ch) => (
@@ -273,7 +273,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   placeholder="Unlimited"
                   value={eventForm.capacity}
                   onChange={(e) => setEventForm((p) => ({...p, capacity: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
@@ -283,7 +283,7 @@ export const AdminEventCreatePage: React.FC = () => {
                   placeholder="Explain what services or briefings will happen during this event."
                   value={eventForm.summary}
                   onChange={(e) => setEventForm((p) => ({...p, summary: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
@@ -296,11 +296,11 @@ export const AdminEventCreatePage: React.FC = () => {
                   placeholder="Original National ID, KRA PIN certificate, birth certificate copy"
                   value={eventForm.requirements}
                   onChange={(e) => setEventForm((p) => ({...p, requirements: e.target.value}))}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
 
-              <div className="sm:col-span-2">
+              <div className="min-w-0 sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   Accent color
                 </span>
@@ -312,7 +312,7 @@ export const AdminEventCreatePage: React.FC = () => {
                       onClick={() => setEventForm((p) => ({...p, accentColor: swatch}))}
                       aria-label={`Select accent color ${swatch}`}
                       style={{backgroundColor: swatch}}
-                      className={`h-7 w-7 rounded-md transition ${
+                      className={`h-8 w-8 rounded-md transition sm:h-7 sm:w-7 ${
                         eventForm.accentColor.toLowerCase() === swatch.toLowerCase()
                           ? 'ring-2 ring-black ring-offset-2 dark:ring-white dark:ring-offset-neutral-950'
                           : 'opacity-80 hover:opacity-100'
@@ -324,13 +324,13 @@ export const AdminEventCreatePage: React.FC = () => {
                     aria-label="Custom event accent color"
                     value={eventForm.accentColor}
                     onChange={(e) => setEventForm((p) => ({...p, accentColor: e.target.value}))}
-                    className="h-7 w-10 cursor-pointer rounded border border-neutral-300 bg-white p-0.5 dark:border-neutral-700 dark:bg-neutral-900"
+                    className="h-8 w-11 cursor-pointer rounded border border-neutral-300 bg-white p-0.5 sm:h-7 sm:w-10 dark:border-neutral-700 dark:bg-neutral-900"
                   />
                 </div>
               </div>
 
               <ImagePickerDropzone
-                className="sm:col-span-2"
+                className="min-w-0 sm:col-span-2"
                 label="Cover photo or poster banner (optional)"
                 file={eventCoverFile}
                 previewUrl={eventCoverPreview}
@@ -344,13 +344,13 @@ export const AdminEventCreatePage: React.FC = () => {
               />
             </div>
 
-            <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
+            <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:gap-x-6">
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-800 dark:text-neutral-200">
                 <input
                   type="checkbox"
                   checked={eventForm.isPublished}
                   onChange={(e) => setEventForm((p) => ({...p, isPublished: e.target.checked}))}
-                  className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                  className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                 />
                 <span>Published on Huduma Centre page</span>
               </label>
@@ -366,35 +366,16 @@ export const AdminEventCreatePage: React.FC = () => {
                           announceInGeneral: e.target.checked,
                         }))
                       }
-                      className="h-4 w-4 rounded border-neutral-300 accent-red-600"
+                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                     />
                     <span>Also announce in #general lobby</span>
                   </label>
                 )}
             </div>
-
-            {eventFormError && (
-              <div
-                role="alert"
-                className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
-              >
-                {eventFormError}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-              <Link to="/admin/events" className={ADMIN_ROW_NEUTRAL}>
-                Cancel
-              </Link>
-              <Button type="submit" size="sm" disabled={isBusy('create-event') || !isOnline}>
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isBusy('create-event') ? 'Creating…' : 'Create event'}</span>
-              </Button>
-            </div>
           </div>
 
           {/* Live citizen preview */}
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5 lg:row-span-2 lg:sticky lg:top-6">
             <div className="mb-2 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
               Citizen preview
             </div>
@@ -408,8 +389,8 @@ export const AdminEventCreatePage: React.FC = () => {
                   className="h-full w-full object-cover"
                 />
               )}
-              <div className="p-5">
-                <div className="flex items-start gap-4">
+              <div className="p-4 sm:p-5">
+                <div className="flex items-start gap-3 sm:gap-4">
                   <div className="flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-center dark:border-neutral-700 dark:bg-neutral-800">
                     <span
                       className="font-mono text-[10px] font-bold tracking-wider"
@@ -422,38 +403,45 @@ export const AdminEventCreatePage: React.FC = () => {
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
                       <span style={{color: eventForm.accentColor}}>{eventForm.category}</span>
-                      {' · '}
+                      <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{timeLabel}</span>
-                      {!eventForm.isPublished ? ' · Draft' : ''}
+                      {!eventForm.isPublished && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Draft</span>
+                        </>
+                      )}
                     </div>
                     <h4
-                      className="mt-1 font-display text-base font-bold text-black dark:text-white"
+                      className="mt-1 break-words font-display text-base font-bold text-black dark:text-white"
                       style={{textWrap: 'balance'}}
                     >
                       {eventForm.title.trim() || 'Untitled centre event'}
                     </h4>
                     {(eventForm.location.trim() || data?.branding?.centerLocation) && (
-                      <p className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                        <span>{eventForm.location.trim() || data?.branding?.centerLocation}</span>
+                      <p className="mt-1 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span className="min-w-0 break-words">
+                          {eventForm.location.trim() || data?.branding?.centerLocation}
+                        </span>
                       </p>
                     )}
                   </div>
                 </div>
                 {eventForm.summary.trim() && (
-                  <p className="mt-3 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  <p className="mt-3 break-words whitespace-pre-wrap text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                     {eventForm.summary.trim()}
                   </p>
                 )}
                 {eventForm.requirements.trim() && (
-                  <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
+                  <p className="mt-2.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
                     <span className="font-semibold text-black dark:text-white">Bring:</span>{' '}
                     {eventForm.requirements.trim()}
                   </p>
                 )}
-                <div className="mt-4 flex items-center justify-between border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
                   <span className="font-mono tabular-nums">
                     0 attending
                     {eventForm.capacity.trim() ? ` / ${eventForm.capacity.trim()} seats` : ''}
@@ -462,6 +450,35 @@ export const AdminEventCreatePage: React.FC = () => {
                 </div>
               </div>
             </article>
+          </div>
+
+          <div className="min-w-0 space-y-4 lg:col-span-7">
+            {eventFormError && (
+              <div
+                role="alert"
+                className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
+              >
+                {eventFormError}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end dark:border-neutral-800">
+              <Link
+                to="/admin/events"
+                className={`${ADMIN_ROW_NEUTRAL} w-full justify-center sm:w-auto`}
+              >
+                Cancel
+              </Link>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isBusy('create-event') || !isOnline}
+                className="w-full justify-center sm:w-auto"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isBusy('create-event') ? 'Creating…' : 'Create event'}</span>
+              </Button>
+            </div>
           </div>
         </div>
       </form>

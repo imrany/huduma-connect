@@ -2196,12 +2196,17 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const openEventsHub = (eventId: number | null = null) => {
     setMobileDrawerOpen(false);
+    if (eventId) {
+      void navigate({
+        to: '/events/$eventId',
+        params: {eventId: String(eventId)},
+        search: activeChannel?.slug ? {returnTo: activeChannel.slug} : {},
+      });
+      return;
+    }
     void navigate({
       to: '/events',
-      search: {
-        ...(eventId ? {event: eventId} : {}),
-        ...(activeChannel?.slug ? {returnTo: activeChannel.slug} : {}),
-      },
+      search: activeChannel?.slug ? {returnTo: activeChannel.slug} : {},
     });
   };
 

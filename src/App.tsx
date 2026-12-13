@@ -5,6 +5,7 @@ import {
   createRouter,
   Navigate,
   Outlet,
+  redirect,
   RouterProvider,
   useRouterState,
 } from '@tanstack/react-router';
@@ -47,6 +48,7 @@ import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
 import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
 import {AdminUsersPage} from './pages/AdminUsersPage.tsx';
 import {AdminVerificationsPage} from './pages/AdminVerificationsPage.tsx';
+import {CentreEventDetailPage} from './pages/CentreEventDetailPage.tsx';
 import {CentreEventsPage} from './pages/CentreEventsPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
 import {ChatroomMembersPage} from './pages/ChatroomMembersPage.tsx';
@@ -315,7 +317,29 @@ const eventsRoute = createRoute({
     }
     return out;
   },
+  beforeLoad: ({search}) => {
+    if (search.event) {
+      throw redirect({
+        to: '/events/$eventId',
+        params: {eventId: String(search.event)},
+        search: search.returnTo ? {returnTo: search.returnTo} : {},
+        replace: true,
+      });
+    }
+  },
   component: CentreEventsPage,
+});
+
+const eventDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/events/$eventId',
+  validateSearch: (search: Record<string, unknown>): {returnTo?: string} => {
+    if (typeof search.returnTo === 'string' && search.returnTo.trim()) {
+      return {returnTo: search.returnTo.trim()};
+    }
+    return {};
+  },
+  component: CentreEventDetailPage,
 });
 
 const departmentsDirectoryRoute = createRoute({
@@ -549,6 +573,7 @@ const routeTree = rootRoute.addChildren([
   departmentPublicRoute,
   departmentsDirectoryRoute,
   eventsRoute,
+  eventDetailRoute,
   channelRoute,
   channelRulesRoute,
   chatroomMembersRoute,

@@ -45,6 +45,7 @@ export function isProtectedPathname(pathname: string): boolean {
     pathname.startsWith('/settings') ||
     pathname === '/department-settings' ||
     pathname === '/events' ||
+    pathname.startsWith('/events/') ||
     pathname === '/departments' ||
     pathname.startsWith('/chatrooms') ||
     pathname.startsWith('/channels') ||
@@ -56,6 +57,7 @@ export function recordVisitedRoute(href: string): void {
   if (!href || !href.startsWith('/')) return;
   const pathname = normalizePathname(href);
   if (pathname === '/') return;
+  if (pathname === '/events' && /[?&]event=/.test(href)) return;
 
   const stack = [...readStack()];
   if (stack[stack.length - 1] === href) return;
@@ -114,6 +116,7 @@ export function describeRouteLabel(
   if (pathname === '/settings/delete-account') return 'Delete Account';
   if (pathname === '/department-settings') return 'Desk Settings';
   if (pathname === '/events') return 'Centre Events';
+  if (/^\/events\/[^/]+$/.test(pathname)) return 'Event Details';
   if (pathname === '/departments') return 'Service Departments';
   if (/^\/chatrooms\/[^/]+\/members$/.test(pathname)) return 'Room Members';
   if (pathname === '/poster/edit') return 'Edit Poster';

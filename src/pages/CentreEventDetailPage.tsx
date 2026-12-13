@@ -1,0 +1,461 @@
+import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {Link, useNavigate, useParams, useSearch} from '@tanstack/react-router';
+import {
+  ArrowLeft,
+  CalendarCheck2,
+  CalendarDays,
+  Check,
+  ClipboardList,
+  Clock,
+  Download,
+  MapPin,
+  MessageSquare,
+  Share2,
+  Users,
+} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {Button} from '../components/ui/button.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
+import {useToast} from '../context/ToastContext.tsx';
+import {api, type CentreEvent} from '../lib/api.ts';
+import {
+  downloadEventIcs,
+  formatEventTimeWindow,
+  getEventCalendarParts,
+  getEventScheduleState,
+} from '../lib/events.ts';
+import {useGoBack} from '../lib/navigationHistory.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
+import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
+
+export const CentreEventDetailPage: React.FC = () => {
+  const navigate = useNavigate();
+  const {eventId} = useParams({from: '/events/$eventId'});
+  const search = useSearch({from: '/events/$eventId'});
+  const queryClient = useQueryClient();
+  const {user, isAuthLoading, isOnline} = useHuduma();
+  const toast = useToast();
+
+  const numericEventId = Number(eventId);
+  const returnToSlug = search.returnTo || null;
+
+  const {data: bootstrap} = useQuery({
+    queryKey: ['bootstrap-status'],
+    queryFn: () => api.getBootstrapStatus(),
+  });
+
+  const centreName = bootstrap?.branding?.centerName || 'Huduma Hub';
+
+  const backNav = useGoBack(
+    returnToSlug ? `/channels/${returnToSlug}` : '/events',
+    returnToSlug ? (returnToSlug === 'general' ? '#general' : returnToSlug) : 'Centre Events',
+    {
+      isAuthenticated: Boolean(user),
+      centreName,
+    },
+  );
+
+  useEffect(() => {
+    if (!isAuthLoading && !user) {
+      void navigate({to: '/login'});
+    }
+  }, [isAuthLoading, user, navigate]);
+
+  const {data: eventsData, isLoading: loadingEvents} = useQuery({
+    queryKey: ['events', user?.id ?? 'anon'],
+    enabled: Boolean(user && isOnline),
+    queryFn: () => api.getEvents(),
+  });
+
+  const events = eventsData?.events || [];
+  const ev = useMemo(
+    () =>
+      Number.isFinite(numericEventId) && numericEventId > 0
+        ? events.find((item) => item.id === numericEventId) || null
+        : null,
+    [events, numericEventId],
+  );
+
+  const [coverBroken, setCoverBroken] = useState(false);
+  const [rsvpBusy, setRsvpBusy] = useState(false);
+
+  useEffect(() => {
+    setCoverBroken(false);
+  }, [numericEventId]);
+
+  useDocumentSeo(
+    {
+      title: ev
+        ? `${ev.title} — ${centreName} Events | Huduma Hub`
+        : `Centre Event — ${centreName} | Huduma Hub`,
+      description: ev
+        ? ev.summary?.trim() ||
+          `${ev.category} on ${ev.eventDate} at ${ev.location || centreName}.`
+        : `Schedule, venue, attendance, and RSVP details at ${centreName}.`,
+      path: ev ? `/events/${ev.id}` : `/events/${eventId}`,
+      image: ev?.coverImageUrl || bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      imageAlt: ev ? ev.title : `${centreName} Event`,
+      noindex: true,
+      siteName: 'Huduma Hub',
+      jsonLd: ev
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'Event',
+            name: ev.title,
+            description: ev.summary || ev.category,
+            startDate: ev.eventDate,
+            location: {
+              '@type': 'Place',
+              name: ev.location || centreName,
+            },
+            url: resolveSeoUrl(`/events/${ev.id}`, '/events'),
+            image: resolveSeoUrl(ev.coverImageUrl || '/og-image.png', '/og-image.png'),
+          }
+        : null,
+    },
+    `/events/${eventId}`,
+  );
+
+  if (isAuthLoading || !user) return null;
+
+  const canManageEvents = hasAdminRight(user, 'canManageEvents');
+  const canParticipateInChat = hasAdminRight(user, 'canParticipateInChat');
+  const isReadOnlyManager = user.role === 'manager' && !canParticipateInChat;
+  const canShareToChat = !isReadOnlyManager;
+
+  const handleToggleRsvp = async (target: CentreEvent) => {
+    if (!isOnline || rsvpBusy) return;
+    setRsvpBusy(true);
+    try {
+      await api.toggleEventRsvp(target.id);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey: ['events']}),
+        queryClient.invalidateQueries({queryKey: ['admin-events']}),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update your RSVP right now.');
+    } finally {
+      setRsvpBusy(false);
+    }
+  };
+
+  const handleShareToChat = (target: CentreEvent) => {
+    const targetSlug = returnToSlug || target.linkedChannelSlug || 'general';
+    void navigate({
+      to: '/channels/$channelId',
+      params: {channelId: targetSlug},
+      search: {shareEvent: target.id},
+    });
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
+      <header className="shrink-0 border-b border-neutral-200 bg-white/85 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4">
+          <Button variant="ghost" size="sm" onClick={backNav.goBack}>
+            <ArrowLeft className="h-4 w-4" />
+            <span>{backNav.label}</span>
+          </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {backNav.targetHref !== '/events' && (
+              <Link
+                to="/events"
+                search={returnToSlug ? {returnTo: returnToSlug} : {}}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 transition hover:border-neutral-400 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white"
+              >
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+                <span>All events</span>
+              </Link>
+            )}
+            {canManageEvents && ev && (
+              <Link
+                to="/admin/events/$eventId/rsvps"
+                params={{eventId: String(ev.id)}}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 transition hover:border-neutral-400 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white"
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                <span>Manage RSVPs</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        {loadingEvents ? (
+          <div className="space-y-5">
+            <div className="aspect-[16/9] animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60" />
+            <div className="h-7 w-2/3 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
+            <div className="h-4 w-full animate-pulse rounded bg-neutral-100 dark:bg-neutral-800/60" />
+            <div className="h-24 w-full animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800/60" />
+          </div>
+        ) : !ev ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-neutral-200 bg-white/80 p-10 text-center dark:border-neutral-800 dark:bg-neutral-900/70">
+            <CalendarDays className="h-10 w-10 text-neutral-300 dark:text-neutral-700" aria-hidden />
+            <h1 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
+              Event not found
+            </h1>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              This centre event may have been removed, unpublished, or the link is out of date.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                size="sm"
+                onClick={() =>
+                  void navigate({
+                    to: '/events',
+                    search: returnToSlug ? {returnTo: returnToSlug} : {},
+                  })
+                }
+              >
+                View all events
+              </Button>
+            </div>
+          </div>
+        ) : (
+          (() => {
+            const accent = ev.accentColor || '#DC2626';
+            const parts = getEventCalendarParts(ev.eventDate);
+            const schedule = getEventScheduleState(ev);
+            const hasCapacity = Boolean(ev.capacity && ev.capacity > 0);
+            const capacityPct = hasCapacity
+              ? Math.min(100, Math.round((ev.rsvpCount / (ev.capacity || 1)) * 100))
+              : 0;
+            const isFull = Boolean(
+              hasCapacity && ev.rsvpCount >= (ev.capacity || 0) && !ev.isRsvped,
+            );
+            const rsvpDisabled =
+              !isOnline || ev.isCancelled || schedule === 'past' || isFull || rsvpBusy;
+
+            return (
+              <article className="space-y-6">
+                {ev.coverImageUrl && !coverBroken ? (
+                  <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+                    <MediaImage
+                      src={ev.coverImageUrl}
+                      alt={ev.title}
+                      referrerPolicy="no-referrer"
+                      wrapperClassName="h-full w-full"
+                      placeholderContent={
+                        <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
+                          <CalendarDays className="h-6 w-6" />
+                          <span className="text-xs font-medium">Loading event cover…</span>
+                        </div>
+                      }
+                      onError={() => setCoverBroken(true)}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                    <div className="pointer-events-none absolute bottom-3 left-4 right-4 z-[3] flex flex-wrap items-end justify-between gap-2 text-white">
+                      <div className="text-xs font-medium text-neutral-200">{parts.fullDate}</div>
+                      <div className="font-mono text-xs font-semibold tabular-nums text-white">
+                        {formatEventTimeWindow(ev)}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="relative overflow-hidden rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900"
+                    style={{
+                      backgroundImage: `radial-gradient(circle at 100% 0%, ${accent}18, transparent 60%)`,
+                    }}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-1"
+                      style={{backgroundColor: accent}}
+                    />
+                    <div className="flex items-center gap-4">
+                      <div className="flex w-14 shrink-0 flex-col items-center rounded-lg border border-neutral-200 bg-neutral-50 py-2 text-center dark:border-neutral-800 dark:bg-neutral-950">
+                        <span
+                          className="font-mono text-[10px] font-bold tracking-wider"
+                          style={{color: accent}}
+                        >
+                          {parts.monthShort}
+                        </span>
+                        <span className="font-display text-2xl font-bold leading-tight text-black tabular-nums dark:text-white">
+                          {parts.dayNum}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-bold text-black dark:text-white">
+                          {parts.fullDate}
+                        </div>
+                        <div className="mt-0.5 text-xs text-neutral-600 tabular-nums dark:text-neutral-400">
+                          {formatEventTimeWindow(ev)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                    <span
+                      className="font-semibold"
+                      style={{
+                        color:
+                          schedule === 'cancelled'
+                            ? '#DC2626'
+                            : schedule === 'today'
+                              ? accent
+                              : undefined,
+                      }}
+                    >
+                      {schedule === 'cancelled'
+                        ? 'Cancelled'
+                        : schedule === 'today'
+                          ? 'Happening today'
+                          : schedule === 'past'
+                            ? 'Completed'
+                            : 'Upcoming'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{ev.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{formatEventTimeWindow(ev)}</span>
+                  </div>
+
+                  <h1
+                    className={`mt-1.5 font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl ${
+                      ev.isCancelled ? 'line-through opacity-75' : ''
+                    }`}
+                    style={{textWrap: 'balance'}}
+                  >
+                    {ev.title}
+                  </h1>
+
+                  {ev.summary && (
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                      {ev.summary}
+                    </p>
+                  )}
+                </div>
+
+                <dl className="divide-y divide-neutral-200 border-y border-neutral-200 text-xs dark:divide-neutral-800 dark:border-neutral-800">
+                  <div className="flex items-start gap-3 py-3.5">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
+                    <div className="min-w-0">
+                      <dt className="font-semibold text-black dark:text-white">Venue</dt>
+                      <dd className="mt-0.5 text-neutral-600 dark:text-neutral-300">
+                        {ev.location || centreName}
+                      </dd>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3 py-3.5">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
+                    <div className="min-w-0">
+                      <dt className="font-semibold text-black dark:text-white">Schedule</dt>
+                      <dd className="mt-0.5 text-neutral-600 tabular-nums dark:text-neutral-300">
+                        {parts.fullDate} · {formatEventTimeWindow(ev)}
+                      </dd>
+                    </div>
+                  </div>
+
+                  {ev.requirements && (
+                    <div className="flex items-start gap-3 py-3.5">
+                      <ClipboardList
+                        className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400"
+                        aria-hidden
+                      />
+                      <div className="min-w-0">
+                        <dt className="font-semibold text-black dark:text-white">What to bring</dt>
+                        <dd className="mt-0.5 text-neutral-600 dark:text-neutral-300">
+                          {ev.requirements}
+                        </dd>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-3 py-3.5">
+                    <Users className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="font-semibold text-black dark:text-white">Attendance</dt>
+                        <dd className="font-mono font-semibold text-black tabular-nums dark:text-white">
+                          {ev.rsvpCount}
+                          {hasCapacity ? ` / ${ev.capacity} seats` : ' going'}
+                        </dd>
+                      </div>
+                      {hasCapacity && (
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                          <div
+                            className="h-full rounded-full transition-[width] duration-200"
+                            style={{width: `${capacityPct}%`, backgroundColor: accent}}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <Button
+                    size="sm"
+                    variant={ev.isRsvped ? 'outline' : 'primary'}
+                    disabled={rsvpDisabled}
+                    style={
+                      !ev.isRsvped && !rsvpDisabled
+                        ? {backgroundColor: accent, borderColor: accent}
+                        : undefined
+                    }
+                    onClick={() => void handleToggleRsvp(ev)}
+                  >
+                    {ev.isRsvped ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Going</span>
+                      </>
+                    ) : isFull ? (
+                      <span>Event full</span>
+                    ) : (
+                      <>
+                        <CalendarCheck2 className="h-3.5 w-3.5" />
+                        <span>RSVP Going</span>
+                      </>
+                    )}
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => downloadEventIcs(ev, centreName)}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Add to calendar (.ics)</span>
+                  </Button>
+
+                  {ev.linkedChannelSlug && ev.linkedChannelName && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void navigate({
+                          to: '/channels/$channelId',
+                          params: {channelId: ev.linkedChannelSlug!},
+                        })
+                      }
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Open {ev.linkedChannelName}</span>
+                    </Button>
+                  )}
+
+                  {canShareToChat && !ev.isCancelled && (
+                    <Button size="sm" variant="ghost" onClick={() => handleShareToChat(ev)}>
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>Share in chat</span>
+                    </Button>
+                  )}
+                </div>
+              </article>
+            );
+          })()
+        )}
+      </main>
+    </div>
+  );
+};
