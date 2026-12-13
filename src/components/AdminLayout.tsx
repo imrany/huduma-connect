@@ -170,18 +170,6 @@ export const AdminLayout: React.FC<{
   const navGroups = useMemo<NavGroup[]>(() => {
     const groups: NavGroup[] = [
       {
-        id: 'dashboard',
-        heading: 'Dashboard',
-        items: [
-          {
-            to: '/admin',
-            label: 'Overview',
-            icon: LayoutDashboard,
-            exact: true,
-          },
-        ],
-      },
-      {
         id: 'operations',
         heading: 'Operations',
         items: [
@@ -282,6 +270,7 @@ export const AdminLayout: React.FC<{
 
   const sidebarPaths = useMemo(() => {
     const paths = new Set<string>();
+    paths.add('/admin');
     for (const group of navGroups) {
       for (const item of group.items) {
         paths.add(item.to);
@@ -319,7 +308,7 @@ export const AdminLayout: React.FC<{
     return {group: navGroups[0], item: navGroups[0]?.items[0]};
   }, [navGroups, pathname]);
 
-  const ActiveIcon = activeMatch.item?.icon || LayoutDashboard;
+  const ActiveIcon = pathname === '/admin' ? LayoutDashboard : activeMatch.item?.icon || LayoutDashboard;
   const centreName = data?.branding?.centerName || 'Huduma Centre';
 
   const fallbackBreadcrumb = useMemo(() => {
@@ -518,15 +507,19 @@ export const AdminLayout: React.FC<{
           {/* Quick workspace switch row mirroring workplace's top Events entry */}
           <div className="pt-2">
             <Link
-              to="/channels/$channelId"
-              params={{channelId: 'general'}}
+              to="/admin"
               onClick={() => setMobileNavOpen(false)}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 transition hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white [@media(pointer:coarse)]:py-2 ${ADMIN_FOCUS_RING}`}
+              aria-current={pathname === '/admin' ? 'page' : undefined}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${ADMIN_FOCUS_RING} ${
+                pathname === '/admin'
+                  ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white'
+              }`}
             >
               <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-                <MessageSquare className="h-4 w-4" aria-hidden />
+                <LayoutDashboard className="h-4 w-4" aria-hidden />
               </span>
-              <span className="min-w-0 flex-1 truncate font-medium">Workplace chat</span>
+              <span className="min-w-0 flex-1 truncate font-medium">Overview</span>
             </Link>
           </div>
 
