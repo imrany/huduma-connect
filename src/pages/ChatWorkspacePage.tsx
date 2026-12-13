@@ -748,6 +748,10 @@ export const ChatWorkspacePage: React.FC = () => {
     x: number;
     y: number;
   } | null>(null);
+  const [queueFilterMenu, setQueueFilterMenu] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const [rulesDrawerChannel, setRulesDrawerChannel] = useState<CachedChannel | null>(null);
   const [deptActionConfirm, setDeptActionConfirm] = useState<{
     dept: Pick<CachedChannel, 'id' | 'slug' | 'name'>;
@@ -951,6 +955,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     setPinnedDrawerOpen(false);
   };
 
@@ -2039,6 +2044,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     setDeptMenu({x, y, dept: item});
   });
 
@@ -2047,6 +2053,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setWorkspaceContextMenu(null);
     setDeptMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     setInquiryMenu({x, y, inquiry: item});
   });
 
@@ -2537,6 +2544,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setActionsMsgId(null);
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
+    setQueueFilterMenu(null);
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -3323,6 +3331,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     if (anchorToElement) {
       if (deptMenu?.dept.id === room.id) {
         setDeptMenu(null);
@@ -3345,6 +3354,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu(null);
     setInquiryMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     if (anchorToHeader) {
       if (workspaceContextMenu) {
         setWorkspaceContextMenu(null);
@@ -3369,6 +3379,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
     setUserMenu(null);
+    setQueueFilterMenu(null);
     if (anchorToElement) {
       if (inquiryMenu?.inquiry.citizenId === inquiry.citizenId) {
         setInquiryMenu(null);
@@ -3391,6 +3402,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
+    setQueueFilterMenu(null);
     if (anchorToElement) {
       if (userMenu) {
         setUserMenu(null);
@@ -3403,6 +3415,29 @@ export const ChatWorkspacePage: React.FC = () => {
       return;
     }
     setUserMenu({x: e.clientX, y: e.clientY});
+  };
+
+  const openQueueFilterMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    anchorToElement = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setDeptMenu(null);
+    setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setUserMenu(null);
+    if (anchorToElement) {
+      if (queueFilterMenu) {
+        setQueueFilterMenu(null);
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      setQueueFilterMenu({x: rect.left, y: rect.bottom + 4});
+      return;
+    }
+    setQueueFilterMenu({x: e.clientX, y: e.clientY});
   };
 
   const handleConfirmDeptAction = async () => {
@@ -3753,148 +3788,31 @@ export const ChatWorkspacePage: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between gap-1.5">
-            <DropdownMenu
-              align="left"
-              label="Filter conversations"
-              wrapperClassName="flex-1"
-              menuClassName="w-60"
-              trigger={({open, toggle}) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-haspopup="menu"
-                  aria-expanded={open}
-                  className={`flex h-8 w-full items-center justify-between gap-2 rounded-md border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
-                    activeInquiryFilterCount > 0 || open
-                      ? 'border-neutral-300 bg-white text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-white'
-                      : 'border-neutral-200 bg-neutral-100/80 text-neutral-700 hover:bg-white hover:text-black dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden />
-                    <span className="truncate">{inquiryFilterSummary}</span>
-                  </span>
-                  <ChevronDown
-                    aria-hidden
-                    className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
-                      open ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-              )}
+            <button
+              type="button"
+              data-queue-filter-menu-toggle="true"
+              onClick={(e) => openQueueFilterMenu(e, true)}
+              onContextMenu={(e) => openQueueFilterMenu(e, false)}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(queueFilterMenu)}
+              aria-label={`Filter conversations queue (${inquiryFilterSummary})`}
+              className={`flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                activeInquiryFilterCount > 0 || queueFilterMenu
+                  ? 'border-neutral-300 bg-white text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-white'
+                  : 'border-neutral-200 bg-neutral-100/80 text-neutral-700 hover:bg-white hover:text-black dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
+              }`}
             >
-              {({close}) => (
-                <>
-                  <DropdownMenuLabel>Status</DropdownMenuLabel>
-                  {(['all', 'open', 'resolved'] as const).map((statusTab) => (
-                    <DropdownMenuItem
-                      key={statusTab}
-                      active={clientStatusFilter === statusTab}
-                      trailing={
-                        clientStatusFilter === statusTab ? (
-                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                        ) : undefined
-                      }
-                      onClick={() => {
-                        setClientStatusFilter(statusTab);
-                        close();
-                      }}
-                    >
-                      {statusTab === 'all'
-                        ? 'All statuses'
-                        : statusTab === 'open'
-                          ? 'Open inquiries'
-                          : 'Resolved inquiries'}
-                    </DropdownMenuItem>
-                  ))}
-
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel>Assignment &amp; priority</DropdownMenuLabel>
-                  {(
-                    [
-                      {id: 'all', label: 'Entire queue'},
-                      {
-                        id: 'mine',
-                        label: `Assigned to me (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
-                      },
-                      {
-                        id: 'unassigned',
-                        label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
-                      },
-                      {id: 'priority', label: 'Urgent & high priority'},
-                    ] as const
-                  ).map((opt) => (
-                    <DropdownMenuItem
-                      key={opt.id}
-                      active={clientAssignFilter === opt.id}
-                      trailing={
-                        clientAssignFilter === opt.id ? (
-                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                        ) : undefined
-                      }
-                      onClick={() => {
-                        setClientAssignFilter(opt.id);
-                        close();
-                      }}
-                    >
-                      {opt.label}
-                    </DropdownMenuItem>
-                  ))}
-
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel>Queue stage</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    active={clientLaneFilter === 'all'}
-                    trailing={
-                      clientLaneFilter === 'all' ? (
-                        <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                      ) : undefined
-                    }
-                    onClick={() => {
-                      setClientLaneFilter('all');
-                      close();
-                    }}
-                  >
-                    All queue stages
-                  </DropdownMenuItem>
-                  {(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map((lane) => (
-                    <DropdownMenuItem
-                      key={lane}
-                      active={clientLaneFilter === lane}
-                      trailing={
-                        clientLaneFilter === lane ? (
-                          <Check className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                        ) : undefined
-                      }
-                      onClick={() => {
-                        setClientLaneFilter(lane);
-                        close();
-                      }}
-                    >
-                      {QUEUE_LANE_LABELS[lane]}
-                    </DropdownMenuItem>
-                  ))}
-
-                  {activeInquiryFilterCount > 0 && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        danger
-                        icon={<RotateCcw className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          setClientStatusFilter('all');
-                          setClientAssignFilter('all');
-                          setClientLaneFilter('all');
-                          close();
-                        }}
-                      >
-                        Reset all filters
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </>
-              )}
-            </DropdownMenu>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="truncate">{inquiryFilterSummary}</span>
+              </span>
+              <ChevronDown
+                aria-hidden
+                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                  queueFilterMenu ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
             {activeInquiryFilterCount > 0 && (
               <button
@@ -8994,6 +8912,97 @@ export const ChatWorkspacePage: React.FC = () => {
             ignoreOutsideSelector="[data-user-menu-toggle]"
             items={items}
             onClose={() => setUserMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Department queue filter context menu */}
+      {queueFilterMenu && canManageInquiries && (() => {
+        const items: MenuEntry[] = [
+          {id: 'qf-hdr-status', heading: 'Status'},
+          ...(['all', 'open', 'resolved'] as const).map(
+            (statusTab): MenuEntry => ({
+              id: `qf-status-${statusTab}`,
+              label:
+                statusTab === 'all'
+                  ? 'All statuses'
+                  : statusTab === 'open'
+                    ? 'Open inquiries'
+                    : 'Resolved inquiries',
+              active: clientStatusFilter === statusTab,
+              icon: clientStatusFilter === statusTab ? <Check /> : undefined,
+              onSelect: () => setClientStatusFilter(statusTab),
+            }),
+          ),
+          {id: 'qf-sep-assign', separator: true},
+          {id: 'qf-hdr-assign', heading: 'Assignment & priority'},
+          ...(
+            [
+              {id: 'all', label: 'Entire queue'},
+              {
+                id: 'mine',
+                label: `Assigned to me (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
+              },
+              {
+                id: 'unassigned',
+                label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
+              },
+              {id: 'priority', label: 'Urgent & high priority'},
+            ] as const
+          ).map(
+            (opt): MenuEntry => ({
+              id: `qf-assign-${opt.id}`,
+              label: opt.label,
+              active: clientAssignFilter === opt.id,
+              icon: clientAssignFilter === opt.id ? <Check /> : undefined,
+              onSelect: () => setClientAssignFilter(opt.id),
+            }),
+          ),
+          {id: 'qf-sep-lane', separator: true},
+          {id: 'qf-hdr-lane', heading: 'Queue stage'},
+          {
+            id: 'qf-lane-all',
+            label: 'All queue stages',
+            active: clientLaneFilter === 'all',
+            icon: clientLaneFilter === 'all' ? <Check /> : undefined,
+            onSelect: () => setClientLaneFilter('all'),
+          },
+          ...(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map(
+            (lane): MenuEntry => ({
+              id: `qf-lane-${lane}`,
+              label: QUEUE_LANE_LABELS[lane],
+              active: clientLaneFilter === lane,
+              icon: clientLaneFilter === lane ? <Check /> : undefined,
+              onSelect: () => setClientLaneFilter(lane),
+            }),
+          ),
+        ];
+
+        if (activeInquiryFilterCount > 0) {
+          items.push(
+            {id: 'qf-sep-reset', separator: true},
+            {
+              id: 'qf-reset',
+              label: 'Reset all filters',
+              danger: true,
+              icon: <RotateCcw />,
+              onSelect: () => {
+                setClientStatusFilter('all');
+                setClientAssignFilter('all');
+                setClientLaneFilter('all');
+              },
+            },
+          );
+        }
+
+        return (
+          <MessageContextMenu
+            x={queueFilterMenu.x}
+            y={queueFilterMenu.y}
+            ariaLabel="Filter conversations queue"
+            ignoreOutsideSelector="[data-queue-filter-menu-toggle]"
+            items={items}
+            onClose={() => setQueueFilterMenu(null)}
           />
         );
       })()}

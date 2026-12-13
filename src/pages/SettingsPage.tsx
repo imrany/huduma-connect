@@ -1724,8 +1724,8 @@ export const SettingsPage: React.FC = () => {
                 title="Scribble & doodle background"
                 description={
                   doodleBackdropEnabled
-                    ? 'On. Faint Kenyan-themed doodles (shields, tea leaves, ivory, lions, and scribbles) appear across chat and app backgrounds.'
-                    : 'Off. Turn on to show faint Kenyan-themed doodles (shields, tea leaves, ivory, lions, and scribbles) across chat and app backgrounds.'
+                    ? 'On. Faint doodles appear across chat and app backgrounds.'
+                    : 'Off. Turn on to show faint doodles across chat and app backgrounds.'
                 }
                 control={
                   <Switch
