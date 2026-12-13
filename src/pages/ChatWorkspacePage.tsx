@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   ArrowUp,
   AtSign,
+  BarChart3,
   Bell,
   BookOpen,
   Building2,
@@ -71,6 +72,8 @@ import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
+import {PollCard} from '../components/chat/PollCard.tsx';
+import {PollComposerDialog} from '../components/chat/PollComposerDialog.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
@@ -110,6 +113,7 @@ import {
   type AvailableDepartment,
   type CentreEvent,
   type ChatParticipant,
+  type ChatPoll,
   type DataAccessPurpose,
   type DataAccessScope,
   type DepartmentMentionTarget,
@@ -691,6 +695,8 @@ export const ChatWorkspacePage: React.FC = () => {
   const [composerPreviewUrl, setComposerPreviewUrl] = useState<string | null>(null);
   const [dismissedComposerUrls, setDismissedComposerUrls] = useState<ReadonlySet<string>>(new Set());
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
+  const [showPollComposer, setShowPollComposer] = useState(false);
+  const [pollBusyId, setPollBusyId] = useState<number | null>(null);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{
     items: Array<{url: string; name: string; size?: number | null}>;
@@ -1612,7 +1618,10 @@ export const ChatWorkspacePage: React.FC = () => {
         (m.senderDepartmentName && m.senderDepartmentName.toLowerCase().includes(q)) ||
         (m.senderDepartmentShortCode && m.senderDepartmentShortCode.toLowerCase().includes(q)) ||
         (m.citizenName && m.citizenName.toLowerCase().includes(q)) ||
-        (m.attachmentName && m.attachmentName.toLowerCase().includes(q)),
+        (m.attachmentName && m.attachmentName.toLowerCase().includes(q)) ||
+        (m.poll &&
+          (m.poll.question.toLowerCase().includes(q) ||
+            m.poll.options.some((opt) => opt.label.toLowerCase().includes(q)))),
     );
   }, [allMessages, searchQuery]);
 
@@ -2592,7 +2601,7 @@ export const ChatWorkspacePage: React.FC = () => {
         {id: 'react', label: 'Add reaction', icon: <Smile />, onSelect: () => setReactionTargetMsgId(msg.id)},
         {id: 'reply', label: 'Reply', icon: <Reply />, onSelect: () => handleStartReply(msg)},
       );
-      if (isOwn) {
+      if (isOwn && !msg.poll) {
         items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
       }
     }
@@ -2606,6 +2615,8 @@ export const ChatWorkspacePage: React.FC = () => {
     }
     if (msg.content) {
       items.push({id: 'copy-text', label: 'Copy text', icon: <Copy />, onSelect: () => void copyToClipboard(msg.content, 'Text copied.')});
+    } else if (msg.poll?.question) {
+      items.push({id: 'copy-poll', label: 'Copy poll question', icon: <Copy />, onSelect: () => void copyToClipboard(msg.poll!.question, 'Poll question copied.')});
     }
     if (real && activeChannel) {
       const link = `${window.location.origin}/channels/${activeChannel.slug}#msg-${msg.id}`;
@@ -2638,7 +2649,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
     const destructive: MenuEntry[] = [];
     if (real && isOwn && !isReadOnlyManager) {
-      if (uploadedAttachments.length > 0 && msg.content) {
+      if (uploadedAttachments.length > 0 && (msg.content || msg.poll)) {
         destructive.push({
           id: 'delete-media',
           label: uploadedAttachments.length > 1 ? 'Delete all media' : 'Delete attachment',
@@ -2760,6 +2771,105 @@ export const ChatWorkspacePage: React.FC = () => {
       toast.error(err instanceof Error ? err.message : 'Unable to update pinned message');
     } finally {
       setPinBusyMsgId(null);
+    }
+  };
+
+  const applyPollUpdateToCache = (updatedPoll: ChatPoll) => {
+    queryClient.setQueriesData<{
+      channel: unknown;
+      messages: ChatMessage[];
+      pinnedMessages?: ChatMessage[];
+    }>({queryKey: ['messages']}, (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        pinnedMessages: old.pinnedMessages?.map((p) =>
+          p.id === updatedPoll.messageId ? {...p, poll: updatedPoll} : p,
+        ),
+        messages: old.messages.map((m) =>
+          m.id === updatedPoll.messageId ? {...m, poll: updatedPoll} : m,
+        ),
+      };
+    });
+  };
+
+  const handlePollCreated = (createdMessage: ChatMessage) => {
+    if (activeChannel) {
+      const msgCitizenId =
+        isDepartmentRoom && user.role === 'citizen'
+          ? user.id
+          : isDepartmentRoom
+            ? selectedCitizenId
+            : null;
+      queryClient.setQueryData<{
+        channel: unknown;
+        messages: ChatMessage[];
+        pinnedMessages?: ChatMessage[];
+      }>(['messages', activeChannel.slug, msgCitizenId, user.id], (old) => {
+        if (!old) return old;
+        if (old.messages.some((m) => m.id === createdMessage.id)) return old;
+        return {
+          ...old,
+          messages: [...old.messages, createdMessage],
+        };
+      });
+    }
+    setReplyToMessage(null);
+    void queryClient.invalidateQueries({queryKey: ['channels']});
+    void queryClient.invalidateQueries({queryKey: ['inquiries']});
+  };
+
+  const handleVotePoll = async (poll: ChatPoll, optionIds: number[]) => {
+    if (isReadOnlyManager || isDeptBlocked || poll.isClosed || pollBusyId === poll.id) return;
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to vote in polls.');
+      return;
+    }
+    setPollBusyId(poll.id);
+    try {
+      const res = await api.votePoll(poll.id, optionIds);
+      applyPollUpdateToCache(res.poll);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to submit your vote.');
+    } finally {
+      setPollBusyId(null);
+    }
+  };
+
+  const handleTogglePollClosed = async (poll: ChatPoll, closed: boolean) => {
+    if (pollBusyId === poll.id) return;
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to update poll status.');
+      return;
+    }
+    setPollBusyId(poll.id);
+    try {
+      const res = await api.setPollClosed(poll.id, closed);
+      applyPollUpdateToCache(res.poll);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update poll status.');
+    } finally {
+      setPollBusyId(null);
+    }
+  };
+
+  const handleEditPollQuestion = async (poll: ChatPoll, question: string): Promise<boolean> => {
+    if (pollBusyId === poll.id) return false;
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to edit polls.');
+      return false;
+    }
+    setPollBusyId(poll.id);
+    try {
+      const res = await api.editPollQuestion(poll.id, question);
+      applyPollUpdateToCache(res.poll);
+      return true;
+    } catch (err) {
+      const msgText = err instanceof Error ? err.message : 'Unable to update poll question.';
+      toast.error(msgText);
+      throw new Error(msgText);
+    } finally {
+      setPollBusyId(null);
     }
   };
 
@@ -6321,13 +6431,15 @@ export const ChatWorkspacePage: React.FC = () => {
                 const pinEvent = matchEventFromMessage(latestPin.content || '');
                 const pinPreview = pinEvent
                   ? `Event: ${pinEvent.title}`
-                  : latestPin.content?.trim() ||
-                    attachmentSummaryLabel(
-                      latestPin.attachmentType,
-                      latestPin.attachmentName,
-                      getMessageAttachments(latestPin).length,
-                    ) ||
-                    'Pinned message';
+                  : latestPin.poll
+                    ? `Poll: ${latestPin.poll.question}`
+                    : latestPin.content?.trim() ||
+                      attachmentSummaryLabel(
+                        latestPin.attachmentType,
+                        latestPin.attachmentName,
+                        getMessageAttachments(latestPin).length,
+                      ) ||
+                      'Pinned message';
 
                 return (
                   <div className="relative z-10 border-b border-neutral-200 bg-white/92 backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-900/90">
@@ -6391,13 +6503,15 @@ export const ChatWorkspacePage: React.FC = () => {
                           const pEvent = matchEventFromMessage(pm.content || '');
                           const pText = pEvent
                             ? `Event: ${pEvent.title}`
-                            : pm.content?.trim() ||
-                              attachmentSummaryLabel(
-                                pm.attachmentType,
-                                pm.attachmentName,
-                                getMessageAttachments(pm).length,
-                              ) ||
-                              'Pinned message';
+                            : pm.poll
+                              ? `Poll: ${pm.poll.question}`
+                              : pm.content?.trim() ||
+                                attachmentSummaryLabel(
+                                  pm.attachmentType,
+                                  pm.attachmentName,
+                                  getMessageAttachments(pm).length,
+                                ) ||
+                                'Pinned message';
                           return (
                             <div
                               key={pm.id}
@@ -7098,6 +7212,41 @@ export const ChatWorkspacePage: React.FC = () => {
                                   {renderAttachment(msg)}
 
                                   {eventCardNode}
+
+                                  {msg.poll && (
+                                    <PollCard
+                                      poll={msg.poll}
+                                      accentColor={
+                                        activeChannel && !activeChannel.isGeneral
+                                          ? activeChannel.accentColor
+                                          : officerAccentColor
+                                      }
+                                      disabled={!isOnline || isReadOnlyManager || isDeptBlocked}
+                                      busy={pollBusyId === msg.poll.id}
+                                      canManageStatus={Boolean(
+                                        msg.senderId === user.id ||
+                                          canModerateMessages ||
+                                          (user.role === 'department' &&
+                                            activeChannel &&
+                                            !activeChannel.isGeneral &&
+                                            !isCustomRoom &&
+                                            user.departmentId === activeChannel.id),
+                                      )}
+                                      canEditQuestion={Boolean(
+                                        msg.senderId === user.id &&
+                                          !isReadOnlyManager &&
+                                          !isDeptBlocked &&
+                                          msg.id > 0,
+                                      )}
+                                      onVote={(optionIds) => void handleVotePoll(msg.poll!, optionIds)}
+                                      onToggleClosed={(closed) =>
+                                        void handleTogglePollClosed(msg.poll!, closed)
+                                      }
+                                      onEditQuestion={(question) =>
+                                        handleEditPollQuestion(msg.poll!, question)
+                                      }
+                                    />
+                                  )}
                                 </>
                               );
                             })()}
@@ -7191,7 +7340,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     >
                                       <Reply className="h-4 w-4" />
                                     </IconButton>
-                                    {isOwn && (
+                                    {isOwn && !msg.poll && (
                                       <IconButton
                                         label="Edit text"
                                         className="h-7 w-7"
@@ -7605,11 +7754,13 @@ export const ChatWorkspacePage: React.FC = () => {
                                 </span>
                                 <span className="ml-2 text-neutral-500 dark:text-neutral-400">
                                   {replyToMessage.content ||
-                                    attachmentSummaryLabel(
-                                      replyToMessage.attachmentType,
-                                      replyToMessage.attachmentName,
-                                      getMessageAttachments(replyToMessage).length,
-                                    )}
+                                    (replyToMessage.poll
+                                      ? `Poll: ${replyToMessage.poll.question}`
+                                      : attachmentSummaryLabel(
+                                          replyToMessage.attachmentType,
+                                          replyToMessage.attachmentName,
+                                          getMessageAttachments(replyToMessage).length,
+                                        ))}
                                 </span>
                               </span>
                               <button
@@ -8093,6 +8244,17 @@ export const ChatWorkspacePage: React.FC = () => {
                                 }}
                               >
                                 <AtSign className="h-5 w-5" />
+                              </IconButton>
+                            )}
+
+                            {!recording && (
+                              <IconButton
+                                label="Create poll"
+                                disabled={!isOnline || Boolean(canManageInquiries && !selectedCitizenId)}
+                                className="h-9 w-9"
+                                onClick={() => setShowPollComposer(true)}
+                              >
+                                <BarChart3 className="h-5 w-5" />
                               </IconButton>
                             )}
 
@@ -9183,6 +9345,46 @@ export const ChatWorkspacePage: React.FC = () => {
           </DialogFooter>
         </form>
       </Dialog>
+
+      {activeChannel && (
+        <PollComposerDialog
+          open={showPollComposer}
+          onOpenChange={setShowPollComposer}
+          channelSlug={activeChannel.slug}
+          channelName={
+            activeChannel.isGeneral
+              ? '#general'
+              : activeChannel.roomType === 'custom'
+                ? `#${activeChannel.name}`
+                : activeChannel.name
+          }
+          accentColor={activeChannel.isGeneral ? undefined : activeChannel.accentColor}
+          citizenId={
+            isDepartmentRoom && user.role === 'citizen'
+              ? user.id
+              : isDepartmentRoom
+                ? selectedCitizenId
+                : null
+          }
+          replyToMessageId={replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null}
+          replyPreviewLabel={
+            replyToMessage
+              ? replyToMessage.sendAsDepartment && replyToMessage.senderDepartmentName
+                ? replyToMessage.senderDepartmentName
+                : replyToMessage.senderName
+              : null
+          }
+          sendAsDepartment={
+            user.role === 'department' && Boolean(user.departmentId)
+              ? isDepartmentRoom && activeChannel.id === user.departmentId
+                ? true
+                : replyIdentity !== 'personal'
+              : false
+          }
+          maxMessageMediaMb={maxMessageMediaMb}
+          onCreated={handlePollCreated}
+        />
+      )}
     </div>
   );
 };

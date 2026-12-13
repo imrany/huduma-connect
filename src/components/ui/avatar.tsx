@@ -5,12 +5,13 @@ interface UserAvatarProps {
   name: string;
   color?: string;
   src?: string | null;
-  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg';
+  size?: '3xs' | '2xs' | 'xs' | 'sm' | 'md' | 'lg';
   online?: boolean;
   className?: string;
 }
 
 const SIZE_MAP = {
+  '3xs': 'h-4 w-4 text-[8px] leading-none',
   '2xs': 'h-5 w-5 text-[9px] leading-none',
   xs: 'h-6 w-6 text-[10px]',
   sm: 'h-8 w-8 text-xs',
@@ -62,11 +63,11 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     normalizedColor === '#ffffff';
 
   return (
-    <div className={cn('relative inline-flex shrink-0', className)}>
+    <div className={cn('relative inline-flex shrink-0 items-center justify-center', className)}>
       <div
         style={{backgroundColor: isImgLoaded || isAdaptiveMono ? undefined : color}}
         className={cn(
-          'relative flex items-center justify-center overflow-hidden rounded-full font-bold',
+          'relative aspect-square shrink-0 flex items-center justify-center overflow-hidden rounded-full font-bold',
           !isImgLoaded && isAdaptiveMono
             ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-neutral-950'
             : 'text-white',
@@ -94,7 +95,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
             onLoad={() => setImgState('loaded')}
             onError={() => setImgState('error')}
             className={cn(
-              'absolute inset-0 h-full w-full object-cover transition-opacity duration-200',
+              'absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-200',
               isImgLoaded ? 'opacity-100' : 'opacity-0',
             )}
           />

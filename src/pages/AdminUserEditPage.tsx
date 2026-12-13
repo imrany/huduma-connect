@@ -1,12 +1,11 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useNavigate, useParams} from '@tanstack/react-router';
+import {useNavigate, useParams} from '@tanstack/react-router';
 import {KeyRound, Lock, Save, Shield, ShieldCheck, User} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
-  ADMIN_ROW_NEUTRAL,
   AdminEmptyState,
   AdminField,
   AdminSettingsSection,
@@ -266,11 +265,6 @@ export const AdminUserEditPage: React.FC = () => {
         {label: target?.name || 'Edit account'},
       ]}
       maxWidthClassName="max-w-4xl"
-      actions={
-        <Link to="/admin/users" className={ADMIN_ROW_NEUTRAL}>
-          Back to directory
-        </Link>
-      }
     >
       {isLoading ? (
         <AdminEmptyState>Loading account details…</AdminEmptyState>

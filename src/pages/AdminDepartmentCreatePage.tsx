@@ -576,17 +576,6 @@ export const AdminDepartmentCreatePage: React.FC = () => {
         {label: 'New desk'},
       ]}
       maxWidthClassName="max-w-4xl"
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void navigate({to: '/admin/departments'})}
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>All desks</span>
-        </Button>
-      }
     >
       <form
         onSubmit={(e) => void handleCreateDepartment(e)}

@@ -1,9 +1,22 @@
 import type {FaceQualityReport} from './faceQuality.ts';
 import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
-import type {CachedChannel, ChatMessage, ChatReaction} from './offlineDb.ts';
+import type {
+  CachedChannel,
+  ChatMessage,
+  ChatPoll,
+  ChatPollOption,
+  ChatReaction,
+  PollVoterSummary,
+} from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 
-export type {ManagerPermissionKey, ManagerPermissions};
+export type {
+  ChatPoll,
+  ChatPollOption,
+  ManagerPermissionKey,
+  ManagerPermissions,
+  PollVoterSummary,
+};
 export type AvailableDepartment = CachedChannel & {isJoined?: boolean};
 
 export type UserRole = 'citizen' | 'department' | 'admin' | 'manager';
@@ -1786,6 +1799,73 @@ export const api = {
         body: JSON.stringify({emoji}),
       },
     ),
+
+  createChannelPoll: (
+    slug: string,
+    body: {
+      question: string;
+      options: string[];
+      allowMultiple?: boolean;
+      isAnonymous?: boolean;
+      durationHours?: number | null;
+      citizenId?: number | null;
+      replyToMessageId?: number | null;
+      sendAsDepartment?: boolean;
+      files?: Array<{blob: Blob; name?: string}>;
+    },
+  ) => {
+    const attachedList = body.files || [];
+    if (attachedList.length > 0) {
+      const form = new FormData();
+      form.append('question', body.question);
+      form.append('options', JSON.stringify(body.options));
+      form.append('allowMultiple', String(Boolean(body.allowMultiple)));
+      form.append('isAnonymous', String(Boolean(body.isAnonymous)));
+      if (typeof body.durationHours === 'number' && Number.isFinite(body.durationHours)) {
+        form.append('durationHours', String(body.durationHours));
+      }
+      if (body.citizenId) {
+        form.append('citizenId', String(body.citizenId));
+      }
+      if (body.replyToMessageId) {
+        form.append('replyToMessageId', String(body.replyToMessageId));
+      }
+      if (typeof body.sendAsDepartment === 'boolean') {
+        form.append('sendAsDepartment', String(body.sendAsDepartment));
+      }
+      for (const entry of attachedList) {
+        form.append('attachments', entry.blob, entry.name || 'attachment');
+      }
+      return apiFetch<{message: ChatMessage}>(`/api/channels/${slug}/polls`, {
+        method: 'POST',
+        body: form,
+      });
+    }
+
+    const {files: _ignored, ...jsonPayload} = body;
+    return apiFetch<{message: ChatMessage}>(`/api/channels/${slug}/polls`, {
+      method: 'POST',
+      body: JSON.stringify(jsonPayload),
+    });
+  },
+
+  votePoll: (pollId: number, optionIds: number[]) =>
+    apiFetch<{ok: boolean; poll: ChatPoll}>(`/api/polls/${pollId}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({optionIds}),
+    }),
+
+  setPollClosed: (pollId: number, closed: boolean) =>
+    apiFetch<{ok: boolean; poll: ChatPoll}>(`/api/polls/${pollId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({closed}),
+    }),
+
+  editPollQuestion: (pollId: number, question: string) =>
+    apiFetch<{ok: boolean; poll: ChatPoll}>(`/api/polls/${pollId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({question}),
+    }),
 
   updateInquiryStatus: (slug: string, citizenId: number, status: 'open' | 'resolved') =>
     apiFetch<{ok: boolean; status: 'open' | 'resolved'}>(

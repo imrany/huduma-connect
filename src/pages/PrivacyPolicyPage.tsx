@@ -24,8 +24,11 @@ export const PrivacyPolicyPage: React.FC = () => {
   const branding = bootstrap?.branding;
   const appTitle = 'Huduma Hub';
   const centreName = branding?.centerName || 'Huduma Centre';
-  const dpoEmail = branding?.dpoEmail || branding?.supportEmail || 'support@hudumacentre.go.ke';
-  const dpoPhone = branding?.dpoPhone || branding?.supportPhone || '';
+  const dpoName = branding?.dpoName?.trim() || '';
+  const dpoEmail = branding?.dpoEmail?.trim() || '';
+  const dpoPhone = branding?.dpoPhone?.trim() || '';
+  const odpcReg = branding?.odpcRegistrationNumber?.trim() || '';
+  const hasDpoSetup = Boolean(dpoName || dpoEmail || dpoPhone || odpcReg);
   const isFirstRunSetup = Boolean(bootstrap && !bootstrap.hasAdmin);
 
   useDocumentSeo(
@@ -244,34 +247,48 @@ export const PrivacyPolicyPage: React.FC = () => {
                 a desk, you must first hand over that role to someone else).
               </li>
             </ul>
-            <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-              <div className="font-semibold text-black dark:text-white">
-                Data Protection Officer (DPO) &amp; Regulator Contact
+            {hasDpoSetup && (
+              <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+                <div className="font-semibold text-black dark:text-white">
+                  Data Protection Officer (DPO) &amp; Regulator Contact
+                </div>
+                <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                  {[
+                    dpoName || null,
+                    dpoEmail ? (
+                      <React.Fragment key="dpo-email">
+                        Email:{' '}
+                        <span className="font-semibold text-black dark:text-white">{dpoEmail}</span>
+                      </React.Fragment>
+                    ) : null,
+                    dpoPhone ? `Phone: ${dpoPhone}` : null,
+                    branding?.centerLocation?.trim() || null,
+                    odpcReg ? `ODPC Registration: ${odpcReg}` : null,
+                  ]
+                    .filter(Boolean)
+                    .map((part, idx) => (
+                      <React.Fragment key={idx}>
+                        {idx > 0 && ' · '}
+                        {part}
+                      </React.Fragment>
+                    ))}
+                  .
+                </p>
+                <p className="mt-1.5 text-neutral-600 dark:text-neutral-400">
+                  If you ever feel your privacy rights were violated, you may file a complaint with
+                  the{' '}
+                  <a
+                    href="https://www.odpc.go.ke"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    Office of the Data Protection Commissioner (ODPC) — odpc.go.ke
+                  </a>{' '}
+                  (complaints@odpc.go.ke).
+                </p>
               </div>
-              <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                {branding?.dpoName ? `${branding.dpoName} · ` : ''}
-                Email:{' '}
-                <span className="font-semibold text-black dark:text-white">{dpoEmail}</span>
-                {dpoPhone ? ` · Phone: ${dpoPhone}` : ''}
-                {branding?.centerLocation ? ` · ${branding.centerLocation}` : ''}
-                {branding?.odpcRegistrationNumber
-                  ? ` · ODPC Registration: ${branding.odpcRegistrationNumber}`
-                  : ''}
-                .
-              </p>
-              <p className="mt-1.5 text-neutral-600 dark:text-neutral-400">
-                If you ever feel your privacy rights were violated, you may file a complaint with the{' '}
-                <a
-                  href="https://www.odpc.go.ke"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
-                >
-                  Office of the Data Protection Commissioner (ODPC) — odpc.go.ke
-                </a>{' '}
-                (complaints@odpc.go.ke).
-              </p>
-            </div>
+            )}
           </section>
         </div>
       </main>

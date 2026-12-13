@@ -38,6 +38,36 @@ export interface ReplyPreview {
   attachmentCount?: number;
 }
 
+export interface PollVoterSummary {
+  id: number;
+  name: string;
+  avatarColor: string;
+  avatarUrl?: string | null;
+}
+
+export interface ChatPollOption {
+  id: number;
+  label: string;
+  position: number;
+  voteCount: number;
+  voters?: PollVoterSummary[];
+}
+
+export interface ChatPoll {
+  id: number;
+  messageId: number;
+  question: string;
+  allowMultiple: boolean;
+  isAnonymous: boolean;
+  isClosed: boolean;
+  closesAt: string | null;
+  closedAt: string | null;
+  totalVotes: number;
+  uniqueVoters: number;
+  myOptionIds: number[];
+  options: ChatPollOption[];
+}
+
 export interface HydratedMessage {
   id: number;
   channelId: number;
@@ -77,6 +107,7 @@ export interface HydratedMessage {
     count: number;
     userIds: number[];
   }>;
+  poll?: ChatPoll | null;
 }
 
 interface ClientConnection {
@@ -380,6 +411,68 @@ export async function broadcastReactionUpdate(params: {
     if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
       safeWsSend(c.ws, payload);
     }
+  }
+}
+
+export async function broadcastPollUpdated(params: {
+  channelId: number;
+  channelIsGeneral: boolean;
+  citizenId: number | null;
+  poll: ChatPoll;
+  actorUserId?: number;
+  actorOptionIds?: number[];
+}) {
+  if (clients.size === 0) return;
+  const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
+  const sharedPoll: ChatPoll = {
+    ...params.poll,
+    myOptionIds: [],
+  };
+  const sharedPayload = JSON.stringify({
+    type: 'poll:updated',
+    channelId: params.channelId,
+    citizenId: params.citizenId,
+    poll: sharedPoll,
+  });
+
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (!canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+      continue;
+    }
+    if (!sharedPoll.isAnonymous) {
+      const myOptionIds = sharedPoll.options
+        .filter((opt) => opt.voters?.some((v) => v.id === c.user.id))
+        .map((opt) => opt.id);
+      safeWsSend(
+        c.ws,
+        JSON.stringify({
+          type: 'poll:updated',
+          channelId: params.channelId,
+          citizenId: params.citizenId,
+          poll: {...sharedPoll, myOptionIds},
+        }),
+      );
+      continue;
+    }
+    if (
+      typeof params.actorUserId === 'number' &&
+      c.user.id === params.actorUserId &&
+      Array.isArray(params.actorOptionIds)
+    ) {
+      safeWsSend(
+        c.ws,
+        JSON.stringify({
+          type: 'poll:updated',
+          channelId: params.channelId,
+          citizenId: params.citizenId,
+          actorUserId: params.actorUserId,
+          poll: {...sharedPoll, myOptionIds: params.actorOptionIds},
+        }),
+      );
+      continue;
+    }
+    safeWsSend(c.ws, sharedPayload);
   }
 }
 

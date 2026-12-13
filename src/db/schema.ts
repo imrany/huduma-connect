@@ -62,3 +62,6 @@ export const nationalIdVerifications = active.nationalIdVerifications;
 export const complianceAuditLogs = active.complianceAuditLogs;
 export const dataExportRequests = active.dataExportRequests;
 export const departmentDataAccessRequests = active.departmentDataAccessRequests;
+export const polls = active.polls;
+export const pollOptions = active.pollOptions;
+export const pollVotes = active.pollVotes;

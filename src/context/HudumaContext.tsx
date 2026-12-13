@@ -16,6 +16,7 @@ import {
   getOutboxMessages,
   removeOutboxMessage,
   type ChatMessage,
+  type ChatPoll,
   type ChatReaction,
 } from '../lib/offlineDb.ts';
 import {
@@ -513,6 +514,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             messageId?: number;
             channelId?: number;
             reactions?: ChatReaction[];
+            poll?: ChatPoll;
+            actorUserId?: number;
             onlineUserIds?: number[];
             joined?: number[];
             left?: number[];
@@ -584,11 +587,13 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             if (incoming.senderId !== wsUserId && incoming.senderRole !== 'system') {
               const preview =
                 incoming.content?.trim() ||
-                (incoming.attachments && incoming.attachments.length > 1
-                  ? `Sent ${incoming.attachments.length} attachments`
-                  : incoming.attachmentName
-                    ? `Sent ${incoming.attachmentName}`
-                    : 'Sent an attachment');
+                (incoming.poll
+                  ? `Poll: ${incoming.poll.question}`
+                  : incoming.attachments && incoming.attachments.length > 1
+                    ? `Sent ${incoming.attachments.length} attachments`
+                    : incoming.attachmentName
+                      ? `Sent ${incoming.attachmentName}`
+                      : 'Sent an attachment');
               const toastSender =
                 incoming.sendAsDepartment && incoming.senderDepartmentName
                   ? `${incoming.senderDepartmentName}${incoming.senderDepartmentShortCode ? ` (${incoming.senderDepartmentShortCode})` : ''}`
@@ -614,6 +619,43 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                   messages: old.messages.map((m) =>
                     m.id === payload.messageId
                       ? {...m, reactions: payload.reactions!}
+                      : m,
+                  ),
+                };
+              },
+            );
+          } else if (payload.type === 'poll:updated' && payload.poll) {
+            const incomingPoll = payload.poll;
+            const resolvePollForUser = (existing?: ChatPoll | null): ChatPoll => {
+              let nextMyOptionIds: number[];
+              if (!incomingPoll.isAnonymous) {
+                nextMyOptionIds = incomingPoll.options
+                  .filter((opt) => opt.voters?.some((v) => v.id === wsUserId))
+                  .map((opt) => opt.id);
+              } else if (payload.actorUserId === wsUserId) {
+                nextMyOptionIds = incomingPoll.myOptionIds || [];
+              } else {
+                nextMyOptionIds = existing?.myOptionIds ?? [];
+              }
+              return {
+                ...incomingPoll,
+                myOptionIds: nextMyOptionIds,
+              };
+            };
+            queryClient.setQueriesData<CachedMessagesPayload>(
+              {queryKey: ['messages']},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  pinnedMessages: old.pinnedMessages?.map((p) =>
+                    p.id === incomingPoll.messageId
+                      ? {...p, poll: resolvePollForUser(p.poll)}
+                      : p,
+                  ),
+                  messages: old.messages.map((m) =>
+                    m.id === incomingPoll.messageId
+                      ? {...m, poll: resolvePollForUser(m.poll)}
                       : m,
                   ),
                 };

@@ -59,6 +59,36 @@ export interface ReplyPreview {
   attachmentCount?: number;
 }
 
+export interface PollVoterSummary {
+  id: number;
+  name: string;
+  avatarColor: string;
+  avatarUrl?: string | null;
+}
+
+export interface ChatPollOption {
+  id: number;
+  label: string;
+  position: number;
+  voteCount: number;
+  voters?: PollVoterSummary[];
+}
+
+export interface ChatPoll {
+  id: number;
+  messageId: number;
+  question: string;
+  allowMultiple: boolean;
+  isAnonymous: boolean;
+  isClosed: boolean;
+  closesAt: string | null;
+  closedAt: string | null;
+  totalVotes: number;
+  uniqueVoters: number;
+  myOptionIds: number[];
+  options: ChatPollOption[];
+}
+
 export interface ChatMessage {
   id: number;
   channelId: number;
@@ -94,6 +124,7 @@ export interface ChatMessage {
   createdAt: string;
   editedAt?: string | null;
   reactions: ChatReaction[];
+  poll?: ChatPoll | null;
   pendingOffline?: boolean;
 }
 

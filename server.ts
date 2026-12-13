@@ -118,6 +118,7 @@ import {
   broadcastNationalIdVerificationUpdated,
   broadcastNewMessage,
   broadcastPhoneChangeUpdated,
+  broadcastPollUpdated,
   broadcastReactionUpdate,
   canUserReceiveChannelMessage,
   closeWebSocketServer,
@@ -125,8 +126,11 @@ import {
   disconnectUserSockets,
   getOnlineUserIds,
   isUserCustomRoomMember,
+  type ChatPoll,
+  type ChatPollOption,
   type HydratedMessage,
   type MessageAttachment,
+  type PollVoterSummary,
   type ReplyPreview,
 } from './server/ws.ts';
 import {
@@ -160,6 +164,9 @@ import {
   nationalIdVerifications,
   passwordResetTokens,
   phoneChangeRequests,
+  pollOptions,
+  polls,
+  pollVotes,
   pushSubscriptions,
   reactions,
   recoveryCodes,
@@ -744,9 +751,151 @@ async function unlinkMediaForMessage(messageId: number): Promise<number> {
   return unlinked;
 }
 
+async function hydratePollsByMessageIds(
+  messageIds: number[],
+  viewerUserId?: number,
+): Promise<Map<number, ChatPoll>> {
+  const result = new Map<number, ChatPoll>();
+  if (messageIds.length === 0) return result;
+
+  const pollRows = await db
+    .select()
+    .from(polls)
+    .where(inArray(polls.messageId, messageIds));
+  if (pollRows.length === 0) return result;
+
+  const pollIds = pollRows.map((p) => p.id);
+  const [optionRows, voteRows] = await Promise.all([
+    db.select().from(pollOptions).where(inArray(pollOptions.pollId, pollIds)),
+    db.select().from(pollVotes).where(inArray(pollVotes.pollId, pollIds)),
+  ]);
+
+  const nonAnonymousPollIds = new Set(
+    pollRows.filter((p) => !p.isAnonymous).map((p) => p.id),
+  );
+  const voterUserIds = Array.from(
+    new Set(
+      voteRows
+        .filter((v) => nonAnonymousPollIds.has(v.pollId))
+        .map((v) => v.userId),
+    ),
+  );
+  const voterUserRows =
+    voterUserIds.length > 0
+      ? await db
+          .select({
+            id: users.id,
+            name: users.name,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+          })
+          .from(users)
+          .where(inArray(users.id, voterUserIds))
+      : [];
+  const voterUserMap = new Map<number, PollVoterSummary>(
+    voterUserRows.map((u) => [
+      u.id,
+      {
+        id: u.id,
+        name: u.name,
+        avatarColor: u.avatarColor,
+        avatarUrl: u.avatarUrl || null,
+      },
+    ]),
+  );
+
+  const optionsByPoll = new Map<number, Array<typeof pollOptions.$inferSelect>>();
+  for (const opt of optionRows) {
+    let list = optionsByPoll.get(opt.pollId);
+    if (!list) {
+      list = [];
+      optionsByPoll.set(opt.pollId, list);
+    }
+    list.push(opt);
+  }
+
+  const votesByPoll = new Map<number, Array<typeof pollVotes.$inferSelect>>();
+  for (const v of voteRows) {
+    let list = votesByPoll.get(v.pollId);
+    if (!list) {
+      list = [];
+      votesByPoll.set(v.pollId, list);
+    }
+    list.push(v);
+  }
+
+  const nowMs = Date.now();
+  for (const pollRow of pollRows) {
+    const opts = (optionsByPoll.get(pollRow.id) || []).sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.id - b.id,
+    );
+    const votes = votesByPoll.get(pollRow.id) || [];
+    const votesByOption = new Map<number, Array<typeof pollVotes.$inferSelect>>();
+    const uniqueVoterSet = new Set<number>();
+    const myOptionSet = new Set<number>();
+
+    for (const v of votes) {
+      uniqueVoterSet.add(v.userId);
+      if (typeof viewerUserId === 'number' && v.userId === viewerUserId) {
+        myOptionSet.add(v.optionId);
+      }
+      let list = votesByOption.get(v.optionId);
+      if (!list) {
+        list = [];
+        votesByOption.set(v.optionId, list);
+      }
+      list.push(v);
+    }
+
+    const closesAtMs = pollRow.closesAt ? Date.parse(pollRow.closesAt) : NaN;
+    const isExpired = Number.isFinite(closesAtMs) && closesAtMs <= nowMs;
+    const isClosed = Boolean(pollRow.isClosed) || Boolean(pollRow.closedAt) || isExpired;
+
+    const hydratedOptions: ChatPollOption[] = opts.map((opt) => {
+      const optVotes = votesByOption.get(opt.id) || [];
+      if (pollRow.isAnonymous) {
+        return {
+          id: opt.id,
+          label: opt.label,
+          position: opt.sortOrder,
+          voteCount: optVotes.length,
+        };
+      }
+      const voters: PollVoterSummary[] = optVotes
+        .map((v) => voterUserMap.get(v.userId))
+        .filter((u): u is PollVoterSummary => Boolean(u));
+      return {
+        id: opt.id,
+        label: opt.label,
+        position: opt.sortOrder,
+        voteCount: optVotes.length,
+        voters,
+      };
+    });
+
+    result.set(pollRow.messageId, {
+      id: pollRow.id,
+      messageId: pollRow.messageId,
+      question: pollRow.question,
+      allowMultiple: Boolean(pollRow.allowMultiple),
+      isAnonymous: Boolean(pollRow.isAnonymous),
+      isClosed,
+      closesAt: pollRow.closesAt ?? null,
+      closedAt: pollRow.closedAt ?? null,
+      totalVotes: votes.length,
+      uniqueVoters: uniqueVoterSet.size,
+      myOptionIds: Array.from(myOptionSet),
+      options: hydratedOptions,
+    });
+  }
+
+  return result;
+}
+
 async function hydrateMessages(
   rows: Array<typeof messages.$inferSelect>,
   channelSlug?: string,
+  viewerUserId?: number,
 ): Promise<HydratedMessage[]> {
   if (rows.length === 0) return [];
 
@@ -852,6 +1001,8 @@ async function hydrateMessages(
     });
   }
 
+  const pollMap = await hydratePollsByMessageIds(allAssetMessageIds, viewerUserId);
+
   return rows.map((r) => {
     const sender = userMap.get(r.senderId);
     const senderDept =
@@ -885,6 +1036,7 @@ async function hydrateMessages(
             ]
           : [];
 
+    const parentPoll = parent ? pollMap.get(parent.id) : undefined;
     const replyTo: ReplyPreview | null = parent
       ? {
           id: parent.id,
@@ -896,7 +1048,7 @@ async function hydrateMessages(
           sendAsDepartment: parentAsDept,
           senderDepartmentName: parentDept?.name || null,
           senderDepartmentShortCode: parentDept?.shortCode || null,
-          content: parent.content,
+          content: parent.content || (parentPoll ? `Poll: ${parentPoll.question}` : ''),
           attachmentName: parent.attachmentName,
           attachmentType: parent.attachmentType,
           attachmentCount: parentAttachmentCount,
@@ -938,6 +1090,7 @@ async function hydrateMessages(
       createdAt: r.createdAt,
       editedAt: r.editedAt ?? null,
       reactions: msgReactions ? Array.from(msgReactions.values()) : [],
+      poll: pollMap.get(r.id) ?? null,
     };
   });
 }
@@ -1560,6 +1713,7 @@ async function startServer() {
     [
       '/api/link-preview',
       '/api/channels/:slug/messages',
+      '/api/channels/:slug/polls',
       '/api/auth/face-quality',
       '/api/auth/face-reference',
       '/api/auth/verify-face',
@@ -8153,9 +8307,9 @@ async function startServer() {
       const pageRows = (hasMore ? descRows.slice(0, pageLimit) : descRows).reverse();
 
       const [hydratedMessages, hydratedPinned] = await Promise.all([
-        hydrateMessages(pageRows, dept.slug),
+        hydrateMessages(pageRows, dept.slug, user.id),
         beforeId === null && pinnedRows.length > 0
-          ? hydrateMessages(pinnedRows, dept.slug)
+          ? hydrateMessages(pinnedRows, dept.slug, user.id)
           : Promise.resolve([] as HydratedMessage[]),
       ]);
 
@@ -9058,6 +9212,898 @@ async function startServer() {
     },
   );
 
+  const maybeUploadChannelAttachments = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    if (req.is('multipart/form-data')) {
+      void uploadChannelAttachments(req, res, next);
+      return;
+    }
+    next();
+  };
+
+  // Create an interactive poll message in a channel (supports JSON or multipart/form-data with media)
+  app.post(
+    '/api/channels/:slug/polls',
+    requireAuth,
+    maybeUploadChannelAttachments,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const fileMap = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
+      const uploadedFiles: Express.Multer.File[] = [
+        ...(fileMap.attachments || []),
+        ...(fileMap.attachment || []),
+      ];
+      const cleanupUploadedFiles = () => {
+        const names = uploadedFiles
+          .map((f) => path.basename(f.filename || ''))
+          .filter(Boolean);
+        if (names.length > 0) {
+          void Promise.allSettled(names.map((name) => deleteStoredFile('uploads', name)));
+        }
+      };
+
+      try {
+        const user = req.user!;
+        const dept = await getDepartmentBySlug(String(req.params.slug));
+        if (!dept) {
+          cleanupUploadedFiles();
+          res.status(404).json({error: 'Channel not found'});
+          return;
+        }
+        if (!dept.isGeneral && !dept.isApproved) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error:
+              'This department desk is awaiting approval by the centre administrator or manager.',
+          });
+          return;
+        }
+        if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error: 'Read-only manager accounts do not have permission to create polls.',
+          });
+          return;
+        }
+        if (dept.isBlocked) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error: 'This room is currently blocked by the centre administrator.',
+          });
+          return;
+        }
+
+        const roomType = getDeptRoomType(dept);
+        if (roomType === 'general' || roomType === 'custom') {
+          if (!await canUserAccessCentreRoom(dept, user)) {
+            cleanupUploadedFiles();
+            res.status(403).json({
+              error: 'You are not a member of this private centre chatroom.',
+            });
+            return;
+          }
+        } else if (user.role === 'department' && user.departmentId !== dept.id) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error: 'Department officers can only create polls in their own department room or accessible centre chatrooms.',
+          });
+          return;
+        }
+
+        if (
+          !dept.isGeneral &&
+          roomType === 'department' &&
+          user.role === 'citizen' &&
+          Boolean(dept.requiresFaceVerification)
+        ) {
+          const citizenDeptChecks = await db
+            .select({
+              id: faceVerifications.id,
+              status: faceVerifications.status,
+            })
+            .from(faceVerifications)
+            .where(
+              and(
+                eq(faceVerifications.channelId, dept.id),
+                eq(faceVerifications.userId, user.id),
+              ),
+            )
+            .orderBy(desc(faceVerifications.id))
+            .limit(10);
+          const fvMode = await getFaceVerificationMode();
+          const hasVerifiedCheck = citizenDeptChecks.some((r) => r.status === 'verified');
+          const hasManualSubmission =
+            fvMode === 'manual' && citizenDeptChecks[0]?.status === 'review_required';
+          if (!hasVerifiedCheck && !hasManualSubmission) {
+            cleanupUploadedFiles();
+            res.status(403).json({
+              error: `${dept.name} requires face verification before posting in this desk.`,
+              requiresFaceVerification: true,
+            });
+            return;
+          }
+        }
+
+        if (uploadedFiles.length > 0) {
+          const limitMb = await getMessageMediaLimitMb();
+          const limitBytes = await getMessageMediaLimitBytes();
+          const totalUploadedBytes = uploadedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+          if (totalUploadedBytes >= limitBytes) {
+            cleanupUploadedFiles();
+            res.status(400).json({
+              error: `Total media upload size must be less than ${limitMb} MB.`,
+            });
+            return;
+          }
+          for (const f of uploadedFiles) {
+            const fileNameCheck = checkTextAppropriateness(
+              path
+                .basename(f.originalname || '', path.extname(f.originalname || ''))
+                .replace(/[_-]+/g, ' '),
+              {fieldLabel: 'Attachment filename'},
+            );
+            if (!fileNameCheck.allowed) {
+              cleanupUploadedFiles();
+              res.status(400).json({error: fileNameCheck.reason});
+              return;
+            }
+          }
+        }
+
+        const body = (req.body || {}) as {
+          question?: unknown;
+          options?: unknown;
+          allowMultiple?: unknown;
+          isAnonymous?: unknown;
+          durationHours?: unknown;
+          citizenId?: unknown;
+          replyToMessageId?: unknown;
+          sendAsDepartment?: unknown;
+        };
+
+        const question = typeof body.question === 'string' ? body.question.trim() : '';
+        if (!question || question.length > 240) {
+          cleanupUploadedFiles();
+          res.status(400).json({
+            error: 'Poll question is required and must be 240 characters or fewer.',
+          });
+          return;
+        }
+        const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+          .split(',')[0]
+          ?.trim();
+        const questionCheck = checkTextAppropriateness(question, {
+          fieldLabel: 'Poll question',
+          allowHost: reqHost || undefined,
+        });
+        if (!questionCheck.allowed) {
+          cleanupUploadedFiles();
+          res.status(400).json({error: questionCheck.reason});
+          return;
+        }
+
+        let rawOptions: unknown = body.options;
+        if (typeof rawOptions === 'string') {
+          try {
+            rawOptions = JSON.parse(rawOptions);
+          } catch {
+            cleanupUploadedFiles();
+            res.status(400).json({error: 'Poll options must be an array.'});
+            return;
+          }
+        }
+        if (!Array.isArray(rawOptions)) {
+          cleanupUploadedFiles();
+          res.status(400).json({error: 'Poll options must be an array.'});
+          return;
+        }
+        const cleanedOptions = rawOptions
+          .map((opt) => (typeof opt === 'string' ? opt.trim() : ''))
+          .filter(Boolean);
+        if (cleanedOptions.length < 2 || cleanedOptions.length > 10) {
+          cleanupUploadedFiles();
+          res.status(400).json({
+            error: 'Provide between 2 and 10 non-empty poll options.',
+          });
+          return;
+        }
+        const seenLabels = new Set<string>();
+        for (const opt of cleanedOptions) {
+          if (opt.length > 120) {
+            cleanupUploadedFiles();
+            res.status(400).json({
+              error: 'Each poll option must be 120 characters or fewer.',
+            });
+            return;
+          }
+          const normalized = opt.toLowerCase();
+          if (seenLabels.has(normalized)) {
+            cleanupUploadedFiles();
+            res.status(400).json({
+              error: `Duplicate poll option "${opt}". Each option must be unique.`,
+            });
+            return;
+          }
+          seenLabels.add(normalized);
+          const optCheck = checkTextAppropriateness(opt, {
+            fieldLabel: 'Poll option',
+            allowHost: reqHost || undefined,
+          });
+          if (!optCheck.allowed) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: optCheck.reason});
+            return;
+          }
+        }
+
+        let closesAt: string | null = null;
+        if (body.durationHours !== undefined && body.durationHours !== null && body.durationHours !== '') {
+          const parsedHours = Number(body.durationHours);
+          if (!Number.isFinite(parsedHours) || parsedHours <= 0 || parsedHours > 720) {
+            cleanupUploadedFiles();
+            res.status(400).json({
+              error: 'Poll duration must be between 1 hour and 30 days (720 hours).',
+            });
+            return;
+          }
+          closesAt = new Date(Date.now() + parsedHours * 3600_000).toISOString();
+        }
+
+        let targetCitizenId: number | null = null;
+        if (!dept.isGeneral && roomType === 'department') {
+          if (user.role === 'citizen') {
+            targetCitizenId = user.id;
+          } else {
+            const rawCitizenId = Number(body.citizenId);
+            if (!Number.isFinite(rawCitizenId) || rawCitizenId <= 0) {
+              cleanupUploadedFiles();
+              res.status(400).json({
+                error: 'Select a citizen inquiry thread to create a poll in a private department room.',
+              });
+              return;
+            }
+            const targetCitizen = (
+              await db.select().from(users).where(eq(users.id, rawCitizenId))
+            )[0];
+            if (!targetCitizen) {
+              cleanupUploadedFiles();
+              res.status(404).json({error: 'Selected citizen was not found.'});
+              return;
+            }
+            targetCitizenId = targetCitizen.id;
+          }
+        }
+
+        let validReplyToMessageId: number | null = null;
+        let replyParentSenderId: number | null = null;
+        if (body.replyToMessageId !== undefined && body.replyToMessageId !== null && body.replyToMessageId !== '') {
+          const rawReplyId = Number(body.replyToMessageId);
+          if (Number.isFinite(rawReplyId) && rawReplyId > 0) {
+            const parentMsg = (
+              await db.select().from(messages).where(eq(messages.id, rawReplyId))
+            )[0];
+            if (
+              parentMsg &&
+              parentMsg.channelId === dept.id &&
+              (dept.isGeneral || roomType === 'custom' || parentMsg.citizenId === targetCitizenId)
+            ) {
+              validReplyToMessageId = parentMsg.id;
+              replyParentSenderId = parentMsg.senderId;
+            }
+          }
+        }
+
+        let resolvedRecipientId: number | null = null;
+        if (replyParentSenderId && replyParentSenderId !== user.id) {
+          resolvedRecipientId = replyParentSenderId;
+        } else if (!dept.isGeneral && roomType === 'department') {
+          if (user.role === 'citizen') {
+            const primaryStaff = (
+              await db
+                .select({id: users.id})
+                .from(users)
+                .where(
+                  and(
+                    eq(users.role, 'department'),
+                    eq(users.departmentId, dept.id),
+                    eq(users.isBlocked, false),
+                  ),
+                )
+            )[0];
+            resolvedRecipientId = primaryStaff?.id ?? null;
+          } else if (targetCitizenId) {
+            resolvedRecipientId = targetCitizenId;
+          }
+        }
+
+        let senderDeptRow: typeof departments.$inferSelect | null = null;
+        if (user.role === 'department' && user.departmentId) {
+          senderDeptRow =
+            (await db
+              .select()
+              .from(departments)
+              .where(eq(departments.id, user.departmentId)))[0] || null;
+        }
+        const hasActiveManagedDept = Boolean(
+          senderDeptRow && senderDeptRow.isApproved && !senderDeptRow.isBlocked,
+        );
+        const requestedAsDept = body.sendAsDepartment === true || body.sendAsDepartment === 'true';
+        const sendAsDepartment = hasActiveManagedDept
+          ? roomType === 'department' && senderDeptRow!.id === dept.id
+            ? true
+            : roomType === 'general' || roomType === 'custom'
+              ? requestedAsDept
+              : false
+          : false;
+
+        const now = new Date().toISOString();
+        const allowMultiple = body.allowMultiple === true || body.allowMultiple === 'true';
+        const isAnonymous = body.isAnonymous === true || body.isAnonymous === 'true';
+
+        const primaryFile = uploadedFiles[0];
+        const attachmentUrl = primaryFile ? signUploadFilename(primaryFile.filename) : null;
+        const attachmentName = primaryFile ? primaryFile.originalname : null;
+        const attachmentType = primaryFile
+          ? inferAttachmentKind(primaryFile.mimetype, primaryFile.originalname)
+          : null;
+        const attachmentSize = primaryFile ? primaryFile.size : null;
+
+        const insertedMessage = await runTransaction(async (tx) => {
+          const msgRow = (
+            await tx
+              .insert(messages)
+              .values({
+                channelId: dept.id,
+                senderId: user.id,
+                recipientId: resolvedRecipientId,
+                citizenId: targetCitizenId,
+                replyToMessageId: validReplyToMessageId,
+                sendAsDepartment,
+                content: '',
+                attachmentUrl,
+                attachmentName,
+                attachmentType,
+                attachmentSize,
+                clientTempId: null,
+                status: 'open',
+                createdAt: now,
+              })
+              .returning()
+          )[0];
+
+          for (const uploaded of uploadedFiles) {
+            const mediaKind = inferAttachmentKind(uploaded.mimetype, uploaded.originalname);
+            await tx.insert(mediaAssets).values({
+              messageId: msgRow.id,
+              channelId: dept.id,
+              senderId: user.id,
+              recipientId: resolvedRecipientId,
+              citizenId: targetCitizenId,
+              mediaKind,
+              storageFilename: uploaded.filename,
+              originalName: uploaded.originalname,
+              mimeType: uploaded.mimetype || 'application/octet-stream',
+              sizeBytes: uploaded.size,
+              createdAt: now,
+            });
+          }
+
+          const pollRow = (
+            await tx
+              .insert(polls)
+              .values({
+                messageId: msgRow.id,
+                channelId: dept.id,
+                creatorId: user.id,
+                question,
+                allowMultiple,
+                isAnonymous,
+                isClosed: false,
+                closesAt,
+                closedAt: null,
+                createdAt: now,
+              })
+              .returning()
+          )[0];
+
+          for (let i = 0; i < cleanedOptions.length; i += 1) {
+            await tx.insert(pollOptions).values({
+              pollId: pollRow.id,
+              label: cleanedOptions[i],
+              sortOrder: i,
+            });
+          }
+
+          return msgRow;
+        });
+
+        let didReopenTicket = false;
+        if (!dept.isGeneral && roomType === 'department' && targetCitizenId && user.role === 'citizen') {
+          await db
+            .insert(userDepartments)
+            .values({
+              userId: user.id,
+              departmentId: dept.id,
+              createdAt: now,
+            })
+            .onConflictDoNothing();
+
+          await db
+            .update(messages)
+            .set({status: 'open'})
+            .where(
+              and(
+                eq(messages.channelId, dept.id),
+                eq(messages.citizenId, targetCitizenId),
+              ),
+            );
+
+          const reopenedTickets = await db
+            .update(inquiryTickets)
+            .set({status: 'open', resolvedAt: null, updatedAt: now})
+            .where(
+              and(
+                eq(inquiryTickets.channelId, dept.id),
+                eq(inquiryTickets.citizenId, targetCitizenId),
+                eq(inquiryTickets.status, 'resolved'),
+              ),
+            )
+            .returning({id: inquiryTickets.id});
+          didReopenTicket = reopenedTickets.length > 0;
+        }
+
+        const [hydrated] = await hydrateMessages([insertedMessage], dept.slug, user.id);
+        await broadcastNewMessage(hydrated, dept.isGeneral);
+        if (didReopenTicket && targetCitizenId) {
+          await broadcastInquiryStatus({
+            channelId: dept.id,
+            citizenId: targetCitizenId,
+            status: 'open',
+          });
+        }
+
+        void (async () => {
+          const senderDisplayName =
+            sendAsDepartment && senderDeptRow
+              ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
+              : user.name;
+          const previewText = `Poll: ${question}`;
+          if (roomType === 'general' || roomType === 'custom') {
+            const roomLabel = dept.isGeneral ? '#general' : dept.name;
+            let targetIds: number[];
+            if (!dept.isPublic) {
+              const memberIds = (
+                await db
+                  .select({userId: roomMembers.userId})
+                  .from(roomMembers)
+                  .where(eq(roomMembers.channelId, dept.id))
+              ).map((m) => m.userId);
+              const adminIds = (
+                await db
+                  .select({id: users.id})
+                  .from(users)
+                  .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+              ).map((u) => u.id);
+              targetIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
+                (id) => id !== user.id,
+              );
+            } else {
+              targetIds = (
+                await db
+                  .select({id: users.id})
+                  .from(users)
+                  .where(eq(users.isBlocked, false))
+              )
+                .map((u) => u.id)
+                .filter((id) => id !== user.id);
+            }
+            if (targetIds.length > 0) {
+              await sendPushToUsers(targetIds, {
+                title: `${roomLabel} — ${senderDisplayName}`,
+                body: previewText.slice(0, 120),
+                url: `/channels/${dept.slug}#msg-${insertedMessage.id}`,
+                channelSlug: dept.slug,
+              });
+            }
+          } else if (user.role === 'citizen') {
+            const deptStaff = await db
+              .select({id: users.id})
+              .from(users)
+              .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)));
+            const recipientIds = deptStaff.map((r) => r.id).filter((id) => id !== user.id);
+            if (recipientIds.length > 0) {
+              await sendPushToUsers(recipientIds, {
+                title: `New Poll · ${dept.name}`,
+                body: `${user.name}: ${previewText.slice(0, 100)}`,
+                url: `/channels/${dept.slug}`,
+                channelSlug: dept.slug,
+              });
+            }
+          } else if (targetCitizenId) {
+            await sendPushToUsers([targetCitizenId], {
+              title: `${senderDisplayName} posted a poll`,
+              body: previewText.slice(0, 110),
+              url: `/channels/${dept.slug}`,
+              channelSlug: dept.slug,
+            });
+          }
+        })();
+
+        res.status(201).json({message: hydrated});
+      } catch (err) {
+        cleanupUploadedFiles();
+        console.error('Failed to create poll:', err);
+        res.status(500).json({error: 'Failed to create poll'});
+      }
+    },
+  );
+
+  // Vote or change/clear vote on an interactive poll
+  app.post(
+    '/api/polls/:id/vote',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+          res.status(403).json({
+            error: 'Read-only manager accounts do not have permission to vote in polls.',
+          });
+          return;
+        }
+        if (user.isBlocked) {
+          res.status(403).json({error: 'Blocked accounts cannot vote in polls.'});
+          return;
+        }
+
+        const pollId = Number(req.params.id);
+        if (!Number.isFinite(pollId) || pollId <= 0) {
+          res.status(400).json({error: 'Invalid poll ID'});
+          return;
+        }
+
+        const pollRow = (await db.select().from(polls).where(eq(polls.id, pollId)))[0];
+        if (!pollRow) {
+          res.status(404).json({error: 'Poll not found'});
+          return;
+        }
+
+        const msg = (
+          await db.select().from(messages).where(eq(messages.id, pollRow.messageId))
+        )[0];
+        const dept = (
+          await db.select().from(departments).where(eq(departments.id, pollRow.channelId))
+        )[0];
+        if (!msg || !dept) {
+          res.status(404).json({error: 'Poll channel not found'});
+          return;
+        }
+
+        if (!dept.isGeneral && (!dept.isApproved || dept.isBlocked)) {
+          res.status(403).json({error: 'This room is currently inactive or blocked.'});
+          return;
+        }
+
+        if (
+          !(await canUserReceiveChannelMessage(
+            user,
+            dept.isGeneral,
+            dept.id,
+            msg.citizenId,
+            getDeptRoomType(dept),
+          ))
+        ) {
+          res.status(403).json({error: 'You do not have access to vote in this poll.'});
+          return;
+        }
+
+        const closesAtMs = pollRow.closesAt ? Date.parse(pollRow.closesAt) : NaN;
+        if (
+          pollRow.isClosed ||
+          pollRow.closedAt ||
+          (Number.isFinite(closesAtMs) && closesAtMs <= Date.now())
+        ) {
+          res.status(400).json({error: 'This poll is closed and no longer accepts votes.'});
+          return;
+        }
+
+        const rawOptionIds = (req.body as {optionIds?: unknown})?.optionIds;
+        if (!Array.isArray(rawOptionIds)) {
+          res.status(400).json({error: 'optionIds must be an array.'});
+          return;
+        }
+
+        const parsedOptionIds = Array.from(
+          new Set(
+            rawOptionIds
+              .map((val) => Number(val))
+              .filter((val) => Number.isInteger(val) && val > 0),
+          ),
+        );
+
+        if (!pollRow.allowMultiple && parsedOptionIds.length > 1) {
+          res.status(400).json({error: 'This poll allows only one selected option.'});
+          return;
+        }
+
+        const validOptions = await db
+          .select({id: pollOptions.id})
+          .from(pollOptions)
+          .where(eq(pollOptions.pollId, pollRow.id));
+        const validOptionIdSet = new Set(validOptions.map((o) => o.id));
+        for (const optId of parsedOptionIds) {
+          if (!validOptionIdSet.has(optId)) {
+            res.status(400).json({error: 'Selected option does not belong to this poll.'});
+            return;
+          }
+        }
+
+        const now = new Date().toISOString();
+        await runTransaction(async (tx) => {
+          await tx
+            .delete(pollVotes)
+            .where(and(eq(pollVotes.pollId, pollRow.id), eq(pollVotes.userId, user.id)));
+
+          for (const optId of parsedOptionIds) {
+            await tx.insert(pollVotes).values({
+              pollId: pollRow.id,
+              optionId: optId,
+              userId: user.id,
+              createdAt: now,
+            });
+          }
+        });
+
+        const pollMap = await hydratePollsByMessageIds([msg.id], user.id);
+        const hydratedPoll = pollMap.get(msg.id);
+        if (!hydratedPoll) {
+          res.status(500).json({error: 'Unable to load updated poll state'});
+          return;
+        }
+
+        await broadcastPollUpdated({
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+          poll: hydratedPoll,
+          actorUserId: user.id,
+          actorOptionIds: parsedOptionIds,
+        });
+
+        res.json({ok: true, poll: hydratedPoll});
+      } catch (err) {
+        console.error('Failed to cast poll vote:', err);
+        res.status(500).json({error: 'Failed to submit vote'});
+      }
+    },
+  );
+
+  // Close or reopen a poll (creator, moderator/admin, or assigned department officer)
+  app.patch(
+    '/api/polls/:id/status',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        if (user.isBlocked) {
+          res.status(403).json({error: 'Blocked accounts cannot modify poll status.'});
+          return;
+        }
+
+        const pollId = Number(req.params.id);
+        if (!Number.isFinite(pollId) || pollId <= 0) {
+          res.status(400).json({error: 'Invalid poll ID'});
+          return;
+        }
+
+        const pollRow = (await db.select().from(polls).where(eq(polls.id, pollId)))[0];
+        if (!pollRow) {
+          res.status(404).json({error: 'Poll not found'});
+          return;
+        }
+
+        const msg = (
+          await db.select().from(messages).where(eq(messages.id, pollRow.messageId))
+        )[0];
+        const dept = (
+          await db.select().from(departments).where(eq(departments.id, pollRow.channelId))
+        )[0];
+        if (!msg || !dept) {
+          res.status(404).json({error: 'Poll channel not found'});
+          return;
+        }
+
+        if (
+          !(await canUserReceiveChannelMessage(
+            user,
+            dept.isGeneral,
+            dept.id,
+            msg.citizenId,
+            getDeptRoomType(dept),
+          ))
+        ) {
+          res.status(403).json({error: 'You do not have access to this poll.'});
+          return;
+        }
+
+        const isCreator =
+          pollRow.creatorId === user.id &&
+          !(user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat'));
+        const isModerator =
+          user.role === 'admin' || hasAdminRight(user, 'canModerateMessages');
+        const isDeptOfficer =
+          !dept.isGeneral &&
+          getDeptRoomType(dept) === 'department' &&
+          user.role === 'department' &&
+          user.departmentId === dept.id;
+
+        if (!isCreator && !isModerator && !isDeptOfficer) {
+          res.status(403).json({
+            error: 'Only the poll creator, department officer, or moderator can close or reopen this poll.',
+          });
+          return;
+        }
+
+        const closed = Boolean((req.body as {closed?: unknown})?.closed);
+        const now = new Date().toISOString();
+        const closesAtMs = pollRow.closesAt ? Date.parse(pollRow.closesAt) : NaN;
+        const shouldClearExpiredDeadline =
+          !closed && Number.isFinite(closesAtMs) && closesAtMs <= Date.now();
+
+        await db
+          .update(polls)
+          .set({
+            isClosed: closed,
+            closedAt: closed ? now : null,
+            ...(shouldClearExpiredDeadline ? {closesAt: null} : {}),
+          })
+          .where(eq(polls.id, pollRow.id));
+
+        const pollMap = await hydratePollsByMessageIds([msg.id], user.id);
+        const hydratedPoll = pollMap.get(msg.id);
+        if (!hydratedPoll) {
+          res.status(500).json({error: 'Unable to load updated poll state'});
+          return;
+        }
+
+        await broadcastPollUpdated({
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+          poll: hydratedPoll,
+        });
+
+        res.json({ok: true, poll: hydratedPoll});
+      } catch (err) {
+        console.error('Failed to update poll status:', err);
+        res.status(500).json({error: 'Failed to update poll status'});
+      }
+    },
+  );
+
+  // Creator-only poll question editing
+  app.patch(
+    '/api/polls/:id',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const user = req.user!;
+        if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+          res.status(403).json({
+            error: 'Read-only manager accounts do not have permission to edit polls.',
+          });
+          return;
+        }
+        if (user.isBlocked) {
+          res.status(403).json({error: 'Blocked accounts cannot edit polls.'});
+          return;
+        }
+
+        const pollId = Number(req.params.id);
+        if (!Number.isFinite(pollId) || pollId <= 0) {
+          res.status(400).json({error: 'Invalid poll ID'});
+          return;
+        }
+
+        const pollRow = (await db.select().from(polls).where(eq(polls.id, pollId)))[0];
+        if (!pollRow) {
+          res.status(404).json({error: 'Poll not found'});
+          return;
+        }
+
+        const msg = (
+          await db.select().from(messages).where(eq(messages.id, pollRow.messageId))
+        )[0];
+        const dept = (
+          await db.select().from(departments).where(eq(departments.id, pollRow.channelId))
+        )[0];
+        if (!msg || !dept) {
+          res.status(404).json({error: 'Poll channel not found'});
+          return;
+        }
+
+        if (!dept.isGeneral && (!dept.isApproved || dept.isBlocked)) {
+          res.status(403).json({error: 'This room is currently inactive or blocked.'});
+          return;
+        }
+
+        if (
+          !(await canUserReceiveChannelMessage(
+            user,
+            dept.isGeneral,
+            dept.id,
+            msg.citizenId,
+            getDeptRoomType(dept),
+          ))
+        ) {
+          res.status(403).json({error: 'You do not have access to this poll.'});
+          return;
+        }
+
+        if (pollRow.creatorId !== user.id) {
+          res.status(403).json({
+            error: 'Only the poll creator can edit this poll question.',
+          });
+          return;
+        }
+
+        const rawQuestion = (req.body as {question?: unknown})?.question;
+        const nextQuestion = typeof rawQuestion === 'string' ? rawQuestion.trim() : '';
+        if (!nextQuestion || nextQuestion.length > 240) {
+          res.status(400).json({
+            error: 'Poll question is required and must be 240 characters or fewer.',
+          });
+          return;
+        }
+
+        const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+          .split(',')[0]
+          ?.trim();
+        const questionCheck = checkTextAppropriateness(nextQuestion, {
+          fieldLabel: 'Poll question',
+          allowHost: reqHost || undefined,
+        });
+        if (!questionCheck.allowed) {
+          res.status(400).json({error: questionCheck.reason});
+          return;
+        }
+
+        const now = new Date().toISOString();
+        await runTransaction(async (tx) => {
+          await tx
+            .update(polls)
+            .set({question: nextQuestion})
+            .where(eq(polls.id, pollRow.id));
+          await tx
+            .update(messages)
+            .set({editedAt: now})
+            .where(eq(messages.id, msg.id));
+        });
+
+        const pollMap = await hydratePollsByMessageIds([msg.id], user.id);
+        const hydratedPoll = pollMap.get(msg.id);
+        if (!hydratedPoll) {
+          res.status(500).json({error: 'Unable to load updated poll state'});
+          return;
+        }
+
+        await broadcastPollUpdated({
+          channelId: dept.id,
+          channelIsGeneral: dept.isGeneral,
+          citizenId: msg.citizenId,
+          poll: hydratedPoll,
+        });
+
+        res.json({ok: true, poll: hydratedPoll});
+      } catch (err) {
+        console.error('Failed to edit poll:', err);
+        res.status(500).json({error: 'Failed to update poll question'});
+      }
+    },
+  );
+
   // Sender-only multimedia deletion (supports deleting a single ?assetId=... or all media on a message)
   app.delete(
     '/api/messages/:id/media',
@@ -9126,7 +10172,7 @@ async function startServer() {
             })
             .where(eq(messages.id, msg.id))
             .returning())[0];
-          const [hydrated] = await hydrateMessages([updated], dept?.slug);
+          const [hydrated] = await hydrateMessages([updated], dept?.slug, user.id);
           if (dept && hydrated) {
             await broadcastMessageUpdated(hydrated, dept.isGeneral);
           }
@@ -9137,7 +10183,11 @@ async function startServer() {
         await unlinkMediaForMessage(msg.id);
       }
 
-      if (msg.content.trim().length > 0) {
+      const hasLinkedPoll = Boolean(
+        (await db.select({id: polls.id}).from(polls).where(eq(polls.messageId, msg.id)))[0],
+      );
+
+      if (msg.content.trim().length > 0 || hasLinkedPoll) {
         const updated = (await db
           .update(messages)
           .set({
@@ -9149,7 +10199,7 @@ async function startServer() {
           .where(eq(messages.id, msg.id))
           .returning())[0];
 
-        const [hydrated] = await hydrateMessages([updated], dept?.slug);
+        const [hydrated] = await hydrateMessages([updated], dept?.slug, user.id);
         if (dept && hydrated) {
           await broadcastMessageUpdated(hydrated, dept.isGeneral);
         }
@@ -9228,6 +10278,19 @@ async function startServer() {
         res.status(400).json({error: 'Message text cannot exceed 4,000 characters.'});
         return;
       }
+      const hasLinkedPoll = Boolean(
+        (await db
+          .select({id: polls.id})
+          .from(polls)
+          .where(eq(polls.messageId, msg.id)))[0],
+      );
+      if (hasLinkedPoll) {
+        res.status(400).json({
+          error: 'Polls cannot be edited as text messages. Close or delete the poll instead.',
+        });
+        return;
+      }
+
       const hasLinkedMedia =
         Boolean(msg.attachmentUrl) ||
         Boolean(
@@ -9364,7 +10427,7 @@ async function startServer() {
         .where(eq(messages.id, msg.id))
         .returning())[0];
 
-      const [hydrated] = await hydrateMessages([updated], dept.slug);
+      const [hydrated] = await hydrateMessages([updated], dept.slug, user.id);
       if (hydrated) {
         await broadcastMessageUpdated(hydrated, dept.isGeneral);
       }

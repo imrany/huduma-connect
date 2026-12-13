@@ -143,11 +143,6 @@ export const AdminUserCreatePage: React.FC = () => {
         {label: 'Create account'},
       ]}
       maxWidthClassName="max-w-4xl"
-      actions={
-        <Link to="/admin/users" className={ADMIN_ROW_NEUTRAL}>
-          Cancel
-        </Link>
-      }
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}

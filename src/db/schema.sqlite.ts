@@ -623,3 +623,54 @@ export const departmentDataAccessRequests = sqliteTable('department_data_access_
   lastAccessedAt: text('last_accessed_at'),
   createdAt: text('created_at').notNull(),
 });
+
+export const polls = sqliteTable('polls', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  messageId: integer('message_id')
+    .notNull()
+    .unique()
+    .references(() => messages.id, {onDelete: 'cascade'}),
+  channelId: integer('channel_id')
+    .notNull()
+    .references(() => departments.id, {onDelete: 'cascade'}),
+  creatorId: integer('creator_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  question: encryptedText('question').notNull(),
+  allowMultiple: integer('allow_multiple', {mode: 'boolean'}).notNull().default(false),
+  isAnonymous: integer('is_anonymous', {mode: 'boolean'}).notNull().default(false),
+  isClosed: integer('is_closed', {mode: 'boolean'}).notNull().default(false),
+  closedAt: text('closed_at'),
+  closesAt: text('closes_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const pollOptions = sqliteTable('poll_options', {
+  id: integer('id').primaryKey({autoIncrement: true}),
+  pollId: integer('poll_id')
+    .notNull()
+    .references(() => polls.id, {onDelete: 'cascade'}),
+  sortOrder: integer('sort_order').notNull().default(0),
+  label: encryptedText('label').notNull(),
+});
+
+export const pollVotes = sqliteTable(
+  'poll_votes',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    pollId: integer('poll_id')
+      .notNull()
+      .references(() => polls.id, {onDelete: 'cascade'}),
+    optionId: integer('option_id')
+      .notNull()
+      .references(() => pollOptions.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('poll_votes_unique_idx').on(table.pollId, table.optionId, table.userId),
+  ],
+);
+
