@@ -1086,6 +1086,7 @@ export const AdminDashboardPage: React.FC = () => {
   );
 
   const [pendingTab, setPendingTab] = useState<AdminTab | null>(null);
+  const [focusAuditLog, setFocusAuditLog] = useState(false);
   const [navGuardSaving, setNavGuardSaving] = useState(false);
   const [navGuardError, setNavGuardError] = useState<string | null>(null);
   const allowRouterNavRef = useRef(false);
@@ -2181,6 +2182,23 @@ export const AdminDashboardPage: React.FC = () => {
     setTab(nextTab);
   };
 
+  const openAuditLog = () => {
+    setFocusAuditLog(true);
+    requestTabChange('settings');
+  };
+
+  useEffect(() => {
+    if (!focusAuditLog || tab !== 'settings') return;
+    setFocusAuditLog(false);
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('compliance-audit-log')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusAuditLog, tab]);
+
   const toggleRevealUser = (userId: number) => {
     setRevealedUserIds((prev) => {
       const next = new Set(prev);
@@ -2560,7 +2578,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => requestTabChange('settings')}
+                    onClick={openAuditLog}
                     className={ROW_NEUTRAL}
                   >
                     Inspect logs
@@ -5921,8 +5939,9 @@ export const AdminDashboardPage: React.FC = () => {
                 )}
 
                 {(canManageUsers || canManageSettings) && (
-                  <Section
-                    title="Privacy & security audit trail"
+                  <div id="compliance-audit-log" className="scroll-mt-6">
+                    <Section
+                      title="Privacy & security audit trail"
                     description="Immutable compliance log recording ID/portrait views by staff, consent events, data exports, account locks, and permanent erasures."
                     actions={
                       <Button
@@ -5983,8 +6002,9 @@ export const AdminDashboardPage: React.FC = () => {
                           ))}
                         </ul>
                       )}
-                    </div>
-                  </Section>
+                      </div>
+                    </Section>
+                  </div>
                 )}
               </>
             )}
