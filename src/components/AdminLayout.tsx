@@ -429,7 +429,7 @@ export const AdminLayout: React.FC<{
 
           <RailButton
             label="Overview"
-            active={activeMatch.group?.id === 'dashboard'}
+            active={pathname === '/admin'}
             accentColor="#DC2626"
             onClick={() => navigateAndClose('/admin')}
           >
