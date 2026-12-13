@@ -3507,99 +3507,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const buildWorkspaceContextMenuItems = (): MenuEntry[] => {
     const items: MenuEntry[] = [];
-    if (activeChannel) {
-      items.push(
-        {
-          id: 'hdr-active-channel',
-          heading: activeChannel.isGeneral
-            ? '#general'
-            : isCustomRoom
-              ? `#${activeChannel.name}`
-              : activeChannel.name,
-        },
-        {
-          id: 'ws-view-rules',
-          label: 'View rules & description',
-          icon: <BookOpen />,
-          onSelect: () => setRulesDrawerChannel(activeChannel),
-        },
-      );
-      if (canEditActiveRoomRules) {
-        items.push({
-          id: 'ws-edit-rules',
-          label: 'Edit chatroom',
-          icon: <Pencil />,
-          onSelect: () =>
-            void navigate({
-              to: '/channels/$channelId/rules',
-              params: {channelId: activeChannel.slug},
-            }),
-        });
-      }
-      if (inDept) {
-        items.push({
-          id: 'ws-public-desk',
-          label: 'Public desk profile',
-          icon: <ExternalLink />,
-          onSelect: () =>
-            void navigate({to: '/departments/$slug', params: {slug: activeChannel.slug}}),
-        });
-        if (canEditActiveDesk) {
-          items.push({
-            id: 'ws-desk-settings',
-            label: 'Desk settings',
-            icon: <Building2 />,
-            onSelect: () =>
-              void navigate({
-                to: '/department-settings',
-                search: {dept: activeChannel.slug},
-              }),
-          });
-        }
-        if (canRequestPoster) {
-          items.push({
-            id: 'ws-dept-poster',
-            label: 'Request QR poster',
-            icon: <QrCode />,
-            onSelect: () =>
-              void navigate({
-                to: '/poster',
-                search: {type: 'department', dept: activeChannel.slug},
-              }),
-          });
-        }
-        if (user.role === 'citizen') {
-          items.push(
-            {
-              id: 'ws-clear-chats',
-              label: 'Delete my chats',
-              danger: true,
-              icon: <Trash2 />,
-              onSelect: () => setDeptActionConfirm({dept: activeChannel, action: 'clear-chats'}),
-            },
-            {
-              id: 'ws-leave-dept',
-              label: 'Remove from my chats',
-              danger: true,
-              icon: <Trash2 />,
-              onSelect: () => setDeptActionConfirm({dept: activeChannel, action: 'leave'}),
-            },
-          );
-        }
-      } else if (
-        (isCustomRoom || (activeChannel.isGeneral && activeChannel.isPublic === false)) &&
-        canManageChatrooms
-      ) {
-        items.push({
-          id: 'ws-manage-custom-members',
-          label: 'Manage room members',
-          icon: <Users />,
-          onSelect: () => openRoomMembersPage(activeChannel.id),
-        });
-      }
-      items.push({id: 'sep-ws-centre', separator: true});
-    }
-
     items.push({id: 'hdr-centre', heading: centreName});
     if (isAdminOrManager) {
       items.push({
@@ -4403,14 +4310,6 @@ export const ChatWorkspacePage: React.FC = () => {
                     : 'Offline'}
               </div>
             </div>
-            {isAdminOrManager && adminAttentionCount > 0 && (
-              <span
-                aria-label={`${adminAttentionCount} admin updates need attention`}
-                className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums"
-              >
-                {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
-              </span>
-            )}
           </div>
           <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
             <Settings className="h-4 w-4" />

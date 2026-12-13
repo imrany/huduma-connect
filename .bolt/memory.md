@@ -11,7 +11,7 @@
 
 - Discord-inspired UX patterns (right-click context menus, role badges, lightbox)
 - Practical, task-focused communication; ships incremental feature clusters
-- Avoids redundant/duplicate UI affordances; user actively requests cleanup of unnecessary buttons and links
+- Strong preference for minimal, non-redundant UI; user repeatedly requests removal of unnecessary buttons, links, and duplicate indicators
 
 ## Visual design & UX direction
 
@@ -20,14 +20,15 @@
 - Role badges: department officers show two-letter short code filled with department accent color (not generic "Officer" tag)
 - Custom voice-note player: play/pause, seekable progress bar, elapsed/total time (no native audio controls)
 - Per-conversation draft persistence across reloads via `usePersistedInput` hook (sessionStorage, debounced writes)
-- Attention indicators: red count badges on account menu, workspace header, and admin console button; briefing section at top of admin console with "Mark recent updates reviewed" action
-- Single entry point rule for admin console: shield button in workspace top bar (far-left room rail shield button removed); account menu is entry point on other pages; duplicate admin-console entries removed from workspace right-click menu and account right-click menu
+- Attention indicators deliberately minimal: no red badge in the bottom-left account section; admin alerts appear only in the workspace header and admin console button
+- Workspace right-click menu no longer contains a room-specific/chatroom section (room header and room actions removed as redundant)
+- Admin console single entry point rule: shield button in workspace top bar; account menu is entry point on other pages
 - JSX template-literal classNames must keep closing backtick on same line as content to avoid parser errors
 
 ## Decisions, constraints & rationale
 
 - Framework: vite-react
-- Build verification required after edits (npm install if deps missing, then build)
+- Build verification required after edits (npm install if deps missing, then build); no typecheck command is configured, so build is the verification check
 - Batch related edits when possible; verify hook return shapes before relying on methods
 - `setDraft('')` triggers debounced storage write of empty string — acceptable for clearing
 - Remaining planned work (not yet done): admin setup field ordering, unique field validation, department-to-user attachment, account recovery for all account types, delete account with role transfer, citizen right-click to leave departments, admin SMTP/webpush config, dark mode, masking personal details, removal of registration number field
