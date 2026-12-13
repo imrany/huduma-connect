@@ -696,6 +696,10 @@ export const ChatWorkspacePage: React.FC = () => {
   const [dismissedComposerUrls, setDismissedComposerUrls] = useState<ReadonlySet<string>>(new Set());
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [showPollComposer, setShowPollComposer] = useState(false);
+  const [editingPollTarget, setEditingPollTarget] = useState<{
+    message: ChatMessage;
+    poll: ChatPoll;
+  } | null>(null);
   const [pollBusyId, setPollBusyId] = useState<number | null>(null);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{
@@ -958,6 +962,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setQueueFilterMenu(null);
     setPinnedDrawerOpen(false);
     setShowPollComposer(false);
+    setEditingPollTarget(null);
   };
 
   const selectCitizen = (citizenId: number | null) => {
@@ -2604,6 +2609,13 @@ export const ChatWorkspacePage: React.FC = () => {
       );
       if (isOwn && !msg.poll) {
         items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
+      } else if (isOwn && msg.poll && real) {
+        items.push({
+          id: 'edit-poll',
+          label: 'Edit poll',
+          icon: <Pencil />,
+          onSelect: () => setEditingPollTarget({message: msg, poll: msg.poll!}),
+        });
       }
     }
     if (canModerateMessages && real) {
@@ -2858,24 +2870,24 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleEditPollQuestion = async (poll: ChatPoll, question: string): Promise<boolean> => {
-    if (pollBusyId === poll.id) return false;
-    if (!isOnline) {
-      toast.warning('Reconnect to the internet to edit polls.');
-      return false;
-    }
-    setPollBusyId(poll.id);
-    try {
-      const res = await api.editPollQuestion(poll.id, question);
-      applyPollUpdateToCache(res.poll);
-      return true;
-    } catch (err) {
-      const msgText = err instanceof Error ? err.message : 'Unable to update poll question.';
-      toast.error(msgText);
-      throw new Error(msgText);
-    } finally {
-      setPollBusyId(null);
-    }
+  const handlePollUpdated = (updatedMessage: ChatMessage) => {
+    queryClient.setQueriesData<{
+      channel: unknown;
+      messages: ChatMessage[];
+      pinnedMessages?: ChatMessage[];
+    }>({queryKey: ['messages']}, (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        pinnedMessages: old.pinnedMessages?.map((p) =>
+          p.id === updatedMessage.id ? updatedMessage : p,
+        ),
+        messages: old.messages.map((m) =>
+          m.id === updatedMessage.id ? updatedMessage : m,
+        ),
+      };
+    });
+    toast.success('Poll updated.');
   };
 
   const handleConfirmDelete = async () => {
@@ -7254,7 +7266,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                             !isCustomRoom &&
                                             user.departmentId === activeChannel.id),
                                       )}
-                                      canEditQuestion={Boolean(
+                                      canEditPoll={Boolean(
                                         msg.senderId === user.id &&
                                           !isReadOnlyManager &&
                                           !isDeptBlocked &&
@@ -7264,9 +7276,13 @@ export const ChatWorkspacePage: React.FC = () => {
                                       onToggleClosed={(closed) =>
                                         void handleTogglePollClosed(msg.poll!, closed)
                                       }
-                                      onEditQuestion={(question) =>
-                                        handleEditPollQuestion(msg.poll!, question)
-                                      }
+                                      onEditPoll={() => {
+                                        if (!isOnline) {
+                                          toast.warning('Reconnect to the internet to edit polls.');
+                                          return;
+                                        }
+                                        setEditingPollTarget({message: msg, poll: msg.poll!});
+                                      }}
                                     />
                                   )}
                                 </>
@@ -7367,6 +7383,21 @@ export const ChatWorkspacePage: React.FC = () => {
                                         label="Edit text"
                                         className="h-7 w-7"
                                         onClick={() => handleStartEdit(msg)}
+                                      >
+                                        <Pencil className="h-4 w-4" />
+                                      </IconButton>
+                                    )}
+                                    {isOwn && msg.poll && msg.id > 0 && (
+                                      <IconButton
+                                        label="Edit poll"
+                                        className="h-7 w-7"
+                                        onClick={() => {
+                                          if (!isOnline) {
+                                            toast.warning('Reconnect to the internet to edit polls.');
+                                            return;
+                                          }
+                                          setEditingPollTarget({message: msg, poll: msg.poll!});
+                                        }}
                                       >
                                         <Pencil className="h-4 w-4" />
                                       </IconButton>
@@ -9370,8 +9401,15 @@ export const ChatWorkspacePage: React.FC = () => {
 
       {activeChannel && !isDepartmentRoom && (
         <PollComposerDialog
-          open={showPollComposer}
-          onOpenChange={setShowPollComposer}
+          open={showPollComposer || Boolean(editingPollTarget)}
+          onOpenChange={(next) => {
+            if (!next) {
+              setShowPollComposer(false);
+              setEditingPollTarget(null);
+            } else {
+              setShowPollComposer(true);
+            }
+          }}
           channelSlug={activeChannel.slug}
           channelName={
             activeChannel.isGeneral
@@ -9396,7 +9434,9 @@ export const ChatWorkspacePage: React.FC = () => {
               : false
           }
           maxMessageMediaMb={maxMessageMediaMb}
+          editTarget={editingPollTarget}
           onCreated={handlePollCreated}
+          onUpdated={handlePollUpdated}
         />
       )}
     </div>

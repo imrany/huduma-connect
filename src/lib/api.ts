@@ -1808,6 +1808,7 @@ export const api = {
       allowMultiple?: boolean;
       isAnonymous?: boolean;
       durationHours?: number | null;
+      closesAt?: string | null;
       citizenId?: number | null;
       replyToMessageId?: number | null;
       sendAsDepartment?: boolean;
@@ -1823,6 +1824,8 @@ export const api = {
       form.append('isAnonymous', String(Boolean(body.isAnonymous)));
       if (typeof body.durationHours === 'number' && Number.isFinite(body.durationHours)) {
         form.append('durationHours', String(body.durationHours));
+      } else if (body.closesAt) {
+        form.append('closesAt', body.closesAt);
       }
       if (body.citizenId) {
         form.append('citizenId', String(body.citizenId));
@@ -1861,8 +1864,69 @@ export const api = {
       body: JSON.stringify({closed}),
     }),
 
+  editPoll: (
+    pollId: number,
+    body: {
+      question: string;
+      options?: Array<{id?: number | null; label: string}>;
+      allowMultiple?: boolean;
+      isAnonymous?: boolean;
+      isClosed?: boolean;
+      durationHours?: number | null;
+      closesAt?: string | null;
+      keepAssetIds?: number[];
+      keepLegacyAttachment?: boolean;
+      files?: Array<{blob: Blob; name?: string}>;
+    },
+  ) => {
+    const attachedList = body.files || [];
+    if (attachedList.length > 0) {
+      const form = new FormData();
+      form.append('question', body.question);
+      if (body.options !== undefined) {
+        form.append('options', JSON.stringify(body.options));
+      }
+      if (typeof body.allowMultiple === 'boolean') {
+        form.append('allowMultiple', String(body.allowMultiple));
+      }
+      if (typeof body.isAnonymous === 'boolean') {
+        form.append('isAnonymous', String(body.isAnonymous));
+      }
+      if (typeof body.isClosed === 'boolean') {
+        form.append('isClosed', String(body.isClosed));
+      }
+      if (body.durationHours !== undefined) {
+        form.append(
+          'durationHours',
+          body.durationHours === null ? '' : String(body.durationHours),
+        );
+      } else if (body.closesAt !== undefined) {
+        form.append('closesAt', body.closesAt === null ? '' : body.closesAt);
+      }
+      if (body.keepAssetIds !== undefined) {
+        form.append('keepAssetIds', JSON.stringify(body.keepAssetIds));
+      }
+      if (typeof body.keepLegacyAttachment === 'boolean') {
+        form.append('keepLegacyAttachment', String(body.keepLegacyAttachment));
+      }
+      for (const entry of attachedList) {
+        form.append('attachments', entry.blob, entry.name || 'attachment');
+      }
+      return apiFetch<{ok: boolean; poll: ChatPoll; message: ChatMessage}>(`/api/polls/${pollId}`, {
+        method: 'PATCH',
+        body: form,
+      });
+    }
+
+    const {files: _ignored, ...jsonPayload} = body;
+    return apiFetch<{ok: boolean; poll: ChatPoll; message: ChatMessage}>(`/api/polls/${pollId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(jsonPayload),
+    });
+  },
+
   editPollQuestion: (pollId: number, question: string) =>
-    apiFetch<{ok: boolean; poll: ChatPoll}>(`/api/polls/${pollId}`, {
+    apiFetch<{ok: boolean; poll: ChatPoll; message?: ChatMessage}>(`/api/polls/${pollId}`, {
       method: 'PATCH',
       body: JSON.stringify({question}),
     }),

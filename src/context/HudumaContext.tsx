@@ -671,23 +671,56 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             );
           } else if (payload.type === 'message:updated' && payload.message) {
             const updated = payload.message;
+            const resolveUpdatedMessageForUser = (existing?: ChatMessage | null): ChatMessage => {
+              if (!updated.poll) return updated;
+              const incomingPoll = updated.poll;
+              let nextMyOptionIds: number[];
+              if (!incomingPoll.isAnonymous) {
+                nextMyOptionIds = incomingPoll.options
+                  .filter((opt) => opt.voters?.some((v) => v.id === wsUserId))
+                  .map((opt) => opt.id);
+              } else if (payload.actorUserId === wsUserId) {
+                nextMyOptionIds = incomingPoll.myOptionIds || [];
+              } else {
+                const validOptionIds = new Set(incomingPoll.options.map((o) => o.id));
+                nextMyOptionIds = (existing?.poll?.myOptionIds ?? []).filter((id) =>
+                  validOptionIds.has(id),
+                );
+              }
+              return {
+                ...updated,
+                poll: {
+                  ...incomingPoll,
+                  myOptionIds: nextMyOptionIds,
+                },
+              };
+            };
             queryClient.setQueriesData<CachedMessagesPayload>(
               {queryKey: ['messages']},
               (old) => {
                 if (!old) return old;
                 const prevPinned = old.pinnedMessages || [];
+                const existingPinned = prevPinned.find((p) => p.id === updated.id);
+                const resolvedForPin = resolveUpdatedMessageForUser(
+                  existingPinned || old.messages.find((m) => m.id === updated.id),
+                );
                 const nextPinned = updated.isPinned
-                  ? [updated, ...prevPinned.filter((p) => p.id !== updated.id)]
+                  ? [resolvedForPin, ...prevPinned.filter((p) => p.id !== updated.id)]
                   : prevPinned.filter((p) => p.id !== updated.id);
                 return {
                   ...old,
                   pinnedMessages: nextPinned,
                   messages: old.messages.map((m) => {
-                    if (m.id === updated.id) return updated;
+                    if (m.id === updated.id) return resolveUpdatedMessageForUser(m);
                     if (m.replyTo?.id === updated.id) {
                       return {
                         ...m,
-                        replyTo: {...m.replyTo, content: updated.content},
+                        replyTo: {
+                          ...m.replyTo,
+                          content:
+                            updated.content ||
+                            (updated.poll ? `Poll: ${updated.poll.question}` : m.replyTo.content),
+                        },
                       };
                     }
                     return m;

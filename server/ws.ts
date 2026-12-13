@@ -502,15 +502,64 @@ export async function broadcastInquiryStatus(params: {
 export async function broadcastMessageUpdated(
   message: HydratedMessage,
   channelIsGeneral: boolean,
+  options?: {actorUserId?: number},
 ) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(message.channelId, channelIsGeneral);
-  const payload = JSON.stringify({type: 'message:updated', message});
+  if (!message.poll) {
+    const payload = JSON.stringify({type: 'message:updated', message});
+    for (const c of clients) {
+      if (c.ws.readyState !== WebSocket.OPEN) continue;
+      if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+        safeWsSend(c.ws, payload);
+      }
+    }
+    return;
+  }
+
+  const poll = message.poll;
+  const baseMessage: HydratedMessage = {
+    ...message,
+    poll: {
+      ...poll,
+      myOptionIds: [],
+    },
+  };
+  const sharedPayload = JSON.stringify({type: 'message:updated', message: baseMessage});
+
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
-      safeWsSend(c.ws, payload);
+    if (!canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+      continue;
     }
+    if (!poll.isAnonymous) {
+      const myOptionIds = poll.options
+        .filter((opt) => opt.voters?.some((v) => v.id === c.user.id))
+        .map((opt) => opt.id);
+      safeWsSend(
+        c.ws,
+        JSON.stringify({
+          type: 'message:updated',
+          message: {
+            ...message,
+            poll: {...poll, myOptionIds},
+          },
+        }),
+      );
+      continue;
+    }
+    if (typeof options?.actorUserId === 'number' && c.user.id === options.actorUserId) {
+      safeWsSend(
+        c.ws,
+        JSON.stringify({
+          type: 'message:updated',
+          actorUserId: options.actorUserId,
+          message,
+        }),
+      );
+      continue;
+    }
+    safeWsSend(c.ws, sharedPayload);
   }
 }
 

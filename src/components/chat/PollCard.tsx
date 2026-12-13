@@ -8,7 +8,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import type {ChatPoll} from '../../lib/offlineDb.ts';
 import {UserAvatar} from '../ui/avatar.tsx';
 import {MessageContextMenu, type MenuEntry} from './MessageContextMenu.tsx';
@@ -21,10 +21,10 @@ interface PollCardProps {
   disabled?: boolean;
   busy?: boolean;
   canManageStatus?: boolean;
-  canEditQuestion?: boolean;
+  canEditPoll?: boolean;
   onVote: (optionIds: number[]) => void;
   onToggleClosed: (closed: boolean) => void;
-  onEditQuestion?: (question: string) => Promise<boolean> | boolean;
+  onEditPoll?: () => void;
 }
 
 function formatDeadlineLabel(poll: ChatPoll): string | null {
@@ -58,24 +58,14 @@ export const PollCard: React.FC<PollCardProps> = ({
   disabled = false,
   busy = false,
   canManageStatus = false,
-  canEditQuestion = false,
+  canEditPoll = false,
   onVote,
   onToggleClosed,
-  onEditQuestion,
+  onEditPoll,
 }) => {
   const effectiveEditedAt = poll.editedAt ?? editedAt ?? null;
   const [showVoters, setShowVoters] = useState(false);
   const [menuPos, setMenuPos] = useState<{x: number; y: number} | null>(null);
-  const [editingQuestion, setEditingQuestion] = useState(false);
-  const [questionDraft, setQuestionDraft] = useState(poll.question);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [savingQuestion, setSavingQuestion] = useState(false);
-
-  useEffect(() => {
-    if (!editingQuestion) {
-      setQuestionDraft(poll.question);
-    }
-  }, [poll.question, editingQuestion]);
 
   const selectedSet = useMemo(() => new Set(poll.myOptionIds || []), [poll.myOptionIds]);
   const hasVoted = selectedSet.size > 0;
@@ -104,37 +94,6 @@ export const PollCard: React.FC<PollCardProps> = ({
     }
   };
 
-  const handleSaveQuestion = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!onEditQuestion || savingQuestion) return;
-    const clean = questionDraft.trim();
-    if (!clean) {
-      setEditError('Poll question cannot be empty.');
-      return;
-    }
-    if (clean.length > 240) {
-      setEditError('Poll question must be 240 characters or fewer.');
-      return;
-    }
-    if (clean === poll.question.trim()) {
-      setEditingQuestion(false);
-      setEditError(null);
-      return;
-    }
-    setSavingQuestion(true);
-    setEditError(null);
-    try {
-      const ok = await onEditQuestion(clean);
-      if (ok) {
-        setEditingQuestion(false);
-      }
-    } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Unable to update poll question.');
-    } finally {
-      setSavingQuestion(false);
-    }
-  };
-
   const pollMenuItems: MenuEntry[] = [];
   if (!poll.isAnonymous && poll.totalVotes > 0) {
     pollMenuItems.push({
@@ -145,17 +104,13 @@ export const PollCard: React.FC<PollCardProps> = ({
       onSelect: () => setShowVoters((v) => !v),
     });
   }
-  if (canEditQuestion && !disabled && onEditQuestion) {
+  if (canEditPoll && !disabled && onEditPoll) {
     pollMenuItems.push({
       id: 'edit-poll',
       label: 'Edit poll',
       icon: <Pencil />,
-      disabled: busy || savingQuestion,
-      onSelect: () => {
-        setQuestionDraft(poll.question);
-        setEditError(null);
-        setEditingQuestion(true);
-      },
+      disabled: busy,
+      onSelect: () => onEditPoll(),
     });
   }
   if (hasVoted && !poll.isClosed && !disabled) {
@@ -180,7 +135,7 @@ export const PollCard: React.FC<PollCardProps> = ({
   return (
     <div
       className="mt-1.5 w-full max-w-md rounded-xl border border-neutral-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-neutral-900"
-      aria-busy={busy || savingQuestion}
+      aria-busy={busy}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
@@ -235,76 +190,17 @@ export const PollCard: React.FC<PollCardProps> = ({
         )}
       </div>
 
-      {editingQuestion ? (
-        <form onSubmit={(e) => void handleSaveQuestion(e)} className="mt-2 space-y-2">
-          <textarea
-            value={questionDraft}
-            maxLength={240}
-            rows={2}
-            autoFocus
-            disabled={savingQuestion}
-            aria-label="Edit poll question"
-            onChange={(e) => {
-              setQuestionDraft(e.target.value);
-              if (editError) setEditError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                if (!savingQuestion) {
-                  setEditingQuestion(false);
-                  setEditError(null);
-                  setQuestionDraft(poll.question);
-                }
-              } else if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSaveQuestion();
-              }
-            }}
-            className="w-full resize-none rounded-lg border border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-sm font-semibold leading-snug text-black placeholder-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:placeholder-neutral-500 dark:focus:border-red-500 dark:focus:bg-neutral-950"
-          />
-          {editError && (
-            <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{editError}</p>
-          )}
-          <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-            <span className="font-mono tabular-nums">{questionDraft.trim().length}/240</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={savingQuestion}
-                onClick={() => {
-                  setEditingQuestion(false);
-                  setEditError(null);
-                  setQuestionDraft(poll.question);
-                }}
-                className="rounded-md px-2.5 py-1 text-xs font-medium text-neutral-600 transition hover:bg-neutral-100 hover:text-black disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingQuestion || !questionDraft.trim()}
-                style={{backgroundColor: effectiveAccent}}
-                className="rounded-md px-2.5 py-1 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-              >
-                {savingQuestion ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </form>
-      ) : (
-        <h3 className="mt-1.5 text-sm font-bold leading-snug text-black [text-wrap:balance] dark:text-white">
-          <span>{poll.question}</span>
-          {effectiveEditedAt && (
-            <span
-              title={`Edited ${new Date(effectiveEditedAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`}
-              className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
-            >
-              (edited)
-            </span>
-          )}
-        </h3>
-      )}
+      <h3 className="mt-1.5 text-sm font-bold leading-snug text-black [text-wrap:balance] dark:text-white">
+        <span>{poll.question}</span>
+        {effectiveEditedAt && (
+          <span
+            title={`Edited ${new Date(effectiveEditedAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`}
+            className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+          >
+            (edited)
+          </span>
+        )}
+      </h3>
 
       {media && <div className="mt-2.5">{media}</div>}
 
