@@ -496,8 +496,9 @@ export const AdminDepartmentsPage: React.FC = () => {
             >
               <DialogTitle>Remove {deptToDelete.name}?</DialogTitle>
               <DialogDescription>
-                This permanently removes the service desk and its chatroom history. This cannot be
-                undone.
+                This permanently removes the service desk and its chatroom history, and
+                automatically demotes any managing officer accounts assigned to it to citizen
+                accounts. This cannot be undone.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -518,9 +519,12 @@ export const AdminDepartmentsPage: React.FC = () => {
                   const ok = await runAction(
                     `dept-${target.id}`,
                     async () => {
-                      await api.deleteDepartment(target.id);
+                      const res = await api.deleteDepartment(target.id);
                       await refreshAll();
-                      return `Removed ${target.name}.`;
+                      const count = res.demotedCount ?? 0;
+                      return count > 0
+                        ? `Removed ${target.name} and demoted ${count} managing officer account${count === 1 ? '' : 's'} to citizen.`
+                        : `Removed ${target.name}.`;
                     },
                     'Failed to remove department',
                     'info',

@@ -442,6 +442,28 @@ export interface CentreEvent {
   updatedAt: string;
 }
 
+export interface EventRsvpAttendee {
+  rsvpId: number;
+  eventId: number;
+  userId: number;
+  rsvpedAt: string;
+  name: string;
+  email: string;
+  phone: string;
+  nationalId: string;
+  nationalIdStatus: NationalIdVerificationStatus;
+  nationalIdKind: NationalIdKind | '';
+  location: string;
+  role: UserRole;
+  departmentName: string | null;
+  departmentShortCode: string | null;
+  avatarUrl: string | null;
+  avatarColor: string;
+  isBlocked: boolean;
+  isLocked: boolean;
+  hasFaceReference: boolean;
+}
+
 export interface AdminOverviewData {
   branding: AppBranding;
   departmentSignupMode: DepartmentSignupMode;
@@ -1941,9 +1963,12 @@ export const api = {
     }),
 
   deleteDepartment: (deptId: number) =>
-    apiFetch<{ok: boolean}>(`/api/admin/departments/${deptId}`, {
-      method: 'DELETE',
-    }),
+    apiFetch<{ok: boolean; demotedCount?: number; demotedUserIds?: number[]}>(
+      `/api/admin/departments/${deptId}`,
+      {
+        method: 'DELETE',
+      },
+    ),
 
   createUser: (body: {
     name: string;
@@ -2207,6 +2232,45 @@ export const api = {
     apiFetch<{ok: boolean}>(`/api/admin/events/${id}`, {
       method: 'DELETE',
     }),
+
+  getAdminEventRsvps: (eventId: number) =>
+    apiFetch<{event: CentreEvent; rsvps: EventRsvpAttendee[]}>(
+      `/api/admin/events/${eventId}/rsvps`,
+    ),
+
+  addAdminEventRsvp: (
+    eventId: number,
+    body: {userId: number; notifyUser?: boolean},
+  ) =>
+    apiFetch<{ok: boolean; rsvpCount: number}>(`/api/admin/events/${eventId}/rsvps`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  revokeAdminEventRsvp: (
+    eventId: number,
+    userId: number,
+    body?: {reason?: string; notifyUser?: boolean},
+  ) =>
+    apiFetch<{ok: boolean; rsvpCount: number}>(
+      `/api/admin/events/${eventId}/rsvps/${userId}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify(body || {}),
+      },
+    ),
+
+  bulkRevokeAdminEventRsvps: (
+    eventId: number,
+    body: {userIds: number[]; reason?: string; notifyUsers?: boolean},
+  ) =>
+    apiFetch<{ok: boolean; revokedCount: number; rsvpCount: number}>(
+      `/api/admin/events/${eventId}/rsvps/bulk-revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
 
   requestDepartmentCitizenDataAccess: (
     slug: string,

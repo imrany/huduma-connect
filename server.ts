@@ -12585,6 +12585,8 @@ async function startServer() {
               pendingRestoreRole: null,
             })
             .where(eq(users.id, officer.id)));
+          invalidateAuthUserCache(officer.id);
+          disconnectUserSockets(officer.id, 'Pending department registration declined');
           void sendEmailNotification({
             to: officer.email,
             subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
@@ -12661,7 +12663,7 @@ async function startServer() {
     },
   );
 
-  // Admin & authorized Manager: Remove (delete) a department room
+  // Admin & authorized Manager: Remove (delete) a department room and demote its managing officers to citizens
   app.delete(
     '/api/admin/departments/:id',
     requireAuth,
@@ -12682,12 +12684,108 @@ async function startServer() {
         return;
       }
 
-      disconnectDepartmentSockets(deptId, 'Department removed by administrator');
+      disconnectDepartmentSockets(
+        deptId,
+        'Department removed — managing officer accounts have been moved to citizen access',
+      );
+
+      const deptMsgs = await db
+        .select({id: messages.id})
+        .from(messages)
+        .where(eq(messages.channelId, deptId));
+      for (const m of deptMsgs) {
+        await unlinkMediaForMessage(m.id);
+      }
+
+      const demotedOfficers = await runTransaction(async (tx) => {
+        const officers = await tx
+          .update(users)
+          .set({
+            role: 'citizen',
+            departmentId: null,
+            pendingRestoreRole: null,
+            permissions: '{}',
+          })
+          .where(and(eq(users.departmentId, deptId), eq(users.role, 'department')))
+          .returning({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            emailNotifications: users.emailNotifications,
+          });
+
+        await tx
+          .update(users)
+          .set({
+            departmentId: null,
+            pendingRestoreRole: null,
+          })
+          .where(eq(users.departmentId, deptId));
+
+        await tx.delete(departments).where(eq(departments.id, deptId));
+        return officers;
+      });
+
       invalidateDeptApprovalCache(deptId);
       deleteOldLogoFile(dept.logoUrl);
-      (await db.delete(departments).where(eq(departments.id, deptId)));
+
+      for (const officer of demotedOfficers) {
+        invalidateAuthUserCache(officer.id);
+        disconnectUserSockets(
+          officer.id,
+          `Department ${dept.name} was deleted. Your account is now a citizen account.`,
+        );
+      }
+
+      await recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        category: 'governance',
+        action: 'department_deleted',
+        summary: `${req.user!.name} deleted department "${dept.name}" (${dept.shortCode}) and automatically demoted ${demotedOfficers.length} managing officer account(s) to citizen.`,
+      });
+
+      for (const officer of demotedOfficers) {
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: officer.id,
+          category: 'governance',
+          action: 'department_officer_demoted',
+          summary: `${officer.name} (${officer.email}) was automatically demoted from department officer to citizen after "${dept.name}" (${dept.shortCode}) was deleted.`,
+        });
+      }
+
+      if (demotedOfficers.length > 0) {
+        const branding = await getBrandingPayload();
+        void (async () => {
+          await sendPushToUsers(
+            demotedOfficers.map((o) => o.id),
+            {
+              title: `${dept.name} removed`,
+              body: 'The department was deleted. Your account has been converted to a citizen account.',
+              url: '/channels/general',
+            },
+          );
+          for (const officer of demotedOfficers) {
+            if (officer.emailNotifications && officer.email) {
+              await sendEmailNotification({
+                to: officer.email,
+                subject: `[${branding.appName}] Department Removed: Account Converted to Citizen`,
+                text: `Hello ${officer.name},\n\nThe department "${dept.name}" (${dept.shortCode}) has been deleted by centre administration. Your managing officer account has been automatically converted to a standard citizen account on ${branding.appName}.`,
+                html: `<p>Hello <strong>${escapeHtml(officer.name)}</strong>,</p><p>The department <strong>${escapeHtml(dept.name)} (${escapeHtml(dept.shortCode)})</strong> has been deleted by centre administration. Your managing officer account has been automatically converted to a standard citizen account on <strong>${escapeHtml(branding.appName)}</strong>.</p>`,
+              });
+            }
+          }
+        })();
+      }
+
       broadcastDepartmentUpdated(deptId);
-      res.json({ok: true});
+      res.json({
+        ok: true,
+        demotedCount: demotedOfficers.length,
+        demotedUserIds: demotedOfficers.map((o) => o.id),
+      });
     },
   );
 
@@ -15700,6 +15798,401 @@ async function startServer() {
       (await db.delete(centreEvents).where(eq(centreEvents.id, existing.id)));
       broadcastEventUpdated(existing.id);
       res.json({ok: true});
+    },
+  );
+
+  // Admin / Manager: List all people who RSVPed to an event with contact/identity details
+  app.get(
+    '/api/admin/events/:id/rsvps',
+    requireAuth,
+    requireMonitorAccess,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      if (!ev) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      const rsvpRows = await db
+        .select({
+          rsvpId: eventRsvps.id,
+          eventId: eventRsvps.eventId,
+          userId: eventRsvps.userId,
+          rsvpedAt: eventRsvps.createdAt,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          nationalId: users.nationalId,
+          nationalIdStatus: users.nationalIdStatus,
+          nationalIdKind: users.nationalIdKind,
+          location: users.location,
+          role: users.role,
+          departmentId: users.departmentId,
+          avatarUrl: users.avatarUrl,
+          avatarColor: users.avatarColor,
+          isBlocked: users.isBlocked,
+          lockedUntil: users.lockedUntil,
+          faceReferenceUrl: users.faceReferenceUrl,
+        })
+        .from(eventRsvps)
+        .innerJoin(users, eq(eventRsvps.userId, users.id))
+        .where(eq(eventRsvps.eventId, ev.id));
+
+      const deptIds = Array.from(
+        new Set(
+          rsvpRows
+            .map((r) => r.departmentId)
+            .filter((id): id is number => typeof id === 'number' && id > 0),
+        ),
+      );
+      const deptRows =
+        deptIds.length > 0
+          ? await db
+              .select({
+                id: departments.id,
+                name: departments.name,
+                shortCode: departments.shortCode,
+              })
+              .from(departments)
+              .where(inArray(departments.id, deptIds))
+          : [];
+      const deptMap = new Map(deptRows.map((d) => [d.id, d]));
+
+      const attendees = rsvpRows
+        .sort((a, b) => b.rsvpedAt.localeCompare(a.rsvpedAt))
+        .map((r) => {
+          const dept = r.departmentId ? deptMap.get(r.departmentId) : undefined;
+          return {
+            rsvpId: r.rsvpId,
+            eventId: r.eventId,
+            userId: r.userId,
+            rsvpedAt: r.rsvpedAt,
+            name: r.name,
+            email: r.email,
+            phone: r.phone || '',
+            nationalId: r.nationalId || '',
+            nationalIdStatus: r.nationalIdStatus || 'unverified',
+            nationalIdKind: r.nationalIdKind || '',
+            location: r.location || '',
+            role: r.role,
+            departmentName: dept?.name || null,
+            departmentShortCode: dept?.shortCode || null,
+            avatarUrl: r.avatarUrl || null,
+            avatarColor: r.avatarColor || '#DC2626',
+            isBlocked: Boolean(r.isBlocked),
+            isLocked: isUserAccountLocked({lockedUntil: r.lockedUntil}),
+            hasFaceReference: Boolean(r.faceReferenceUrl),
+          };
+        });
+
+      const [serializedEvent] = await serializeEventsList([ev], req.user!);
+      res.json({event: serializedEvent, rsvps: attendees});
+    },
+  );
+
+  // Admin / Manager: Directly invite/add a user to an event RSVP list
+  app.post(
+    '/api/admin/events/:id/rsvps',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      if (!ev) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+      if (ev.isCancelled) {
+        res.status(400).json({error: 'Cannot add attendees to a cancelled event.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        userId?: number;
+        notifyUser?: boolean;
+      };
+      const targetUserId = Number(body.userId);
+      if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+        res.status(400).json({error: 'Select a valid user to invite.'});
+        return;
+      }
+
+      const targetUser = (await db
+        .select()
+        .from(users)
+        .where(eq(users.id, targetUserId)))[0];
+      if (!targetUser) {
+        res.status(404).json({error: 'User not found'});
+        return;
+      }
+      if (targetUser.isBlocked) {
+        res.status(400).json({error: 'Blocked accounts cannot be invited to events.'});
+        return;
+      }
+
+      const existingRsvp = (await db
+        .select()
+        .from(eventRsvps)
+        .where(and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.userId, targetUser.id))))[0];
+
+      if (!existingRsvp) {
+        if (typeof ev.capacity === 'number' && ev.capacity > 0) {
+          const currentCount =
+            (await db
+              .select({count: sql<number>`cast(count(*) as integer)`})
+              .from(eventRsvps)
+              .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
+          if (currentCount >= ev.capacity) {
+            res.status(409).json({error: 'This event has reached full capacity.'});
+            return;
+          }
+        }
+        await db
+          .insert(eventRsvps)
+          .values({
+            eventId: ev.id,
+            userId: targetUser.id,
+            createdAt: new Date().toISOString(),
+          })
+          .onConflictDoNothing();
+      }
+
+      await recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: targetUser.id,
+        category: 'governance',
+        action: 'event_invite_added',
+        summary: `${req.user!.name} added ${targetUser.name} (${targetUser.email}) to "${ev.title}" (${ev.eventDate}).`,
+      });
+
+      const shouldNotify = body.notifyUser !== false && !existingRsvp;
+      if (shouldNotify) {
+        void (async () => {
+          await sendPushToUsers([targetUser.id], {
+            title: `Invited: ${ev.title}`,
+            body: `${ev.eventDate}${ev.location ? ` · ${ev.location}` : ''}`,
+            url: '/centre',
+          });
+          if (targetUser.emailNotifications && targetUser.email) {
+            await sendEmailNotification({
+              to: targetUser.email,
+              subject: `Event Invitation: ${ev.title}`,
+              text: `Hello ${targetUser.name},\n\nYou have been added to the attendee list for "${ev.title}" on ${ev.eventDate}${ev.location ? ` at ${ev.location}` : ''}.`,
+              html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>You have been added to the attendee list for <strong>${escapeHtml(ev.title)}</strong> on ${escapeHtml(ev.eventDate)}${ev.location ? ` at ${escapeHtml(ev.location)}` : ''}.</p>`,
+            });
+          }
+        })();
+      }
+
+      const rsvpCount =
+        (await db
+          .select({count: sql<number>`cast(count(*) as integer)`})
+          .from(eventRsvps)
+          .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
+
+      broadcastEventUpdated(ev.id);
+      res.status(201).json({ok: true, rsvpCount});
+    },
+  );
+
+  // Admin / Manager: Revoke a single person's RSVP/invite for an event
+  app.delete(
+    '/api/admin/events/:id/rsvps/:userId',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      const targetUserId = Number(req.params.userId);
+      if (!Number.isFinite(eventId) || !Number.isFinite(targetUserId)) {
+        res.status(400).json({error: 'Invalid event or user ID'});
+        return;
+      }
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      if (!ev) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      const existing = (await db
+        .select()
+        .from(eventRsvps)
+        .where(and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.userId, targetUserId))))[0];
+      if (!existing) {
+        res.status(404).json({error: 'RSVP record not found'});
+        return;
+      }
+
+      const body = (req.body || {}) as {reason?: string; notifyUser?: boolean};
+      const rawReason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+      if (rawReason) {
+        const reasonCheck = validateCleanFields([{label: 'Reason', value: rawReason}]);
+        if (!reasonCheck.allowed) {
+          res.status(400).json({error: reasonCheck.reason});
+          return;
+        }
+      }
+
+      const targetUser = (await db
+        .select()
+        .from(users)
+        .where(eq(users.id, targetUserId)))[0];
+
+      await db.delete(eventRsvps).where(eq(eventRsvps.id, existing.id));
+
+      await recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId,
+        category: 'governance',
+        action: 'event_invite_revoked',
+        summary: `${req.user!.name} revoked event RSVP/invite for ${targetUser ? `${targetUser.name} (${targetUser.email})` : `user #${targetUserId}`} on "${ev.title}"${rawReason ? ` — Reason: ${rawReason}` : ''}.`,
+      });
+
+      const shouldNotify = body.notifyUser !== false;
+      if (shouldNotify && targetUser && !targetUser.isBlocked) {
+        void (async () => {
+          const reasonSuffix = rawReason ? ` Reason: ${rawReason}` : '';
+          await sendPushToUsers([targetUser.id], {
+            title: `Event invite updated: ${ev.title}`,
+            body: `Your RSVP for ${ev.eventDate} was revoked.${reasonSuffix}`.slice(0, 140),
+            url: '/centre',
+          });
+          if (targetUser.emailNotifications && targetUser.email) {
+            await sendEmailNotification({
+              to: targetUser.email,
+              subject: `Update on ${ev.title}: Invitation Revoked`,
+              text: `Hello ${targetUser.name},\n\nYour RSVP / invitation for "${ev.title}" (${ev.eventDate}) has been revoked by centre staff.${reasonSuffix}`,
+              html: `<p>Hello <strong>${escapeHtml(targetUser.name)}</strong>,</p><p>Your RSVP / invitation for <strong>${escapeHtml(ev.title)}</strong> (${escapeHtml(ev.eventDate)}) has been revoked by centre staff.</p>${rawReason ? `<p><strong>Reason:</strong> ${escapeHtml(rawReason)}</p>` : ''}`,
+            });
+          }
+        })();
+      }
+
+      const rsvpCount =
+        (await db
+          .select({count: sql<number>`cast(count(*) as integer)`})
+          .from(eventRsvps)
+          .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
+
+      broadcastEventUpdated(ev.id);
+      res.json({ok: true, rsvpCount});
+    },
+  );
+
+  // Admin / Manager: Bulk revoke multiple RSVPs/invites for an event
+  app.post(
+    '/api/admin/events/:id/rsvps/bulk-revoke',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId)) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      if (!ev) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        userIds?: unknown;
+        reason?: string;
+        notifyUsers?: boolean;
+      };
+      const rawIds = Array.isArray(body.userIds) ? body.userIds : [];
+      const userIds = Array.from(
+        new Set(
+          rawIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0),
+        ),
+      ).slice(0, 500);
+
+      if (userIds.length === 0) {
+        res.status(400).json({error: 'Select at least one attendee to revoke.'});
+        return;
+      }
+
+      const rawReason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+      if (rawReason) {
+        const reasonCheck = validateCleanFields([{label: 'Reason', value: rawReason}]);
+        if (!reasonCheck.allowed) {
+          res.status(400).json({error: reasonCheck.reason});
+          return;
+        }
+      }
+
+      const deletedRows = await db
+        .delete(eventRsvps)
+        .where(and(eq(eventRsvps.eventId, ev.id), inArray(eventRsvps.userId, userIds)))
+        .returning({userId: eventRsvps.userId});
+
+      const revokedUserIds = deletedRows.map((r) => r.userId);
+      if (revokedUserIds.length > 0) {
+        await recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          category: 'governance',
+          action: 'event_invites_bulk_revoked',
+          summary: `${req.user!.name} revoked ${revokedUserIds.length} event RSVP(s) on "${ev.title}"${rawReason ? ` — Reason: ${rawReason}` : ''}.`,
+        });
+
+        if (body.notifyUsers !== false) {
+          const affectedUsers = await db
+            .select()
+            .from(users)
+            .where(inArray(users.id, revokedUserIds));
+          void (async () => {
+            const activeUsers = affectedUsers.filter((u) => !u.isBlocked);
+            const reasonSuffix = rawReason ? ` Reason: ${rawReason}` : '';
+            if (activeUsers.length > 0) {
+              await sendPushToUsers(
+                activeUsers.map((u) => u.id),
+                {
+                  title: `Event invite updated: ${ev.title}`,
+                  body: `Your RSVP for ${ev.eventDate} was revoked.${reasonSuffix}`.slice(0, 140),
+                  url: '/centre',
+                },
+              );
+              for (const u of activeUsers) {
+                if (u.emailNotifications && u.email) {
+                  await sendEmailNotification({
+                    to: u.email,
+                    subject: `Update on ${ev.title}: Invitation Revoked`,
+                    text: `Hello ${u.name},\n\nYour RSVP / invitation for "${ev.title}" (${ev.eventDate}) has been revoked by centre staff.${reasonSuffix}`,
+                    html: `<p>Hello <strong>${escapeHtml(u.name)}</strong>,</p><p>Your RSVP / invitation for <strong>${escapeHtml(ev.title)}</strong> (${escapeHtml(ev.eventDate)}) has been revoked by centre staff.</p>${rawReason ? `<p><strong>Reason:</strong> ${escapeHtml(rawReason)}</p>` : ''}`,
+                  });
+                }
+              }
+            }
+          })();
+        }
+      }
+
+      const rsvpCount =
+        (await db
+          .select({count: sql<number>`cast(count(*) as integer)`})
+          .from(eventRsvps)
+          .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
+
+      broadcastEventUpdated(ev.id);
+      res.json({ok: true, revokedCount: revokedUserIds.length, rsvpCount});
     },
   );
 

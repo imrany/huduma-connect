@@ -712,6 +712,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'event:updated') {
             void queryClient.invalidateQueries({queryKey: ['events']});
             void queryClient.invalidateQueries({queryKey: ['admin-events']});
+            void queryClient.invalidateQueries({queryKey: ['admin-event-rsvps']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
             void queryClient.invalidateQueries({queryKey: ['admin-attention']});
           } else if (payload.type === 'config:updated') {
