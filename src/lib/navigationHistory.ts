@@ -89,10 +89,22 @@ export function describeRouteLabel(
   options?: {centreName?: string; channels?: CachedChannel[]},
 ): string {
   const pathname = normalizePathname(href);
-  if (pathname === '/admin') return 'Admin Console';
+  if (pathname === '/admin') return 'Admin Overview';
+  if (pathname === '/admin/messages') return 'Messages & Moderation';
+  if (pathname === '/admin/departments') return 'Service Desks';
+  if (pathname === '/admin/departments/new') return 'Add Service Desk';
   if (pathname === '/admin/chatrooms') return 'Centre Chatrooms';
   if (pathname === '/admin/events') return 'Centre Events';
+  if (pathname === '/admin/broadcasts') return 'Broadcasts & Email Log';
+  if (pathname === '/admin/posters') return 'QR Posters';
+  if (pathname === '/admin/users') return 'Users Directory';
+  if (pathname === '/admin/users/new') return 'Create Account';
   if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return 'Edit Account';
+  if (pathname === '/admin/verifications') return 'Verifications & Requests';
+  if (pathname === '/admin/audit-log') return 'Compliance Audit Trail';
+  if (pathname === '/admin/settings') return 'Centre & Appearance Settings';
+  if (pathname === '/admin/settings/delivery') return 'Email & Alert Settings';
+  if (pathname === '/admin/settings/privacy') return 'Biometrics & DPA Settings';
   if (pathname === '/settings') return 'Settings';
   if (pathname === '/settings/national-id') return 'National ID Verification';
   if (pathname === '/settings/delete-account') return 'Delete Account';

@@ -168,12 +168,9 @@ export const AdminAttentionReminder: React.FC = () => {
     setDismissedSig(attentionSignature);
   };
 
-  const openAdminTab = (tab?: 'communications' | 'departments' | 'users' | 'settings') => {
+  const openAdminRoute = (to: string) => {
     dismissCurrent();
-    void navigate({
-      to: '/admin',
-      search: tab && tab !== 'communications' ? {tab} : {},
-    });
+    void navigate({to});
   };
 
   const handleAcknowledge = async () => {
@@ -247,7 +244,7 @@ export const AdminAttentionReminder: React.FC = () => {
         {counts.pendingDepartments > 0 && (
           <button
             type="button"
-            onClick={() => openAdminTab('departments')}
+            onClick={() => openAdminRoute('/admin/departments')}
             className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
           >
             <div className="flex min-w-0 items-start gap-2.5">
@@ -272,7 +269,7 @@ export const AdminAttentionReminder: React.FC = () => {
         {counts.newMembers > 0 && (
           <button
             type="button"
-            onClick={() => openAdminTab('users')}
+            onClick={() => openAdminRoute('/admin/users')}
             className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
           >
             <div className="flex min-w-0 items-start gap-2.5">
@@ -297,7 +294,7 @@ export const AdminAttentionReminder: React.FC = () => {
         {verificationTotal > 0 && (
           <button
             type="button"
-            onClick={() => openAdminTab('users')}
+            onClick={() => openAdminRoute('/admin/verifications')}
             className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
           >
             <div className="flex min-w-0 items-start gap-2.5">
@@ -321,7 +318,9 @@ export const AdminAttentionReminder: React.FC = () => {
         {securityTotal > 0 && (
           <button
             type="button"
-            onClick={() => openAdminTab(counts.lockedUsers > 0 ? 'users' : 'settings')}
+            onClick={() =>
+              openAdminRoute(counts.lockedUsers > 0 ? '/admin/users' : '/admin/audit-log')
+            }
             className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
           >
             <div className="flex min-w-0 items-start gap-2.5">
@@ -365,7 +364,7 @@ export const AdminAttentionReminder: React.FC = () => {
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={() => openAdminTab('communications')}>
+        <Button type="button" size="sm" onClick={() => openAdminRoute('/admin')}>
           <span>Open Admin console</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </Button>

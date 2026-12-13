@@ -1,34 +1,27 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate, useSearch} from '@tanstack/react-router';
 import {
-  ArrowLeft,
   Ban,
-  Building2,
   ChevronDown,
   Download,
   Eye,
   EyeOff,
   MapPin,
-  MessagesSquare,
-  MoreHorizontal,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
-  Settings,
-  Shield,
   Trash2,
   X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_ACCENT_SWATCHES,
   ADMIN_EVENT_CATEGORIES,
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
   ADMIN_ROW_BTN,
-  ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
   AdminContextMenu,
   AdminEmptyState,
@@ -47,11 +40,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from '../components/ui/dropdown-menu.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -63,7 +51,6 @@ import {
   getEventScheduleState,
   todayIsoDate,
 } from '../lib/events.ts';
-import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 
 export const AdminEventsPage: React.FC = () => {
@@ -72,9 +59,6 @@ export const AdminEventsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
-  const backNav = useGoBack('/admin', 'admin console', {
-    isAuthenticated: Boolean(user),
-  });
 
   const canManageEvents = hasAdminRight(user, 'canManageEvents');
   const isReadOnlyManager = user?.role === 'manager' && !canManageEvents;
@@ -417,164 +401,40 @@ export const AdminEventsPage: React.FC = () => {
   if (isAuthLoading || !user || !hasMonitorAccess) return null;
 
   return (
-    <div className="min-h-screen text-black dark:text-neutral-100">
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
-        {/* Back button replaces the navbar */}
-        <div className="flex items-center justify-between gap-3">
-          <Button variant="ghost" size="sm" onClick={backNav.goBack}>
-            <ArrowLeft className="h-4 w-4" />
-            <span>{backNav.label}</span>
-          </Button>
-
-          <DropdownMenu
-            align="right"
-            label="Admin navigation"
-            menuClassName="w-56"
-            trigger={({open, toggle}) => (
-              <button
-                type="button"
-                onClick={toggle}
-                aria-expanded={open}
-                aria-haspopup="menu"
-                aria-label="More admin links"
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
-                />
-              </button>
-            )}
-          >
-            {({close}) => (
-              <>
-                <DropdownMenuLabel>Administration</DropdownMenuLabel>
-                <DropdownMenuItem
-                  icon={<Shield className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/admin'});
-                  }}
-                >
-                  Admin console
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<MessagesSquare className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/admin/chatrooms'});
-                  }}
-                >
-                  Centre chatrooms
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/centre'});
-                  }}
-                >
-                  Huduma Centre page
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Settings className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/settings'});
-                  }}
-                >
-                  Account settings
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenu>
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">Huduma Centre events</h1>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              {data?.branding?.centerName || 'Huduma Centre'} · Outreach clinics, town halls &amp;
-              service notices
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {adminEventsQuery.dataUpdatedAt > 0 && (
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                Updated{' '}
-                {new Date(adminEventsQuery.dataUpdatedAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => void refreshAll()}
-              disabled={adminEventsQuery.isFetching || !isOnline}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${adminEventsQuery.isFetching ? 'animate-spin' : ''}`}
-              />
-              <span>Refresh</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void navigate({to: '/admin/chatrooms'})}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              <MessagesSquare className="h-3.5 w-3.5" />
-              <span>Chatrooms</span>
-            </button>
-          </div>
-        </div>
-
-        {isReadOnlyManager && (
-          <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
-            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
-            <p>
-              <span className="font-semibold text-black dark:text-white">Manager view.</span> You
-              can inspect scheduled events and download calendar files. Creating or modifying events
-              requires the primary administrator.
-            </p>
-          </div>
-        )}
-
-        {adminEventsQuery.isError && (
+    <AdminLayout
+      title="Huduma Centre events"
+      description={`${data?.branding?.centerName || 'Huduma Centre'} · Outreach clinics, town halls & service notices`}
+      breadcrumbs={[{label: 'Operations'}, {label: 'Events'}]}
+      onRefresh={() => void refreshAll()}
+      isRefreshing={adminEventsQuery.isFetching}
+      updatedAt={adminEventsQuery.dataUpdatedAt}
+      isError={adminEventsQuery.isError}
+      errorText="Could not load centre events."
+      onRetry={() => void adminEventsQuery.refetch()}
+      managerReadOnlyNote={
+        isReadOnlyManager
+          ? 'You can inspect scheduled events and download calendar files. Creating or modifying events requires an administrator or events management right.'
+          : undefined
+      }
+    >
+      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+        {[
+          {label: 'Upcoming', value: eventCounts.upcoming},
+          {label: 'Today', value: eventCounts.today},
+          {label: 'Total RSVPs', value: eventCounts.rsvps},
+          {label: 'Cancelled', value: eventCounts.cancelled},
+        ].map((item) => (
           <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-600 pl-4 text-xs font-medium text-red-800 dark:text-red-400"
+            key={item.label}
+            className="px-4 py-4 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
           >
-            <span>Could not load centre events.</span>
-            <button
-              type="button"
-              onClick={() => void adminEventsQuery.refetch()}
-              className={ADMIN_ROW_DANGER}
-            >
-              Try again
-            </button>
+            <dt className="text-xs text-neutral-500 dark:text-neutral-400">{item.label}</dt>
+            <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+              {item.value.toLocaleString()}
+            </dd>
           </div>
-        )}
-
-        <dl className="grid grid-cols-2 gap-y-4 border-y border-neutral-200 py-5 dark:border-neutral-800 sm:grid-cols-4">
-          {[
-            {label: 'Upcoming', value: eventCounts.upcoming},
-            {label: 'Today', value: eventCounts.today},
-            {label: 'Total RSVPs', value: eventCounts.rsvps},
-            {label: 'Cancelled', value: eventCounts.cancelled},
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="px-4 first:pl-0 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
-            >
-              <dt className="text-xs text-neutral-500 dark:text-neutral-400">{item.label}</dt>
-              <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
-                {item.value.toLocaleString()}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        ))}
+      </dl>
 
         <AdminSection
           title="Scheduled events"
@@ -1207,7 +1067,6 @@ export const AdminEventsPage: React.FC = () => {
             </ul>
           )}
         </AdminSection>
-      </main>
 
       {/* Event row context menu (right-click or chevron-down) */}
       {eventMenu && (() => {
@@ -1314,6 +1173,6 @@ export const AdminEventsPage: React.FC = () => {
           </>
         )}
       </Dialog>
-    </div>
+    </AdminLayout>
   );
 };

@@ -2,6 +2,7 @@ import {Check, ChevronDown, LocateFixed, MapPin, RefreshCw, Search, X} from 'luc
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   findKenyanCounty,
+  findNearestKenyanCounty,
   formatKenyanLocation,
   KENYA_COUNTIES_ALPHABETICAL,
   parseKenyanLocation,
@@ -287,29 +288,37 @@ export const KenyaLocationPicker: React.FC<KenyaLocationPickerProps> = ({
             pos.coords.latitude,
             pos.coords.longitude,
           );
+          const parsedRes = parseKenyanLocation(res.location);
+          const resolvedCounty =
+            parsedRes.county ||
+            findNearestKenyanCounty(pos.coords.latitude, pos.coords.longitude).name;
+          const resolvedSubCounty = parsedRes.subCounty;
+          const formattedLocation =
+            formatKenyanLocation(resolvedCounty, resolvedSubCounty) || res.location;
+
           const next: KenyaLocationChange = {
-            location: res.formatted,
-            county: res.county,
-            subCounty: res.subCounty,
+            location: formattedLocation,
+            county: resolvedCounty,
+            subCounty: resolvedSubCounty,
             locationSource: 'gps_verified',
-            verificationToken: res.locationVerificationToken,
+            verificationToken: null,
           };
-          setGpsVerifiedCounty(res.county);
+          setGpsVerifiedCounty(resolvedCounty);
           onChange(next);
 
           if (onAutoSaveGps) {
-            const needsSubCounty = requireSubCountyForAutoSave && !res.subCounty;
+            const needsSubCounty = requireSubCountyForAutoSave && !resolvedSubCounty;
             if (!needsSubCounty) {
               pendingGpsSaveCountyRef.current = null;
               setGpsLoading(false);
               setAutoSavingGps(true);
-              setGpsStatusText(`Detected ${res.formatted} via GPS — saving…`);
+              setGpsStatusText(`Detected ${formattedLocation} via GPS — saving…`);
               try {
                 await onAutoSaveGps(next);
-                setGpsStatusText(`Saved ${res.formatted} (GPS-verified).`);
+                setGpsStatusText(`Saved ${formattedLocation} (GPS-verified).`);
               } catch (saveErr) {
                 setGpsStatusText(
-                  `Detected ${res.formatted} via GPS — click Save profile to confirm.`,
+                  `Detected ${formattedLocation} via GPS — click Save profile to confirm.`,
                 );
                 setGpsError(
                   saveErr instanceof Error
@@ -322,18 +331,18 @@ export const KenyaLocationPicker: React.FC<KenyaLocationPickerProps> = ({
               return;
             }
 
-            pendingGpsSaveCountyRef.current = res.county;
+            pendingGpsSaveCountyRef.current = resolvedCounty;
             setGpsStatusText(
-              `Detected ${res.county} County via GPS — pick your sub-county below to save automatically.`,
+              `Detected ${resolvedCounty} County via GPS — pick your sub-county below to save automatically.`,
             );
             setOpenMenu('subcounty');
           } else {
             setGpsStatusText(
-              res.subCounty
-                ? `Detected ${res.formatted} via GPS.`
-                : `Detected ${res.county} County via GPS — choose your sub-county below.`,
+              resolvedSubCounty
+                ? `Detected ${formattedLocation} via GPS.`
+                : `Detected ${resolvedCounty} County via GPS — choose your sub-county below.`,
             );
-            if (!res.subCounty) {
+            if (!resolvedSubCounty) {
               setOpenMenu('subcounty');
             }
           }

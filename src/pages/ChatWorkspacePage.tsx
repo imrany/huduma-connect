@@ -4198,8 +4198,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       type="button"
                       onClick={() =>
                         void navigate({
-                          to: '/admin',
-                          search: {create: 'department'},
+                          to: '/admin/departments/new',
                         })
                       }
                       aria-label="Add a department room"

@@ -1,10 +1,12 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useParams} from '@tanstack/react-router';
-import {ArrowLeft, Lock, Save, ShieldCheck} from 'lucide-react';
+import {Lock, Save, ShieldCheck} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
+  ADMIN_ROW_NEUTRAL,
   AdminEmptyState,
   AdminField,
   AdminSection,
@@ -18,7 +20,6 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type AdminOverviewData, type UserRole} from '../lib/api.ts';
 import {validateKenyanNationalId} from '../lib/nationalId.ts';
-import {useGoBack} from '../lib/navigationHistory.ts';
 import {evaluatePasswordStrength} from '../lib/password.ts';
 import {
   MANAGER_PERMISSION_ITEMS,
@@ -75,10 +76,6 @@ export const AdminUserEditPage: React.FC = () => {
 
   const canManageUsers = hasAdminRight(user, 'canManageUsers');
   const isAdminAccount = user?.role === 'admin';
-
-  const backNav = useGoBack('/admin?tab=users', 'Users', {
-    isAuthenticated: Boolean(user),
-  });
 
   const {data, isLoading, error} = useQuery({
     queryKey: ['admin-overview'],
@@ -245,7 +242,7 @@ export const AdminUserEditPage: React.FC = () => {
         queryClient.invalidateQueries({queryKey: ['channels']}),
       ]);
       toast.success(`Saved updates for ${cleanName}.`);
-      backNav.goBack();
+      void navigate({to: '/admin/users'});
     } catch (err) {
       toast.error(adminErrorText(err, 'Failed to save user changes'));
     } finally {
@@ -256,110 +253,122 @@ export const AdminUserEditPage: React.FC = () => {
   if (isAuthLoading || !user || !canManageUsers) return null;
 
   return (
-    <div className="min-h-screen text-black dark:text-neutral-100">
-      <main className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="ghost" size="sm" onClick={backNav.goBack} disabled={saving}>
-            <ArrowLeft className="h-4 w-4" />
-            <span>{backNav.label}</span>
-          </Button>
-
-          <Link
-            to="/admin"
-            search={{tab: 'users'}}
-            className="text-xs font-medium text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+    <AdminLayout
+      title={target ? `Edit ${target.name}` : 'Edit account'}
+      description={
+        target
+          ? `Manage profile details, role placement, rights, and account security for ${target.email}.`
+          : 'Review and update account details, role placement, and security settings.'
+      }
+      breadcrumbs={[
+        {label: 'Members & Compliance'},
+        {label: 'Users directory', to: '/admin/users'},
+        {label: target?.name || 'Edit account'},
+      ]}
+      maxWidthClassName="max-w-4xl"
+      actions={
+        <Link to="/admin/users" className={ADMIN_ROW_NEUTRAL}>
+          Back to directory
+        </Link>
+      }
+    >
+      {isLoading ? (
+        <AdminEmptyState>Loading account details…</AdminEmptyState>
+      ) : error || !target ? (
+        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-950">
+          <h2 className="font-display text-lg font-bold">Account unavailable</h2>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {error
+              ? adminErrorText(error, 'Could not load this user account.')
+              : 'This user account could not be found or may have been deleted.'}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void navigate({to: '/admin/users'})}
           >
-            All users directory
-          </Link>
+            Return to Users
+          </Button>
         </div>
-
-        {isLoading ? (
-          <AdminEmptyState>Loading account details…</AdminEmptyState>
-        ) : error || !target ? (
-          <div className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-            <h1 className="font-display text-lg font-bold">Account unavailable</h1>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              {error
-                ? adminErrorText(error, 'Could not load this user account.')
-                : 'This user account could not be found or may have been deleted.'}
-            </p>
-            <Button type="button" variant="outline" size="sm" onClick={backNav.goBack}>
-              Return to Users
+      ) : isProtected ? (
+        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-950">
+          <div className="flex items-center gap-3">
+            <UserAvatar
+              name={target.name}
+              color={target.avatarColor}
+              src={target.avatarUrl}
+              size="sm"
+            />
+            <div>
+              <h2 className="font-display text-lg font-bold text-black dark:text-white">
+                {target.name}
+              </h2>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">{target.email}</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {isSelf
+                ? 'Manage your own profile, password, and security settings from your Account Settings page.'
+                : isTargetPrimaryAdmin
+                  ? 'The primary Centre Administrator account is protected and cannot be modified here.'
+                  : 'Only the Centre Administrator can modify manager or administrator accounts.'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void navigate({to: '/admin/users'})}
+            >
+              Back to Users
             </Button>
-          </div>
-        ) : isProtected ? (
-          <div className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-            <div className="flex items-center gap-3">
-              <UserAvatar
-                name={target.name}
-                color={target.avatarColor}
-                src={target.avatarUrl}
-                size="sm"
-              />
-              <div>
-                <h1 className="font-display text-lg font-bold text-black dark:text-white">
-                  {target.name}
-                </h1>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">{target.email}</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                {isSelf
-                  ? 'Manage your own profile, password, and security settings from your Account Settings page.'
-                  : isTargetPrimaryAdmin
-                    ? 'The primary Centre Administrator account is protected and cannot be modified here.'
-                    : 'Only the Centre Administrator can modify manager or administrator accounts.'}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={backNav.goBack}>
-                Back to Users
+            {isSelf && (
+              <Button type="button" size="sm" onClick={() => void navigate({to: '/settings'})}>
+                Open my settings
               </Button>
-              {isSelf && (
-                <Button type="button" size="sm" onClick={() => void navigate({to: '/settings'})}>
-                  Open my settings
-                </Button>
-              )}
+            )}
+          </div>
+        </div>
+      ) : draft ? (
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white px-5 py-4 dark:border-neutral-800 dark:bg-neutral-950">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <UserAvatar
+                name={draft.name || 'User'}
+                color={draft.avatarColor}
+                src={draft.avatarUrl}
+                size="md"
+              />
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold text-black dark:text-white">
+                  {draft.name || 'Account details'}
+                </div>
+                <p className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
+                  {draft.email}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={() => void navigate({to: '/admin/users'})}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={saving || !isOnline}>
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? 'Saving…' : 'Save changes'}</span>
+              </Button>
             </div>
           </div>
-        ) : draft ? (
-          <form onSubmit={(e) => void handleSave(e)} className="space-y-8">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
-              <div className="flex min-w-0 items-center gap-3.5">
-                <UserAvatar
-                  name={draft.name || 'User'}
-                  color={draft.avatarColor}
-                  src={draft.avatarUrl}
-                  size="md"
-                />
-                <div className="min-w-0">
-                  <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-                    Edit account &amp; rights
-                  </h1>
-                  <p className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
-                    {draft.email}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={saving}
-                  onClick={backNav.goBack}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={saving || !isOnline}>
-                  <Save className="h-3.5 w-3.5" />
-                  <span>{saving ? 'Saving…' : 'Save changes'}</span>
-                </Button>
-              </div>
-            </div>
 
             <AdminSection
               title="Profile details"
@@ -655,7 +664,7 @@ export const AdminUserEditPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 disabled={saving}
-                onClick={backNav.goBack}
+                onClick={() => void navigate({to: '/admin/users'})}
               >
                 Cancel
               </Button>
@@ -666,7 +675,6 @@ export const AdminUserEditPage: React.FC = () => {
             </div>
           </form>
         ) : null}
-      </main>
-    </div>
+    </AdminLayout>
   );
 };

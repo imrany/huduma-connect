@@ -27,10 +27,22 @@ import {
   writeCachedBootstrap,
 } from './lib/pwaCache.ts';
 import {applyDocumentSeo, getDefaultRouteSeo, hasRegisteredPageSeo} from './lib/seo.ts';
+import {AdminAuditLogPage} from './pages/AdminAuditLogPage.tsx';
+import {AdminBroadcastsPage} from './pages/AdminBroadcastsPage.tsx';
 import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
+import {AdminDepartmentCreatePage} from './pages/AdminDepartmentCreatePage.tsx';
+import {AdminDepartmentsPage} from './pages/AdminDepartmentsPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
+import {AdminMessagesPage} from './pages/AdminMessagesPage.tsx';
+import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
+import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
+import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
+import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
+import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
 import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
+import {AdminUsersPage} from './pages/AdminUsersPage.tsx';
+import {AdminVerificationsPage} from './pages/AdminVerificationsPage.tsx';
 import {CentreEventsPage} from './pages/CentreEventsPage.tsx';
 import {CentrePublicPage} from './pages/CentrePublicPage.tsx';
 import {ChatroomMembersPage} from './pages/ChatroomMembersPage.tsx';
@@ -339,6 +351,78 @@ const adminRoute = createRoute({
   component: AdminDashboardPage,
 });
 
+const adminMessagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/messages',
+  component: AdminMessagesPage,
+});
+
+const adminDepartmentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/departments',
+  component: AdminDepartmentsPage,
+});
+
+const adminDepartmentCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/departments/new',
+  component: AdminDepartmentCreatePage,
+});
+
+const adminBroadcastsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/broadcasts',
+  component: AdminBroadcastsPage,
+});
+
+const adminPostersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/posters',
+  component: AdminPostersPage,
+});
+
+const adminUsersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/users',
+  component: AdminUsersPage,
+});
+
+const adminUserCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/users/new',
+  component: AdminUserCreatePage,
+});
+
+const adminVerificationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/verifications',
+  component: AdminVerificationsPage,
+});
+
+const adminAuditLogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/audit-log',
+  component: AdminAuditLogPage,
+});
+
+const adminSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/settings',
+  component: AdminSettingsCentrePage,
+});
+
+const adminSettingsDeliveryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/settings/delivery',
+  component: AdminSettingsDeliveryPage,
+});
+
+const adminSettingsPrivacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/settings/privacy',
+  component: AdminSettingsPrivacyPage,
+});
+
 const adminChatroomsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/chatrooms',
@@ -448,9 +532,21 @@ const routeTree = rootRoute.addChildren([
   channelRulesRoute,
   chatroomMembersRoute,
   adminRoute,
+  adminMessagesRoute,
+  adminDepartmentsRoute,
+  adminDepartmentCreateRoute,
   adminChatroomsRoute,
   adminEventsRoute,
+  adminBroadcastsRoute,
+  adminPostersRoute,
+  adminUsersRoute,
+  adminUserCreateRoute,
   adminUserEditRoute,
+  adminVerificationsRoute,
+  adminAuditLogRoute,
+  adminSettingsRoute,
+  adminSettingsDeliveryRoute,
+  adminSettingsPrivacyRoute,
   settingsRoute,
   nationalIdVerificationRoute,
   deleteAccountRoute,

@@ -1,35 +1,27 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useNavigate, useSearch} from '@tanstack/react-router';
 import {
-  ArrowLeft,
   Ban,
-  Building2,
-  CalendarDays,
   ChevronDown,
-  Eye,
   Globe,
   Hash,
   Lock,
   MessageSquare,
-  MoreHorizontal,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
-  Settings,
-  Shield,
   Sparkles,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
   ADMIN_ROLE_LABELS,
   ADMIN_ROW_BTN,
-  ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
   AdminContextMenu,
   AdminEmptyState,
@@ -48,16 +40,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog.tsx';
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from '../components/ui/dropdown-menu.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {api, type CustomChatroom} from '../lib/api.ts';
-import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 
 const GENERAL_STARTER_RULES = [
@@ -80,9 +66,6 @@ export const AdminChatroomsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
-  const backNav = useGoBack('/admin', 'admin console', {
-    isAuthenticated: Boolean(user),
-  });
 
   const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
   const isReadOnlyManager = user?.role === 'manager' && !canManageChatrooms;
@@ -367,155 +350,45 @@ export const AdminChatroomsPage: React.FC = () => {
   if (isAuthLoading || !user || !hasMonitorAccess) return null;
 
   return (
-    <div className="min-h-screen text-black dark:text-neutral-100">
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
-        {/* Back button replaces the navbar */}
-        <div className="flex items-center justify-between gap-3">
-          <Button variant="ghost" size="sm" onClick={backNav.goBack}>
-            <ArrowLeft className="h-4 w-4" />
-            <span>{backNav.label}</span>
-          </Button>
-
-          <DropdownMenu
-            align="right"
-            label="Admin navigation"
-            menuClassName="w-56"
-            trigger={({open, toggle}) => (
-              <button
-                type="button"
-                onClick={toggle}
-                aria-expanded={open}
-                aria-haspopup="menu"
-                aria-label="More admin links"
-                className={`flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
-                />
-              </button>
-            )}
-          >
-            {({close}) => (
-              <>
-                <DropdownMenuLabel>Administration</DropdownMenuLabel>
-                <DropdownMenuItem
-                  icon={<Shield className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/admin'});
-                  }}
-                >
-                  Admin console
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<CalendarDays className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/admin/events'});
-                  }}
-                >
-                  Centre events
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Building2 className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/centre'});
-                  }}
-                >
-                  Huduma Centre page
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Settings className="h-3.5 w-3.5 text-neutral-600 dark:text-neutral-400" />}
-                  onClick={() => {
-                    close();
-                    void navigate({to: '/settings'});
-                  }}
-                >
-                  Account settings
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenu>
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3">
+    <AdminLayout
+      title="Centre chatrooms"
+      description={`${data?.branding?.centerName || 'Huduma Centre'} · Create and configure #general and custom chatrooms`}
+      breadcrumbs={[{label: 'Operations'}, {label: 'Chatrooms'}]}
+      onRefresh={() => void refetch()}
+      isRefreshing={isFetching}
+      updatedAt={dataUpdatedAt}
+      isError={isError}
+      errorText="Could not load chatrooms right now."
+      onRetry={() => void refetch()}
+      managerReadOnlyNote={
+        isReadOnlyManager
+          ? 'You can inspect public chatrooms and private rooms assigned to you. Creating or editing centre chatrooms requires an administrator or chatroom management right.'
+          : undefined
+      }
+    >
+      {canManageChatrooms && data && !generalRoom && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-neutral-700 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-neutral-300">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">Centre chatrooms</h1>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              {data?.branding?.centerName || 'Huduma Centre'} · Create and configure #general and
-              custom chatrooms
+            <p className="font-semibold text-black dark:text-white">
+              No #general reception chatroom yet
+            </p>
+            <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
+              #general is optional and not created automatically. Create it as public for all
+              centre users or private for selected members only.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {dataUpdatedAt > 0 && (
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                Updated{' '}
-                {new Date(dataUpdatedAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              disabled={isFetching || !isOnline}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
-          </div>
-        </div>
-
-        {isReadOnlyManager && (
-          <div className="flex items-start gap-2.5 border-l-2 border-neutral-300 pl-4 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
-            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
-            <p>
-              <span className="font-semibold text-black dark:text-white">Manager view.</span> You
-              can inspect public chatrooms and private rooms assigned to you. Creating or editing
-              centre chatrooms requires the primary administrator.
-            </p>
-          </div>
-        )}
-
-        {canManageChatrooms && data && !generalRoom && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-emerald-600 pl-4 text-xs text-neutral-700 dark:text-neutral-300">
-            <div>
-              <p className="font-semibold text-black dark:text-white">
-                No #general reception chatroom yet
-              </p>
-              <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
-                #general is optional and not created automatically. Create it as public for all
-                centre users or private for selected members only.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openCreateGeneralChatroom}
-              className={`${ADMIN_ROW_BTN} border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700`}
-            >
-              <Hash className="h-3.5 w-3.5" />
-              <span>Create #general chatroom</span>
-            </button>
-          </div>
-        )}
-
-        {isError && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-red-600 pl-4 text-xs font-medium text-red-800 dark:text-red-400"
+          <button
+            type="button"
+            onClick={openCreateGeneralChatroom}
+            className={`${ADMIN_ROW_BTN} border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700`}
           >
-            <span>Could not load chatrooms right now.</span>
-            <button type="button" onClick={() => void refetch()} className={ADMIN_ROW_DANGER}>
-              Try again
-            </button>
-          </div>
-        )}
+            <Hash className="h-3.5 w-3.5" />
+            <span>Create #general chatroom</span>
+          </button>
+        </div>
+      )}
 
-        <dl className="grid grid-cols-2 gap-y-4 border-y border-neutral-200 py-5 dark:border-neutral-800 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/50">
           {[
             {label: 'Total chatrooms', value: roomStats.total},
             {label: 'Public rooms', value: roomStats.publicCount},
@@ -524,7 +397,7 @@ export const AdminChatroomsPage: React.FC = () => {
           ].map((stat) => (
             <div
               key={stat.label}
-              className="px-4 first:pl-0 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
+              className="px-4 py-4 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
             >
               <dt className="text-xs text-neutral-500 dark:text-neutral-400">{stat.label}</dt>
               <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums">
@@ -1098,7 +971,6 @@ export const AdminChatroomsPage: React.FC = () => {
             </ul>
           )}
         </AdminSection>
-      </main>
 
       {/* Chatroom row context menu (right-click or chevron-down) */}
       {roomMenu && (() => {
@@ -1213,6 +1085,6 @@ export const AdminChatroomsPage: React.FC = () => {
           </>
         )}
       </Dialog>
-    </div>
+    </AdminLayout>
   );
 };

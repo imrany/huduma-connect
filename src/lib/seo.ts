@@ -296,6 +296,36 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/admin/messages') {
+    return {
+      title: `Messages & Moderation — ${centreName} Admin | Huduma Hub`,
+      description: `Review and moderate live citizen inquiries and lobby communications at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/departments/new') {
+    return {
+      title: `Add Service Desk — ${centreName} Admin | Huduma Hub`,
+      description: `Create a new Huduma Centre service desk and assign a lead department officer at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/departments') {
+    return {
+      title: `Service Desks — ${centreName} Admin | Huduma Hub`,
+      description: `Approve, manage, and monitor Huduma Centre department service desks at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname === '/admin/chatrooms') {
     return {
       title: `Manage Chatrooms — ${centreName} Admin | Huduma Hub`,
@@ -316,10 +346,100 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/admin/broadcasts') {
+    return {
+      title: `Broadcasts & Email Log — ${centreName} Admin | Huduma Hub`,
+      description: `Send official centre-wide broadcasts and inspect email delivery logs at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/posters') {
+    return {
+      title: `QR Posters — ${centreName} Admin | Huduma Hub`,
+      description: `Preview and print QR check-in posters for ${centreName} entrance and department desks.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/users/new') {
+    return {
+      title: `Create Account — ${centreName} Admin | Huduma Hub`,
+      description: `Provision a new citizen, department officer, or manager account at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/users') {
+    return {
+      title: `Users Directory — ${centreName} Admin | Huduma Hub`,
+      description: `Search, manage roles, and administer user accounts at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname.startsWith('/admin/users/')) {
     return {
       title: `Edit User Account — ${centreName} Admin | Huduma Hub`,
       description: `Review user account verification, permissions, and status at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/verifications') {
+    return {
+      title: `Verifications & Compliance Queues — ${centreName} Admin | Huduma Hub`,
+      description: `Review National ID verifications, phone changes, data exports, and desk access grants at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/audit-log') {
+    return {
+      title: `Compliance Audit Trail — ${centreName} Admin | Huduma Hub`,
+      description: `Inspect tamper-evident security, consent, and data access logs at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/settings/delivery') {
+    return {
+      title: `Email & Alerts Settings — ${centreName} Admin | Huduma Hub`,
+      description: `Configure SMTP email transport and browser push alerts for ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/settings/privacy') {
+    return {
+      title: `Biometrics & DPA Settings — ${centreName} Admin | Huduma Hub`,
+      description: `Configure face verification policy and Kenya DPA compliance details for ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/settings') {
+    return {
+      title: `Centre & Appearance Settings — ${centreName} Admin | Huduma Hub`,
+      description: `Configure centre profile, emblem, theme policy, and sign-up rules for ${centreName}.`,
       path: pathname,
       noindex: true,
       siteName: 'Huduma Hub',
