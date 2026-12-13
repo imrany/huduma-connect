@@ -1754,8 +1754,7 @@ export const SettingsPage: React.FC = () => {
                     <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                       Streams videos, music/audio, large images, and large files in bounded{' '}
                       {videoStreamChunkMb} MB chunks for faster startup and lower data use (up to
-                      your centre&apos;s {maxMessageMediaMb} MB upload limit). Only one video,
-                      music track, or voice note plays at a time.
+                      your centre&apos;s {maxMessageMediaMb} MB upload limit).
                     </p>
                   </div>
                 </div>
