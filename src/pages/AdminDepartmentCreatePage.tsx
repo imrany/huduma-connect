@@ -590,7 +590,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleCreateDepartment(e)}
-        className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] sm:p-7 dark:border-neutral-800 dark:bg-neutral-900/75"
+        className="border-t border-neutral-200 pt-5 dark:border-neutral-800"
       >
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
           <span>Step {deptCreateStep} of 3</span>
@@ -711,7 +711,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
               {deptFormError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                  className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
                 >
                   {deptFormError}
                 </div>
@@ -865,7 +865,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
               {deptFormError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                  className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
                 >
                   {deptFormError}
                 </div>
@@ -948,7 +948,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
 
               {deptManagerMode === 'existing' ? (
                 deptManagerCandidate ? (
-                  <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+                  <div className="space-y-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
                       <div className="flex items-center gap-3">
                         <UserAvatar name={deptManagerCandidate.name} size="md" />
@@ -1002,7 +1002,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
                     </dl>
 
                     {deptManagerCandidate.departmentId && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
+                      <div className="rounded-lg bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/35 dark:text-amber-300">
                         Currently assigned to{' '}
                         {deptManagerCandidate.departmentName || 'another department'} — adding this
                         room will reassign them here.
@@ -1010,7 +1010,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+                  <div className="space-y-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                     {eligibleExistingUsers.length === 0 ? (
                       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-700 dark:text-neutral-300">
                         <span>

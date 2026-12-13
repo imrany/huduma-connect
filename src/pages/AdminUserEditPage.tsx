@@ -1,6 +1,6 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useParams} from '@tanstack/react-router';
-import {Lock, Save, ShieldCheck} from 'lucide-react';
+import {KeyRound, Lock, Save, Shield, ShieldCheck, User} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -9,7 +9,7 @@ import {
   ADMIN_ROW_NEUTRAL,
   AdminEmptyState,
   AdminField,
-  AdminSection,
+  AdminSettingsSection,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -275,7 +275,7 @@ export const AdminUserEditPage: React.FC = () => {
       {isLoading ? (
         <AdminEmptyState>Loading account details…</AdminEmptyState>
       ) : error || !target ? (
-        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-6 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+        <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
           <h2 className="font-display text-lg font-bold">Account unavailable</h2>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {error
@@ -292,7 +292,7 @@ export const AdminUserEditPage: React.FC = () => {
           </Button>
         </div>
       ) : isProtected ? (
-        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-6 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+        <div className="space-y-4 border-t border-neutral-200 pt-6 dark:border-neutral-800">
           <div className="flex items-center gap-3">
             <UserAvatar
               name={target.name}
@@ -307,7 +307,7 @@ export const AdminUserEditPage: React.FC = () => {
               <p className="text-xs text-neutral-600 dark:text-neutral-400">{target.email}</p>
             </div>
           </div>
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <div className="flex items-start gap-2.5 rounded-lg bg-amber-50/80 p-3.5 text-xs text-amber-900 dark:bg-amber-950/35 dark:text-amber-200">
             <Lock className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               {isSelf
@@ -334,8 +334,8 @@ export const AdminUserEditPage: React.FC = () => {
           </div>
         </div>
       ) : draft ? (
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white/90 px-5 py-4 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
             <div className="flex min-w-0 items-center gap-3.5">
               <UserAvatar
                 name={draft.name || 'User'}
@@ -370,11 +370,14 @@ export const AdminUserEditPage: React.FC = () => {
             </div>
           </div>
 
-            <AdminSection
+          <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+            <AdminSettingsSection
+              id="edit-profile"
+              icon={<User className="h-4 w-4" />}
               title="Profile details"
               description="Update contact information, national identification number, and branch location."
             >
-              <div className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <AdminField label="Full name">
                   <Input
                     required
@@ -417,13 +420,15 @@ export const AdminUserEditPage: React.FC = () => {
                   />
                 </AdminField>
               </div>
-            </AdminSection>
+            </AdminSettingsSection>
 
-            <AdminSection
+            <AdminSettingsSection
+              id="edit-role"
+              icon={<Shield className="h-4 w-4" />}
               title="Role & account status"
               description="Assign desk placement, centre role, or suspend sign-in access."
             >
-              <div className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <AdminField label="Role">
                   <Select
                     value={draft.role}
@@ -479,10 +484,12 @@ export const AdminUserEditPage: React.FC = () => {
                   </AdminField>
                 )}
               </div>
-            </AdminSection>
+            </AdminSettingsSection>
 
             {isAdminAccount && draft.role === 'manager' && (
-              <AdminSection
+              <AdminSettingsSection
+                id="edit-rights"
+                icon={<ShieldCheck className="h-4 w-4" />}
                 title="Manager rights"
                 description="Grant or revoke specific operational capabilities for this manager."
                 actions={
@@ -491,7 +498,7 @@ export const AdminUserEditPage: React.FC = () => {
                   </span>
                 }
               >
-                <div className="space-y-4 pt-4">
+                <div className="space-y-4">
                   <div className="flex flex-wrap gap-2">
                     {MANAGER_PERMISSION_PRESETS.map((preset) => {
                       const active = permissionsMatchPreset(draft.permissions, preset.permissions);
@@ -550,14 +557,16 @@ export const AdminUserEditPage: React.FC = () => {
                     })}
                   </div>
                 </div>
-              </AdminSection>
+              </AdminSettingsSection>
             )}
 
-            <AdminSection
+            <AdminSettingsSection
+              id="edit-security"
+              icon={<KeyRound className="h-4 w-4" />}
               title="Security & sessions"
               description="Reset credentials, quick-login passcode, lock state, or active browser sessions."
             >
-              <div className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <AdminField
                   label="Reset password (optional)"
                   hint="Leave blank to keep the current password."
@@ -634,7 +643,7 @@ export const AdminUserEditPage: React.FC = () => {
                 </div>
 
                 {draft.isLocked && (
-                  <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/30">
+                  <div className="sm:col-span-2 rounded-lg bg-amber-50/80 p-3.5 dark:bg-amber-950/35">
                     <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
                       <ShieldCheck className="h-4 w-4 shrink-0" />
                       <span>This account is currently locked</span>
@@ -656,24 +665,25 @@ export const AdminUserEditPage: React.FC = () => {
                   </div>
                 )}
               </div>
-            </AdminSection>
+            </AdminSettingsSection>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={() => void navigate({to: '/admin/users'})}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={saving || !isOnline}>
-                <Save className="h-3.5 w-3.5" />
-                <span>{saving ? 'Saving…' : 'Save changes'}</span>
-              </Button>
-            </div>
-          </form>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={() => void navigate({to: '/admin/users'})}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={saving || !isOnline}>
+              <Save className="h-3.5 w-3.5" />
+              <span>{saving ? 'Saving…' : 'Save changes'}</span>
+            </Button>
+          </div>
+        </form>
         ) : null}
     </AdminLayout>
   );

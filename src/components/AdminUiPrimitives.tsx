@@ -12,6 +12,12 @@ export const ADMIN_ROW_SOLID_DANGER = `${ADMIN_ROW_BTN} border-red-600 bg-red-60
 export const ADMIN_ROW_WARN = `${ADMIN_ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-300 dark:hover:bg-amber-950/50`;
 export const ADMIN_ROW_OK = `${ADMIN_ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950`;
 export const ADMIN_FIELD = 'w-full px-3 py-2 text-sm';
+const ADMIN_GLASS_SURFACE_BASE =
+  'bg-white/45 backdrop-blur-[6px] backdrop-saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.7),0_1px_2px_rgb(0_0_0/0.02)] supports-[not(backdrop-filter)]:bg-white/90 dark:bg-neutral-900/40 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_2px_rgb(0_0_0/0.2)] dark:supports-[not(backdrop-filter)]:bg-neutral-950/90';
+export const ADMIN_TABLE_SURFACE = `border-y border-neutral-200/70 dark:border-neutral-800/70 ${ADMIN_GLASS_SURFACE_BASE}`;
+export const ADMIN_TABLE_SURFACE_BOTTOM = `border-b border-neutral-200/70 dark:border-neutral-800/70 ${ADMIN_GLASS_SURFACE_BASE}`;
+export const ADMIN_TABLE_HEAD =
+  'border-b border-neutral-200/70 bg-white/35 dark:border-neutral-800/70 dark:bg-neutral-900/50';
 
 export const ADMIN_ROLE_LABELS: Record<string, string> = {
   admin: 'Primary admin',
@@ -59,6 +65,43 @@ export const AdminSection: React.FC<{
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
     {children}
+  </section>
+);
+
+/** Settings-style two-column flat section with icon, title/description on left and open content on right. */
+export const AdminSettingsSection: React.FC<{
+  id?: string;
+  icon?: React.ReactNode;
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}> = ({id, icon, title, description, actions, className = '', children}) => (
+  <section
+    id={id}
+    aria-labelledby={id ? `${id}-title` : undefined}
+    className={`grid gap-6 py-8 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10 ${className}`}
+  >
+    <header className="min-w-0">
+      <div className="flex items-center gap-2 text-neutral-900 dark:text-white">
+        {icon && (
+          <span className="text-neutral-500 dark:text-neutral-400" aria-hidden>
+            {icon}
+          </span>
+        )}
+        <h2 id={id ? `${id}-title` : undefined} className="font-display text-base font-semibold">
+          {title}
+        </h2>
+      </div>
+      {description && (
+        <p className="mt-1.5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {description}
+        </p>
+      )}
+      {actions && <div className="mt-3 flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+    <div className="min-w-0 space-y-6">{children}</div>
   </section>
 );
 

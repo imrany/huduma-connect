@@ -17,6 +17,7 @@ import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_ROW_BTN,
   ADMIN_ROW_SOLID_DANGER,
+  ADMIN_TABLE_SURFACE,
   AdminContextMenu,
   AdminEmptyState,
   AdminEntityBadge,
@@ -121,29 +122,18 @@ export const AdminDepartmentsPage: React.FC = () => {
       updatedAt={dataUpdatedAt}
       isError={isError}
       onRetry={() => void refetch()}
-      actions={
-        canManageDepartments ? (
-          <Link
-            to="/admin/departments/new"
-            className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add department</span>
-          </Link>
-        ) : undefined
-      }
     >
       {pendingDepts.length > 0 && (
-        <section className="rounded-xl border border-amber-300/80 bg-amber-50/40 p-5 dark:border-amber-900/60 dark:bg-amber-950/20">
+        <section className="border-t border-amber-300/80 pt-6 dark:border-amber-900/60">
           <h2 className="flex items-center gap-2 font-display text-base font-semibold text-black dark:text-white">
             <Clock className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden />
             <span>Waiting for approval ({pendingDepts.length})</span>
           </h2>
-          <p className="mt-1 text-xs text-neutral-700 dark:text-neutral-300">
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
             Approving activates the desk and notifies its officer. Denying permanently removes the
             registration and the pending officer account.
           </p>
-          <ul className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
             {pendingDepts.map((dept) => {
               const menuOpen = deskMenu?.kind === 'pending' && deskMenu.dept.id === dept.id;
               return (
@@ -163,10 +153,10 @@ export const AdminDepartmentsPage: React.FC = () => {
                         }
                       : undefined
                   }
-                  className={`flex items-center justify-between gap-4 rounded-lg px-2 py-4 transition sm:px-3 ${
+                  className={`flex items-center justify-between gap-4 px-2 py-4 transition sm:px-3 ${
                     menuOpen
-                      ? 'bg-white dark:bg-neutral-900'
-                      : 'hover:bg-white/80 dark:hover:bg-neutral-900/50'
+                      ? 'bg-amber-50/75 dark:bg-amber-950/35'
+                      : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                   }`}
                 >
                   <div className="flex min-w-0 items-start gap-3">
@@ -233,6 +223,17 @@ export const AdminDepartmentsPage: React.FC = () => {
             ? `${approvedDepts.length} registered · Right-click any row or click its chevron for actions`
             : undefined
         }
+        actions={
+          canManageDepartments && (
+            <Link
+              to="/admin/departments/new"
+              className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add department</span>
+            </Link>
+          )
+        }
       >
         {approvedDepts.length > 0 && (
           <div className="py-3">
@@ -268,7 +269,7 @@ export const AdminDepartmentsPage: React.FC = () => {
             )}
           </AdminEmptyState>
         ) : (
-          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950/85">
+          <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
             {filteredApprovedDepts.map((d) => {
               const menuOpen = deskMenu?.kind === 'approved' && deskMenu.dept.id === d.id;
               return (
@@ -284,10 +285,10 @@ export const AdminDepartmentsPage: React.FC = () => {
                       viaButton: false,
                     });
                   }}
-                  className={`flex items-start justify-between gap-4 px-4 py-4 transition ${
+                  className={`flex items-start justify-between gap-4 px-2 py-4 transition sm:px-3 ${
                     menuOpen
-                      ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
-                      : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                      ? 'bg-white/65 dark:bg-neutral-900/75'
+                      : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">

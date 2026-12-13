@@ -23,6 +23,7 @@ import {
   ADMIN_FOCUS_RING,
   ADMIN_ROW_BTN,
   ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_SURFACE,
   AdminContextMenu,
   AdminEmptyState,
   AdminField,
@@ -417,16 +418,18 @@ export const AdminEventsPage: React.FC = () => {
           : undefined
       }
     >
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/75">
+      <dl className={`grid grid-cols-2 sm:grid-cols-4 ${ADMIN_TABLE_SURFACE}`}>
         {[
           {label: 'Upcoming', value: eventCounts.upcoming},
           {label: 'Today', value: eventCounts.today},
           {label: 'Total RSVPs', value: eventCounts.rsvps},
           {label: 'Cancelled', value: eventCounts.cancelled},
-        ].map((item) => (
+        ].map((item, idx) => (
           <div
             key={item.label}
-            className="px-4 py-4 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
+            className={`border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60 ${
+              idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
+            } ${idx > 0 ? 'sm:border-l' : ''} ${idx >= 2 ? 'border-t sm:border-t-0' : ''}`}
           >
             <dt className="text-xs text-neutral-500 dark:text-neutral-400">{item.label}</dt>
             <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
@@ -732,7 +735,7 @@ export const AdminEventsPage: React.FC = () => {
                   {eventFormError && (
                     <div
                       role="alert"
-                      className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                      className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
                     >
                       {eventFormError}
                     </div>
@@ -927,7 +930,7 @@ export const AdminEventsPage: React.FC = () => {
               )}
             </AdminEmptyState>
           ) : (
-            <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {filteredAdminEvents.map((ev) => {
                 const cal = getEventCalendarParts(ev.eventDate);
                 const schedState = getEventScheduleState(ev);
@@ -945,10 +948,10 @@ export const AdminEventsPage: React.FC = () => {
                         viaButton: false,
                       });
                     }}
-                    className={`flex items-start justify-between gap-4 rounded-lg px-2 py-4 transition sm:px-3 ${
+                    className={`flex items-start justify-between gap-4 px-2 py-4 transition sm:px-3 ${
                       menuOpen
-                        ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
-                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                        ? 'bg-white/65 dark:bg-neutral-900/75'
+                        : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3.5">

@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Bell, Copy, Mail, Save} from 'lucide-react';
+import {Bell, Copy, LifeBuoy, Mail, Save} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -7,7 +7,7 @@ import {
   ADMIN_ROW_NEUTRAL,
   AdminEmptyState,
   AdminField,
-  AdminSection,
+  AdminSettingsSection,
 } from '../components/AdminUiPrimitives.tsx';
 import {AdminUnsavedDialog} from '../components/AdminUnsavedDialog.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -176,9 +176,11 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
       />
 
       {!canManageSettings ? (
-        <div className="rounded-xl border border-neutral-200 bg-white/90 p-6 text-sm text-neutral-600 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-400">
-          Settings access (Centre profile &amp; settings capability) is required to view or modify
-          SMTP credentials and notification keys.
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <p className="rounded-lg bg-neutral-100/80 px-4 py-3 text-sm text-neutral-700 dark:bg-neutral-900/70 dark:text-neutral-300">
+            Settings access (Centre profile &amp; settings capability) is required to view or modify
+            SMTP credentials and notification keys.
+          </p>
         </div>
       ) : !cfg && configQuery.isLoading ? (
         <AdminEmptyState>Loading delivery configuration…</AdminEmptyState>
@@ -188,9 +190,11 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
             e.preventDefault();
             void handleSave();
           }}
-          className="space-y-8"
+          className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
         >
-          <AdminSection
+          <AdminSettingsSection
+            id="smtp-delivery"
+            icon={<Mail className="h-4 w-4" />}
             title="Email & SMTP delivery"
             description={
               cfg?.emailSupported
@@ -198,7 +202,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                 : 'Enable and fill in your SMTP relay credentials to send citizen emails.'
             }
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+            <div className="space-y-4">
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-black dark:text-white">
                 <input
                   type="checkbox"
@@ -297,13 +301,15 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                 </div>
               </div>
             </div>
-          </AdminSection>
+          </AdminSettingsSection>
 
-          <AdminSection
-            title="Browser push notifications (Web Push)"
+          <AdminSettingsSection
+            id="web-push"
+            icon={<Bell className="h-4 w-4" />}
+            title="Browser push notifications"
             description="Allow citizens and officers on desktop or mobile PWAs to receive live inquiry alerts."
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-black dark:text-white">
                   <input
@@ -345,65 +351,67 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                   </code>
                 </p>
               )}
-            </div>
-          </AdminSection>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-            {isDirty && (
-              <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
-                Discard
-              </Button>
-            )}
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!isDirty || isBusy('save-delivery-config') || !isOnline}
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>
-                {isBusy('save-delivery-config') ? 'Saving…' : 'Save email & alert settings'}
-              </span>
-            </Button>
-          </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {isDirty && (
+                  <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
+                    Discard
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!isDirty || isBusy('save-delivery-config') || !isOnline}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>
+                    {isBusy('save-delivery-config') ? 'Saving…' : 'Save email & alert settings'}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          </AdminSettingsSection>
+
+          <AdminSettingsSection
+            id="developer-support"
+            icon={<LifeBuoy className="h-4 w-4" />}
+            title="Platform support"
+            description="Reach out for deployment diagnostics, VAPID/SMTP troubleshooting, or platform upgrades."
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-black dark:text-white">
+                  Developer email
+                </div>
+                <div className="mt-0.5 font-mono text-xs text-neutral-600 dark:text-neutral-400">
+                  {contactDevEmail}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(contactDevEmail);
+                      toast.success('Copied developer email address.');
+                    } catch {
+                      toast.info(contactDevEmail);
+                    }
+                  }}
+                  className={ADMIN_ROW_NEUTRAL}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy email</span>
+                </button>
+                <a href={`mailto:${contactDevEmail}`} className={ADMIN_ROW_NEUTRAL}>
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>Email developer</span>
+                </a>
+              </div>
+            </div>
+          </AdminSettingsSection>
         </form>
       )}
-
-      <AdminSection
-        title="Platform developer support"
-        description="Reach out for deployment diagnostics, VAPID/SMTP troubleshooting, or platform upgrades."
-      >
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-black dark:text-white">
-              Developer email
-            </div>
-            <div className="mt-0.5 font-mono text-xs text-neutral-600 dark:text-neutral-400">
-              {contactDevEmail}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(contactDevEmail);
-                  toast.success('Copied developer email address.');
-                } catch {
-                  toast.info(contactDevEmail);
-                }
-              }}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              <Copy className="h-3.5 w-3.5" />
-              <span>Copy email</span>
-            </button>
-            <a href={`mailto:${contactDevEmail}`} className={ADMIN_ROW_NEUTRAL}>
-              <Mail className="h-3.5 w-3.5" />
-              <span>Email developer</span>
-            </a>
-          </div>
-        </div>
-      </AdminSection>
     </AdminLayout>
   );
 };

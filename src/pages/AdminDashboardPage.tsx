@@ -22,7 +22,12 @@ import {
 } from 'lucide-react';
 import React, {useEffect} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
-import {AdminEmptyState, ADMIN_ROW_NEUTRAL} from '../components/AdminUiPrimitives.tsx';
+import {
+  ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_SURFACE,
+  ADMIN_TABLE_SURFACE_BOTTOM,
+  AdminEmptyState,
+} from '../components/AdminUiPrimitives.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   formatAdminDateTime,
@@ -123,22 +128,11 @@ export const AdminDashboardPage: React.FC = () => {
       isError={isError}
       errorText={data ? 'Could not refresh overview metrics.' : 'Could not load admin overview.'}
       onRetry={() => void refetch()}
-      actions={
-        canManageDepartments ? (
-          <Link
-            to="/admin/departments/new"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-red-600 bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add desk</span>
-          </Link>
-        ) : undefined
-      }
     >
       {attention && attention.hasAttention && (
         <section
           aria-label="Activity briefing and pending reviews"
-          className="rounded-xl border border-neutral-200 bg-white/90 p-4 backdrop-blur-[2px] sm:p-5 dark:border-neutral-800 dark:bg-neutral-900/75"
+          className="border-t border-neutral-200 pt-6 dark:border-neutral-800"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -189,9 +183,9 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </div>
 
-          <div className="mt-3 divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <div className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
             {attention.counts.pendingDepartments > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0">
                   <span className="font-semibold text-black dark:text-white">
                     <span className="tabular-nums">{attention.counts.pendingDepartments}</span>{' '}
@@ -216,7 +210,7 @@ export const AdminDashboardPage: React.FC = () => {
             )}
 
             {attention.counts.newMembers > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0 flex items-center gap-2">
                   <UserPlus className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <div>
@@ -247,7 +241,7 @@ export const AdminDashboardPage: React.FC = () => {
               attention.counts.pendingPhoneChanges > 0 ||
               attention.counts.pendingDataExports > 0 ||
               attention.counts.lockedUsers > 0) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
                   <span className="font-semibold text-black dark:text-white">
                     Verifications &amp; account queues:
@@ -287,7 +281,7 @@ export const AdminDashboardPage: React.FC = () => {
             )}
 
             {attention.counts.recentSecurityEvents > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
                   <span className="font-semibold text-black dark:text-white">
                     <span className="tabular-nums">{attention.counts.recentSecurityEvents}</span>{' '}
@@ -314,7 +308,7 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       {/* Key metrics strip */}
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] sm:grid-cols-3 lg:grid-cols-6 dark:border-neutral-800 dark:bg-neutral-900/75">
+      <dl className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 ${ADMIN_TABLE_SURFACE}`}>
         {[
           {label: 'Messages', value: kpis?.totalMessages, to: '/admin/messages'},
           {label: 'Open inquiries', value: kpis?.openInquiries, to: '/admin/messages'},
@@ -326,8 +320,12 @@ export const AdminDashboardPage: React.FC = () => {
           <Link
             key={stat.label}
             to={stat.to}
-            className={`group block px-4 py-4 transition hover:bg-neutral-50 dark:hover:bg-neutral-900 ${
-              idx > 0 ? 'border-t border-neutral-200 sm:border-t-0 lg:border-l dark:border-neutral-800' : ''
+            className={`group block border-neutral-200/60 px-3 py-4 transition hover:bg-white/45 dark:border-neutral-800/60 dark:hover:bg-neutral-900/45 ${
+              idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
+            } ${idx % 3 !== 0 ? 'sm:border-l lg:border-l-0' : ''} ${
+              idx > 0 ? 'lg:border-l' : ''
+            } ${idx >= 2 ? 'border-t sm:border-t-0' : ''} ${
+              idx >= 3 ? 'sm:border-t lg:border-t-0' : ''
             }`}
           >
             <dt className="text-xs font-medium text-neutral-500 group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-200">
@@ -341,9 +339,9 @@ export const AdminDashboardPage: React.FC = () => {
       </dl>
 
       {/* Main two-column operational overview */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-8 lg:grid-cols-12">
         {/* Recent communications */}
-        <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] lg:col-span-7 dark:border-neutral-800 dark:bg-neutral-900/75">
+        <section className="lg:col-span-7">
           <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div>
               <h2 className="font-display text-base font-semibold text-black dark:text-white">
@@ -369,9 +367,9 @@ export const AdminDashboardPage: React.FC = () => {
           ) : recentComms.length === 0 ? (
             <AdminEmptyState>No messages recorded yet.</AdminEmptyState>
           ) : (
-            <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {recentComms.map((row) => (
-                <li key={row.id} className="flex items-start justify-between gap-3 py-3 text-xs">
+                <li key={row.id} className="flex items-start justify-between gap-3 px-3 py-3 text-xs">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-semibold text-neutral-950 dark:text-white">
@@ -415,12 +413,12 @@ export const AdminDashboardPage: React.FC = () => {
         </section>
 
         {/* Queues & platform status */}
-        <div className="space-y-6 lg:col-span-5">
-          <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75">
+        <div className="space-y-8 lg:col-span-5">
+          <section>
             <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
               Workspace &amp; queues
             </h2>
-            <ul className="divide-y divide-neutral-200 text-xs dark:divide-neutral-800">
+            <ul className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {[
                 {
                   icon: Building2,
@@ -463,7 +461,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="flex items-center justify-between gap-3 py-3 transition hover:text-red-600 dark:hover:text-red-400"
+                      className="flex items-center justify-between gap-3 px-3 py-3 transition hover:text-red-600 dark:hover:text-red-400"
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         <Icon className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden />
@@ -487,46 +485,80 @@ export const AdminDashboardPage: React.FC = () => {
             </ul>
           </section>
 
-          <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75">
+          <section>
             <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
               Quick actions &amp; settings
             </h2>
-            <div className="grid grid-cols-2 gap-2.5 pt-4 text-xs">
-              <Link
-                to="/admin/broadcasts"
-                className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2.5 font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-600 dark:hover:bg-neutral-900"
-              >
-                <Megaphone className="h-3.5 w-3.5 text-red-600" aria-hidden />
-                <span>Send broadcast</span>
-              </Link>
-              <Link
-                to="/admin/posters"
-                className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2.5 font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-600 dark:hover:bg-neutral-900"
-              >
-                <QrCode className="h-3.5 w-3.5 text-red-600" aria-hidden />
-                <span>QR posters</span>
-              </Link>
-              <Link
-                to="/admin/users/new"
-                className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2.5 font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-600 dark:hover:bg-neutral-900"
-              >
-                <UserPlus className="h-3.5 w-3.5 text-red-600" aria-hidden />
-                <span>Create account</span>
-              </Link>
-              <Link
-                to="/admin/audit-log"
-                className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2.5 font-medium text-neutral-800 transition hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-200 dark:hover:border-neutral-600 dark:hover:bg-neutral-900"
-              >
-                <History className="h-3.5 w-3.5 text-red-600" aria-hidden />
-                <span>Audit trail</span>
-              </Link>
-            </div>
+            <ul className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+              <li>
+                <Link
+                  to="/admin/broadcasts"
+                  className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
+                >
+                  <span className="flex items-center gap-2">
+                    <Megaphone className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                    <span>Send broadcast</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/admin/posters"
+                  className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
+                >
+                  <span className="flex items-center gap-2">
+                    <QrCode className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                    <span>QR posters</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
+                </Link>
+              </li>
+              {canManageDepartments && (
+                <li>
+                  <Link
+                    to="/admin/departments/new"
+                    className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Plus className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                      <span>Add service desk</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
+                  </Link>
+                </li>
+              )}
+              <li>
+                <Link
+                  to="/admin/users/new"
+                  className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
+                >
+                  <span className="flex items-center gap-2">
+                    <UserPlus className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                    <span>Create account</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/admin/audit-log"
+                  className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
+                >
+                  <span className="flex items-center gap-2">
+                    <History className="h-3.5 w-3.5 text-red-600" aria-hidden />
+                    <span>Audit trail</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
+                </Link>
+              </li>
+            </ul>
 
             {cfg && (
-              <dl className="mt-4 divide-y divide-neutral-200 border-t border-neutral-200 text-xs dark:divide-neutral-800 dark:border-neutral-800">
+              <dl className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE_BOTTOM}`}>
                 <Link
                   to="/admin/settings"
-                  className="flex items-center justify-between py-2.5 hover:text-red-600 dark:hover:text-red-400"
+                  className="flex items-center justify-between px-3 py-2.5 hover:text-red-600 dark:hover:text-red-400"
                 >
                   <dt className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
                     <Settings className="h-3.5 w-3.5" aria-hidden />
@@ -538,7 +570,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </Link>
                 <Link
                   to="/admin/settings/delivery"
-                  className="flex items-center justify-between py-2.5 hover:text-red-600 dark:hover:text-red-400"
+                  className="flex items-center justify-between px-3 py-2.5 hover:text-red-600 dark:hover:text-red-400"
                 >
                   <dt className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
                     <Mail className="h-3.5 w-3.5" aria-hidden />
@@ -550,7 +582,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </Link>
                 <Link
                   to="/admin/settings/delivery"
-                  className="flex items-center justify-between py-2.5 hover:text-red-600 dark:hover:text-red-400"
+                  className="flex items-center justify-between px-3 py-2.5 hover:text-red-600 dark:hover:text-red-400"
                 >
                   <dt className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
                     <Bell className="h-3.5 w-3.5" aria-hidden />
@@ -562,7 +594,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </Link>
                 <Link
                   to="/admin/settings/privacy"
-                  className="flex items-center justify-between py-2.5 hover:text-red-600 dark:hover:text-red-400"
+                  className="flex items-center justify-between px-3 py-2.5 hover:text-red-600 dark:hover:text-red-400"
                 >
                   <dt className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
                     <ScanFace className="h-3.5 w-3.5" aria-hidden />

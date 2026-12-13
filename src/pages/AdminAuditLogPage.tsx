@@ -2,7 +2,7 @@ import {useQuery} from '@tanstack/react-query';
 import {History, Search} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
-import {AdminEmptyState, AdminSection} from '../components/AdminUiPrimitives.tsx';
+import {ADMIN_TABLE_SURFACE, AdminEmptyState, AdminSection} from '../components/AdminUiPrimitives.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {formatAdminDateTime, useAdminGuard} from '../lib/adminHelpers.ts';
 import {api, type ComplianceAuditItem} from '../lib/api.ts';
@@ -112,9 +112,9 @@ export const AdminAuditLogPage: React.FC = () => {
             </div>
           </AdminEmptyState>
         ) : (
-          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950/85">
+          <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
             {filteredLogs.map((log) => (
-              <li key={log.id} className="space-y-1 px-4 py-3.5 text-xs">
+              <li key={log.id} className="space-y-1 px-2 py-3.5 text-xs sm:px-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">

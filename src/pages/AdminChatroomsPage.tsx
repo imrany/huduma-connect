@@ -23,6 +23,7 @@ import {
   ADMIN_ROLE_LABELS,
   ADMIN_ROW_BTN,
   ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_SURFACE,
   AdminContextMenu,
   AdminEmptyState,
   AdminField,
@@ -367,7 +368,7 @@ export const AdminChatroomsPage: React.FC = () => {
       }
     >
       {canManageChatrooms && data && !generalRoom && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-neutral-700 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-neutral-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50/70 px-4 py-3 text-xs text-neutral-700 dark:bg-emerald-950/30 dark:text-neutral-300">
           <div>
             <p className="font-semibold text-black dark:text-white">
               No #general reception chatroom yet
@@ -388,24 +389,26 @@ export const AdminChatroomsPage: React.FC = () => {
         </div>
       )}
 
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/75">
-          {[
-            {label: 'Total chatrooms', value: roomStats.total},
-            {label: 'Public rooms', value: roomStats.publicCount},
-            {label: 'Private rooms', value: roomStats.privateCount},
-            {label: 'Messages', value: roomStats.totalMessages},
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="px-4 py-4 sm:border-l sm:border-neutral-200 sm:first:border-l-0 dark:sm:border-neutral-800"
-            >
-              <dt className="text-xs text-neutral-500 dark:text-neutral-400">{stat.label}</dt>
-              <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums">
-                {data ? stat.value.toLocaleString() : '—'}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      <dl className={`grid grid-cols-2 sm:grid-cols-4 ${ADMIN_TABLE_SURFACE}`}>
+        {[
+          {label: 'Total chatrooms', value: roomStats.total},
+          {label: 'Public rooms', value: roomStats.publicCount},
+          {label: 'Private rooms', value: roomStats.privateCount},
+          {label: 'Messages', value: roomStats.totalMessages},
+        ].map((stat, idx) => (
+          <div
+            key={stat.label}
+            className={`border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60 ${
+              idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
+            } ${idx > 0 ? 'sm:border-l' : ''} ${idx >= 2 ? 'border-t sm:border-t-0' : ''}`}
+          >
+            <dt className="text-xs text-neutral-500 dark:text-neutral-400">{stat.label}</dt>
+            <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums">
+              {data ? stat.value.toLocaleString() : '—'}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
         <AdminSection
           title="Chatrooms"
@@ -664,7 +667,7 @@ export const AdminChatroomsPage: React.FC = () => {
                 </div>
 
                 {!editingChatroom && !chatroomForm.isPublic && (
-                  <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
+                  <div className="space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-semibold text-black dark:text-white">
@@ -697,7 +700,7 @@ export const AdminChatroomsPage: React.FC = () => {
                       />
                     </div>
 
-                    <div className="max-h-52 divide-y divide-neutral-200/80 overflow-y-auto rounded-lg border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+                    <div className="max-h-52 divide-y divide-neutral-200 overflow-y-auto border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
                       {filteredInitialChatroomUsers.length === 0 ? (
                         <div className="p-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
                           No matching active users found.
@@ -708,7 +711,7 @@ export const AdminChatroomsPage: React.FC = () => {
                           return (
                             <label
                               key={u.id}
-                              className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900"
+                              className="flex cursor-pointer items-center gap-3 px-2 py-2 text-xs hover:bg-neutral-100/50 dark:hover:bg-neutral-900/40"
                             >
                               <input
                                 type="checkbox"
@@ -760,7 +763,7 @@ export const AdminChatroomsPage: React.FC = () => {
                 {chatroomFormError && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                    className="rounded-lg bg-red-50/80 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300"
                   >
                     {chatroomFormError}
                   </div>
@@ -836,7 +839,7 @@ export const AdminChatroomsPage: React.FC = () => {
               )}
             </AdminEmptyState>
           ) : (
-            <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {filteredChatrooms.map((room) => {
                 const members = room.members || [];
                 const menuOpen = roomMenu?.room.id === room.id;
@@ -853,10 +856,10 @@ export const AdminChatroomsPage: React.FC = () => {
                         viaButton: false,
                       });
                     }}
-                    className={`flex items-center justify-between gap-4 rounded-lg px-2 py-3.5 transition sm:px-3 ${
+                    className={`flex items-center justify-between gap-4 px-2 py-3.5 transition sm:px-3 ${
                       menuOpen
-                        ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
-                        : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50'
+                        ? 'bg-white/65 dark:bg-neutral-900/75'
+                        : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">

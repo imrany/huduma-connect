@@ -2,7 +2,12 @@ import {useNavigate} from '@tanstack/react-router';
 import {ExternalLink, Search} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
-import {AdminEmptyState, AdminField, AdminSection} from '../components/AdminUiPrimitives.tsx';
+import {
+  ADMIN_TABLE_SURFACE,
+  AdminEmptyState,
+  AdminField,
+  AdminSection,
+} from '../components/AdminUiPrimitives.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
 import {
@@ -90,11 +95,11 @@ export const AdminBroadcastsPage: React.FC = () => {
                 ? 'Posts to #general and sends push or email notifications.'
                 : 'Sends push or email notifications. Create #general under Chatrooms to post announcements in-app.'
             }
-            className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] lg:col-span-5 dark:border-neutral-800 dark:bg-neutral-900/75"
+            className="lg:col-span-5"
           >
             <form onSubmit={(e) => void handleBroadcast(e)} className="space-y-4 pt-4">
               {!generalChatroom && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/80 px-3 py-2 text-xs text-amber-950 dark:bg-amber-950/35 dark:text-amber-200">
                   <span>
                     No <strong className="font-semibold">#general</strong> room exists yet.
                   </span>
@@ -160,7 +165,7 @@ export const AdminBroadcastsPage: React.FC = () => {
               {confirmBroadcast && (
                 <p
                   role="alert"
-                  className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+                  className="rounded-lg bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-950 dark:bg-amber-950/35 dark:text-amber-200"
                 >
                   This goes out to users immediately
                   {emailSupported && broadcast.sendEmail ? ', including by email' : ''}. Send it?
@@ -193,9 +198,7 @@ export const AdminBroadcastsPage: React.FC = () => {
         <AdminSection
           title="Email delivery log"
           description={data ? `${filteredLogs.length} email${filteredLogs.length === 1 ? '' : 's'} shown` : undefined}
-          className={`rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75 ${
-            canSendBroadcasts ? 'lg:col-span-7' : 'lg:col-span-12'
-          }`}
+          className={canSendBroadcasts ? 'lg:col-span-7' : 'lg:col-span-12'}
         >
           {(data?.emailLogs || []).length > 0 && (
             <div className="py-3">
@@ -220,9 +223,9 @@ export const AdminBroadcastsPage: React.FC = () => {
               {logSearch.trim() ? 'No emails match your search.' : 'No emails sent yet.'}
             </AdminEmptyState>
           ) : (
-            <ul className="max-h-[540px] divide-y divide-neutral-200 overflow-y-auto dark:divide-neutral-800">
+            <ul className={`max-h-[540px] divide-y divide-neutral-200/60 overflow-y-auto dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {filteredLogs.map((log) => (
-                <li key={log.id} className="py-3.5">
+                <li key={log.id} className="px-3 py-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <span className="min-w-0 truncate text-sm font-semibold">{log.subject}</span>
                     <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500 dark:text-neutral-400">

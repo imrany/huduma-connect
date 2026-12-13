@@ -19,6 +19,8 @@ import {
   ADMIN_ROW_NEUTRAL,
   ADMIN_ROW_OK,
   ADMIN_ROW_SOLID_DANGER,
+  ADMIN_TABLE_HEAD,
+  ADMIN_TABLE_SURFACE,
   AdminContextMenu,
   AdminEmptyState,
   AdminMenuChevronTrigger,
@@ -115,17 +117,6 @@ export const AdminUsersPage: React.FC = () => {
       updatedAt={dataUpdatedAt}
       isError={isError}
       onRetry={() => void refetch()}
-      actions={
-        canManageUsers ? (
-          <Link
-            to="/admin/users/new"
-            className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Create account</span>
-          </Link>
-        ) : undefined
-      }
     >
       <AdminSection
         title="Accounts"
@@ -133,6 +124,17 @@ export const AdminUsersPage: React.FC = () => {
           data
             ? `${filteredUsers.length} of ${(data.users || []).length} account${(data.users || []).length === 1 ? '' : 's'} shown · Contact details masked by default`
             : undefined
+        }
+        actions={
+          canManageUsers && (
+            <Link
+              to="/admin/users/new"
+              className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Create account</span>
+            </Link>
+          )
         }
       >
         <div className="grid gap-2 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -168,9 +170,9 @@ export const AdminUsersPage: React.FC = () => {
         ) : filteredUsers.length === 0 ? (
           <AdminEmptyState>No users match your search.</AdminEmptyState>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+          <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
             <table className="w-full min-w-[780px] border-collapse text-left">
-              <thead className="border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <thead className={ADMIN_TABLE_HEAD}>
                 <tr>
                   <th className={TH}>User</th>
                   <th className={TH}>ID &amp; location</th>
@@ -180,7 +182,7 @@ export const AdminUsersPage: React.FC = () => {
                   <th className={`${TH} text-right`}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+              <tbody className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
                 {filteredUsers.map((u) => {
                   const isTargetPrimaryAdmin = Boolean(u.isPrimaryAdmin);
                   const isSelf = Boolean(currentUser && u.id === currentUser.id);
@@ -207,8 +209,8 @@ export const AdminUsersPage: React.FC = () => {
                       }}
                       className={`transition ${
                         menuOpen
-                          ? 'bg-neutral-100/80 dark:bg-neutral-900/80'
-                          : 'hover:bg-neutral-50 dark:hover:bg-neutral-900/60'
+                          ? 'bg-white/65 dark:bg-neutral-900/75'
+                          : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                       }`}
                     >
                       <td className="px-4 py-3 align-top">
@@ -326,7 +328,7 @@ export const AdminUsersPage: React.FC = () => {
                             </Select>
 
                             {pendingRole && pendingRole !== u.role && (
-                              <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50/70 p-2 dark:border-amber-800 dark:bg-amber-950/30">
+                              <div className="space-y-1.5 rounded-lg bg-amber-50/80 p-2 dark:bg-amber-950/35">
                                 <p className="text-[11px] text-amber-900 dark:text-amber-200">
                                   Change to {ADMIN_ROLE_LABELS[pendingRole] || pendingRole}?
                                 </p>

@@ -1,5 +1,5 @@
 import {Link, useNavigate} from '@tanstack/react-router';
-import {UserPlus} from 'lucide-react';
+import {KeyRound, Shield, ShieldCheck, User, UserPlus} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -7,7 +7,7 @@ import {
   ADMIN_FOCUS_RING,
   ADMIN_ROW_NEUTRAL,
   AdminField,
-  AdminSection,
+  AdminSettingsSection,
 } from '../components/AdminUiPrimitives.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -149,12 +149,17 @@ export const AdminUserCreatePage: React.FC = () => {
         </Link>
       }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-8">
-        <AdminSection
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
+      >
+        <AdminSettingsSection
+          id="create-role"
+          icon={<Shield className="h-4 w-4" />}
           title="Role & placement"
           description="Choose account access level and department desk assignment if applicable."
         >
-          <div className="grid gap-4 pt-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <AdminField label="Role">
               <Select
                 value={role}
@@ -186,13 +191,15 @@ export const AdminUserCreatePage: React.FC = () => {
               </AdminField>
             )}
           </div>
-        </AdminSection>
+        </AdminSettingsSection>
 
-        <AdminSection
+        <AdminSettingsSection
+          id="create-identity"
+          icon={<User className="h-4 w-4" />}
           title="Identity & contact"
           description="Account holder details used for identification and notifications."
         >
-          <div className="grid gap-4 pt-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <AdminField label="Full name">
               <Input
                 required
@@ -247,13 +254,15 @@ export const AdminUserCreatePage: React.FC = () => {
               />
             </AdminField>
           </div>
-        </AdminSection>
+        </AdminSettingsSection>
 
-        <AdminSection
+        <AdminSettingsSection
+          id="create-credentials"
+          icon={<KeyRound className="h-4 w-4" />}
           title="Sign-in credentials"
           description="Set an initial strong password and an optional quick-login passcode."
         >
-          <div className="grid gap-4 pt-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <AdminField label="Password">
               <Input
                 type="password"
@@ -296,10 +305,12 @@ export const AdminUserCreatePage: React.FC = () => {
               />
             </AdminField>
           </div>
-        </AdminSection>
+        </AdminSettingsSection>
 
         {isAdminAccount && role === 'manager' && (
-          <AdminSection
+          <AdminSettingsSection
+            id="create-rights"
+            icon={<ShieldCheck className="h-4 w-4" />}
             title="Manager rights"
             description="Choose which admin console capabilities this manager can access."
             actions={
@@ -308,7 +319,7 @@ export const AdminUserCreatePage: React.FC = () => {
               </span>
             }
           >
-            <div className="space-y-4 pt-4">
+            <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {MANAGER_PERMISSION_PRESETS.map((preset) => {
                   const active = permissionsMatchPreset(managerPermissions, preset.permissions);
@@ -365,10 +376,10 @@ export const AdminUserCreatePage: React.FC = () => {
                 })}
               </div>
             </div>
-          </AdminSection>
+          </AdminSettingsSection>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-6">
           <Link to="/admin/users" className={ADMIN_ROW_NEUTRAL}>
             Cancel
           </Link>

@@ -19,6 +19,8 @@ import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FOCUS_RING,
   ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_HEAD,
+  ADMIN_TABLE_SURFACE,
   AdminConfirmButton,
   AdminEmptyState,
   AdminSection,
@@ -293,9 +295,9 @@ export const AdminMessagesPage: React.FC = () => {
             {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}
           </AdminEmptyState>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+          <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
             <table className="w-full min-w-[720px] border-collapse text-left">
-              <thead className="border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900/60">
+              <thead className={ADMIN_TABLE_HEAD}>
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
                     {hg.headers.map((header) => {
@@ -342,11 +344,11 @@ export const AdminMessagesPage: React.FC = () => {
                   </tr>
                 ))}
               </thead>
-              <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+              <tbody className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
                 {table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="hover:bg-neutral-50 dark:hover:bg-neutral-900/60"
+                    className="transition hover:bg-white/45 dark:hover:bg-neutral-900/45"
                   >
                     {row.getAllCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-top">

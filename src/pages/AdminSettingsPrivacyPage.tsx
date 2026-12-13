@@ -1,14 +1,14 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
-import {ArrowRight, History, Save, ScanFace, ShieldCheck} from 'lucide-react';
+import {ArrowRight, History, Save, Scale, ScanFace, ShieldCheck} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
-  ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_SURFACE,
   AdminEmptyState,
   AdminField,
-  AdminSection,
+  AdminSettingsSection,
 } from '../components/AdminUiPrimitives.tsx';
 import {AdminUnsavedDialog} from '../components/AdminUnsavedDialog.tsx';
 import {Button} from '../components/ui/button.tsx';
@@ -132,9 +132,11 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
       />
 
       {!canManageSettings ? (
-        <div className="rounded-xl border border-neutral-200 bg-white/90 p-6 text-sm text-neutral-600 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-400">
-          Settings access (Centre profile &amp; settings capability) is required to edit biometric
-          and data protection controls.
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <p className="rounded-lg bg-neutral-100/80 px-4 py-3 text-sm text-neutral-700 dark:bg-neutral-900/70 dark:text-neutral-300">
+            Settings access (Centre profile &amp; settings capability) is required to edit biometric
+            and data protection controls.
+          </p>
         </div>
       ) : !cfg && configQuery.isLoading ? (
         <AdminEmptyState>Loading privacy &amp; biometric configuration…</AdminEmptyState>
@@ -144,13 +146,15 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
             e.preventDefault();
             void handleSave();
           }}
-          className="space-y-8"
+          className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
         >
-          <AdminSection
-            title="Face verification & sign-in policy"
-            description="Control whether automated liveness + biometric matching is used and whether users can authenticate with their face."
+          <AdminSettingsSection
+            id="face-policy"
+            icon={<ScanFace className="h-4 w-4" />}
+            title="Face verification & sign-in"
+            description="Control automated liveness matching and whether users can authenticate with their face."
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+            <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
@@ -170,10 +174,10 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
                   return (
                     <label
                       key={opt.id}
-                      className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3.5 text-xs transition ${
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs transition ${
                         selected
-                          ? 'border-red-600 bg-red-50/40 dark:border-red-500 dark:bg-red-950/20'
-                          : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600'
+                          ? 'border-red-600 bg-red-50/50 dark:border-red-500 dark:bg-red-950/25'
+                          : 'border-neutral-200 bg-white/60 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:hover:border-neutral-600'
                       }`}
                     >
                       <input
@@ -209,121 +213,127 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
               </label>
 
               {cfg && !cfg.faceVerificationAutoSupported && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
+                <p className="border-l-2 border-amber-500 pl-3 text-xs text-amber-700 dark:text-amber-400">
                   Local automated face models are not currently bundled on this server; checks fall
                   back to manual review until models are present.
                 </p>
               )}
             </div>
-          </AdminSection>
+          </AdminSettingsSection>
 
-          <AdminSection
-            title="Kenya Data Protection Act, 2019 (DPO & ODPC)"
-            description="Published on the centre privacy notice and compliance documents so citizens know how to reach your Data Protection Officer."
+          <AdminSettingsSection
+            id="dpo-odpc"
+            icon={<Scale className="h-4 w-4" />}
+            title="Kenya DPA (DPO & ODPC)"
+            description="Published on the centre privacy notice so citizens know how to reach your Data Protection Officer."
           >
-            <div className="mt-4 grid gap-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] sm:grid-cols-2 dark:border-neutral-800 dark:bg-neutral-950/85">
-              <AdminField label="Data Protection Officer (DPO) name">
-                <Input
-                  placeholder="Full name or office title"
-                  value={dpoName}
-                  onChange={(e) => setDpoName(e.target.value)}
-                  className={ADMIN_FIELD}
-                />
-              </AdminField>
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <AdminField label="Data Protection Officer (DPO) name">
+                  <Input
+                    placeholder="Full name or office title"
+                    value={dpoName}
+                    onChange={(e) => setDpoName(e.target.value)}
+                    className={ADMIN_FIELD}
+                  />
+                </AdminField>
 
-              <AdminField label="ODPC registration number">
-                <Input
-                  placeholder="Optional certificate number"
-                  value={odpcReg}
-                  onChange={(e) => setOdpcReg(e.target.value)}
-                  className={`${ADMIN_FIELD} font-mono`}
-                />
-              </AdminField>
+                <AdminField label="ODPC registration number">
+                  <Input
+                    placeholder="Optional certificate number"
+                    value={odpcReg}
+                    onChange={(e) => setOdpcReg(e.target.value)}
+                    className={`${ADMIN_FIELD} font-mono`}
+                  />
+                </AdminField>
 
-              <AdminField label="DPO contact email">
-                <Input
-                  type="email"
-                  placeholder="dpo@hudumacentre.go.ke"
-                  value={dpoEmail}
-                  onChange={(e) => setDpoEmail(e.target.value)}
-                  className={ADMIN_FIELD}
-                />
-              </AdminField>
+                <AdminField label="DPO contact email">
+                  <Input
+                    type="email"
+                    placeholder="dpo@hudumacentre.go.ke"
+                    value={dpoEmail}
+                    onChange={(e) => setDpoEmail(e.target.value)}
+                    className={ADMIN_FIELD}
+                  />
+                </AdminField>
 
-              <AdminField label="DPO telephone / hotline">
-                <Input
-                  type="tel"
-                  placeholder="+254 20 6900020 or 1919"
-                  value={dpoPhone}
-                  onChange={(e) => setDpoPhone(e.target.value)}
-                  className={ADMIN_FIELD}
-                />
-              </AdminField>
+                <AdminField label="DPO telephone / hotline">
+                  <Input
+                    type="tel"
+                    placeholder="+254 20 6900020 or 1919"
+                    value={dpoPhone}
+                    onChange={(e) => setDpoPhone(e.target.value)}
+                    className={ADMIN_FIELD}
+                  />
+                </AdminField>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {isDirty && (
+                  <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
+                    Discard
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!isDirty || isBusy('save-privacy-config') || !isOnline}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>
+                    {isBusy('save-privacy-config') ? 'Saving…' : 'Save privacy & biometric settings'}
+                  </span>
+                </Button>
+              </div>
             </div>
-          </AdminSection>
+          </AdminSettingsSection>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-            {isDirty && (
-              <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
-                Discard
-              </Button>
-            )}
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!isDirty || isBusy('save-privacy-config') || !isOnline}
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>
-                {isBusy('save-privacy-config') ? 'Saving…' : 'Save privacy & biometric settings'}
-              </span>
-            </Button>
-          </div>
+          <AdminSettingsSection
+            id="compliance-shortcuts"
+            icon={<History className="h-4 w-4" />}
+            title="Audit & queues"
+            description="Inspect identity verification reviews and the compliance audit log directly."
+          >
+            <div className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+              <Link
+                to="/admin/audit-log"
+                className="flex items-center justify-between gap-3 px-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
+              >
+                <div className="flex items-center gap-3">
+                  <History className="h-4 w-4 text-red-600" aria-hidden />
+                  <div>
+                    <div className="font-semibold text-black dark:text-white">
+                      Compliance audit trail
+                    </div>
+                    <div className="text-neutral-500 dark:text-neutral-400">
+                      Consent, ID reads, exports &amp; security events
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-neutral-400" aria-hidden />
+              </Link>
+
+              <Link
+                to="/admin/verifications"
+                className="flex items-center justify-between gap-3 px-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
+              >
+                <div className="flex items-center gap-3">
+                  <ShieldCheck className="h-4 w-4 text-red-600" aria-hidden />
+                  <div>
+                    <div className="font-semibold text-black dark:text-white">
+                      Verifications &amp; requests
+                    </div>
+                    <div className="text-neutral-500 dark:text-neutral-400">
+                      Review National IDs, exports &amp; desk access
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-neutral-400" aria-hidden />
+              </Link>
+            </div>
+          </AdminSettingsSection>
         </form>
       )}
-
-      <AdminSection
-        title="Audit & verification shortcuts"
-        description="Inspect identity verification reviews and the compliance audit log directly."
-      >
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Link
-            to="/admin/audit-log"
-            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white/90 p-4 text-xs backdrop-blur-[2px] transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950/85 dark:hover:border-neutral-600"
-          >
-            <div className="flex items-center gap-3">
-              <History className="h-4 w-4 text-red-600" aria-hidden />
-              <div>
-                <div className="font-semibold text-black dark:text-white">
-                  Compliance audit trail
-                </div>
-                <div className="text-neutral-500 dark:text-neutral-400">
-                  Consent, ID reads, exports &amp; security events
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="h-4 w-4 text-neutral-400" aria-hidden />
-          </Link>
-
-          <Link
-            to="/admin/verifications"
-            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white/90 p-4 text-xs backdrop-blur-[2px] transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950/85 dark:hover:border-neutral-600"
-          >
-            <div className="flex items-center gap-3">
-              <ShieldCheck className="h-4 w-4 text-red-600" aria-hidden />
-              <div>
-                <div className="font-semibold text-black dark:text-white">
-                  Verifications &amp; requests
-                </div>
-                <div className="text-neutral-500 dark:text-neutral-400">
-                  Review National IDs, exports &amp; desk access
-                </div>
-              </div>
-            </div>
-            <ArrowRight className="h-4 w-4 text-neutral-400" aria-hidden />
-          </Link>
-        </div>
-      </AdminSection>
     </AdminLayout>
   );
 };
