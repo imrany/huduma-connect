@@ -5956,69 +5956,68 @@ async function startServer() {
   );
 
   // Enable or disable per-account Two-Factor Face Verification (2FA)
-  app.patch(
-    '/api/auth/security/face-2fa',
-    requireAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
-      const user = req.user!;
-      const {enabled, currentPassword} = (req.body || {}) as {
-        enabled?: boolean;
-        currentPassword?: string;
-      };
-      if (typeof enabled !== 'boolean') {
-        res.status(400).json({error: 'Specify whether two-factor face verification should be enabled.'});
+  const handleFaceTwoFactorUpdate = async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const {enabled, currentPassword} = (req.body || {}) as {
+      enabled?: boolean;
+      currentPassword?: string;
+    };
+    if (typeof enabled !== 'boolean') {
+      res.status(400).json({error: 'Specify whether two-factor face verification should be enabled.'});
+      return;
+    }
+
+    const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!row) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    if (enabled) {
+      if (!row.faceReferenceUrl) {
+        res.status(400).json({
+          error: 'Enroll a face verification reference photo before enabling two-factor face verification.',
+        });
         return;
       }
-
-      const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
-      if (!row) {
-        res.status(404).json({error: 'Account not found'});
+    } else {
+      if (!currentPassword) {
+        res.status(400).json({
+          error: 'Enter your current password to disable two-factor face verification.',
+        });
         return;
       }
-
-      if (enabled) {
-        if (!row.faceReferenceUrl) {
-          res.status(400).json({
-            error: 'Enroll a face verification reference photo before enabling two-factor face verification.',
-          });
-          return;
-        }
-      } else {
-        if (!currentPassword) {
-          res.status(400).json({
-            error: 'Enter your current password to disable two-factor face verification.',
-          });
-          return;
-        }
-        const valid = await verifyPassword(currentPassword, row.passwordHash);
-        if (!valid) {
-          res.status(401).json({error: 'Current password is incorrect.'});
-          return;
-        }
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
       }
+    }
 
-      const updated = (await db
-        .update(users)
-        .set({face2faEnabled: enabled})
-        .where(eq(users.id, user.id))
-        .returning())[0];
-      invalidateAuthUserCache(user.id);
-      void recordComplianceAudit({
-        req,
-        actorUserId: user.id,
-        targetUserId: user.id,
-        category: 'security',
-        action: enabled ? 'face_2fa_enabled' : 'face_2fa_disabled',
-        summary: enabled
-          ? 'Enabled two-factor face verification for sign-in and department desk linking.'
-          : 'Disabled two-factor face verification on account.',
-      });
-      res.json({
-        user: await serializeUser(updated),
-        face2faEnabled: Boolean(updated.face2faEnabled),
-      });
-    },
-  );
+    const updated = (await db
+      .update(users)
+      .set({face2faEnabled: enabled})
+      .where(eq(users.id, user.id))
+      .returning())[0];
+    invalidateAuthUserCache(user.id);
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'security',
+      action: enabled ? 'face_2fa_enabled' : 'face_2fa_disabled',
+      summary: enabled
+        ? 'Enabled two-factor face verification for sign-in and department desk linking.'
+        : 'Disabled two-factor face verification on account.',
+    });
+    res.json({
+      user: await serializeUser(updated),
+      face2faEnabled: Boolean(updated.face2faEnabled),
+    });
+  };
+
+  app.patch('/api/auth/security/face-2fa', requireAuth, handleFaceTwoFactorUpdate);
+  app.post('/api/auth/security/face-2fa', requireAuth, handleFaceTwoFactorUpdate);
 
   app.patch(
     '/api/auth/preferences',
@@ -15498,6 +15497,10 @@ async function startServer() {
         vite.ssrFixStacktrace(err as Error);
         next(err);
       }
+    });
+
+    app.use('/api', (_req: Request, res: Response) => {
+      res.status(404).json({error: 'API route not found'});
     });
 
     app.use(vite.middlewares);

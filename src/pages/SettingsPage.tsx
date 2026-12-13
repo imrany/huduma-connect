@@ -2051,7 +2051,10 @@ export const SettingsPage: React.FC = () => {
                           variant="outline"
                           size="sm"
                           disabled={faceBusy || !isOnline}
-                          onClick={() => launchFaceCapture('enroll')}
+                          onClick={() => {
+                            pendingEnable2faAfterEnrollRef.current = false;
+                            launchFaceCapture('enroll');
+                          }}
                         >
                           <Camera className="h-3.5 w-3.5" />
                           {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
