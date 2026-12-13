@@ -3663,15 +3663,6 @@ export const ChatWorkspacePage: React.FC = () => {
       icon: <CalendarDays />,
       onSelect: () => openEventsHub(null),
     });
-    if (isAdminOrManager) {
-      items.push({
-        id: 'ws-admin-console',
-        label: 'Admin console',
-        icon: <Shield />,
-        badge: adminAttentionCount > 0 ? adminAttentionCount : undefined,
-        onSelect: () => void navigate({to: '/admin'}),
-      });
-    }
     if (!inDept && canRequestPoster) {
       items.push({
         id: 'ws-centre-poster',
@@ -4099,24 +4090,6 @@ export const ChatWorkspacePage: React.FC = () => {
             </RailButton>
           )}
         </div>
-        {isAdminOrManager && (
-          <div className="shrink-0 border-t border-neutral-200 px-3 pt-2.5 dark:border-neutral-800">
-            <RailButton
-              label={
-                adminAttentionCount > 0
-                  ? `Admin console (${adminAttentionCount} ${adminAttentionCount === 1 ? 'update needs' : 'updates need'} attention)`
-                  : 'Admin console'
-              }
-              badge={adminAttentionCount > 0 ? adminAttentionCount : undefined}
-              onClick={() => {
-                setMobileDrawerOpen(false);
-                void navigate({to: '/admin'});
-              }}
-            >
-              <Shield className="h-5 w-5" />
-            </RailButton>
-          </div>
-        )}
       </nav>
 
       {/* Channel sidebar */}
@@ -8899,19 +8872,6 @@ export const ChatWorkspacePage: React.FC = () => {
             },
           },
         );
-
-        if (isAdminOrManager) {
-          items.push({
-            id: 'usr-admin',
-            label: 'Admin console',
-            icon: <Shield />,
-            badge: adminAttentionCount > 0 ? adminAttentionCount : undefined,
-            onSelect: () => {
-              setMobileDrawerOpen(false);
-              void navigate({to: '/admin'});
-            },
-          });
-        }
 
         items.push(
           {id: 'usr-sep-out', separator: true},
