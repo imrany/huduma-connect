@@ -1,32 +1,87 @@
 import {Loader2, Pause, Play, Trash2} from 'lucide-react';
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {
+  claimMediaPlayback,
+  readPreferredMediaStreamMb,
+  registerMediaElement,
+  releaseMediaPlayback,
+  withStreamChunkParam,
+} from '../../lib/mediaPlaybackManager.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
 
-/** Custom voice-note player with WebM Infinity-duration resolution, seek, speed, and single-active coordination. */
+/**
+ * Custom audio / music / voice-note player with WebM Infinity-duration resolution,
+ * viewport-aware lazy metadata loading, preset MB Range streaming, seek, speed,
+ * and single-active coordination across all chat audio, music, and video players.
+ */
 export const VoiceNotePlayer: React.FC<{
   src: string;
   name: string;
   accentColor?: string;
   durationHint?: number;
   compact?: boolean;
+  streamMb?: number;
+  lazy?: boolean;
   onDelete?: () => void;
-}> = ({src, name, accentColor = '#DC2626', durationHint = 0, compact = false, onDelete}) => {
+}> = ({
+  src,
+  name,
+  accentColor = '#DC2626',
+  durationHint = 0,
+  compact = false,
+  streamMb,
+  lazy,
+  onDelete,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playerIdRef = useRef(
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Math.random()}`,
-  );
   const probingDurationRef = useRef(false);
+
+  const shouldLazyLoad = lazy ?? !compact;
+  const [isActivated, setIsActivated] = useState<boolean>(() => !shouldLazyLoad);
+
+  const effectiveStreamMb = readPreferredMediaStreamMb(streamMb);
+  const resolvedSrc = useMemo(
+    () => (src ? withStreamChunkParam(src, effectiveStreamMb) : ''),
+    [src, effectiveStreamMb],
+  );
+
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(durationHint);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
-  const [audioLoading, setAudioLoading] = useState(true);
+  const [audioLoading, setAudioLoading] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!shouldLazyLoad) {
+      setIsActivated(true);
+      return;
+    }
+    if (isActivated) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setIsActivated(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.intersectionRatio > 0) {
+            setIsActivated(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      {rootMargin: '320px 0px', threshold: 0.01},
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLazyLoad, isActivated, resolvedSrc]);
 
   useLayoutEffect(() => {
     probingDurationRef.current = false;
@@ -37,18 +92,13 @@ export const VoiceNotePlayer: React.FC<{
     setPlaybackRate(1);
     setAudioError(null);
     const el = audioRef.current;
-    setAudioLoading(!(el && el.readyState >= 1));
-  }, [src, durationHint]);
+    setAudioLoading(isActivated && !(el && el.readyState >= 1));
+  }, [resolvedSrc, durationHint, isActivated]);
 
   useEffect(() => {
-    const onOtherAudioPlay = (e: Event) => {
-      const detail = (e as CustomEvent<string>).detail;
-      if (detail !== playerIdRef.current && audioRef.current && !audioRef.current.paused) {
-        audioRef.current.pause();
-      }
-    };
-    window.addEventListener('huduma-audio-play', onOtherAudioPlay);
-    return () => window.removeEventListener('huduma-audio-play', onOtherAudioPlay);
+    const el = audioRef.current;
+    if (!el) return;
+    return registerMediaElement(el);
   }, []);
 
   const fmt = (s: number) => {
@@ -70,6 +120,10 @@ export const VoiceNotePlayer: React.FC<{
     const el = audioRef.current;
     if (!el) return;
     setAudioError(null);
+    if (!isActivated) {
+      setIsActivated(true);
+      setAudioLoading(true);
+    }
     if (playing) {
       el.pause();
       return;
@@ -82,12 +136,16 @@ export const VoiceNotePlayer: React.FC<{
         // ignore seek reset error
       }
     }
-    window.dispatchEvent(new CustomEvent('huduma-audio-play', {detail: playerIdRef.current}));
+    claimMediaPlayback(el);
     try {
+      if (!el.getAttribute('src') && resolvedSrc) {
+        el.src = resolvedSrc;
+      }
       el.playbackRate = playbackRate;
       await el.play();
     } catch {
       setPlaying(false);
+      setAudioLoading(false);
       setAudioError('Unable to play audio in this browser.');
     }
   };
@@ -113,14 +171,15 @@ export const VoiceNotePlayer: React.FC<{
 
   return (
     <div
+      ref={containerRef}
       className={`${
         compact ? 'w-full max-w-xs' : 'mt-1.5 w-full max-w-xs'
       } flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 py-2 pl-2.5 pr-2.5 dark:border-neutral-800 dark:bg-neutral-900`}
     >
       <audio
         ref={audioRef}
-        src={src}
-        preload="metadata"
+        src={isActivated ? resolvedSrc : undefined}
+        preload={isActivated ? 'metadata' : 'none'}
         onLoadedMetadata={(e) => {
           setAudioLoading(false);
           const el = e.currentTarget;
@@ -144,6 +203,12 @@ export const VoiceNotePlayer: React.FC<{
             setDuration(d);
           }
         }}
+        onWaiting={(e) => {
+          if (!e.currentTarget.paused) {
+            setAudioLoading(true);
+          }
+        }}
+        onPlaying={() => setAudioLoading(false)}
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
           if (probingDurationRef.current) {
@@ -168,16 +233,28 @@ export const VoiceNotePlayer: React.FC<{
           setCurrentTime(cur);
           setProgress(d > 0 ? Math.min(1, cur / d) : 0);
         }}
-        onEnded={() => {
+        onEnded={(e) => {
           if (probingDurationRef.current) return;
+          releaseMediaPlayback(e.currentTarget);
+          setAudioLoading(false);
           setPlaying(false);
           setProgress(0);
           setCurrentTime(0);
         }}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onError={() => {
+        onPlay={(e) => {
+          claimMediaPlayback(e.currentTarget);
+          setAudioLoading(false);
+          setPlaying(true);
+        }}
+        onPause={(e) => {
+          releaseMediaPlayback(e.currentTarget);
+          setAudioLoading(false);
+          setPlaying(false);
+        }}
+        onError={(e) => {
+          if (!isActivated) return;
           probingDurationRef.current = false;
+          releaseMediaPlayback(e.currentTarget);
           setAudioLoading(false);
           setPlaying(false);
           setAudioError('Audio file could not be loaded.');
@@ -186,7 +263,7 @@ export const VoiceNotePlayer: React.FC<{
       <button
         type="button"
         onClick={() => void toggle()}
-        aria-label={playing ? 'Pause voice note' : audioLoading ? 'Loading voice note' : 'Play voice note'}
+        aria-label={playing ? `Pause ${name}` : audioLoading ? `Loading ${name}` : `Play ${name}`}
         style={{backgroundColor: accentColor}}
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:opacity-90 ${FOCUS_RING}`}
       >
@@ -205,13 +282,13 @@ export const VoiceNotePlayer: React.FC<{
           </div>
         ) : audioLoading && resolvedDuration <= 0 ? (
           <div className="flex h-4 items-center" aria-label="Loading audio track">
-            <div className="h-1.5 w-full animate-pulse rounded-full bg-neutral-200 dark:bg-neutral-700" />
+            <div className="h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-700" />
           </div>
         ) : (
           <div
             role="slider"
             tabIndex={0}
-            aria-label="Seek voice note"
+            aria-label={`Seek ${name}`}
             aria-valuemin={0}
             aria-valuemax={Math.round(resolvedDuration)}
             aria-valuenow={Math.round(currentTime)}
@@ -266,7 +343,7 @@ export const VoiceNotePlayer: React.FC<{
         <button
           type="button"
           onClick={onDelete}
-          aria-label="Remove voice note"
+          aria-label={`Remove ${name}`}
           className="shrink-0 rounded p-1 text-neutral-500 hover:bg-red-50 hover:text-red-600 dark:text-neutral-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
         >
           <Trash2 className="h-3.5 w-3.5" />

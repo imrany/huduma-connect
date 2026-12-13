@@ -78,9 +78,23 @@ registerRoute(
   }),
 );
 
-// Cache signed media uploads for low-bandwidth / offline viewing
+// Stream video/audio and byte-range upload requests directly so HTTP 206 partial chunks never stall in SW cache
 registerRoute(
-  ({url}) => url.pathname.startsWith('/api/uploads/'),
+  ({url, request}) =>
+    url.pathname.startsWith('/api/uploads/') &&
+    (request.headers.has('range') ||
+      request.destination === 'video' ||
+      request.destination === 'audio'),
+  new NetworkOnly(),
+);
+
+// Cache non-range signed media uploads (images/documents) for low-bandwidth / offline viewing
+registerRoute(
+  ({url, request}) =>
+    url.pathname.startsWith('/api/uploads/') &&
+    !request.headers.has('range') &&
+    request.destination !== 'video' &&
+    request.destination !== 'audio',
   new CacheFirst({
     cacheName: 'huduma-media-cache',
     plugins: [

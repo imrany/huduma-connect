@@ -123,6 +123,7 @@ function buildS3Request(
   objectKey: string,
   body?: Buffer,
   contentType?: string,
+  extraHeaders?: Record<string, string>,
 ): {url: string; headers: Record<string, string>} {
   const base = new URL(cfg.endpoint);
   const encodedKey = encodeS3Path(objectKey);
@@ -149,6 +150,11 @@ function buildS3Request(
   };
   if (contentType && method === 'PUT') {
     headersToSign['content-type'] = contentType;
+  }
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v) headersToSign[k.toLowerCase()] = v;
+    }
   }
 
   const sortedHeaderNames = Object.keys(headersToSign).sort();
@@ -312,6 +318,7 @@ export async function readStoredFileBuffer(
 function parseSingleByteRange(
   rangeHeader: string | undefined,
   totalLength: number,
+  maxWindowBytes?: number,
 ): {kind: 'none'} | {kind: 'unsatisfiable'} | {kind: 'range'; start: number; end: number} {
   if (!rangeHeader || !rangeHeader.trim()) return {kind: 'none'};
   const trimmed = rangeHeader.trim();
@@ -325,20 +332,28 @@ function parseSingleByteRange(
 
   if (totalLength <= 0) return {kind: 'unsatisfiable'};
 
+  const capWindow = (start: number, requestedEnd: number): number => {
+    const naturalEnd = Math.min(requestedEnd, totalLength - 1);
+    if (maxWindowBytes && Number.isFinite(maxWindowBytes) && maxWindowBytes > 0) {
+      return Math.min(naturalEnd, start + Math.floor(maxWindowBytes) - 1);
+    }
+    return naturalEnd;
+  };
+
   if (startStr === '') {
     const suffixLen = Number(endStr);
     if (!Number.isInteger(suffixLen) || suffixLen <= 0) return {kind: 'unsatisfiable'};
     const start = Math.max(0, totalLength - suffixLen);
-    return {kind: 'range', start, end: totalLength - 1};
+    return {kind: 'range', start, end: capWindow(start, totalLength - 1)};
   }
 
   const start = Number(startStr);
   if (!Number.isInteger(start) || start < 0 || start >= totalLength) {
     return {kind: 'unsatisfiable'};
   }
-  const end = endStr === '' ? totalLength - 1 : Number(endStr);
-  if (!Number.isInteger(end) || end < start) return {kind: 'unsatisfiable'};
-  return {kind: 'range', start, end: Math.min(end, totalLength - 1)};
+  const rawEnd = endStr === '' ? totalLength - 1 : Number(endStr);
+  if (!Number.isInteger(rawEnd) || rawEnd < start) return {kind: 'unsatisfiable'};
+  return {kind: 'range', start, end: capWindow(start, rawEnd)};
 }
 
 function applyResponseHeaders(
@@ -370,6 +385,15 @@ function applyResponseHeaders(
     const ext = path.extname(rawFilename);
     if (ext) res.type(ext);
   }
+}
+
+function isIfNoneMatchHit(ifNoneMatchHeader: string | string[] | undefined, etag: string): boolean {
+  if (!ifNoneMatchHeader) return false;
+  const raw = Array.isArray(ifNoneMatchHeader) ? ifNoneMatchHeader.join(',') : ifNoneMatchHeader;
+  return raw
+    .split(',')
+    .map((part) => part.trim())
+    .some((tag) => tag === '*' || tag === etag || tag === `W/${etag}`);
 }
 
 async function writeChunkWithBackpressure(res: Response, chunk: Buffer): Promise<boolean> {
@@ -404,124 +428,193 @@ export async function sendStoredFile(
     contentType?: string;
     cacheControl?: string;
     securityHeaders?: Record<string, string>;
+    maxChunkBytes?: number;
+    headOnly?: boolean;
   },
 ): Promise<boolean> {
+  const isHead = Boolean(options?.headOnly || res.req?.method === 'HEAD');
+
   if (s3Config) {
     const key = buildS3Key(category, rawFilename);
     if (!key) return false;
     try {
-      const signed = buildS3Request(s3Config, 'GET', key);
-      const resp = await fetch(signed.url, {
+      // Probe first 24 bytes so HED1 encrypted streams only fetch the required S3 chunk range
+      const probeSigned = buildS3Request(s3Config, 'GET', key, undefined, undefined, {
+        range: `bytes=0-${FILE_HEADER_BYTES - 1}`,
+      });
+      const probeResp = await fetch(probeSigned.url, {
         method: 'GET',
+        headers: probeSigned.headers,
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (probeResp.status === 404) {
+        void probeResp.body?.cancel();
+        return false;
+      }
+
+      if (probeResp.ok || probeResp.status === 206) {
+        const probeBuf = Buffer.from(await probeResp.arrayBuffer());
+        if (probeBuf.length >= FILE_HEADER_BYTES && isEncryptedFileMagic(probeBuf)) {
+          const header = parseEncryptedFileHeader(probeBuf.subarray(0, FILE_HEADER_BYTES));
+          const s3Etag = `"hed1-${header.expectedEncryptedSize}-${header.plaintextLength}"`;
+          const rangeHeader = res.req?.headers.range;
+          const rangeParsed = parseSingleByteRange(
+            rangeHeader,
+            header.plaintextLength,
+            options?.maxChunkBytes,
+          );
+
+          if (rangeParsed.kind === 'unsatisfiable') {
+            res.status(416);
+            res.setHeader('Content-Range', `bytes */${header.plaintextLength}`);
+            res.end();
+            return true;
+          }
+
+          applyResponseHeaders(
+            res,
+            rawFilename,
+            options,
+            probeResp.headers.get('content-type'),
+          );
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('ETag', s3Etag);
+
+          if (
+            rangeParsed.kind === 'none' &&
+            isIfNoneMatchHit(res.req?.headers['if-none-match'], s3Etag)
+          ) {
+            res.status(304).end();
+            return true;
+          }
+
+          const startByte = rangeParsed.kind === 'range' ? rangeParsed.start : 0;
+          const endByte =
+            rangeParsed.kind === 'range'
+              ? rangeParsed.end
+              : Math.max(0, header.plaintextLength - 1);
+
+          if (rangeParsed.kind === 'range') {
+            res.status(206);
+            res.setHeader('Content-Range', `bytes ${startByte}-${endByte}/${header.plaintextLength}`);
+            res.setHeader('Content-Length', String(endByte - startByte + 1));
+          } else {
+            res.status(200);
+            res.setHeader('Content-Length', String(header.plaintextLength));
+          }
+
+          if (isHead || header.plaintextLength === 0) {
+            res.end();
+            return true;
+          }
+
+          const firstChunk = Math.floor(startByte / header.chunkSize);
+          const lastChunk = Math.floor(endByte / header.chunkSize);
+          const firstSpan = getEncryptedChunkDiskSpan(header, firstChunk);
+          const lastSpan = getEncryptedChunkDiskSpan(header, lastChunk);
+          const diskStart = firstSpan.diskOffset;
+          const diskEnd = lastSpan.diskOffset + lastSpan.frameLen - 1;
+
+          const dataSigned = buildS3Request(s3Config, 'GET', key, undefined, undefined, {
+            range: `bytes=${diskStart}-${diskEnd}`,
+          });
+          const dataResp = await fetch(dataSigned.url, {
+            method: 'GET',
+            headers: dataSigned.headers,
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (!dataResp.ok || !dataResp.body) {
+            void dataResp.body?.cancel();
+            throw new Error('S3 chunk range fetch failed');
+          }
+
+          const nodeStream = Readable.fromWeb(dataResp.body as unknown as WebReadableStream);
+          const iterator = nodeStream[Symbol.asyncIterator]();
+          let pending = Buffer.alloc(0);
+
+          for (let i = firstChunk; i <= lastChunk; i++) {
+            const span = getEncryptedChunkDiskSpan(header, i);
+            while (pending.length < span.frameLen) {
+              const next = await iterator.next();
+              if (next.done) {
+                throw new Error('Encrypted S3 stream ended prematurely');
+              }
+              const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+              pending = pending.length === 0 ? piece : Buffer.concat([pending, piece]);
+            }
+
+            const frame = pending.subarray(0, span.frameLen);
+            pending = pending.subarray(span.frameLen);
+            const decrypted = decryptStorageChunk(frame, header.rawHeader, i);
+            const chunkStart = i * header.chunkSize;
+            const sliceStart = i === firstChunk ? startByte - chunkStart : 0;
+            const sliceEnd = i === lastChunk ? endByte - chunkStart + 1 : decrypted.length;
+            const outSlice =
+              sliceStart === 0 && sliceEnd === decrypted.length
+                ? decrypted
+                : decrypted.subarray(sliceStart, sliceEnd);
+
+            if (!(await writeChunkWithBackpressure(res, outSlice))) {
+              nodeStream.destroy();
+              return true;
+            }
+          }
+
+          res.end();
+          return true;
+        }
+      } else {
+        void probeResp.body?.cancel();
+      }
+
+      // Plaintext S3 object fallback (supports Range passthrough & HEAD)
+      const incomingRange = typeof res.req?.headers.range === 'string' ? res.req.headers.range : '';
+      const signed = buildS3Request(
+        s3Config,
+        isHead ? 'HEAD' : 'GET',
+        key,
+        undefined,
+        undefined,
+        incomingRange ? {range: incomingRange} : undefined,
+      );
+      const resp = await fetch(signed.url, {
+        method: isHead ? 'HEAD' : 'GET',
         headers: signed.headers,
         signal: AbortSignal.timeout(30_000),
       });
-      if (resp.status === 404 || !resp.ok || !resp.body) {
+      if (resp.status === 404 || (!resp.ok && resp.status !== 206 && resp.status !== 416)) {
         void resp.body?.cancel();
         return false;
+      }
+      applyResponseHeaders(res, rawFilename, options, resp.headers.get('content-type'));
+      res.status(resp.status);
+      const acceptRanges = resp.headers.get('accept-ranges');
+      if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+      const contentRange = resp.headers.get('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      const contentLength = resp.headers.get('content-length');
+      if (contentLength) res.setHeader('Content-Length', contentLength);
+      const etag = resp.headers.get('etag');
+      if (etag) res.setHeader('ETag', etag);
+
+      if (isHead || !resp.body) {
+        void resp.body?.cancel();
+        res.end();
+        return true;
       }
 
       const nodeStream = Readable.fromWeb(resp.body as unknown as WebReadableStream);
       const iterator = nodeStream[Symbol.asyncIterator]();
-      let pending = Buffer.alloc(0);
-
-      while (pending.length < FILE_HEADER_BYTES) {
+      while (true) {
         const next = await iterator.next();
         if (next.done) break;
         const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
-        pending = pending.length === 0 ? piece : Buffer.concat([pending, piece]);
-      }
-
-      if (!isEncryptedFileMagic(pending)) {
-        applyResponseHeaders(res, rawFilename, options, resp.headers.get('content-type'));
-        const contentLength = resp.headers.get('content-length');
-        if (contentLength) res.setHeader('Content-Length', contentLength);
-        if (pending.length > 0 && !(await writeChunkWithBackpressure(res, pending))) {
+        if (!(await writeChunkWithBackpressure(res, piece))) {
           nodeStream.destroy();
           return true;
         }
-        while (true) {
-          const next = await iterator.next();
-          if (next.done) break;
-          const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
-          if (!(await writeChunkWithBackpressure(res, piece))) {
-            nodeStream.destroy();
-            return true;
-          }
-        }
-        res.end();
-        return true;
       }
-
-      const header = parseEncryptedFileHeader(pending);
-      pending = pending.subarray(FILE_HEADER_BYTES);
-      const rangeParsed = parseSingleByteRange(res.req?.headers.range, header.plaintextLength);
-
-      if (rangeParsed.kind === 'unsatisfiable') {
-        nodeStream.destroy();
-        res.status(416);
-        res.setHeader('Content-Range', `bytes */${header.plaintextLength}`);
-        res.end();
-        return true;
-      }
-
-      applyResponseHeaders(res, rawFilename, options, resp.headers.get('content-type'));
-      res.setHeader('Accept-Ranges', 'bytes');
-
-      const startByte = rangeParsed.kind === 'range' ? rangeParsed.start : 0;
-      const endByte =
-        rangeParsed.kind === 'range' ? rangeParsed.end : Math.max(0, header.plaintextLength - 1);
-
-      if (rangeParsed.kind === 'range') {
-        res.status(206);
-        res.setHeader('Content-Range', `bytes ${startByte}-${endByte}/${header.plaintextLength}`);
-        res.setHeader('Content-Length', String(endByte - startByte + 1));
-      } else {
-        res.status(200);
-        res.setHeader('Content-Length', String(header.plaintextLength));
-      }
-
-      if (header.plaintextLength === 0) {
-        nodeStream.destroy();
-        res.end();
-        return true;
-      }
-
-      let plainOffset = 0;
-      for (let i = 0; i < header.numChunks; i++) {
-        const span = getEncryptedChunkDiskSpan(header, i);
-        while (pending.length < span.frameLen) {
-          const next = await iterator.next();
-          if (next.done) {
-            throw new Error('Encrypted S3 stream ended prematurely');
-          }
-          const piece = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
-          pending = pending.length === 0 ? piece : Buffer.concat([pending, piece]);
-        }
-
-        const frame = pending.subarray(0, span.frameLen);
-        pending = pending.subarray(span.frameLen);
-        const decrypted = decryptStorageChunk(frame, header.rawHeader, i);
-
-        const chunkStart = plainOffset;
-        const chunkEnd = plainOffset + decrypted.length - 1;
-        plainOffset += decrypted.length;
-
-        if (chunkEnd >= startByte && chunkStart <= endByte) {
-          const s = Math.max(0, startByte - chunkStart);
-          const e = Math.min(decrypted.length, endByte - chunkStart + 1);
-          if (!(await writeChunkWithBackpressure(res, decrypted.subarray(s, e)))) {
-            nodeStream.destroy();
-            return true;
-          }
-        }
-        if (chunkEnd >= endByte && rangeParsed.kind === 'range') {
-          nodeStream.destroy();
-          res.end();
-          return true;
-        }
-      }
-
       res.end();
       return true;
     } catch {
@@ -566,7 +659,12 @@ export async function sendStoredFile(
       throw new Error('Encrypted file integrity length mismatch');
     }
 
-    const rangeParsed = parseSingleByteRange(res.req?.headers.range, header.plaintextLength);
+    const localEtag = `"hed1-${st.size}-${Math.trunc(st.mtimeMs).toString(36)}"`;
+    const rangeParsed = parseSingleByteRange(
+      res.req?.headers.range,
+      header.plaintextLength,
+      options?.maxChunkBytes,
+    );
     if (rangeParsed.kind === 'unsatisfiable') {
       res.status(416);
       res.setHeader('Content-Range', `bytes */${header.plaintextLength}`);
@@ -576,6 +674,15 @@ export async function sendStoredFile(
 
     applyResponseHeaders(res, rawFilename, options);
     res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('ETag', localEtag);
+
+    if (
+      rangeParsed.kind === 'none' &&
+      isIfNoneMatchHit(res.req?.headers['if-none-match'], localEtag)
+    ) {
+      res.status(304).end();
+      return true;
+    }
 
     const startByte = rangeParsed.kind === 'range' ? rangeParsed.start : 0;
     const endByte =
@@ -590,7 +697,7 @@ export async function sendStoredFile(
       res.setHeader('Content-Length', String(header.plaintextLength));
     }
 
-    if (header.plaintextLength === 0) {
+    if (isHead || header.plaintextLength === 0) {
       res.end();
       return true;
     }

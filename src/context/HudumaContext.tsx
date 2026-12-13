@@ -65,6 +65,8 @@ interface HudumaContextValue {
   setUiTheme: (theme: UiThemeId) => void;
   doodleBackdropEnabled: boolean;
   setDoodleBackdropEnabled: (enabled: boolean) => void;
+  videoStreamChunkMb: number;
+  setVideoStreamChunkMb: (mb: number) => void;
   signInWithSession: (token: string, profile: UserProfile) => void;
   lastLoginAt: number;
   refreshUser: () => Promise<void>;
@@ -75,9 +77,12 @@ interface HudumaContextValue {
   refreshOutboxCount: () => Promise<void>;
 }
 
+export const VIDEO_STREAM_CHUNK_MB_PRESETS = [0.5, 1, 2, 4, 8] as const;
+
 const USER_THEME_STORAGE_KEY = 'huduma-user-theme';
 const USER_UI_THEME_STORAGE_KEY = 'huduma-ui-theme';
 const USER_DOODLE_BACKDROP_STORAGE_KEY = 'huduma-doodle-backdrop';
+const USER_VIDEO_STREAM_MB_STORAGE_KEY = 'huduma-video-stream-mb';
 
 function readStoredUserTheme(): ThemeMode {
   try {
@@ -107,6 +112,38 @@ function readStoredDoodleBackdrop(): boolean {
   }
 }
 
+function readStoredVideoStreamChunkMb(): number {
+  try {
+    const raw = window.localStorage.getItem(USER_VIDEO_STREAM_MB_STORAGE_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (
+        Number.isFinite(parsed) &&
+        (VIDEO_STREAM_CHUNK_MB_PRESETS as readonly number[]).includes(parsed)
+      ) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const nav = navigator as Navigator & {
+      connection?: {saveData?: boolean; effectiveType?: string};
+    };
+    if (
+      nav.connection?.saveData ||
+      nav.connection?.effectiveType === 'slow-2g' ||
+      nav.connection?.effectiveType === '2g'
+    ) {
+      return 0.5;
+    }
+  } catch {
+    // ignore connection hint errors
+  }
+  return 2;
+}
+
 const HudumaContext = createContext<HudumaContextValue | null>(null);
 
 export function HudumaProvider({children}: {children: React.ReactNode}) {
@@ -125,6 +162,9 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [uiTheme, setUiThemeState] = useState<UiThemeId>(readStoredUiTheme);
   const [doodleBackdropEnabled, setDoodleBackdropState] = useState<boolean>(
     readStoredDoodleBackdrop,
+  );
+  const [videoStreamChunkMb, setVideoStreamChunkMbState] = useState<number>(
+    readStoredVideoStreamChunkMb,
   );
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -204,6 +244,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setDoodleBackdropState(enabled);
     try {
       window.localStorage.setItem(USER_DOODLE_BACKDROP_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setVideoStreamChunkMb = useCallback((mb: number) => {
+    const normalized = (VIDEO_STREAM_CHUNK_MB_PRESETS as readonly number[]).includes(mb) ? mb : 2;
+    setVideoStreamChunkMbState(normalized);
+    try {
+      window.localStorage.setItem(USER_VIDEO_STREAM_MB_STORAGE_KEY, String(normalized));
     } catch {
       // ignore storage errors
     }
@@ -842,6 +892,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         setUiTheme,
         doodleBackdropEnabled,
         setDoodleBackdropEnabled,
+        videoStreamChunkMb,
+        setVideoStreamChunkMb,
         signInWithSession,
         lastLoginAt,
         refreshUser,

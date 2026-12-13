@@ -99,6 +99,7 @@ import {Input, Select, Textarea} from '../components/ui/input.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
+import {pauseAllMedia, streamAssetInChunks} from '../lib/mediaPlaybackManager.ts';
 import {
   api,
   getAuthToken,
@@ -611,6 +612,7 @@ export const ChatWorkspacePage: React.FC = () => {
     userThemePreference,
     setUserThemePreference,
     doodleBackdropEnabled,
+    videoStreamChunkMb,
     refreshUser,
     logout,
     sendTyping,
@@ -695,7 +697,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [reactionTargetMsgId, setReactionTargetMsgId] = useState<number | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{
-    items: Array<{url: string; name: string}>;
+    items: Array<{url: string; name: string; size?: number | null}>;
     index: number;
   } | null>(null);
   const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
@@ -1000,6 +1002,7 @@ export const ChatWorkspacePage: React.FC = () => {
   }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
+    pauseAllMedia();
     resetComposer();
     resetConversationUi();
     setSelectedCitizenId(null);
@@ -1010,8 +1013,23 @@ export const ChatWorkspacePage: React.FC = () => {
     setTransferModalOpen(false);
   }, [routeSlug]);
 
-  // Never leave the microphone running after the page closes.
-  useEffect(() => cancelRecording, []);
+  useEffect(() => {
+    pauseAllMedia();
+  }, [selectedCitizenId]);
+
+  useEffect(() => {
+    if (lightboxImage) {
+      pauseAllMedia();
+    }
+  }, [lightboxImage]);
+
+  // Never leave the microphone or chat multimedia running after the page closes.
+  useEffect(() => {
+    return () => {
+      cancelRecording();
+      pauseAllMedia();
+    };
+  }, []);
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
     queryKey: ['channels', user?.id],
@@ -2129,7 +2147,10 @@ export const ChatWorkspacePage: React.FC = () => {
   const departmentChannels = channels.filter((c) => !c.isGeneral && c.roomType !== 'custom');
   const customChatrooms = channels.filter((c) => c.roomType === 'custom');
 
-  const openLightbox = (items: Array<{url: string; name: string}>, index: number) => {
+  const openLightbox = (
+    items: Array<{url: string; name: string; size?: number | null}>,
+    index: number,
+  ) => {
     setLightboxDirection(0);
     setLightboxImage({items, index});
   };
@@ -2454,12 +2475,11 @@ export const ChatWorkspacePage: React.FC = () => {
     const resolvedUrl = resolveApiUrl(url);
     try {
       const token = getAuthToken();
-      const res = await fetch(resolvedUrl, {
+      const {blob} = await streamAssetInChunks(resolvedUrl, {
+        streamMb: videoStreamChunkMb,
         credentials: isCrossOriginApi() ? 'include' : 'same-origin',
         headers: token ? {Authorization: `Bearer ${token}`} : undefined,
       });
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
@@ -2467,7 +2487,7 @@ export const ChatWorkspacePage: React.FC = () => {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(objUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 10_000);
     } catch {
       window.open(url, '_blank', 'noopener,noreferrer');
     }
@@ -3788,7 +3808,7 @@ export const ChatWorkspacePage: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-1.5">
+          <div>
             <button
               type="button"
               data-queue-filter-menu-toggle="true"
@@ -3797,7 +3817,7 @@ export const ChatWorkspacePage: React.FC = () => {
               aria-haspopup="menu"
               aria-expanded={Boolean(queueFilterMenu)}
               aria-label={`Filter conversations queue (${inquiryFilterSummary})`}
-              className={`flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
+              className={`flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
                 activeInquiryFilterCount > 0 || queueFilterMenu
                   ? 'border-neutral-300 bg-white text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-white'
                   : 'border-neutral-200 bg-neutral-100/80 text-neutral-700 hover:bg-white hover:text-black dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
@@ -3814,21 +3834,6 @@ export const ChatWorkspacePage: React.FC = () => {
                 }`}
               />
             </button>
-
-            {activeInquiryFilterCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setClientStatusFilter('all');
-                  setClientAssignFilter('all');
-                  setClientLaneFilter('all');
-                }}
-                aria-label="Reset queue filters"
-                className={`shrink-0 rounded-md px-2 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 ${FOCUS_RING}`}
-              >
-                Reset
-              </button>
-            )}
           </div>
         </div>
 
@@ -4555,6 +4560,7 @@ export const ChatWorkspacePage: React.FC = () => {
     const galleryItems = images.map((img) => ({
       url: img.url,
       name: img.name || 'Photo attachment',
+      size: img.size,
     }));
 
     return (
@@ -4570,6 +4576,9 @@ export const ChatWorkspacePage: React.FC = () => {
                 src={images[0].url}
                 alt={images[0].name || 'Image attachment'}
                 referrerPolicy="no-referrer"
+                streamMb={videoStreamChunkMb}
+                sizeBytes={images[0].size}
+                lazy
                 loadingWrapperClassName="h-44 w-64 max-w-full"
                 placeholderContent={
                   <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
@@ -4620,6 +4629,9 @@ export const ChatWorkspacePage: React.FC = () => {
                           src={img.url}
                           alt={img.name || `Image ${idx + 1}`}
                           referrerPolicy="no-referrer"
+                          streamMb={videoStreamChunkMb}
+                          sizeBytes={img.size}
+                          lazy
                           wrapperClassName="h-full w-full"
                           className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover/tile:scale-[1.03]"
                         />
@@ -4666,12 +4678,14 @@ export const ChatWorkspacePage: React.FC = () => {
               preload="metadata"
               playsInline
               src={vid.url}
+              streamMb={videoStreamChunkMb}
               className="max-h-80 w-full"
             />
             <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
               <span className="truncate font-medium text-black dark:text-white">
                 {vid.name || 'Video clip'}
                 {vid.size ? ` · ${formatBytes(vid.size)}` : ''}
+                {` · ${videoStreamChunkMb} MB stream`}
               </span>
               {mediaDelete(msg, 'Delete media', false, vid.id, vid.name)}
             </div>
@@ -4682,7 +4696,8 @@ export const ChatWorkspacePage: React.FC = () => {
           <VoiceNotePlayer
             key={aud.id ?? `${aud.url}-${idx}`}
             src={aud.url}
-            name={aud.name || 'voice note'}
+            name={aud.name || 'audio track'}
+            streamMb={videoStreamChunkMb}
             accentColor={deptAccent || '#DC2626'}
             onDelete={
               msg.senderId === user.id && msg.id > 0
@@ -4694,29 +4709,31 @@ export const ChatWorkspacePage: React.FC = () => {
 
         {docs.length > 0 && (
           <div className="flex flex-col items-start gap-1.5">
-            {docs.map((doc, idx) => (
-              <div
-                key={doc.id ?? `${doc.url}-${idx}`}
-                className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
-              >
-                <a
-                  href={doc.url}
-                  download={doc.name || 'document'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-w-0 items-center gap-3 hover:text-red-600 dark:hover:text-red-400"
+            {docs.map((doc, idx) => {
+              const isLargeDoc = Boolean(doc.size && doc.size > videoStreamChunkMb * 1024 * 1024);
+              return (
+                <div
+                  key={doc.id ?? `${doc.url}-${idx}`}
+                  className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
                 >
-                  <FileText className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{doc.name || 'Document'}</div>
-                    <div className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                      {formatBytes(doc.size)} · Click to open
+                  <button
+                    type="button"
+                    onClick={() => void downloadAttachment(doc.url, doc.name || 'document')}
+                    className="inline-flex min-w-0 items-center gap-3 text-left hover:text-red-600 dark:hover:text-red-400"
+                  >
+                    <FileText className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{doc.name || 'Document'}</div>
+                      <div className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                        {formatBytes(doc.size)}
+                        {isLargeDoc ? ` · Streams in ${videoStreamChunkMb} MB chunks` : ' · Click to open'}
+                      </div>
                     </div>
-                  </div>
-                </a>
-                {mediaDelete(msg, 'Delete', true, doc.id, doc.name)}
-              </div>
-            ))}
+                  </button>
+                  {mediaDelete(msg, 'Delete', true, doc.id, doc.name)}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -8488,6 +8505,8 @@ export const ChatWorkspacePage: React.FC = () => {
                     index={lightboxImage.index}
                     direction={lightboxDirection}
                     prefersReducedMotion={prefersReducedMotion}
+                    streamMb={videoStreamChunkMb}
+                    sizeBytes={activeItem.size}
                   />
                 </AnimatePresence>
               </div>

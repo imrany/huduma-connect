@@ -13,6 +13,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   KeyRound,
   Link2,
   LocateFixed,
@@ -58,7 +59,7 @@ import {FormField as Field} from '../components/ui/form-field.tsx';
 import {Input} from '../components/ui/input.tsx';
 import {PasswordInput} from '../components/ui/password-input.tsx';
 import {Switch} from '../components/ui/switch.tsx';
-import {useHuduma} from '../context/HudumaContext.tsx';
+import {useHuduma, VIDEO_STREAM_CHUNK_MB_PRESETS} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
@@ -122,6 +123,9 @@ export const SettingsPage: React.FC = () => {
     setUiTheme,
     doodleBackdropEnabled,
     setDoodleBackdropEnabled,
+    videoStreamChunkMb,
+    setVideoStreamChunkMb,
+    maxMessageMediaMb,
     syncOutbox,
     refreshUser,
     logout,
@@ -1735,6 +1739,71 @@ export const SettingsPage: React.FC = () => {
                   />
                 }
               />
+            </div>
+
+            <div className="space-y-3 border-t border-neutral-100 pt-6 dark:border-neutral-800">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                    <Film className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-black dark:text-white">
+                      Media &amp; large file stream buffer
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      Streams videos, music/audio, large images, and large files in bounded{' '}
+                      {videoStreamChunkMb} MB chunks for faster startup and lower data use (up to
+                      your centre&apos;s {maxMessageMediaMb} MB upload limit). Only one video,
+                      music track, or voice note plays at a time.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Chat video stream buffer size in megabytes"
+                className="grid grid-cols-5 gap-2"
+              >
+                {VIDEO_STREAM_CHUNK_MB_PRESETS.map((mb) => {
+                  const active = videoStreamChunkMb === mb;
+                  const subtitle =
+                    mb === 0.5
+                      ? 'Saver'
+                      : mb === 1
+                        ? 'Light'
+                        : mb === 2
+                          ? 'Balanced'
+                          : mb === 4
+                            ? 'Smooth'
+                            : 'Fast';
+                  return (
+                    <button
+                      key={mb}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setVideoStreamChunkMb(mb)}
+                      className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition ${
+                        active
+                          ? 'border-red-600 bg-red-600 text-white'
+                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      <span className="font-mono text-xs font-semibold tabular-nums">
+                        {mb} MB
+                      </span>
+                      <span
+                        className={`text-[10px] ${
+                          active ? 'text-red-100' : 'text-neutral-500 dark:text-neutral-400'
+                        }`}
+                      >
+                        {subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </Section>
 

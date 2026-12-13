@@ -8899,8 +8899,8 @@ async function startServer() {
     },
   );
 
-  // Signed attachment download with strict confinement & active-content sandboxing
-  app.get('/api/uploads/:filename', async (req: Request, res: Response) => {
+  // Signed attachment download & bounded byte-range streaming with strict confinement & sandboxing
+  const handleSignedUploadRequest = async (req: Request, res: Response) => {
     const filename = path.basename(String(req.params.filename || ''));
     const exp = typeof req.query.exp === 'string' ? req.query.exp : '';
     const sig = typeof req.query.sig === 'string' ? req.query.sig : '';
@@ -8938,6 +8938,25 @@ async function startServer() {
       contentType = 'application/octet-stream';
     }
 
+    const isVideoStream =
+      asset?.mediaKind === 'video' || Boolean(contentType && contentType.startsWith('video/'));
+    const isAudioStream =
+      asset?.mediaKind === 'audio' || Boolean(contentType && contentType.startsWith('audio/'));
+
+    const configuredMaxMb = await getMessageMediaLimitMb();
+    const maxAllowedStreamMb = Math.min(16, Math.max(2, configuredMaxMb));
+    const rawStreamMb =
+      typeof req.query.streamMb === 'string' ? Number(req.query.streamMb) : NaN;
+    const defaultStreamMb = isVideoStream
+      ? Math.min(2, maxAllowedStreamMb)
+      : isAudioStream
+        ? Math.min(1, maxAllowedStreamMb)
+        : Math.min(2, maxAllowedStreamMb);
+    const effectiveStreamMb = Number.isFinite(rawStreamMb)
+      ? Math.min(maxAllowedStreamMb, Math.max(0.25, rawStreamMb))
+      : defaultStreamMb;
+    const maxChunkBytes = Math.round(effectiveStreamMb * 1024 * 1024);
+
     const securityHeaders: Record<string, string> = {
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -8951,11 +8970,16 @@ async function startServer() {
       contentType,
       cacheControl: 'private, max-age=86400',
       securityHeaders,
+      maxChunkBytes,
+      headOnly: req.method === 'HEAD',
     });
     if (!served) {
       res.status(404).json({error: 'Attachment not found'});
     }
-  });
+  };
+
+  app.get('/api/uploads/:filename', handleSignedUploadRequest);
+  app.head('/api/uploads/:filename', handleSignedUploadRequest);
 
   // Reactions
   app.post(

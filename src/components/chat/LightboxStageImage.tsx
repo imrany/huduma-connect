@@ -1,6 +1,10 @@
-import {motion} from 'motion/react';
 import {Image as ImageIcon, Loader2} from 'lucide-react';
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import {motion} from 'motion/react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {
+  readPreferredMediaStreamMb,
+  streamAssetInChunks,
+} from '../../lib/mediaPlaybackManager.ts';
 import {EASE_OUT_EXPO} from '../../lib/motion.ts';
 
 export const LightboxStageImage: React.FC<{
@@ -9,18 +13,81 @@ export const LightboxStageImage: React.FC<{
   index: number;
   direction: number;
   prefersReducedMotion: boolean | null;
-}> = ({url, name, index, direction, prefersReducedMotion}) => {
+  streamMb?: number;
+  sizeBytes?: number | null;
+}> = ({url, name, index, direction, prefersReducedMotion, streamMb, sizeBytes}) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const effectiveStreamMb = readPreferredMediaStreamMb(streamMb);
+  const streamChunkBytes = Math.round(effectiveStreamMb * 1024 * 1024);
+  const shouldChunk = Boolean(
+    url &&
+      /\/api\/uploads\//.test(url) &&
+      typeof sizeBytes === 'number' &&
+      sizeBytes > streamChunkBytes,
+  );
+
+  const [chunkUrl, setChunkUrl] = useState<string | null>(null);
+  const [chunkProgress, setChunkProgress] = useState<number | null>(null);
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
 
+  useEffect(() => {
+    if (!shouldChunk) {
+      setChunkUrl(null);
+      setChunkProgress(null);
+      return;
+    }
+
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    const controller = new AbortController();
+    setStatus('loading');
+    setChunkProgress(0);
+
+    void streamAssetInChunks(url, {
+      streamMb: effectiveStreamMb,
+      signal: controller.signal,
+      onProgress: (loaded, total) => {
+        if (cancelled) return;
+        const denom = total || sizeBytes || 0;
+        if (denom > 0) {
+          setChunkProgress(Math.min(100, Math.round((loaded / denom) * 100)));
+        }
+      },
+    })
+      .then(({blob}) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setChunkUrl(createdUrl);
+        setChunkProgress(100);
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [url, shouldChunk, effectiveStreamMb, sizeBytes]);
+
+  const effectiveSrc = shouldChunk ? chunkUrl ?? undefined : url;
+
   useLayoutEffect(() => {
+    if (!effectiveSrc) {
+      setStatus('loading');
+      return;
+    }
     const el = imgRef.current;
     if (el && el.complete) {
       setStatus(el.naturalWidth > 0 ? 'loaded' : 'error');
     } else {
       setStatus('loading');
     }
-  }, [url]);
+  }, [effectiveSrc]);
 
   return (
     <div
@@ -35,7 +102,9 @@ export const LightboxStageImage: React.FC<{
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
             <Loader2 className="h-6 w-6 animate-spin text-white" />
           </div>
-          <span className="text-xs font-medium text-neutral-300">Loading image…</span>
+          <span className="text-xs font-medium text-neutral-300">
+            {chunkProgress !== null ? `Streaming image… ${chunkProgress}%` : 'Loading image…'}
+          </span>
         </div>
       )}
       {status === 'error' ? (
@@ -51,11 +120,16 @@ export const LightboxStageImage: React.FC<{
           ref={imgRef}
           key={`${index}-${url}`}
           custom={direction}
-          src={url}
+          src={effectiveSrc}
           alt={name}
+          decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => setStatus('loaded')}
-          onError={() => setStatus('error')}
+          onLoad={() => {
+            if (effectiveSrc) setStatus('loaded');
+          }}
+          onError={() => {
+            if (effectiveSrc) setStatus('error');
+          }}
           initial={
             prefersReducedMotion
               ? {opacity: 0}
