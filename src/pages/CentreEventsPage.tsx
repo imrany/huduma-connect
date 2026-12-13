@@ -263,7 +263,6 @@ export const CentreEventsPage: React.FC = () => {
                 onClick={() =>
                   void navigate({
                     to: '/admin/events',
-                    search: {create: '1'},
                   })
                 }
               >
@@ -443,8 +442,7 @@ export const CentreEventsPage: React.FC = () => {
                   size="sm"
                   onClick={() =>
                     void navigate({
-                      to: '/admin/events',
-                      search: {create: '1'},
+                      to: '/admin/events/new',
                     })
                   }
                 >

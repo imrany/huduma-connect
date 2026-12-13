@@ -492,7 +492,7 @@ export const AdminDashboardPage: React.FC = () => {
             <ul className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               <li>
                 <Link
-                  to="/admin/broadcasts"
+                  to="/admin/broadcasts/new"
                   className="flex items-center justify-between px-3 py-2.5 font-medium text-neutral-800 transition hover:text-red-600 dark:text-neutral-200 dark:hover:text-red-400"
                 >
                   <span className="flex items-center gap-2">

@@ -28,11 +28,14 @@ import {
 } from './lib/pwaCache.ts';
 import {applyDocumentSeo, getDefaultRouteSeo, hasRegisteredPageSeo} from './lib/seo.ts';
 import {AdminAuditLogPage} from './pages/AdminAuditLogPage.tsx';
+import {AdminBroadcastCreatePage} from './pages/AdminBroadcastCreatePage.tsx';
 import {AdminBroadcastsPage} from './pages/AdminBroadcastsPage.tsx';
+import {AdminChatroomCreatePage} from './pages/AdminChatroomCreatePage.tsx';
 import {AdminChatroomsPage} from './pages/AdminChatroomsPage.tsx';
 import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminDepartmentCreatePage} from './pages/AdminDepartmentCreatePage.tsx';
 import {AdminDepartmentsPage} from './pages/AdminDepartmentsPage.tsx';
+import {AdminEventCreatePage} from './pages/AdminEventCreatePage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
 import {AdminMessagesPage} from './pages/AdminMessagesPage.tsx';
 import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
@@ -375,6 +378,12 @@ const adminBroadcastsRoute = createRoute({
   component: AdminBroadcastsPage,
 });
 
+const adminBroadcastCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/broadcasts/new',
+  component: AdminBroadcastCreatePage,
+});
+
 const adminPostersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/posters',
@@ -426,29 +435,34 @@ const adminSettingsPrivacyRoute = createRoute({
 const adminChatroomsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/chatrooms',
+  component: AdminChatroomsPage,
+});
+
+const adminChatroomCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/chatrooms/new',
   validateSearch: (
     search: Record<string, unknown>,
-  ): {create?: 'room' | 'general'} => {
-    const out: {create?: 'room' | 'general'} = {};
-    if (search.create === 'room' || search.create === 'general') {
-      out.create = search.create;
+  ): {type?: 'room' | 'general'} => {
+    const out: {type?: 'room' | 'general'} = {};
+    if (search.type === 'room' || search.type === 'general') {
+      out.type = search.type;
     }
     return out;
   },
-  component: AdminChatroomsPage,
+  component: AdminChatroomCreatePage,
 });
 
 const adminEventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/events',
-  validateSearch: (search: Record<string, unknown>): {create?: '1'} => {
-    const out: {create?: '1'} = {};
-    if (search.create === '1' || search.create === 'true' || search.create === true) {
-      out.create = '1';
-    }
-    return out;
-  },
   component: AdminEventsPage,
+});
+
+const adminEventCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/events/new',
+  component: AdminEventCreatePage,
 });
 
 const adminUserEditRoute = createRoute({
@@ -536,8 +550,11 @@ const routeTree = rootRoute.addChildren([
   adminDepartmentsRoute,
   adminDepartmentCreateRoute,
   adminChatroomsRoute,
+  adminChatroomCreateRoute,
   adminEventsRoute,
+  adminEventCreateRoute,
   adminBroadcastsRoute,
+  adminBroadcastCreateRoute,
   adminPostersRoute,
   adminUsersRoute,
   adminUserCreateRoute,

@@ -262,10 +262,9 @@ export const PosterEditPage: React.FC = () => {
               variant="ghost"
               size="sm"
               onClick={backToPoster}
-              aria-label={backNav.label}
-              title={backNav.label}
             >
               <ArrowLeft className="h-4 w-4" />
+              <span>{backNav.label}</span>
             </Button>
           </div>
 

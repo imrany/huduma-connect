@@ -62,6 +62,7 @@ export interface ChatPoll {
   isClosed: boolean;
   closesAt: string | null;
   closedAt: string | null;
+  editedAt?: string | null;
   totalVotes: number;
   uniqueVoters: number;
   myOptionIds: number[];

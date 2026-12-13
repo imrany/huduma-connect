@@ -15,6 +15,7 @@ import {MessageContextMenu, type MenuEntry} from './MessageContextMenu.tsx';
 
 interface PollCardProps {
   poll: ChatPoll;
+  editedAt?: string | null;
   accentColor?: string | null;
   disabled?: boolean;
   busy?: boolean;
@@ -50,6 +51,7 @@ function formatDeadlineLabel(poll: ChatPoll): string | null {
 
 export const PollCard: React.FC<PollCardProps> = ({
   poll,
+  editedAt,
   accentColor,
   disabled = false,
   busy = false,
@@ -59,6 +61,7 @@ export const PollCard: React.FC<PollCardProps> = ({
   onToggleClosed,
   onEditQuestion,
 }) => {
+  const effectiveEditedAt = poll.editedAt ?? editedAt ?? null;
   const [showVoters, setShowVoters] = useState(false);
   const [menuPos, setMenuPos] = useState<{x: number; y: number} | null>(null);
   const [editingQuestion, setEditingQuestion] = useState(false);
@@ -256,7 +259,7 @@ export const PollCard: React.FC<PollCardProps> = ({
                 void handleSaveQuestion();
               }
             }}
-            className="w-full resize-none rounded-lg border border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-sm font-semibold leading-snug text-black placeholder-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:placeholder-neutral-500"
+            className="w-full resize-none rounded-lg border border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-sm font-semibold leading-snug text-black placeholder-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:placeholder-neutral-500 dark:focus:border-red-500 dark:focus:bg-neutral-950"
           />
           {editError && (
             <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{editError}</p>
@@ -289,7 +292,15 @@ export const PollCard: React.FC<PollCardProps> = ({
         </form>
       ) : (
         <h3 className="mt-1.5 text-sm font-bold leading-snug text-black [text-wrap:balance] dark:text-white">
-          {poll.question}
+          <span>{poll.question}</span>
+          {effectiveEditedAt && (
+            <span
+              title={`Edited ${new Date(effectiveEditedAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`}
+              className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+            >
+              (edited)
+            </span>
+          )}
         </h3>
       )}
 

@@ -2784,10 +2784,14 @@ export const ChatWorkspacePage: React.FC = () => {
       return {
         ...old,
         pinnedMessages: old.pinnedMessages?.map((p) =>
-          p.id === updatedPoll.messageId ? {...p, poll: updatedPoll} : p,
+          p.id === updatedPoll.messageId
+            ? {...p, editedAt: updatedPoll.editedAt ?? p.editedAt ?? null, poll: updatedPoll}
+            : p,
         ),
         messages: old.messages.map((m) =>
-          m.id === updatedPoll.messageId ? {...m, poll: updatedPoll} : m,
+          m.id === updatedPoll.messageId
+            ? {...m, editedAt: updatedPoll.editedAt ?? m.editedAt ?? null, poll: updatedPoll}
+            : m,
         ),
       };
     });
@@ -4181,8 +4185,8 @@ export const ChatWorkspacePage: React.FC = () => {
                           type="button"
                           onClick={() =>
                             void navigate({
-                              to: '/admin/chatrooms',
-                              search: {create: 'room'},
+                              to: '/admin/chatrooms/new',
+                              search: {type: 'room'},
                             })
                           }
                           aria-label="Create or manage chatrooms"
@@ -4264,8 +4268,8 @@ export const ChatWorkspacePage: React.FC = () => {
                             className="mt-2 w-full"
                             onClick={() =>
                               void navigate({
-                                to: '/admin/chatrooms',
-                                search: {create: !generalChannel ? 'general' : 'room'},
+                                to: '/admin/chatrooms/new',
+                                search: {type: !generalChannel ? 'general' : 'room'},
                               })
                             }
                           >
@@ -6619,8 +6623,8 @@ export const ChatWorkspacePage: React.FC = () => {
                           size="sm"
                           onClick={() =>
                             void navigate({
-                              to: '/admin/chatrooms',
-                              search: {create: !generalChannel ? 'general' : 'room'},
+                              to: '/admin/chatrooms/new',
+                              search: {type: !generalChannel ? 'general' : 'room'},
                             })
                           }
                         >
@@ -7200,7 +7204,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                         </span>
                                       )}
                                     </p>
-                                  ) : !linkedEvent && msg.editedAt ? (
+                                  ) : !linkedEvent && !msg.poll && msg.editedAt ? (
                                     <span
                                       title={`Edited ${formatTime(msg.editedAt)}`}
                                       className="select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
@@ -7216,6 +7220,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   {msg.poll && (
                                     <PollCard
                                       poll={msg.poll}
+                                      editedAt={msg.editedAt}
                                       accentColor={
                                         activeChannel && !activeChannel.isGeneral
                                           ? activeChannel.accentColor

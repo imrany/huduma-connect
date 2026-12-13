@@ -650,12 +650,20 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                   ...old,
                   pinnedMessages: old.pinnedMessages?.map((p) =>
                     p.id === incomingPoll.messageId
-                      ? {...p, poll: resolvePollForUser(p.poll)}
+                      ? {
+                          ...p,
+                          editedAt: incomingPoll.editedAt ?? p.editedAt ?? null,
+                          poll: resolvePollForUser(p.poll),
+                        }
                       : p,
                   ),
                   messages: old.messages.map((m) =>
                     m.id === incomingPoll.messageId
-                      ? {...m, poll: resolvePollForUser(m.poll)}
+                      ? {
+                          ...m,
+                          editedAt: incomingPoll.editedAt ?? m.editedAt ?? null,
+                          poll: resolvePollForUser(m.poll),
+                        }
                       : m,
                   ),
                 };

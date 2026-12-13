@@ -765,10 +765,17 @@ async function hydratePollsByMessageIds(
   if (pollRows.length === 0) return result;
 
   const pollIds = pollRows.map((p) => p.id);
-  const [optionRows, voteRows] = await Promise.all([
+  const [optionRows, voteRows, msgEditedRows] = await Promise.all([
     db.select().from(pollOptions).where(inArray(pollOptions.pollId, pollIds)),
     db.select().from(pollVotes).where(inArray(pollVotes.pollId, pollIds)),
+    db
+      .select({id: messages.id, editedAt: messages.editedAt})
+      .from(messages)
+      .where(inArray(messages.id, messageIds)),
   ]);
+  const editedAtByMessageId = new Map<number, string | null>(
+    msgEditedRows.map((m) => [m.id, m.editedAt ?? null]),
+  );
 
   const nonAnonymousPollIds = new Set(
     pollRows.filter((p) => !p.isAnonymous).map((p) => p.id),
@@ -882,6 +889,7 @@ async function hydratePollsByMessageIds(
       isClosed,
       closesAt: pollRow.closesAt ?? null,
       closedAt: pollRow.closedAt ?? null,
+      editedAt: editedAtByMessageId.get(pollRow.messageId) ?? null,
       totalVotes: votes.length,
       uniqueVoters: uniqueVoterSet.size,
       myOptionIds: Array.from(myOptionSet),

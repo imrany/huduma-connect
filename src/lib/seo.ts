@@ -326,6 +326,16 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/admin/chatrooms/new') {
+    return {
+      title: `Create Chatroom — ${centreName} Admin | Huduma Hub`,
+      description: `Create a public or private centre chatroom at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname === '/admin/chatrooms') {
     return {
       title: `Manage Chatrooms — ${centreName} Admin | Huduma Hub`,
@@ -336,10 +346,30 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/admin/events/new') {
+    return {
+      title: `Create Event — ${centreName} Admin | Huduma Hub`,
+      description: `Create and publish a new Huduma Centre event or outreach clinic at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname === '/admin/events') {
     return {
       title: `Manage Events — ${centreName} Admin | Huduma Hub`,
       description: `Publish and schedule Huduma Centre events and outreach clinics at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
+  if (pathname === '/admin/broadcasts/new') {
+    return {
+      title: `New Announcement — ${centreName} Admin | Huduma Hub`,
+      description: `Send a centre-wide announcement to #general, push subscribers, and email recipients at ${centreName}.`,
       path: pathname,
       noindex: true,
       siteName: 'Huduma Hub',

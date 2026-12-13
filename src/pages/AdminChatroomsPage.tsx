@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate, useSearch} from '@tanstack/react-router';
+import {Link, useNavigate} from '@tanstack/react-router';
 import {
   Ban,
   ChevronDown,
@@ -13,14 +13,12 @@ import {
   Sparkles,
   Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
-  ADMIN_ROLE_LABELS,
   ADMIN_ROW_BTN,
   ADMIN_ROW_NEUTRAL,
   ADMIN_TABLE_SURFACE,
@@ -63,7 +61,6 @@ const CUSTOM_ROOM_STARTER_RULES = [
 
 export const AdminChatroomsPage: React.FC = () => {
   const navigate = useNavigate();
-  const search = useSearch({from: '/admin/chatrooms'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
@@ -95,8 +92,6 @@ export const AdminChatroomsPage: React.FC = () => {
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
-  const handledCreateSearchRef = useRef<string | null>(null);
-  const [showChatroomForm, setShowChatroomForm] = useState(false);
   const [editingChatroom, setEditingChatroom] = useState<CustomChatroom | null>(null);
   const [roomSearch, setRoomSearch] = useState('');
   const [chatroomForm, setChatroomForm] = useState({
@@ -106,8 +101,6 @@ export const AdminChatroomsPage: React.FC = () => {
     isGeneral: false,
     isPublic: false,
   });
-  const [chatroomInitialMemberIds, setChatroomInitialMemberIds] = useState<number[]>([]);
-  const [chatroomInitialSearch, setChatroomInitialSearch] = useState('');
   const [chatroomFormError, setChatroomFormError] = useState<string | null>(null);
   const [roomMenu, setRoomMenu] = useState<{
     room: CustomChatroom;
@@ -147,7 +140,6 @@ export const AdminChatroomsPage: React.FC = () => {
     }
   };
 
-  const allUsers = data?.users || [];
   const customChatrooms = data?.customChatrooms || [];
   const generalRoom = useMemo(
     () => customChatrooms.find((r) => r.isGeneral) || null,
@@ -179,21 +171,6 @@ export const AdminChatroomsPage: React.FC = () => {
     };
   }, [customChatrooms]);
 
-  const activeChatroomUsers = useMemo(
-    () => allUsers.filter((u) => !u.isBlocked && u.id !== user?.id),
-    [allUsers, user?.id],
-  );
-
-  const filteredInitialChatroomUsers = useMemo(() => {
-    const q = chatroomInitialSearch.trim().toLowerCase();
-    if (!q) return activeChatroomUsers;
-    return activeChatroomUsers.filter((u) =>
-      [u.name, u.email, u.phone, u.nationalId, ADMIN_ROLE_LABELS[u.role] || u.role].some((v) =>
-        v?.toLowerCase().includes(q),
-      ),
-    );
-  }, [activeChatroomUsers, chatroomInitialSearch]);
-
   const resetChatroomForm = () => {
     setEditingChatroom(null);
     setChatroomForm({
@@ -203,8 +180,6 @@ export const AdminChatroomsPage: React.FC = () => {
       isGeneral: false,
       isPublic: false,
     });
-    setChatroomInitialMemberIds([]);
-    setChatroomInitialSearch('');
     setChatroomFormError(null);
   };
 
@@ -213,28 +188,6 @@ export const AdminChatroomsPage: React.FC = () => {
       formRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
       nameInputRef.current?.focus({preventScroll: true});
     }, 60);
-  };
-
-  const openCreateChatroom = () => {
-    resetChatroomForm();
-    setShowChatroomForm(true);
-    focusChatroomForm();
-  };
-
-  const openCreateGeneralChatroom = () => {
-    setEditingChatroom(null);
-    setChatroomForm({
-      name: 'General Lobby',
-      description: 'Centre reception lobby for citizens, department officers, and administrators.',
-      rules: '',
-      isGeneral: true,
-      isPublic: true,
-    });
-    setChatroomInitialMemberIds([]);
-    setChatroomInitialSearch('');
-    setChatroomFormError(null);
-    setShowChatroomForm(true);
-    focusChatroomForm();
   };
 
   const openEditChatroom = (room: CustomChatroom) => {
@@ -246,27 +199,13 @@ export const AdminChatroomsPage: React.FC = () => {
       isGeneral: Boolean(room.isGeneral),
       isPublic: Boolean(room.isPublic),
     });
-    setChatroomInitialMemberIds([]);
     setChatroomFormError(null);
-    setShowChatroomForm(true);
     focusChatroomForm();
   };
 
-  useEffect(() => {
-    if (isAuthLoading || !canManageChatrooms || !search.create) return;
-    if (handledCreateSearchRef.current === search.create) return;
-    handledCreateSearchRef.current = search.create;
-    if (search.create === 'general') {
-      openCreateGeneralChatroom();
-    } else {
-      openCreateChatroom();
-    }
-    void navigate({to: '/admin/chatrooms', search: {}, replace: true});
-  }, [isAuthLoading, canManageChatrooms, search.create, navigate]);
-
   const handleSaveChatroom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageChatrooms) return;
+    if (!canManageChatrooms || !editingChatroom) return;
     setChatroomFormError(null);
     const cleanName = chatroomForm.name.trim().replace(/^#+/, '').trim();
     const cleanDesc = chatroomForm.description.trim();
@@ -280,42 +219,19 @@ export const AdminChatroomsPage: React.FC = () => {
     form.append('description', cleanDesc);
     form.append('rules', chatroomForm.rules);
     form.append('isPublic', String(chatroomForm.isPublic));
+    if (editingChatroom.logoUrl) form.append('removeLogo', 'true');
 
-    if (editingChatroom) {
-      if (editingChatroom.logoUrl) form.append('removeLogo', 'true');
-      const ok = await runAction(
-        `chatroom-${editingChatroom.id}`,
-        async () => {
-          await api.updateChatroom(editingChatroom.id, form);
-          await refreshAll();
-          return editingChatroom.isGeneral ? '#general chatroom updated.' : 'Chatroom updated.';
-        },
-        'Failed to update chatroom',
-      );
-      if (ok) {
-        setShowChatroomForm(false);
-        resetChatroomForm();
-      }
-    } else {
-      if (chatroomForm.isGeneral) {
-        form.append('isGeneral', 'true');
-      }
-      if (!chatroomForm.isPublic) {
-        form.append('memberIds', JSON.stringify(chatroomInitialMemberIds));
-      }
-      const ok = await runAction(
-        'create-chatroom',
-        async () => {
-          await api.createChatroom(form);
-          await refreshAll();
-          return chatroomForm.isGeneral ? '#general chatroom created.' : 'Chatroom created.';
-        },
-        'Failed to create chatroom',
-      );
-      if (ok) {
-        setShowChatroomForm(false);
-        resetChatroomForm();
-      }
+    const ok = await runAction(
+      `chatroom-${editingChatroom.id}`,
+      async () => {
+        await api.updateChatroom(editingChatroom.id, form);
+        await refreshAll();
+        return editingChatroom.isGeneral ? '#general chatroom updated.' : 'Chatroom updated.';
+      },
+      'Failed to update chatroom',
+    );
+    if (ok) {
+      resetChatroomForm();
     }
   };
 
@@ -378,14 +294,14 @@ export const AdminChatroomsPage: React.FC = () => {
               centre users or private for selected members only.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openCreateGeneralChatroom}
+          <Link
+            to="/admin/chatrooms/new"
+            search={{type: 'general'}}
             className={`${ADMIN_ROW_BTN} border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700`}
           >
             <Hash className="h-3.5 w-3.5" />
             <span>Create #general chatroom</span>
-          </button>
+          </Link>
         </div>
       )}
 
@@ -419,34 +335,17 @@ export const AdminChatroomsPage: React.FC = () => {
           }
           actions={
             canManageChatrooms && (
-              <button
-                type="button"
-                aria-expanded={showChatroomForm}
-                onClick={() => {
-                  if (showChatroomForm) {
-                    setShowChatroomForm(false);
-                    resetChatroomForm();
-                  } else {
-                    openCreateChatroom();
-                  }
-                }}
-                className={
-                  showChatroomForm
-                    ? ADMIN_ROW_NEUTRAL
-                    : `${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`
-                }
+              <Link
+                to="/admin/chatrooms/new"
+                className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
               >
-                {showChatroomForm ? (
-                  <X className="h-3.5 w-3.5" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                <span>{showChatroomForm ? 'Close form' : 'Create chatroom'}</span>
-              </button>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create chatroom</span>
+              </Link>
             )
           }
         >
-          {canManageChatrooms && showChatroomForm && (
+          {canManageChatrooms && editingChatroom && (
             <form
               ref={formRef}
               onSubmit={(e) => void handleSaveChatroom(e)}
@@ -455,74 +354,15 @@ export const AdminChatroomsPage: React.FC = () => {
               <div className="mx-auto max-w-3xl space-y-5">
                 <div>
                   <h3 className="font-display text-lg font-bold text-black dark:text-white">
-                    {editingChatroom
-                      ? editingChatroom.isGeneral
-                        ? `Edit #general (${editingChatroom.name})`
-                        : `Edit #${editingChatroom.name}`
-                      : chatroomForm.isGeneral
-                        ? 'Create #general chatroom'
-                        : 'Create a chatroom'}
+                    {editingChatroom.isGeneral
+                      ? `Edit #general (${editingChatroom.name})`
+                      : `Edit #${editingChatroom.name}`}
                   </h3>
                   <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                     Choose whether every registered user can participate, or restrict access to
                     members you add.
                   </p>
                 </div>
-
-                {!editingChatroom && !generalRoom && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setChatroomForm((p) => ({
-                          ...p,
-                          isGeneral: false,
-                          name: p.isGeneral && p.name === 'General Lobby' ? '' : p.name,
-                        }))
-                      }
-                      className={`rounded-xl border px-4 py-3 text-left transition ${
-                        !chatroomForm.isGeneral
-                          ? 'border-red-600 bg-red-50/50 dark:border-red-500 dark:bg-red-950/30'
-                          : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-black dark:text-white">
-                        <Hash className="h-3.5 w-3.5 text-red-600" />
-                        <span>Custom chatroom</span>
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                        Topic room, clinic group, or staff coordination channel.
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setChatroomForm((p) => ({
-                          ...p,
-                          isGeneral: true,
-                          name: p.name.trim() ? p.name : 'General Lobby',
-                          description: p.description.trim()
-                            ? p.description
-                            : 'Centre reception lobby for citizens, department officers, and administrators.',
-                          isPublic: true,
-                        }))
-                      }
-                      className={`rounded-xl border px-4 py-3 text-left transition ${
-                        chatroomForm.isGeneral
-                          ? 'border-emerald-600 bg-emerald-50/50 dark:border-emerald-500 dark:bg-emerald-950/30'
-                          : 'border-neutral-200 bg-white hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-black dark:text-white">
-                        <Hash className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>#general reception chatroom</span>
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                        Main centre reception room (#general) with public or private access.
-                      </p>
-                    </button>
-                  </div>
-                )}
 
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
@@ -666,95 +506,7 @@ export const AdminChatroomsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {!editingChatroom && !chatroomForm.isPublic && (
-                  <div className="space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold text-black dark:text-white">
-                          Initial members ({chatroomInitialMemberIds.length} selected)
-                        </div>
-                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                          Pick citizens, department officers, or managers to grant access right away.
-                          You can also add or remove members anytime later.
-                        </p>
-                      </div>
-                      {chatroomInitialMemberIds.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setChatroomInitialMemberIds([])}
-                          className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
-                        >
-                          Clear selection
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                      <Input
-                        type="search"
-                        value={chatroomInitialSearch}
-                        onChange={(e) => setChatroomInitialSearch(e.target.value)}
-                        placeholder="Filter users by name, email, phone, or role"
-                        className="w-full py-1.5 pl-8 pr-3 text-xs"
-                      />
-                    </div>
-
-                    <div className="max-h-52 divide-y divide-neutral-200 overflow-y-auto border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                      {filteredInitialChatroomUsers.length === 0 ? (
-                        <div className="p-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                          No matching active users found.
-                        </div>
-                      ) : (
-                        filteredInitialChatroomUsers.map((u) => {
-                          const checked = chatroomInitialMemberIds.includes(u.id);
-                          return (
-                            <label
-                              key={u.id}
-                              className="flex cursor-pointer items-center gap-3 px-2 py-2 text-xs hover:bg-neutral-100/50 dark:hover:bg-neutral-900/40"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setChatroomInitialMemberIds((prev) =>
-                                    prev.includes(u.id)
-                                      ? prev.filter((id) => id !== u.id)
-                                      : [...prev, u.id],
-                                  )
-                                }
-                                className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                              />
-                              <UserAvatar
-                                name={u.name}
-                                color={u.avatarColor}
-                                src={u.avatarUrl}
-                                size="xs"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate font-semibold text-black dark:text-white">
-                                  {u.name}
-                                </div>
-                                <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                                  {ADMIN_ROLE_LABELS[u.role] || u.role} · {u.email}
-                                </div>
-                              </div>
-                            </label>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {!editingChatroom && chatroomForm.isPublic && (
-                  <p className="border-l-2 border-emerald-600 pl-3 text-xs text-neutral-600 dark:text-neutral-400">
-                    All registered users at this Huduma Centre can open and chat in a public room
-                    immediately after it is created.
-                  </p>
-                )}
-
-                {editingChatroom && !chatroomForm.isPublic && (
+                {!chatroomForm.isPublic && (
                   <p className="border-l-2 border-amber-500 pl-3 text-xs text-neutral-600 dark:text-neutral-400">
                     When set to Private, only users added via <strong className="text-black dark:text-white">Members</strong> (and the primary administrator) can access this room.
                   </p>
@@ -773,22 +525,17 @@ export const AdminChatroomsPage: React.FC = () => {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      setShowChatroomForm(false);
-                      resetChatroomForm();
-                    }}
+                    onClick={resetChatroomForm}
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
                     disabled={
-                      isBusy('create-chatroom') ||
-                      Boolean(editingChatroom && isBusy(`chatroom-${editingChatroom.id}`)) ||
-                      !isOnline
+                      isBusy(`chatroom-${editingChatroom.id}`) || !isOnline
                     }
                   >
-                    {editingChatroom ? 'Save chatroom' : 'Create chatroom'}
+                    Save chatroom
                   </Button>
                 </div>
               </div>
@@ -820,16 +567,13 @@ export const AdminChatroomsPage: React.FC = () => {
                 canManageChatrooms ? (
                   <div className="space-y-3">
                     <p>No chatrooms created yet.</p>
-                    {!showChatroomForm && (
-                      <button
-                        type="button"
-                        onClick={openCreateChatroom}
-                        className={ADMIN_ROW_NEUTRAL}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Create chatroom</span>
-                      </button>
-                    )}
+                    <Link
+                      to="/admin/chatrooms/new"
+                      className={`${ADMIN_ROW_NEUTRAL} inline-flex`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Create chatroom</span>
+                    </Link>
                   </div>
                 ) : (
                   'No public chatrooms exist yet and you have not been added to any private chatrooms.'

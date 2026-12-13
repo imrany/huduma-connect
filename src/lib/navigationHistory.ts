@@ -94,8 +94,11 @@ export function describeRouteLabel(
   if (pathname === '/admin/departments') return 'Service Desks';
   if (pathname === '/admin/departments/new') return 'Add Service Desk';
   if (pathname === '/admin/chatrooms') return 'Centre Chatrooms';
+  if (pathname === '/admin/chatrooms/new') return 'Create Chatroom';
   if (pathname === '/admin/events') return 'Centre Events';
+  if (pathname === '/admin/events/new') return 'Create Event';
   if (pathname === '/admin/broadcasts') return 'Broadcasts & Email Log';
+  if (pathname === '/admin/broadcasts/new') return 'New Announcement';
   if (pathname === '/admin/posters') return 'QR Posters';
   if (pathname === '/admin/users') return 'Users Directory';
   if (pathname === '/admin/users/new') return 'Create Account';

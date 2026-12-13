@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useNavigate, useSearch} from '@tanstack/react-router';
+import {Link, useNavigate} from '@tanstack/react-router';
 import {
   Ban,
   CheckCircle2,
@@ -75,7 +75,6 @@ import {hasAdminRight} from '../lib/permissions.ts';
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
-  const search = useSearch({from: '/admin/events'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
@@ -115,8 +114,6 @@ export const AdminEventsPage: React.FC = () => {
 
   const eventFormRef = useRef<HTMLFormElement | null>(null);
   const eventTitleInputRef = useRef<HTMLInputElement | null>(null);
-  const handledCreateSearchRef = useRef(false);
-  const [showEventForm, setShowEventForm] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CentreEvent | null>(null);
   const [eventFilter, setEventFilter] = useState<'all' | 'upcoming' | 'past' | 'cancelled'>('all');
   const [eventSearch, setEventSearch] = useState('');
@@ -289,12 +286,6 @@ export const AdminEventsPage: React.FC = () => {
     }, 60);
   };
 
-  const openCreateEvent = () => {
-    resetEventForm();
-    setShowEventForm(true);
-    focusEventForm();
-  };
-
   const openEditEvent = (ev: CentreEvent) => {
     setEditingEvent(ev);
     setEventForm({
@@ -316,28 +307,12 @@ export const AdminEventsPage: React.FC = () => {
     setEventCoverFile(null);
     setEventRemoveCover(false);
     setEventFormError(null);
-    setShowEventForm(true);
     focusEventForm();
   };
 
-  useEffect(() => {
-    if (isAuthLoading || !canManageEvents || search.create !== '1') return;
-    if (handledCreateSearchRef.current) return;
-    handledCreateSearchRef.current = true;
-    openCreateEvent();
-    void navigate({to: '/admin/events', search: {}, replace: true});
-  }, [isAuthLoading, canManageEvents, search.create, navigate]);
-
-  useEffect(() => {
-    if (!showEventForm || editingEvent) return;
-    const defaultLocation = data?.branding?.centerLocation || data?.branding?.centerName || '';
-    if (!defaultLocation) return;
-    setEventForm((prev) => (prev.location.trim() ? prev : {...prev, location: defaultLocation}));
-  }, [showEventForm, editingEvent, data?.branding?.centerLocation, data?.branding?.centerName]);
-
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageEvents) return;
+    if (!canManageEvents || !editingEvent) return;
     setEventFormError(null);
 
     if (!eventForm.title.trim()) {
@@ -373,37 +348,19 @@ export const AdminEventsPage: React.FC = () => {
     form.append('linkedChannelId', eventForm.linkedChannelId);
     form.append('isPublished', String(eventForm.isPublished));
     if (eventCoverFile) form.append('coverImage', eventCoverFile);
+    if (eventRemoveCover && !eventCoverFile) form.append('removeCoverImage', 'true');
 
-    if (editingEvent) {
-      if (eventRemoveCover && !eventCoverFile) form.append('removeCoverImage', 'true');
-      const ok = await runAction(
-        `event-${editingEvent.id}`,
-        async () => {
-          await api.updateEvent(editingEvent.id, form);
-          await refreshAll();
-          return 'Event updated.';
-        },
-        'Failed to update event',
-      );
-      if (ok) {
-        setShowEventForm(false);
-        resetEventForm();
-      }
-    } else {
-      form.append('announceInGeneral', String(eventForm.announceInGeneral));
-      const ok = await runAction(
-        'create-event',
-        async () => {
-          await api.createEvent(form);
-          await refreshAll();
-          return 'Event created.';
-        },
-        'Failed to create event',
-      );
-      if (ok) {
-        setShowEventForm(false);
-        resetEventForm();
-      }
+    const ok = await runAction(
+      `event-${editingEvent.id}`,
+      async () => {
+        await api.updateEvent(editingEvent.id, form);
+        await refreshAll();
+        return 'Event updated.';
+      },
+      'Failed to update event',
+    );
+    if (ok) {
+      resetEventForm();
     }
   };
 
@@ -435,7 +392,6 @@ export const AdminEventsPage: React.FC = () => {
       async () => {
         await api.deleteEvent(ev.id);
         if (editingEvent?.id === ev.id) {
-          setShowEventForm(false);
           resetEventForm();
         }
         if (rsvpModalEvent?.id === ev.id) {
@@ -672,34 +628,17 @@ export const AdminEventsPage: React.FC = () => {
           description="Create outreach clinics, town halls, mobile desks, and service notices displayed on the centre page and workspace."
           actions={
             canManageEvents && (
-              <button
-                type="button"
-                aria-expanded={showEventForm}
-                onClick={() => {
-                  if (showEventForm) {
-                    setShowEventForm(false);
-                    resetEventForm();
-                  } else {
-                    openCreateEvent();
-                  }
-                }}
-                className={
-                  showEventForm
-                    ? ADMIN_ROW_NEUTRAL
-                    : `${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`
-                }
+              <Link
+                to="/admin/events/new"
+                className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
               >
-                {showEventForm ? (
-                  <X className="h-3.5 w-3.5" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                <span>{showEventForm ? 'Close composer' : 'Create event'}</span>
-              </button>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create event</span>
+              </Link>
             )
           }
         >
-          {canManageEvents && showEventForm && (
+          {canManageEvents && editingEvent && (
             <form
               ref={eventFormRef}
               onSubmit={(e) => void handleSaveEvent(e)}
@@ -709,9 +648,7 @@ export const AdminEventsPage: React.FC = () => {
                 <div className="space-y-4 lg:col-span-7">
                   <div>
                     <h3 className="font-display text-lg font-bold text-black dark:text-white">
-                      {editingEvent
-                        ? `Edit event: ${editingEvent.title}`
-                        : 'New Huduma Centre event'}
+                      {`Edit event: ${editingEvent.title}`}
                     </h3>
                     <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                       Preview how citizens will see this event live on the right as you type.
@@ -940,24 +877,6 @@ export const AdminEventsPage: React.FC = () => {
                       />
                       <span>Published on Huduma Centre page</span>
                     </label>
-                    {!editingEvent &&
-                      eventForm.isPublished &&
-                      customChatrooms.some((r) => r.isGeneral && !r.isBlocked) && (
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-800 dark:text-neutral-200">
-                          <input
-                            type="checkbox"
-                            checked={eventForm.announceInGeneral}
-                            onChange={(e) =>
-                              setEventForm((p) => ({
-                                ...p,
-                                announceInGeneral: e.target.checked,
-                              }))
-                            }
-                            className="h-4 w-4 rounded border-neutral-300 accent-red-600"
-                          />
-                          <span>Also announce in #general lobby</span>
-                        </label>
-                      )}
                   </div>
 
                   {eventFormError && (
@@ -973,22 +892,15 @@ export const AdminEventsPage: React.FC = () => {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => {
-                        setShowEventForm(false);
-                        resetEventForm();
-                      }}
+                      onClick={resetEventForm}
                     >
                       Cancel
                     </Button>
                     <Button
                       type="submit"
-                      disabled={
-                        isBusy('create-event') ||
-                        Boolean(editingEvent && isBusy(`event-${editingEvent.id}`)) ||
-                        !isOnline
-                      }
+                      disabled={isBusy(`event-${editingEvent.id}`) || !isOnline}
                     >
-                      {editingEvent ? 'Save changes' : 'Create event'}
+                      Save changes
                     </Button>
                   </div>
                 </div>
@@ -1142,15 +1054,14 @@ export const AdminEventsPage: React.FC = () => {
               {allAdminEvents.length === 0 ? (
                 <div className="space-y-3">
                   <p>No centre events scheduled yet.</p>
-                  {canManageEvents && !showEventForm && (
-                    <button
-                      type="button"
-                      onClick={openCreateEvent}
-                      className={ADMIN_ROW_NEUTRAL}
+                  {canManageEvents && (
+                    <Link
+                      to="/admin/events/new"
+                      className={`${ADMIN_ROW_NEUTRAL} inline-flex`}
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Create event</span>
-                    </button>
+                    </Link>
                   )}
                 </div>
               ) : (
