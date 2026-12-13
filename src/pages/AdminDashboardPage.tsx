@@ -138,7 +138,7 @@ export const AdminDashboardPage: React.FC = () => {
       {attention && attention.hasAttention && (
         <section
           aria-label="Activity briefing and pending reviews"
-          className="rounded-xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-800 dark:bg-neutral-900/50"
+          className="rounded-xl border border-neutral-200 bg-white/90 p-4 backdrop-blur-[2px] sm:p-5 dark:border-neutral-800 dark:bg-neutral-900/75"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -314,7 +314,7 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       {/* Key metrics strip */}
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-3 lg:grid-cols-6 dark:border-neutral-800 dark:bg-neutral-900/50">
+      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] sm:grid-cols-3 lg:grid-cols-6 dark:border-neutral-800 dark:bg-neutral-900/75">
         {[
           {label: 'Messages', value: kpis?.totalMessages, to: '/admin/messages'},
           {label: 'Open inquiries', value: kpis?.openInquiries, to: '/admin/messages'},
@@ -343,7 +343,7 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Main two-column operational overview */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Recent communications */}
-        <section className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7 dark:border-neutral-800 dark:bg-neutral-900/50">
+        <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] lg:col-span-7 dark:border-neutral-800 dark:bg-neutral-900/75">
           <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div>
               <h2 className="font-display text-base font-semibold text-black dark:text-white">
@@ -416,7 +416,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* Queues & platform status */}
         <div className="space-y-6 lg:col-span-5">
-          <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900/50">
+          <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75">
             <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
               Workspace &amp; queues
             </h2>
@@ -487,7 +487,7 @@ export const AdminDashboardPage: React.FC = () => {
             </ul>
           </section>
 
-          <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900/50">
+          <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75">
             <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
               Quick actions &amp; settings
             </h2>

@@ -176,7 +176,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
       />
 
       {!canManageSettings ? (
-        <div className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+        <div className="rounded-xl border border-neutral-200 bg-white/90 p-6 text-sm text-neutral-600 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-400">
           Settings access (Centre profile &amp; settings capability) is required to view or modify
           SMTP credentials and notification keys.
         </div>
@@ -198,7 +198,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                 : 'Enable and fill in your SMTP relay credentials to send citizen emails.'
             }
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
               <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-black dark:text-white">
                 <input
                   type="checkbox"
@@ -303,7 +303,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
             title="Browser push notifications (Web Push)"
             description="Allow citizens and officers on desktop or mobile PWAs to receive live inquiry alerts."
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-black dark:text-white">
                   <input
@@ -372,7 +372,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
         title="Platform developer support"
         description="Reach out for deployment diagnostics, VAPID/SMTP troubleshooting, or platform upgrades."
       >
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-black dark:text-white">
               Developer email

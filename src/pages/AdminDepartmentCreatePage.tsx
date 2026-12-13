@@ -590,7 +590,7 @@ export const AdminDepartmentCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleCreateDepartment(e)}
-        className="rounded-xl border border-neutral-200 bg-white p-5 sm:p-7 dark:border-neutral-800 dark:bg-neutral-900/50"
+        className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] sm:p-7 dark:border-neutral-800 dark:bg-neutral-900/75"
       >
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
           <span>Step {deptCreateStep} of 3</span>

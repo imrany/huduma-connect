@@ -275,7 +275,7 @@ export const AdminUserEditPage: React.FC = () => {
       {isLoading ? (
         <AdminEmptyState>Loading account details…</AdminEmptyState>
       ) : error || !target ? (
-        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-6 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
           <h2 className="font-display text-lg font-bold">Account unavailable</h2>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {error
@@ -292,7 +292,7 @@ export const AdminUserEditPage: React.FC = () => {
           </Button>
         </div>
       ) : isProtected ? (
-        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-6 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
           <div className="flex items-center gap-3">
             <UserAvatar
               name={target.name}
@@ -335,7 +335,7 @@ export const AdminUserEditPage: React.FC = () => {
         </div>
       ) : draft ? (
         <form onSubmit={(e) => void handleSave(e)} className="space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white px-5 py-4 dark:border-neutral-800 dark:bg-neutral-950">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white/90 px-5 py-4 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
             <div className="flex min-w-0 items-center gap-3.5">
               <UserAvatar
                 name={draft.name || 'User'}

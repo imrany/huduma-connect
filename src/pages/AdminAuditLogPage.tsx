@@ -112,7 +112,7 @@ export const AdminAuditLogPage: React.FC = () => {
             </div>
           </AdminEmptyState>
         ) : (
-          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950/85">
             {filteredLogs.map((log) => (
               <li key={log.id} className="space-y-1 px-4 py-3.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">

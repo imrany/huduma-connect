@@ -106,9 +106,9 @@ function readStoredUiTheme(): UiThemeId {
 
 function readStoredDoodleBackdrop(): boolean {
   try {
-    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true';
+    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 

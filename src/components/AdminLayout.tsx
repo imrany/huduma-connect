@@ -242,8 +242,13 @@ export const AdminLayout: React.FC<{
   const centreName = data?.branding?.centerName || 'Huduma Centre';
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-white dark:bg-neutral-950">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-neutral-200 px-4 dark:border-neutral-800">
+    <div className="flex h-full flex-col bg-white/92 backdrop-blur-md dark:bg-neutral-950/90">
+      <div className="relative flex h-14 shrink-0 items-center justify-between gap-2 border-b border-neutral-200/80 px-4 dark:border-neutral-800/80">
+        <span aria-hidden className="absolute inset-x-0 top-0 flex h-[2.5px]">
+          <span className="flex-1 bg-neutral-900 dark:bg-neutral-700" />
+          <span className="flex-1 bg-emerald-700" />
+          <span className="flex-1 bg-red-600" />
+        </span>
         <Link
           to="/admin"
           className={`flex min-w-0 items-center gap-2.5 rounded-md py-1 ${ADMIN_FOCUS_RING}`}
@@ -346,12 +351,12 @@ export const AdminLayout: React.FC<{
   );
 
   return (
-    <div className="min-h-screen bg-neutral-50/70 text-black dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen text-black dark:text-neutral-100">
       <div className="flex min-h-screen">
         {/* Desktop Sidebar */}
         <aside
           aria-label="Admin navigation"
-          className="hidden w-64 shrink-0 border-r border-neutral-200 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-neutral-800"
+          className="hidden w-64 shrink-0 border-r border-neutral-200/80 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-neutral-800/80"
         >
           {sidebarContent}
         </aside>
@@ -386,13 +391,13 @@ export const AdminLayout: React.FC<{
         {/* Main column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top sticky bar */}
-          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6 dark:border-neutral-800 dark:bg-neutral-950/95">
+          <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-neutral-200/80 bg-white/85 px-4 backdrop-blur-md sm:px-6 dark:border-neutral-800/80 dark:bg-neutral-950/85">
             <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400 hover:text-black lg:hidden dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-white/90 text-neutral-700 hover:border-neutral-400 hover:text-black lg:hidden dark:border-neutral-800 dark:bg-neutral-900/90 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -469,7 +474,7 @@ export const AdminLayout: React.FC<{
             </div>
 
             {user?.role === 'manager' && (
-              <div className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-white px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
+              <div className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-white/90 px-3.5 py-2.5 text-xs text-neutral-700 backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-900/75 dark:text-neutral-300">
                 <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
                 <p>
                   <span className="font-semibold text-black dark:text-white">

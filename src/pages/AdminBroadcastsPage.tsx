@@ -90,7 +90,7 @@ export const AdminBroadcastsPage: React.FC = () => {
                 ? 'Posts to #general and sends push or email notifications.'
                 : 'Sends push or email notifications. Create #general under Chatrooms to post announcements in-app.'
             }
-            className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-5 dark:border-neutral-800 dark:bg-neutral-900/50"
+            className="rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] lg:col-span-5 dark:border-neutral-800 dark:bg-neutral-900/75"
           >
             <form onSubmit={(e) => void handleBroadcast(e)} className="space-y-4 pt-4">
               {!generalChatroom && (
@@ -193,7 +193,7 @@ export const AdminBroadcastsPage: React.FC = () => {
         <AdminSection
           title="Email delivery log"
           description={data ? `${filteredLogs.length} email${filteredLogs.length === 1 ? '' : 's'} shown` : undefined}
-          className={`rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900/50 ${
+          className={`rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-900/75 ${
             canSendBroadcasts ? 'lg:col-span-7' : 'lg:col-span-12'
           }`}
         >

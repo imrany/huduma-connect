@@ -268,7 +268,7 @@ export const AdminDepartmentsPage: React.FC = () => {
             )}
           </AdminEmptyState>
         ) : (
-          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950">
+          <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-950/85">
             {filteredApprovedDepts.map((d) => {
               const menuOpen = deskMenu?.kind === 'approved' && deskMenu.dept.id === d.id;
               return (

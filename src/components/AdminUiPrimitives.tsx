@@ -88,7 +88,7 @@ export const AdminStatusText: React.FC<{blocked?: boolean | null; locked?: boole
   locked,
 }) => (
   <span
-    className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+    className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
       blocked
         ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
         : locked

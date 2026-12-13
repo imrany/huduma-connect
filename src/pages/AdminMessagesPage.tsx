@@ -293,7 +293,7 @@ export const AdminMessagesPage: React.FC = () => {
             {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}
           </AdminEmptyState>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
+          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white/90 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
             <table className="w-full min-w-[720px] border-collapse text-left">
               <thead className="border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900/60">
                 {table.getHeaderGroups().map((hg) => (

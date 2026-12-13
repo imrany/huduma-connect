@@ -132,7 +132,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
       />
 
       {!canManageSettings ? (
-        <div className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+        <div className="rounded-xl border border-neutral-200 bg-white/90 p-6 text-sm text-neutral-600 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-400">
           Settings access (Centre profile &amp; settings capability) is required to edit biometric
           and data protection controls.
         </div>
@@ -150,7 +150,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
             title="Face verification & sign-in policy"
             description="Control whether automated liveness + biometric matching is used and whether users can authenticate with their face."
           >
-            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
               <div className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
@@ -221,7 +221,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
             title="Kenya Data Protection Act, 2019 (DPO & ODPC)"
             description="Published on the centre privacy notice and compliance documents so citizens know how to reach your Data Protection Officer."
           >
-            <div className="mt-4 grid gap-4 rounded-xl border border-neutral-200 bg-white p-5 sm:grid-cols-2 dark:border-neutral-800 dark:bg-neutral-950">
+            <div className="mt-4 grid gap-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] sm:grid-cols-2 dark:border-neutral-800 dark:bg-neutral-950/85">
               <AdminField label="Data Protection Officer (DPO) name">
                 <Input
                   placeholder="Full name or office title"
@@ -289,7 +289,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Link
             to="/admin/audit-log"
-            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4 text-xs transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600"
+            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white/90 p-4 text-xs backdrop-blur-[2px] transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950/85 dark:hover:border-neutral-600"
           >
             <div className="flex items-center gap-3">
               <History className="h-4 w-4 text-red-600" aria-hidden />
@@ -307,7 +307,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
 
           <Link
             to="/admin/verifications"
-            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4 text-xs transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-neutral-600"
+            className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white/90 p-4 text-xs backdrop-blur-[2px] transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-950/85 dark:hover:border-neutral-600"
           >
             <div className="flex items-center gap-3">
               <ShieldCheck className="h-4 w-4 text-red-600" aria-hidden />

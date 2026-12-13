@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
-import {ExternalLink, RefreshCw, RotateCcw, Save, Trash2, Upload} from 'lucide-react';
+import {Check, ExternalLink, RefreshCw, RotateCcw, Save, Sparkles, Trash2, Upload} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -16,6 +16,7 @@ import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   DEFAULT_CENTRE_HOURS,
@@ -26,9 +27,17 @@ import {
   useAdminRefresh,
 } from '../lib/adminHelpers.ts';
 import {api, type DepartmentSignupMode, type ThemeMode} from '../lib/api.ts';
+import {UI_THEMES} from '../lib/themes.ts';
 
 export const AdminSettingsCentrePage: React.FC = () => {
   const toast = useToast();
+  const {
+    effectiveTheme,
+    uiTheme,
+    setUiTheme,
+    doodleBackdropEnabled,
+    setDoodleBackdropEnabled,
+  } = useHuduma();
   const {ready, isOnline, canManageSettings} = useAdminGuard();
   const {data, isLoading, isError, isFetching, dataUpdatedAt, refetch} =
     useAdminOverviewQuery(ready);
@@ -336,7 +345,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
             description="Shown on the public centre landing page, QR posters, and verification notices."
           >
             <div className="space-y-5 pt-4">
-              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-neutral-200 bg-white/90 p-4 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
                 <CentreLogo
                   logoUrl={branding?.logoUrl}
                   centerName={centerName || branding?.centerName}
@@ -412,7 +421,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                   e.preventDefault();
                   void handleSaveProfile();
                 }}
-                className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
+                className="space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85"
               >
                 <div className="grid gap-4 sm:grid-cols-2">
                   <AdminField label="Centre name">
@@ -526,7 +535,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                 e.preventDefault();
                 void handleSaveTheme();
               }}
-              className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
+              className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85"
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
@@ -594,6 +603,78 @@ export const AdminSettingsCentrePage: React.FC = () => {
                 </div>
               )}
             </form>
+
+            <div className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+                  <div>
+                    <div className="text-xs font-semibold text-black dark:text-white">
+                      Scribbles &amp; Kenyan doodles background
+                    </div>
+                    <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                      Show your hand-drawn civic &amp; Kenyan doodles behind the admin console, app pages, and chatrooms.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Scribbles and Kenyan doodles background"
+                  aria-checked={doodleBackdropEnabled}
+                  onClick={() => setDoodleBackdropEnabled(!doodleBackdropEnabled)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                    doodleBackdropEnabled
+                      ? 'border-red-600 bg-red-600'
+                      : 'border-neutral-300 bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                      doodleBackdropEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-black dark:text-white">
+                    Surface palette
+                  </span>
+                  <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Saved for this browser
+                  </span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                  {UI_THEMES.map((theme) => {
+                    const active = uiTheme === theme.id;
+                    const swatch = effectiveTheme === 'dark' ? theme.dark : theme.light;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setUiTheme(theme.id)}
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                          active
+                            ? 'border-red-600 bg-red-50/50 font-semibold text-black dark:border-red-500 dark:bg-red-950/30 dark:text-white'
+                            : 'border-neutral-200 bg-white/80 text-neutral-700 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300 dark:hover:border-neutral-600'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0 rounded border"
+                          style={{backgroundColor: swatch.canvas, borderColor: swatch.border}}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{theme.label}</span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           </AdminSection>
 
           {/* Department desk sign-up policy */}
@@ -606,7 +687,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                 e.preventDefault();
                 void handleSaveSignup();
               }}
-              className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
+              className="mt-4 space-y-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85"
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
@@ -712,7 +793,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                 e.preventDefault();
                 void handleSaveMediaLimit();
               }}
-              className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
+              className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border border-neutral-200 bg-white/90 p-5 backdrop-blur-[2px] dark:border-neutral-800 dark:bg-neutral-950/85"
             >
               <AdminField label="Maximum attachment size (MB)" className="w-48">
                 <Input

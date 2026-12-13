@@ -417,7 +417,7 @@ export const AdminEventsPage: React.FC = () => {
           : undefined
       }
     >
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white/90 backdrop-blur-[2px] sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900/75">
         {[
           {label: 'Upcoming', value: eventCounts.upcoming},
           {label: 'Today', value: eventCounts.today},

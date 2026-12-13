@@ -16,12 +16,13 @@ export const ChatDoodleBackdrop: React.FC<{
   const toneClass =
     variant === 'app'
       ? 'text-neutral-900/[0.085] dark:text-white/[0.075]'
-      : 'text-neutral-900/[0.085] dark:text-white/[0.075]';
+      : 'text-neutral-900/[0.09] dark:text-white/[0.08]';
+  const positionClass = className.includes('fixed') ? '' : 'absolute';
 
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 z-0 overflow-hidden select-none print:hidden ${toneClass} ${className}`}
+      className={`pointer-events-none ${positionClass} inset-0 z-0 overflow-hidden select-none print:hidden ${toneClass} ${className}`}
     >
       <svg className="h-full w-full" xmlns="http://www.w3.org/2000/svg">
         <defs>
