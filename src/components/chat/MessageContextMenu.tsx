@@ -10,6 +10,7 @@ export type MenuEntry =
       danger?: boolean;
       disabled?: boolean;
       active?: boolean;
+      keepOpen?: boolean;
       onSelect: () => void;
     }
   | {id: string; heading: string}
@@ -21,6 +22,7 @@ export const MessageContextMenu: React.FC<{
   y: number;
   quickReactions?: string[];
   onReact?: (emoji: string) => void;
+  header?: React.ReactNode;
   items: MenuEntry[];
   footer?: React.ReactNode;
   ignoreOutsideSelector?: string;
@@ -31,6 +33,7 @@ export const MessageContextMenu: React.FC<{
   y,
   quickReactions,
   onReact,
+  header,
   items,
   footer,
   ignoreOutsideSelector,
@@ -54,7 +57,7 @@ export const MessageContextMenu: React.FC<{
       left: Math.max(pad, Math.min(x, window.innerWidth - width - pad)),
       top: Math.max(pad, Math.min(y, window.innerHeight - height - pad)),
     });
-  }, [x, y, items.length]);
+  }, [x, y, items.length, Boolean(header)]);
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -115,17 +118,22 @@ export const MessageContextMenu: React.FC<{
       if (ignoreOutsideSelector && target?.closest(ignoreOutsideSelector)) return;
       if (!ref.current?.contains(target)) onCloseRef.current();
     };
+    const onExternalScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && ref.current?.contains(target)) return;
+      onCloseRef.current();
+    };
     const onExternalClose = () => onCloseRef.current();
 
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('scroll', onExternalClose, true);
+    document.addEventListener('scroll', onExternalScroll, true);
     window.addEventListener('resize', onExternalClose);
     window.addEventListener('blur', onExternalClose);
     return () => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('scroll', onExternalClose, true);
+      document.removeEventListener('scroll', onExternalScroll, true);
       window.removeEventListener('resize', onExternalClose);
       window.removeEventListener('blur', onExternalClose);
     };
@@ -166,6 +174,7 @@ export const MessageContextMenu: React.FC<{
           <div className="mx-2 mb-1 h-px bg-neutral-200 dark:bg-neutral-800" />
         </>
       )}
+      {header}
       {items.map((item) =>
         'separator' in item ? (
           <div
@@ -188,7 +197,7 @@ export const MessageContextMenu: React.FC<{
             disabled={item.disabled}
             aria-current={item.active ? 'true' : undefined}
             onClick={() => {
-              onClose();
+              if (!item.keepOpen) onClose();
               item.onSelect();
             }}
             className={`mx-1.5 flex w-[calc(100%-12px)] items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-[13px] font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 [@media(pointer:coarse)]:min-h-[42px] ${

@@ -751,6 +751,7 @@ export const ChatWorkspacePage: React.FC = () => {
   const [queueFilterMenu, setQueueFilterMenu] = useState<{
     x: number;
     y: number;
+    view?: 'root' | 'stage';
   } | null>(null);
   const [rulesDrawerChannel, setRulesDrawerChannel] = useState<CachedChannel | null>(null);
   const [deptActionConfirm, setDeptActionConfirm] = useState<{
@@ -3434,10 +3435,10 @@ export const ChatWorkspacePage: React.FC = () => {
         return;
       }
       const rect = e.currentTarget.getBoundingClientRect();
-      setQueueFilterMenu({x: rect.left, y: rect.bottom + 4});
+      setQueueFilterMenu({x: rect.left, y: rect.bottom + 4, view: 'root'});
       return;
     }
-    setQueueFilterMenu({x: e.clientX, y: e.clientY});
+    setQueueFilterMenu({x: e.clientX, y: e.clientY, view: 'root'});
   };
 
   const handleConfirmDeptAction = async () => {
@@ -8918,64 +8919,136 @@ export const ChatWorkspacePage: React.FC = () => {
 
       {/* Department queue filter context menu */}
       {queueFilterMenu && canManageInquiries && (() => {
+        const view = queueFilterMenu.view ?? 'root';
+        const mineCount = inquiries.filter((i) => i.assignedOfficerId === user.id).length;
+        const unassignedCount = inquiries.filter((i) => !i.assignedOfficerId).length;
+
+        if (view === 'stage') {
+          const stageItems: MenuEntry[] = [
+            {
+              id: 'qf-back',
+              label: 'Back to queue filters',
+              icon: <ChevronLeft />,
+              keepOpen: true,
+              onSelect: () =>
+                setQueueFilterMenu((prev) => (prev ? {...prev, view: 'root'} : null)),
+            },
+            {id: 'qf-stage-sep', separator: true},
+            {id: 'qf-hdr-lane', heading: 'Queue stage'},
+            {
+              id: 'qf-lane-all',
+              label: 'All stages',
+              active: clientLaneFilter === 'all',
+              icon: clientLaneFilter === 'all' ? <Check /> : undefined,
+              onSelect: () => setClientLaneFilter('all'),
+            },
+            ...(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map(
+              (lane): MenuEntry => ({
+                id: `qf-lane-${lane}`,
+                label: QUEUE_LANE_LABELS[lane],
+                active: clientLaneFilter === lane,
+                icon: clientLaneFilter === lane ? <Check /> : undefined,
+                onSelect: () => setClientLaneFilter(lane),
+              }),
+            ),
+          ];
+
+          return (
+            <MessageContextMenu
+              x={queueFilterMenu.x}
+              y={queueFilterMenu.y}
+              ariaLabel="Select queue stage"
+              ignoreOutsideSelector="[data-queue-filter-menu-toggle]"
+              items={stageItems}
+              onClose={() => setQueueFilterMenu(null)}
+            />
+          );
+        }
+
+        const header = (
+          <div className="px-2 pb-1.5">
+            <div className="mb-1 px-1 text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500">
+              Status
+            </div>
+            <div
+              role="group"
+              aria-label="Inquiry status filter"
+              className="grid grid-cols-3 gap-0.5 rounded-lg bg-neutral-100 p-0.5 dark:bg-neutral-800/80"
+            >
+              {(
+                [
+                  {id: 'all', label: 'All'},
+                  {id: 'open', label: 'Open'},
+                  {id: 'resolved', label: 'Resolved'},
+                ] as const
+              ).map((opt) => {
+                const active = clientStatusFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setClientStatusFilter(opt.id);
+                      setQueueFilterMenu(null);
+                    }}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${FOCUS_RING} ${
+                      active
+                        ? 'bg-white text-black shadow-sm dark:bg-neutral-900 dark:text-white'
+                        : 'text-neutral-600 hover:text-black dark:text-neutral-300 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+
         const items: MenuEntry[] = [
-          {id: 'qf-hdr-status', heading: 'Status'},
-          ...(['all', 'open', 'resolved'] as const).map(
-            (statusTab): MenuEntry => ({
-              id: `qf-status-${statusTab}`,
-              label:
-                statusTab === 'all'
-                  ? 'All statuses'
-                  : statusTab === 'open'
-                    ? 'Open inquiries'
-                    : 'Resolved inquiries',
-              active: clientStatusFilter === statusTab,
-              icon: clientStatusFilter === statusTab ? <Check /> : undefined,
-              onSelect: () => setClientStatusFilter(statusTab),
-            }),
-          ),
-          {id: 'qf-sep-assign', separator: true},
+          {id: 'qf-sep-top', separator: true},
           {id: 'qf-hdr-assign', heading: 'Assignment & priority'},
-          ...(
-            [
-              {id: 'all', label: 'Entire queue'},
-              {
-                id: 'mine',
-                label: `Assigned to me (${inquiries.filter((i) => i.assignedOfficerId === user.id).length})`,
-              },
-              {
-                id: 'unassigned',
-                label: `Unassigned (${inquiries.filter((i) => !i.assignedOfficerId).length})`,
-              },
-              {id: 'priority', label: 'Urgent & high priority'},
-            ] as const
-          ).map(
-            (opt): MenuEntry => ({
-              id: `qf-assign-${opt.id}`,
-              label: opt.label,
-              active: clientAssignFilter === opt.id,
-              icon: clientAssignFilter === opt.id ? <Check /> : undefined,
-              onSelect: () => setClientAssignFilter(opt.id),
-            }),
-          ),
-          {id: 'qf-sep-lane', separator: true},
-          {id: 'qf-hdr-lane', heading: 'Queue stage'},
           {
-            id: 'qf-lane-all',
-            label: 'All queue stages',
-            active: clientLaneFilter === 'all',
-            icon: clientLaneFilter === 'all' ? <Check /> : undefined,
-            onSelect: () => setClientLaneFilter('all'),
+            id: 'qf-assign-all',
+            label: 'Entire queue',
+            active: clientAssignFilter === 'all',
+            icon: clientAssignFilter === 'all' ? <Check /> : undefined,
+            onSelect: () => setClientAssignFilter('all'),
           },
-          ...(Object.keys(QUEUE_LANE_LABELS) as InquiryQueueLane[]).map(
-            (lane): MenuEntry => ({
-              id: `qf-lane-${lane}`,
-              label: QUEUE_LANE_LABELS[lane],
-              active: clientLaneFilter === lane,
-              icon: clientLaneFilter === lane ? <Check /> : undefined,
-              onSelect: () => setClientLaneFilter(lane),
-            }),
-          ),
+          {
+            id: 'qf-assign-mine',
+            label: `Mine (${mineCount})`,
+            active: clientAssignFilter === 'mine',
+            icon: clientAssignFilter === 'mine' ? <Check /> : undefined,
+            onSelect: () => setClientAssignFilter('mine'),
+          },
+          {
+            id: 'qf-assign-unassigned',
+            label: `Unassigned (${unassignedCount})`,
+            active: clientAssignFilter === 'unassigned',
+            icon: clientAssignFilter === 'unassigned' ? <Check /> : undefined,
+            onSelect: () => setClientAssignFilter('unassigned'),
+          },
+          {
+            id: 'qf-assign-priority',
+            label: 'Urgent & high priority',
+            active: clientAssignFilter === 'priority',
+            icon: clientAssignFilter === 'priority' ? <Check /> : undefined,
+            onSelect: () => setClientAssignFilter('priority'),
+          },
+          {id: 'qf-sep-lane', separator: true},
+          {
+            id: 'qf-stage-open',
+            label:
+              clientLaneFilter === 'all'
+                ? 'Queue stage · All'
+                : `Queue stage · ${QUEUE_LANE_LABELS[clientLaneFilter]}`,
+            active: clientLaneFilter !== 'all',
+            icon: <ChevronRight />,
+            keepOpen: true,
+            onSelect: () =>
+              setQueueFilterMenu((prev) => (prev ? {...prev, view: 'stage'} : null)),
+          },
         ];
 
         if (activeInquiryFilterCount > 0) {
@@ -9001,6 +9074,7 @@ export const ChatWorkspacePage: React.FC = () => {
             y={queueFilterMenu.y}
             ariaLabel="Filter conversations queue"
             ignoreOutsideSelector="[data-queue-filter-menu-toggle]"
+            header={header}
             items={items}
             onClose={() => setQueueFilterMenu(null)}
           />
