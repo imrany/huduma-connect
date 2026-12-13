@@ -16,6 +16,7 @@ import {MessageContextMenu, type MenuEntry} from './MessageContextMenu.tsx';
 interface PollCardProps {
   poll: ChatPoll;
   editedAt?: string | null;
+  media?: React.ReactNode;
   accentColor?: string | null;
   disabled?: boolean;
   busy?: boolean;
@@ -52,6 +53,7 @@ function formatDeadlineLabel(poll: ChatPoll): string | null {
 export const PollCard: React.FC<PollCardProps> = ({
   poll,
   editedAt,
+  media,
   accentColor,
   disabled = false,
   busy = false,
@@ -303,6 +305,8 @@ export const PollCard: React.FC<PollCardProps> = ({
           )}
         </h3>
       )}
+
+      {media && <div className="mt-2.5">{media}</div>}
 
       <div
         className="mt-3 space-y-2"

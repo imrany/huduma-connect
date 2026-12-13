@@ -957,6 +957,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setInquiryMenu(null);
     setQueueFilterMenu(null);
     setPinnedDrawerOpen(false);
+    setShowPollComposer(false);
   };
 
   const selectCitizen = (citizenId: number | null) => {
@@ -4453,13 +4454,13 @@ export const ChatWorkspacePage: React.FC = () => {
       </button>
     ) : null;
 
-  const renderAttachment = (msg: ChatMessage) => {
+  const renderAttachment = (msg: ChatMessage, insidePoll = false) => {
     const attachments = getMessageAttachments(msg);
     if (attachments.length === 0) return null;
 
     if (msg.pendingOffline || attachments.every((a) => !a.url)) {
       return (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <div className={insidePoll ? 'flex flex-wrap gap-1.5' : 'mt-1.5 flex flex-wrap gap-1.5'}>
           {attachments.map((att, idx) => (
             <div
               key={`${att.name}-${idx}`}
@@ -4491,13 +4492,19 @@ export const ChatWorkspacePage: React.FC = () => {
     }));
 
     return (
-      <div className="mt-1.5 space-y-2">
+      <div className={insidePoll ? 'space-y-2' : 'mt-1.5 space-y-2'}>
         {images.length === 1 && (
-          <div className="inline-block max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
+          <div
+            className={
+              insidePoll
+                ? 'block w-full overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950'
+                : 'inline-block max-w-md overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900'
+            }
+          >
             <button
               type="button"
               onClick={() => openLightbox(galleryItems, 0)}
-              className="group/single block overflow-hidden"
+              className={`group/single block overflow-hidden ${insidePoll ? 'w-full' : ''}`}
             >
               <MediaImage
                 src={images[0].url}
@@ -4506,14 +4513,19 @@ export const ChatWorkspacePage: React.FC = () => {
                 streamMb={videoStreamChunkMb}
                 sizeBytes={images[0].size}
                 lazy
-                loadingWrapperClassName="h-44 w-64 max-w-full"
+                wrapperClassName={insidePoll ? 'w-full' : undefined}
+                loadingWrapperClassName={insidePoll ? 'h-44 w-full' : 'h-44 w-64 max-w-full'}
                 placeholderContent={
                   <div className="flex flex-col items-center gap-1.5 text-neutral-400 dark:text-neutral-500">
                     <ImageIcon className="h-6 w-6" />
                     <span className="text-[11px] font-medium">Loading photo…</span>
                   </div>
                 }
-                className="max-h-72 max-w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]"
+                className={
+                  insidePoll
+                    ? 'max-h-64 w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]'
+                    : 'max-h-72 max-w-full object-contain transition-transform duration-200 group-hover/single:scale-[1.015]'
+                }
               />
             </button>
             {mediaDelete(msg, 'Delete media', false, images[0].id, images[0].name) && (
@@ -4530,7 +4542,11 @@ export const ChatWorkspacePage: React.FC = () => {
           const extraCount = Math.max(0, images.length - 4);
           const isThreeGrid = visibleImages.length === 3;
           return (
-            <div className="group/bundle inline-block w-full max-w-[440px] overflow-hidden rounded-xl border border-neutral-200 bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-800">
+            <div
+              className={`group/bundle overflow-hidden border border-neutral-200 bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-800 ${
+                insidePoll ? 'block w-full rounded-lg' : 'inline-block w-full max-w-[440px] rounded-xl'
+              }`}
+            >
               <div className="grid grid-cols-2 gap-0.5">
                 {visibleImages.map((img, idx) => {
                   const isThreeHero = isThreeGrid && idx === 0;
@@ -7213,7 +7229,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     </span>
                                   ) : null}
 
-                                  {renderAttachment(msg)}
+                                  {!msg.poll && renderAttachment(msg)}
 
                                   {eventCardNode}
 
@@ -7221,6 +7237,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     <PollCard
                                       poll={msg.poll}
                                       editedAt={msg.editedAt}
+                                      media={renderAttachment(msg, true)}
                                       accentColor={
                                         activeChannel && !activeChannel.isGeneral
                                           ? activeChannel.accentColor
@@ -8252,10 +8269,10 @@ export const ChatWorkspacePage: React.FC = () => {
                               </IconButton>
                             )}
 
-                            {!recording && (
+                            {!recording && !isDepartmentRoom && (
                               <IconButton
                                 label="Create poll"
-                                disabled={!isOnline || Boolean(canManageInquiries && !selectedCitizenId)}
+                                disabled={!isOnline}
                                 className="h-9 w-9"
                                 onClick={() => setShowPollComposer(true)}
                               >
@@ -9351,7 +9368,7 @@ export const ChatWorkspacePage: React.FC = () => {
         </form>
       </Dialog>
 
-      {activeChannel && (
+      {activeChannel && !isDepartmentRoom && (
         <PollComposerDialog
           open={showPollComposer}
           onOpenChange={setShowPollComposer}
@@ -9364,13 +9381,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 : activeChannel.name
           }
           accentColor={activeChannel.isGeneral ? undefined : activeChannel.accentColor}
-          citizenId={
-            isDepartmentRoom && user.role === 'citizen'
-              ? user.id
-              : isDepartmentRoom
-                ? selectedCitizenId
-                : null
-          }
+          citizenId={null}
           replyToMessageId={replyToMessage && replyToMessage.id > 0 ? replyToMessage.id : null}
           replyPreviewLabel={
             replyToMessage
@@ -9381,9 +9392,7 @@ export const ChatWorkspacePage: React.FC = () => {
           }
           sendAsDepartment={
             user.role === 'department' && Boolean(user.departmentId)
-              ? isDepartmentRoom && activeChannel.id === user.departmentId
-                ? true
-                : replyIdentity !== 'personal'
+              ? replyIdentity !== 'personal'
               : false
           }
           maxMessageMediaMb={maxMessageMediaMb}

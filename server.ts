@@ -9284,54 +9284,19 @@ async function startServer() {
         }
 
         const roomType = getDeptRoomType(dept);
-        if (roomType === 'general' || roomType === 'custom') {
-          if (!await canUserAccessCentreRoom(dept, user)) {
-            cleanupUploadedFiles();
-            res.status(403).json({
-              error: 'You are not a member of this private centre chatroom.',
-            });
-            return;
-          }
-        } else if (user.role === 'department' && user.departmentId !== dept.id) {
+        if (roomType === 'department') {
           cleanupUploadedFiles();
           res.status(403).json({
-            error: 'Department officers can only create polls in their own department room or accessible centre chatrooms.',
+            error: 'Polls are only available in #general and centre chatrooms, not department chats.',
           });
           return;
         }
-
-        if (
-          !dept.isGeneral &&
-          roomType === 'department' &&
-          user.role === 'citizen' &&
-          Boolean(dept.requiresFaceVerification)
-        ) {
-          const citizenDeptChecks = await db
-            .select({
-              id: faceVerifications.id,
-              status: faceVerifications.status,
-            })
-            .from(faceVerifications)
-            .where(
-              and(
-                eq(faceVerifications.channelId, dept.id),
-                eq(faceVerifications.userId, user.id),
-              ),
-            )
-            .orderBy(desc(faceVerifications.id))
-            .limit(10);
-          const fvMode = await getFaceVerificationMode();
-          const hasVerifiedCheck = citizenDeptChecks.some((r) => r.status === 'verified');
-          const hasManualSubmission =
-            fvMode === 'manual' && citizenDeptChecks[0]?.status === 'review_required';
-          if (!hasVerifiedCheck && !hasManualSubmission) {
-            cleanupUploadedFiles();
-            res.status(403).json({
-              error: `${dept.name} requires face verification before posting in this desk.`,
-              requiresFaceVerification: true,
-            });
-            return;
-          }
+        if (!await canUserAccessCentreRoom(dept, user)) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error: 'You are not a member of this private centre chatroom.',
+          });
+          return;
         }
 
         if (uploadedFiles.length > 0) {
@@ -9459,30 +9424,7 @@ async function startServer() {
           closesAt = new Date(Date.now() + parsedHours * 3600_000).toISOString();
         }
 
-        let targetCitizenId: number | null = null;
-        if (!dept.isGeneral && roomType === 'department') {
-          if (user.role === 'citizen') {
-            targetCitizenId = user.id;
-          } else {
-            const rawCitizenId = Number(body.citizenId);
-            if (!Number.isFinite(rawCitizenId) || rawCitizenId <= 0) {
-              cleanupUploadedFiles();
-              res.status(400).json({
-                error: 'Select a citizen inquiry thread to create a poll in a private department room.',
-              });
-              return;
-            }
-            const targetCitizen = (
-              await db.select().from(users).where(eq(users.id, rawCitizenId))
-            )[0];
-            if (!targetCitizen) {
-              cleanupUploadedFiles();
-              res.status(404).json({error: 'Selected citizen was not found.'});
-              return;
-            }
-            targetCitizenId = targetCitizen.id;
-          }
-        }
+        const targetCitizenId: number | null = null;
 
         let validReplyToMessageId: number | null = null;
         let replyParentSenderId: number | null = null;
@@ -9492,39 +9434,15 @@ async function startServer() {
             const parentMsg = (
               await db.select().from(messages).where(eq(messages.id, rawReplyId))
             )[0];
-            if (
-              parentMsg &&
-              parentMsg.channelId === dept.id &&
-              (dept.isGeneral || roomType === 'custom' || parentMsg.citizenId === targetCitizenId)
-            ) {
+            if (parentMsg && parentMsg.channelId === dept.id) {
               validReplyToMessageId = parentMsg.id;
               replyParentSenderId = parentMsg.senderId;
             }
           }
         }
 
-        let resolvedRecipientId: number | null = null;
-        if (replyParentSenderId && replyParentSenderId !== user.id) {
-          resolvedRecipientId = replyParentSenderId;
-        } else if (!dept.isGeneral && roomType === 'department') {
-          if (user.role === 'citizen') {
-            const primaryStaff = (
-              await db
-                .select({id: users.id})
-                .from(users)
-                .where(
-                  and(
-                    eq(users.role, 'department'),
-                    eq(users.departmentId, dept.id),
-                    eq(users.isBlocked, false),
-                  ),
-                )
-            )[0];
-            resolvedRecipientId = primaryStaff?.id ?? null;
-          } else if (targetCitizenId) {
-            resolvedRecipientId = targetCitizenId;
-          }
-        }
+        const resolvedRecipientId: number | null =
+          replyParentSenderId && replyParentSenderId !== user.id ? replyParentSenderId : null;
 
         let senderDeptRow: typeof departments.$inferSelect | null = null;
         if (user.role === 'department' && user.departmentId) {
@@ -9538,13 +9456,7 @@ async function startServer() {
           senderDeptRow && senderDeptRow.isApproved && !senderDeptRow.isBlocked,
         );
         const requestedAsDept = body.sendAsDepartment === true || body.sendAsDepartment === 'true';
-        const sendAsDepartment = hasActiveManagedDept
-          ? roomType === 'department' && senderDeptRow!.id === dept.id
-            ? true
-            : roomType === 'general' || roomType === 'custom'
-              ? requestedAsDept
-              : false
-          : false;
+        const sendAsDepartment = hasActiveManagedDept ? requestedAsDept : false;
 
         const now = new Date().toISOString();
         const allowMultiple = body.allowMultiple === true || body.allowMultiple === 'true';
@@ -9627,50 +9539,8 @@ async function startServer() {
           return msgRow;
         });
 
-        let didReopenTicket = false;
-        if (!dept.isGeneral && roomType === 'department' && targetCitizenId && user.role === 'citizen') {
-          await db
-            .insert(userDepartments)
-            .values({
-              userId: user.id,
-              departmentId: dept.id,
-              createdAt: now,
-            })
-            .onConflictDoNothing();
-
-          await db
-            .update(messages)
-            .set({status: 'open'})
-            .where(
-              and(
-                eq(messages.channelId, dept.id),
-                eq(messages.citizenId, targetCitizenId),
-              ),
-            );
-
-          const reopenedTickets = await db
-            .update(inquiryTickets)
-            .set({status: 'open', resolvedAt: null, updatedAt: now})
-            .where(
-              and(
-                eq(inquiryTickets.channelId, dept.id),
-                eq(inquiryTickets.citizenId, targetCitizenId),
-                eq(inquiryTickets.status, 'resolved'),
-              ),
-            )
-            .returning({id: inquiryTickets.id});
-          didReopenTicket = reopenedTickets.length > 0;
-        }
-
         const [hydrated] = await hydrateMessages([insertedMessage], dept.slug, user.id);
         await broadcastNewMessage(hydrated, dept.isGeneral);
-        if (didReopenTicket && targetCitizenId) {
-          await broadcastInquiryStatus({
-            channelId: dept.id,
-            citizenId: targetCitizenId,
-            status: 'open',
-          });
-        }
 
         void (async () => {
           const senderDisplayName =
@@ -9678,62 +9548,39 @@ async function startServer() {
               ? `${senderDeptRow.name} (${senderDeptRow.shortCode})`
               : user.name;
           const previewText = `Poll: ${question}`;
-          if (roomType === 'general' || roomType === 'custom') {
-            const roomLabel = dept.isGeneral ? '#general' : dept.name;
-            let targetIds: number[];
-            if (!dept.isPublic) {
-              const memberIds = (
-                await db
-                  .select({userId: roomMembers.userId})
-                  .from(roomMembers)
-                  .where(eq(roomMembers.channelId, dept.id))
-              ).map((m) => m.userId);
-              const adminIds = (
-                await db
-                  .select({id: users.id})
-                  .from(users)
-                  .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-              ).map((u) => u.id);
-              targetIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
-                (id) => id !== user.id,
-              );
-            } else {
-              targetIds = (
-                await db
-                  .select({id: users.id})
-                  .from(users)
-                  .where(eq(users.isBlocked, false))
-              )
-                .map((u) => u.id)
-                .filter((id) => id !== user.id);
-            }
-            if (targetIds.length > 0) {
-              await sendPushToUsers(targetIds, {
-                title: `${roomLabel} — ${senderDisplayName}`,
-                body: previewText.slice(0, 120),
-                url: `/channels/${dept.slug}#msg-${insertedMessage.id}`,
-                channelSlug: dept.slug,
-              });
-            }
-          } else if (user.role === 'citizen') {
-            const deptStaff = await db
-              .select({id: users.id})
-              .from(users)
-              .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false)));
-            const recipientIds = deptStaff.map((r) => r.id).filter((id) => id !== user.id);
-            if (recipientIds.length > 0) {
-              await sendPushToUsers(recipientIds, {
-                title: `New Poll · ${dept.name}`,
-                body: `${user.name}: ${previewText.slice(0, 100)}`,
-                url: `/channels/${dept.slug}`,
-                channelSlug: dept.slug,
-              });
-            }
-          } else if (targetCitizenId) {
-            await sendPushToUsers([targetCitizenId], {
-              title: `${senderDisplayName} posted a poll`,
-              body: previewText.slice(0, 110),
-              url: `/channels/${dept.slug}`,
+          const roomLabel = dept.isGeneral ? '#general' : dept.name;
+          let targetIds: number[];
+          if (!dept.isPublic) {
+            const memberIds = (
+              await db
+                .select({userId: roomMembers.userId})
+                .from(roomMembers)
+                .where(eq(roomMembers.channelId, dept.id))
+            ).map((m) => m.userId);
+            const adminIds = (
+              await db
+                .select({id: users.id})
+                .from(users)
+                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
+            ).map((u) => u.id);
+            targetIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
+              (id) => id !== user.id,
+            );
+          } else {
+            targetIds = (
+              await db
+                .select({id: users.id})
+                .from(users)
+                .where(eq(users.isBlocked, false))
+            )
+              .map((u) => u.id)
+              .filter((id) => id !== user.id);
+          }
+          if (targetIds.length > 0) {
+            await sendPushToUsers(targetIds, {
+              title: `${roomLabel} — ${senderDisplayName}`,
+              body: previewText.slice(0, 120),
+              url: `/channels/${dept.slug}#msg-${insertedMessage.id}`,
               channelSlug: dept.slug,
             });
           }
