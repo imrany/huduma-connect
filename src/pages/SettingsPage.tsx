@@ -2163,8 +2163,8 @@ export const SettingsPage: React.FC = () => {
                       title="Two-factor face verification (2FA)"
                       description={
                         user.hasFaceReference
-                          ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details during department desk setup.'
-                          : 'Enroll your face reference photo above to require a live face check during sign-in and department desk setup.'
+                          ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
+                          : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
                       }
                       control={
                         <div className="flex items-center gap-2.5">
@@ -2209,9 +2209,6 @@ export const SettingsPage: React.FC = () => {
                               try {
                                 await api.updateFaceTwoFactor({enabled: true});
                                 await refreshUser();
-                                toast.success(
-                                  'Two-factor face verification enabled for sign-in and department setup.',
-                                );
                               } catch (err) {
                                 toast.error(
                                   failMessage(err, 'Could not enable two-factor face verification.'),
