@@ -66,6 +66,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
 import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
 import {IconButton} from '../components/chat/IconButton.tsx';
@@ -2062,6 +2063,22 @@ export const ChatWorkspacePage: React.FC = () => {
   useEffect(() => {
     setDataAccessModalOpen(false);
   }, [selectedCitizenId, activeChannel?.slug]);
+
+  useEffect(() => {
+    if (!dataAccessModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !requestingDataAccess) {
+        setDataAccessModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [dataAccessModalOpen, requestingDataAccess]);
 
   const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
     setContextMenu(null);
@@ -9293,111 +9310,141 @@ export const ChatWorkspacePage: React.FC = () => {
         </form>
       </Dialog>
 
-      <Dialog
-        open={dataAccessModalOpen}
-        onOpenChange={(open) => {
-          if (!open && !requestingDataAccess) {
-            setDataAccessModalOpen(false);
-          }
-        }}
-        maxWidthClassName="max-w-md"
-      >
-        <form onSubmit={(e) => void handleSubmitDataAccessRequest(e)}>
-          <DialogHeader onClose={() => !requestingDataAccess && setDataAccessModalOpen(false)}>
-            <DialogTitle className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-              <span>Request citizen data access</span>
-            </DialogTitle>
-            <DialogDescription>
-              Automatically checked against desk association and logged for{' '}
-              <span className="font-semibold text-black dark:text-white">
-                {selectedInquiry?.citizenName || 'this citizen'}
-              </span>
-              . Approved grants remain active for 4 hours.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-4">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                Data scope requested
-              </span>
-              <Select
-                value={dataAccessScope}
-                onChange={(e) => setDataAccessScope(e.target.value as DataAccessScope)}
-              >
-                <option value="national_id">National ID number &amp; ID document</option>
-                <option value="face">Face ID portrait &amp; live captures</option>
-                <option value="contact">Contact details (email, phone, location)</option>
-                <option value="all">Full citizen record (ID, face &amp; contact)</option>
-              </Select>
-            </label>
+      {dataAccessModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Request citizen data access"
+            className="fixed inset-0 z-[60] overflow-y-auto bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
+          >
+            <main className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={requestingDataAccess}
+                  onClick={() => setDataAccessModalOpen(false)}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>
+                    Back to{' '}
+                    {selectedInquiry?.citizenName
+                      ? `${selectedInquiry.citizenName}’s inquiry`
+                      : 'inquiry'}
+                  </span>
+                </Button>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span>Automated DPA access request</span>
+                </span>
+              </div>
 
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                Purpose
-              </span>
-              <Select
-                value={dataAccessPurpose}
-                onChange={(e) => {
-                  const nextPurpose = e.target.value as DataAccessPurpose;
-                  setDataAccessPurpose(nextPurpose);
-                  if (
-                    !dataAccessReason.trim() ||
-                    Object.values(DATA_ACCESS_PURPOSE_REASON_DEFAULTS).includes(
-                      dataAccessReason.trim(),
-                    )
-                  ) {
-                    setDataAccessReason(DATA_ACCESS_PURPOSE_REASON_DEFAULTS[nextPurpose] || '');
-                  }
-                }}
-              >
-                <option value="verify_identity">Verify citizen identity at desk</option>
-                <option value="process_application">Process active service application</option>
-                <option value="service_record">Review or update service record</option>
-                <option value="other">Other documented desk purpose</option>
-              </Select>
-            </label>
+              <header className="border-b border-neutral-200 pb-5 dark:border-neutral-800">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+                    Request citizen data access
+                  </h1>
+                </div>
+                <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
+                  Automatically checked against desk association and logged for{' '}
+                  <span className="font-semibold text-black dark:text-white">
+                    {selectedInquiry?.citizenName || 'this citizen'}
+                  </span>
+                  . Approved grants remain active for 4 hours.
+                </p>
+              </header>
 
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-                Reason recorded in audit log
-              </span>
-              <Textarea
-                rows={3}
-                required
-                minLength={5}
-                maxLength={500}
-                value={dataAccessReason}
-                onChange={(e) => setDataAccessReason(e.target.value)}
-                placeholder="Describe why this citizen data is required for your desk task."
-              />
-            </label>
+              <form onSubmit={(e) => void handleSubmitDataAccessRequest(e)} className="space-y-5">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                    Data scope requested
+                  </span>
+                  <Select
+                    value={dataAccessScope}
+                    onChange={(e) => setDataAccessScope(e.target.value as DataAccessScope)}
+                  >
+                    <option value="national_id">National ID number &amp; ID document</option>
+                    <option value="face">Face ID portrait &amp; live captures</option>
+                    <option value="contact">Contact details (email, phone, location)</option>
+                    <option value="all">Full citizen record (ID, face &amp; contact)</option>
+                  </Select>
+                </label>
 
-            <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
-              Every automated approval, denial, document view, and revocation is permanently logged for centre administrators and included in the citizen&apos;s personal data log.
-            </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={requestingDataAccess}
-              onClick={() => setDataAccessModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={requestingDataAccess || dataAccessReason.trim().length < 5 || !isOnline}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{requestingDataAccess ? 'Evaluating…' : 'Submit automated request'}</span>
-            </Button>
-          </DialogFooter>
-        </form>
-      </Dialog>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                    Purpose
+                  </span>
+                  <Select
+                    value={dataAccessPurpose}
+                    onChange={(e) => {
+                      const nextPurpose = e.target.value as DataAccessPurpose;
+                      setDataAccessPurpose(nextPurpose);
+                      if (
+                        !dataAccessReason.trim() ||
+                        Object.values(DATA_ACCESS_PURPOSE_REASON_DEFAULTS).includes(
+                          dataAccessReason.trim(),
+                        )
+                      ) {
+                        setDataAccessReason(DATA_ACCESS_PURPOSE_REASON_DEFAULTS[nextPurpose] || '');
+                      }
+                    }}
+                  >
+                    <option value="verify_identity">Verify citizen identity at desk</option>
+                    <option value="process_application">Process active service application</option>
+                    <option value="service_record">Review or update service record</option>
+                    <option value="other">Other documented desk purpose</option>
+                  </Select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                    Reason recorded in audit log
+                  </span>
+                  <Textarea
+                    rows={4}
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    value={dataAccessReason}
+                    onChange={(e) => setDataAccessReason(e.target.value)}
+                    placeholder="Describe why this citizen data is required for your desk task."
+                  />
+                </label>
+
+                <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                  Every automated approval, denial, document view, and revocation is permanently logged for centre administrators and included in the citizen&apos;s personal data log.
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={requestingDataAccess}
+                    onClick={() => setDataAccessModalOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={
+                      requestingDataAccess || dataAccessReason.trim().length < 5 || !isOnline
+                    }
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>
+                      {requestingDataAccess ? 'Evaluating…' : 'Submit automated request'}
+                    </span>
+                  </Button>
+                </div>
+              </form>
+            </main>
+          </div>,
+          document.body,
+        )}
 
       {activeChannel && !isDepartmentRoom && (
         <PollComposerDialog

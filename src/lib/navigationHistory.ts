@@ -97,6 +97,7 @@ export function describeRouteLabel(
   if (pathname === '/admin/chatrooms/new') return 'Create Chatroom';
   if (pathname === '/admin/events') return 'Centre Events';
   if (pathname === '/admin/events/new') return 'Create Event';
+  if (/^\/admin\/events\/[^/]+\/rsvps$/.test(pathname)) return 'Event RSVPs & Invites';
   if (pathname === '/admin/broadcasts') return 'Broadcasts & Email Log';
   if (pathname === '/admin/broadcasts/new') return 'New Announcement';
   if (pathname === '/admin/posters') return 'QR Posters';

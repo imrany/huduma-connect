@@ -36,6 +36,7 @@ import {AdminDashboardPage} from './pages/AdminDashboardPage.tsx';
 import {AdminDepartmentCreatePage} from './pages/AdminDepartmentCreatePage.tsx';
 import {AdminDepartmentsPage} from './pages/AdminDepartmentsPage.tsx';
 import {AdminEventCreatePage} from './pages/AdminEventCreatePage.tsx';
+import {AdminEventRsvpsPage} from './pages/AdminEventRsvpsPage.tsx';
 import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
 import {AdminMessagesPage} from './pages/AdminMessagesPage.tsx';
 import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
@@ -465,6 +466,12 @@ const adminEventCreateRoute = createRoute({
   component: AdminEventCreatePage,
 });
 
+const adminEventRsvpsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/events/$eventId/rsvps',
+  component: AdminEventRsvpsPage,
+});
+
 const adminUserEditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/users/$userId/edit',
@@ -553,6 +560,7 @@ const routeTree = rootRoute.addChildren([
   adminChatroomCreateRoute,
   adminEventsRoute,
   adminEventCreateRoute,
+  adminEventRsvpsRoute,
   adminBroadcastsRoute,
   adminBroadcastCreateRoute,
   adminPostersRoute,

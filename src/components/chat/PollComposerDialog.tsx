@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   BarChart3,
   Clock,
@@ -14,17 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {api} from '../../lib/api.ts';
 import type {ChatMessage, ChatPoll, MessageAttachment} from '../../lib/offlineDb.ts';
 import {Button} from '../ui/button.tsx';
-import {
-  Dialog,
-  DialogBody,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../ui/dialog.tsx';
 import {Input, Select} from '../ui/input.tsx';
 
 interface PendingPollMedia {
@@ -242,6 +236,22 @@ export const PollComposerDialog: React.FC<PollComposerDialogProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onOpenChange, submitting]);
+
   const removedVotesCount = useMemo(() => {
     if (!editTarget) return 0;
     const keptIds = new Set(options.map((o) => o.id).filter((id): id is number => id !== null));
@@ -429,34 +439,58 @@ export const PollComposerDialog: React.FC<PollComposerDialogProps> = ({
 
   const minDatetimeLocal = toDatetimeLocalValue(new Date(Date.now() + 60_000));
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!submitting) onOpenChange(next);
-      }}
-      maxWidthClassName="max-w-lg"
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditMode ? 'Edit Poll' : 'Create Poll'}
+      className="fixed inset-0 z-[60] overflow-y-auto bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100"
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="flex max-h-[90vh] flex-col">
-        <DialogHeader onClose={() => !submitting && onOpenChange(false)}>
+      <main className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={submitting}
+            onClick={() => onOpenChange(false)}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to {channelName}</span>
+          </Button>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+            <BarChart3
+              className="h-3.5 w-3.5 shrink-0"
+              style={{color: accentColor || '#DC2626'}}
+              aria-hidden
+            />
+            <span>{isEditMode ? 'Edit interactive poll' : 'Interactive poll'}</span>
+          </span>
+        </div>
+
+        <header className="border-b border-neutral-200 pb-5 dark:border-neutral-800">
           <div className="flex items-center gap-2">
             <BarChart3
               className="h-5 w-5 shrink-0"
               style={{color: accentColor || '#DC2626'}}
               aria-hidden
             />
-            <DialogTitle>{isEditMode ? 'Edit Poll' : 'Create Poll'}</DialogTitle>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+              {isEditMode ? 'Edit Poll' : 'Create Poll'}
+            </h1>
           </div>
-          <DialogDescription>
+          <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
             {isEditMode
               ? `Update the question, media, choices, deadline, and settings in ${channelName}.`
               : `Post an interactive vote in ${channelName}${
                   replyPreviewLabel ? ` · Replying to ${replyPreviewLabel}` : ''
                 }.`}
-          </DialogDescription>
-        </DialogHeader>
+          </p>
+        </header>
 
-        <DialogBody className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
               {error}
@@ -826,37 +860,37 @@ export const PollComposerDialog: React.FC<PollComposerDialogProps> = ({
               </label>
             )}
           </div>
-        </DialogBody>
-
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={submitting}
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={submitting}
-            style={
-              accentColor
-                ? {backgroundColor: accentColor, borderColor: accentColor}
-                : undefined
-            }
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>{isEditMode ? 'Saving changes…' : 'Posting poll…'}</span>
-              </>
-            ) : (
-              <span>{isEditMode ? 'Save Changes' : 'Post Poll'}</span>
-            )}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={submitting}
+              style={
+                accentColor
+                  ? {backgroundColor: accentColor, borderColor: accentColor}
+                  : undefined
+              }
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{isEditMode ? 'Saving changes…' : 'Posting poll…'}</span>
+                </>
+              ) : (
+                <span>{isEditMode ? 'Save Changes' : 'Post Poll'}</span>
+              )}
+            </Button>
+          </div>
+        </form>
+      </main>
+    </div>,
+    document.body,
   );
 };

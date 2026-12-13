@@ -356,6 +356,16 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (/^\/admin\/events\/[^/]+\/rsvps$/.test(pathname)) {
+    return {
+      title: `Event RSVPs & Invites — ${centreName} Admin | Huduma Hub`,
+      description: `Manage event attendees, direct invitations, and RSVPs at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname === '/admin/events') {
     return {
       title: `Manage Events — ${centreName} Admin | Huduma Hub`,
