@@ -212,10 +212,9 @@ export const RoomRulesPage: React.FC = () => {
               variant="ghost"
               size="sm"
               onClick={backNav.goBack}
-              aria-label={backNav.label}
-              title={backNav.label}
             >
               <ArrowLeft className="h-4 w-4" />
+              <span>{backNav.label}</span>
             </Button>
 
             {channel && isDeptRoom && (
