@@ -144,7 +144,7 @@ import {
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {checkTextAppropriateness, checkUrlSafety} from '../lib/profanityFilter.ts';
-import {isPushSubscribed, subscribeToWebPush} from '../lib/pushClient.ts';
+import {subscribeToWebPush} from '../lib/pushClient.ts';
 import {
   readCachedChannelsPayload,
   readCachedEventsPayload,
@@ -604,13 +604,9 @@ export const ChatWorkspacePage: React.FC = () => {
     wsConnected,
     onlineUserIds,
     typingUsers,
-    webpushSupported,
     maxMessageMediaMb,
     maxMessageMediaBytes,
     faceVerificationMode,
-    themeForced,
-    userThemePreference,
-    setUserThemePreference,
     doodleBackdropEnabled,
     videoStreamChunkMb,
     refreshUser,
@@ -745,10 +741,6 @@ export const ChatWorkspacePage: React.FC = () => {
     x: number;
     y: number;
     inquiry: InquirySummary;
-  } | null>(null);
-  const [userMenu, setUserMenu] = useState<{
-    x: number;
-    y: number;
   } | null>(null);
   const [queueFilterMenu, setQueueFilterMenu] = useState<{
     x: number;
@@ -957,7 +949,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     setPinnedDrawerOpen(false);
   };
@@ -998,7 +989,6 @@ export const ChatWorkspacePage: React.FC = () => {
       void navigate({to: '/login'});
       return;
     }
-    void isPushSubscribed().then(setPushActive);
   }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
@@ -2062,7 +2052,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setContextMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     setDeptMenu({x, y, dept: item});
   });
@@ -2071,7 +2060,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setContextMenu(null);
     setWorkspaceContextMenu(null);
     setDeptMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     setInquiryMenu({x, y, inquiry: item});
   });
@@ -2085,8 +2073,7 @@ export const ChatWorkspacePage: React.FC = () => {
       !contextMenu &&
       !deptMenu &&
       !workspaceContextMenu &&
-      !inquiryMenu &&
-      !userMenu,
+      !inquiryMenu,
     allowRight: true,
     allowLeft: Boolean(activeChannel),
     onSwipeRight: () => setMobileDrawerOpen(true),
@@ -2239,17 +2226,6 @@ export const ChatWorkspacePage: React.FC = () => {
       kept.push(rawLine);
     }
     return kept.join('\n').trim();
-  };
-
-  const handleEnablePushQuick = async () => {
-    try {
-      await subscribeToWebPush();
-      setPushActive(true);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to enable push notifications';
-      setSendError(msg);
-      toast.error(msg);
-    }
   };
 
   const handleToggleVoiceRecord = async () => {
@@ -3351,7 +3327,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setContextMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     if (anchorToElement) {
       if (deptMenu?.dept.id === room.id) {
@@ -3374,7 +3349,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setContextMenu(null);
     setDeptMenu(null);
     setInquiryMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     if (anchorToHeader) {
       if (workspaceContextMenu) {
@@ -3399,7 +3373,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setContextMenu(null);
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
-    setUserMenu(null);
     setQueueFilterMenu(null);
     if (anchorToElement) {
       if (inquiryMenu?.inquiry.citizenId === inquiry.citizenId) {
@@ -3413,31 +3386,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setInquiryMenu({x: e.clientX, y: e.clientY, inquiry});
   };
 
-  const openUserMenu = (
-    e: React.MouseEvent<HTMLElement>,
-    anchorToElement = false,
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setContextMenu(null);
-    setDeptMenu(null);
-    setWorkspaceContextMenu(null);
-    setInquiryMenu(null);
-    setQueueFilterMenu(null);
-    if (anchorToElement) {
-      if (userMenu) {
-        setUserMenu(null);
-        return;
-      }
-      const panelEl = e.currentTarget.closest<HTMLElement>('[data-user-menu-panel]');
-      const rect = (panelEl || e.currentTarget).getBoundingClientRect();
-      // Approximate menu height so upward placement opens cleanly above the user footer.
-      setUserMenu({x: rect.left + 6, y: Math.max(12, rect.top - 260)});
-      return;
-    }
-    setUserMenu({x: e.clientX, y: e.clientY});
-  };
-
   const openQueueFilterMenu = (
     e: React.MouseEvent<HTMLElement>,
     anchorToElement = false,
@@ -3448,7 +3396,6 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
-    setUserMenu(null);
     if (anchorToElement) {
       if (queueFilterMenu) {
         setQueueFilterMenu(null);
@@ -3654,6 +3601,18 @@ export const ChatWorkspacePage: React.FC = () => {
     }
 
     items.push({id: 'hdr-centre', heading: centreName});
+    if (isAdminOrManager) {
+      items.push({
+        id: 'ws-admin-console',
+        label:
+          adminAttentionCount > 0
+            ? `Admin console (${adminAttentionCount})`
+            : 'Admin console',
+        icon: <Shield />,
+        badge: adminAttentionCount > 0 ? adminAttentionCount : undefined,
+        onSelect: () => void navigate({to: '/admin'}),
+      });
+    }
     items.push({
       id: 'ws-centre-events',
       label:
@@ -4422,18 +4381,7 @@ export const ChatWorkspacePage: React.FC = () => {
           data-user-menu-panel
           className="flex items-center gap-1 border-t border-neutral-200 bg-neutral-100 px-2 py-2 dark:border-neutral-800 dark:bg-neutral-900"
         >
-          <button
-            type="button"
-            data-user-menu-toggle="true"
-            onClick={(e) => openUserMenu(e, true)}
-            onContextMenu={(e) => openUserMenu(e, false)}
-            aria-haspopup="menu"
-            aria-expanded={Boolean(userMenu)}
-            aria-label={`Account menu for ${user.name}`}
-            className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-neutral-200/70 dark:hover:bg-neutral-800 ${
-              userMenu ? 'bg-neutral-200/80 dark:bg-neutral-800' : ''
-            } ${FOCUS_RING}`}
-          >
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1">
             <UserAvatar
               name={user.name}
               color={user.avatarColor}
@@ -4463,13 +4411,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 {adminAttentionCount > 99 ? '99+' : adminAttentionCount}
               </span>
             )}
-            <ChevronDown
-              aria-hidden
-              className={`h-3.5 w-3.5 shrink-0 text-neutral-500 transition-transform duration-150 dark:text-neutral-400 ${
-                userMenu ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
+          </div>
           <IconButton label="Account settings" onClick={() => void navigate({to: '/settings'})}>
             <Settings className="h-4 w-4" />
           </IconButton>
@@ -8790,111 +8732,6 @@ export const ChatWorkspacePage: React.FC = () => {
           onClose={() => setWorkspaceContextMenu(null)}
         />
       )}
-
-      {/* User account quick menu */}
-      {userMenu && (() => {
-        const items: MenuEntry[] = [
-          {
-            id: 'usr-heading',
-            heading: `${user.name} · ${
-              user.role === 'manager'
-                ? formatManagerRightsSummary(user.role, user.permissions)
-                : roleLabel(user.role)
-            }`,
-          },
-          {
-            id: 'usr-settings',
-            label: 'Account settings',
-            icon: <Settings />,
-            onSelect: () => {
-              setMobileDrawerOpen(false);
-              void navigate({to: '/settings'});
-            },
-          },
-        ];
-
-        if (webpushSupported) {
-          items.push({
-            id: 'usr-push',
-            label: pushActive ? 'Push alerts enabled' : 'Enable push alerts',
-            icon: <Bell />,
-            active: pushActive,
-            disabled: pushActive || !isOnline,
-            onSelect: () => void handleEnablePushQuick(),
-          });
-        }
-
-        if (!themeForced) {
-          items.push(
-            {id: 'usr-theme-hdr', heading: 'Appearance'},
-            {
-              id: 'usr-theme-system',
-              label: 'System theme',
-              icon: <Monitor />,
-              active: userThemePreference === 'system',
-              onSelect: () => void setUserThemePreference('system'),
-            },
-            {
-              id: 'usr-theme-light',
-              label: 'Light mode',
-              icon: <Sun />,
-              active: userThemePreference === 'light',
-              onSelect: () => void setUserThemePreference('light'),
-            },
-            {
-              id: 'usr-theme-dark',
-              label: 'Dark mode',
-              icon: <Moon />,
-              active: userThemePreference === 'dark',
-              onSelect: () => void setUserThemePreference('dark'),
-            },
-          );
-        }
-
-        items.push(
-          {id: 'usr-sep-nav', separator: true},
-          {
-            id: 'usr-events',
-            label: 'Centre events',
-            icon: <CalendarDays />,
-            onSelect: () => {
-              setMobileDrawerOpen(false);
-              openEventsHub(null);
-            },
-          },
-          {
-            id: 'usr-centre',
-            label: 'Huduma Centre directory',
-            icon: <Building2 />,
-            onSelect: () => {
-              setMobileDrawerOpen(false);
-              void navigate({to: '/centre'});
-            },
-          },
-        );
-
-        items.push(
-          {id: 'usr-sep-out', separator: true},
-          {
-            id: 'usr-signout',
-            label: 'Sign out',
-            danger: true,
-            icon: <LogOut />,
-            onSelect: () => setSignOutConfirmOpen(true),
-          },
-        );
-
-        return (
-          <MessageContextMenu
-            x={userMenu.x}
-            y={userMenu.y}
-            ariaLabel="Account options"
-            ignoreOutsideSelector="[data-user-menu-toggle]"
-            items={items}
-            onClose={() => setUserMenu(null)}
-          />
-        );
-      })()}
 
       {/* Department queue filter context menu */}
       {queueFilterMenu && canManageInquiries && (() => {
