@@ -139,9 +139,11 @@ import {FAST_TRANSITION} from '../lib/motion.ts';
 import {
   cacheChannelMessages,
   cacheChannels,
+  clearSharedTargetPayload,
   enqueueOutboxMessage,
   getCachedChannelMessageSnapshot,
   getCachedChannels,
+  getLatestSharedTargetPayload,
   getOutboxMessages,
   type CachedChannel,
   type ChatMessage,
@@ -655,7 +657,9 @@ export const ChatWorkspacePage: React.FC = () => {
   );
   const [dismissedBannerEventId, setDismissedBannerEventId] = useState<number | null>(null);
   const [rsvpBusyId, setRsvpBusyId] = useState<number | null>(null);
-  const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(null);
+  const [selectedCitizenId, setSelectedCitizenId] = useState<number | null>(
+    () => channelSearch.citizenId ?? null,
+  );
   const [revealClientContact, setRevealClientContact] = useState(false);
   const [clientListSearch, setClientListSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
@@ -1004,9 +1008,11 @@ export const ChatWorkspacePage: React.FC = () => {
 
   useEffect(() => {
     pauseAllMedia();
-    resetComposer();
+    if (channelSearch.shared !== '1') {
+      resetComposer();
+    }
     resetConversationUi();
-    setSelectedCitizenId(null);
+    setSelectedCitizenId(channelSearch.citizenId ?? null);
     setClientListSearch('');
     setMobileDrawerOpen(false);
     setMobileRightDrawerOpen(false);
@@ -1157,6 +1163,15 @@ export const ChatWorkspacePage: React.FC = () => {
       isDepartmentRoom &&
       (user.role === 'admin' || user.role === 'manager' || user.role === 'department'),
   );
+
+  useEffect(() => {
+    if (!canManageInquiries || typeof channelSearch.citizenId !== 'number') return;
+    if (selectedCitizenId !== channelSearch.citizenId) {
+      resetConversationUi();
+      setRevealClientContact(false);
+      setSelectedCitizenId(channelSearch.citizenId);
+    }
+  }, [channelSearch.citizenId, canManageInquiries, selectedCitizenId]);
 
   const {data: inquiriesData, isLoading: loadingInquiries} = useQuery({
     queryKey: ['inquiries', activeChannel?.slug, user?.id],
@@ -2028,6 +2043,72 @@ export const ChatWorkspacePage: React.FC = () => {
     user,
     channelSearch.shareEvent,
     allEvents,
+    isReadOnlyManager,
+    isDeptBlocked,
+    routeSlug,
+    navigate,
+    setDraft,
+  ]);
+
+  // Consume external media/text forwarded from /share-target once the target room/thread is active.
+  useEffect(() => {
+    if (!user || !activeChannel || channelSearch.shared !== '1') return;
+    if (
+      canManageInquiries &&
+      typeof channelSearch.citizenId === 'number' &&
+      selectedCitizenId !== channelSearch.citizenId
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void getLatestSharedTargetPayload().then((payload) => {
+      if (cancelled) return;
+      void clearSharedTargetPayload();
+      if (payload && !isReadOnlyManager && !isDeptBlocked) {
+        const textParts = Array.from(
+          new Set(
+            [payload.title, payload.text, payload.url]
+              .map((part) => part.trim())
+              .filter(Boolean),
+          ),
+        );
+        if (textParts.length > 0) {
+          setDraft(textParts.join('\n'));
+        }
+        if (payload.files.length > 0) {
+          const files = payload.files.map(
+            (entry) =>
+              new File([entry.blob], entry.name, {
+                type: entry.type || entry.blob.type || 'application/octet-stream',
+              }),
+          );
+          addPendingFiles(files);
+        }
+        window.setTimeout(() => {
+          composerRef.current?.focus();
+        }, 60);
+      } else if (payload && (isReadOnlyManager || isDeptBlocked)) {
+        toast.warning('Shared media could not be attached because this channel is read-only or paused.');
+      }
+      void navigate({
+        to: '/channels/$channelId',
+        params: {channelId: routeSlug},
+        search: {},
+        replace: true,
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    user,
+    activeChannel,
+    channelSearch.shared,
+    channelSearch.citizenId,
+    canManageInquiries,
+    selectedCitizenId,
     isReadOnlyManager,
     isDeptBlocked,
     routeSlug,

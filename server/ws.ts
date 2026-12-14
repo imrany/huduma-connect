@@ -116,6 +116,7 @@ interface ClientConnection {
   user: AuthUser;
   tokenHash: string | null;
   isAlive: boolean;
+  isForegroundActive: boolean;
 }
 
 interface CachedRoomMeta {
@@ -174,6 +175,15 @@ function safeWsSend(ws: WebSocket, payload: string): void {
 
 export function getOnlineUserIds(): number[] {
   return Array.from(userSocketCounts.keys());
+}
+
+export function isUserActivelyUsingApp(userId: number): boolean {
+  for (const c of clients) {
+    if (c.user.id === userId && c.ws.readyState === WebSocket.OPEN && c.isForegroundActive) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function flushPresenceDeltasNow() {
@@ -946,11 +956,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
         return;
       }
 
+      const activeParam = reqUrl.searchParams.get('active');
       const clientConn: ClientConnection = {
         ws,
         user,
         tokenHash: token.startsWith('hs_') ? hashSessionToken(token) : null,
         isAlive: true,
+        isForegroundActive: activeParam !== '0',
       };
       registeredClient = clientConn;
       registerClientSocket(clientConn);
@@ -971,12 +983,19 @@ export function attachWebSocketServer(httpServer: HttpServer) {
 
       ws.on('message', async (raw) => {
         try {
+          clientConn.isAlive = true;
           const data = JSON.parse(raw.toString()) as {
             type?: string;
+            active?: boolean;
             channelId?: number;
             channelIsGeneral?: boolean;
             citizenId?: number | null;
           };
+
+          if (data.type === 'presence:state' && typeof data.active === 'boolean') {
+            clientConn.isForegroundActive = data.active;
+            return;
+          }
 
           if (
             (data.type === 'typing:start' || data.type === 'typing:stop') &&

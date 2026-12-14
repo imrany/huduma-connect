@@ -82,7 +82,7 @@ export const LoginPage: React.FC = () => {
     mode?: string;
     join?: string;
     pendingDept?: string;
-    returnTo?: string;
+    returnTo?: 'register-department' | 'share-target';
   };
   const {user, isOnline, emailSupported, faceAuthEnabled, signInWithSession} = useHuduma();
   const toast = useToast();
@@ -389,6 +389,10 @@ export const LoginPage: React.FC = () => {
 
   useEffect(() => {
     if (!user || submitting || pendingRecoveryGate || skipAutoRedirectRef.current) return;
+    if (searchParams?.returnTo === 'share-target') {
+      void navigate({to: '/share-target', replace: true});
+      return;
+    }
     if (searchParams?.returnTo === 'register-department') {
       void navigate({
         to: '/register',
@@ -687,6 +691,10 @@ export const LoginPage: React.FC = () => {
     setLockedState(null);
     clearSavedInputs();
     signInWithSession(token, loggedUser);
+    if (searchParams?.returnTo === 'share-target') {
+      void navigate({to: '/share-target', replace: true});
+      return;
+    }
     if (searchParams?.returnTo === 'register-department') {
       void navigate({
         to: '/register',

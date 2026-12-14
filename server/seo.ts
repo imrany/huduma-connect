@@ -201,6 +201,54 @@ export function buildDynamicManifest(branding: ServerBranding) {
     theme_color: '#FFFFFF',
     background_color: '#FFFFFF',
     categories: ['government', 'communication', 'utilities'],
+    share_target: {
+      action: '/share-target',
+      method: 'POST',
+      enctype: 'multipart/form-data',
+      params: {
+        title: 'title',
+        text: 'text',
+        url: 'url',
+        files: [
+          {
+            name: 'media',
+            accept: [
+              'image/*',
+              'video/*',
+              'audio/*',
+              'application/pdf',
+              'text/plain',
+              'text/csv',
+              'application/msword',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              '.jpg',
+              '.jpeg',
+              '.png',
+              '.gif',
+              '.webp',
+              '.mp4',
+              '.mov',
+              '.m4v',
+              '.mkv',
+              '.avi',
+              '.3gp',
+              '.mp3',
+              '.wav',
+              '.ogg',
+              '.opus',
+              '.m4a',
+              '.aac',
+              '.webm',
+              '.pdf',
+              '.txt',
+              '.csv',
+              '.doc',
+              '.docx',
+            ],
+          },
+        ],
+      },
+    },
     icons: [
       {
         src: '/pwa-192x192.png',
@@ -561,7 +609,8 @@ export async function resolveServerSeo(
     pathname.startsWith('/admin') ||
     pathname.startsWith('/settings') ||
     pathname === '/department-settings' ||
-    pathname.startsWith('/poster');
+    pathname.startsWith('/poster') ||
+    pathname.startsWith('/share-target');
 
   if (isPrivateWorkspaceRoute) {
     return {

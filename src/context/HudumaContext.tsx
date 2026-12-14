@@ -19,7 +19,10 @@ import {
   type ChatPoll,
   type ChatReaction,
 } from '../lib/offlineDb.ts';
-import {syncWebPushSubscriptionIfPermitted} from '../lib/pushClient.ts';
+import {
+  syncWebPushSubscriptionIfPermitted,
+  unsubscribeFromWebPush,
+} from '../lib/pushClient.ts';
 import {
   clearAllPwaCache,
   readCachedBootstrap,
@@ -484,15 +487,41 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
     let cancelled = false;
     let reconnectTimer: number | undefined;
+    let lastActiveSent: boolean | null = null;
+
+    const isWindowActivelyInUse = (): boolean =>
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      (typeof document.hasFocus !== 'function' || document.hasFocus());
+
+    const pushPresenceState = (force = false) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const active = isWindowActivelyInUse();
+      if (!force && lastActiveSent === active) return;
+      lastActiveSent = active;
+      try {
+        ws.send(JSON.stringify({type: 'presence:state', active}));
+      } catch {
+        // ignore closed socket
+      }
+    };
 
     const connect = () => {
       if (cancelled) return;
-      const wsUrl = resolveWsUrl('/ws', token ? {token} : undefined);
+      const initialActive = isWindowActivelyInUse() ? '1' : '0';
+      const wsUrl = resolveWsUrl('/ws', {
+        ...(token ? {token} : {}),
+        active: initialActive,
+      });
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!cancelled) setWsConnected(true);
+        if (!cancelled) {
+          setWsConnected(true);
+          pushPresenceState(true);
+        }
       };
 
       ws.onclose = (ev) => {
@@ -868,8 +897,31 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
     connect();
 
+    const onVisibilityOrFocusChange = () => pushPresenceState(false);
+    const onPageHide = () => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        lastActiveSent = false;
+        try {
+          ws.send(JSON.stringify({type: 'presence:state', active: false}));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrFocusChange);
+    window.addEventListener('focus', onVisibilityOrFocusChange);
+    window.addEventListener('blur', onVisibilityOrFocusChange);
+    window.addEventListener('pageshow', onVisibilityOrFocusChange);
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityOrFocusChange);
+      window.removeEventListener('focus', onVisibilityOrFocusChange);
+      window.removeEventListener('blur', onVisibilityOrFocusChange);
+      window.removeEventListener('pageshow', onVisibilityOrFocusChange);
+      window.removeEventListener('pagehide', onPageHide);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (wsRef.current) {
         wsRef.current.close();
@@ -894,8 +946,15 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   }, []);
 
   const logout = useCallback(() => {
-    void api.logoutSession().catch(() => {});
-    setAuthToken(null);
+    const tokenSnapshot = getAuthToken();
+    void unsubscribeFromWebPush()
+      .catch(() => {})
+      .finally(() => {
+        void api.logoutSession().catch(() => {});
+        if (tokenSnapshot && getAuthToken() === tokenSnapshot) {
+          setAuthToken(null);
+        }
+      });
     setUser(null);
     setIsAuthLoading(false);
     setLastLoginAt(0);

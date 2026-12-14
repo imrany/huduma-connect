@@ -1,9 +1,10 @@
-import {eq, inArray} from 'drizzle-orm';
+import {and, eq, inArray} from 'drizzle-orm';
 import nodemailer, {type Transporter} from 'nodemailer';
 import * as webpush from 'web-push';
 import {db, getAppConfigMap, setAppConfigValue} from '../src/db/index.ts';
 import {emailLogs, pushSubscriptions, users} from '../src/db/schema.ts';
 import {decryptText, encryptText, isEncryptionKeyConfigured} from './crypto.ts';
+import {isUserActivelyUsingApp} from './ws.ts';
 
 let vapidInitialized = false;
 let cachedPublicKey = '';
@@ -290,19 +291,41 @@ export interface PushDispatchReport {
   lastError: string | null;
 }
 
+export interface PushNotificationPayload {
+  title: string;
+  body: string;
+  url: string;
+  channelSlug?: string;
+  tag?: string;
+  alwaysShow?: boolean;
+}
+
+export interface PushDispatchOptions {
+  skipIfActive?: boolean;
+  alwaysShow?: boolean;
+}
+
 export async function sendPushToUsersWithReport(
   userIds: number[],
-  payload: {
-    title: string;
-    body: string;
-    url: string;
-    channelSlug?: string;
-    tag?: string;
-  },
+  payload: PushNotificationPayload,
+  options?: PushDispatchOptions,
 ): Promise<PushDispatchReport> {
-  if (userIds.length === 0 || !(await isWebPushConfigured())) {
+  const uniqueUserIds = Array.from(new Set(userIds)).filter(
+    (id) => Number.isFinite(id) && id > 0,
+  );
+  if (uniqueUserIds.length === 0 || !(await isWebPushConfigured())) {
     return {sent: 0, attempted: 0, failed: 0, lastError: null};
   }
+
+  const skipIfActive = options?.skipIfActive !== false;
+  const targetUserIds = skipIfActive
+    ? uniqueUserIds.filter((id) => !isUserActivelyUsingApp(id))
+    : uniqueUserIds;
+
+  if (targetUserIds.length === 0) {
+    return {sent: 0, attempted: 0, failed: 0, lastError: null};
+  }
+
   const publicKey = await initWebPush();
   if (!publicKey) {
     return {
@@ -314,9 +337,13 @@ export async function sendPushToUsersWithReport(
   }
 
   const eligibleRows = await db
-    .select({id: users.id, pushNotifications: users.pushNotifications})
+    .select({
+      id: users.id,
+      pushNotifications: users.pushNotifications,
+      isBlocked: users.isBlocked,
+    })
     .from(users)
-    .where(inArray(users.id, userIds));
+    .where(and(inArray(users.id, targetUserIds), eq(users.isBlocked, false)));
 
   const eligibleUsers = eligibleRows
     .filter((u) => u.pushNotifications)
@@ -338,7 +365,10 @@ export async function sendPushToUsersWithReport(
   let sentCount = 0;
   let failedCount = 0;
   let lastError: string | null = null;
-  const serialized = JSON.stringify(payload);
+  const serialized = JSON.stringify({
+    ...payload,
+    ...(options?.alwaysShow ? {alwaysShow: true} : {}),
+  });
 
   await Promise.all(
     subs.map(async (sub) => {
@@ -404,14 +434,9 @@ export async function sendPushToUsersWithReport(
 
 export async function sendPushToUsers(
   userIds: number[],
-  payload: {
-    title: string;
-    body: string;
-    url: string;
-    channelSlug?: string;
-    tag?: string;
-  },
+  payload: PushNotificationPayload,
+  options?: PushDispatchOptions,
 ): Promise<number> {
-  const report = await sendPushToUsersWithReport(userIds, payload);
+  const report = await sendPushToUsersWithReport(userIds, payload, options);
   return report.sent;
 }

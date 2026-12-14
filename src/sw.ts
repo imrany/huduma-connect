@@ -9,6 +9,7 @@ import {
   NetworkOnly,
   StaleWhileRevalidate,
 } from 'workbox-strategies';
+import {saveSharedTargetPayload, type SharedMediaFileEntry} from './lib/offlineDb.ts';
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<string | {url: string; revision: string | null}>;
@@ -30,6 +31,55 @@ self.addEventListener('message', (event) => {
   if (event.data && (event.data as {type?: string}).type === 'SKIP_WAITING') {
     void self.skipWaiting();
   }
+});
+
+// Intercept OS Web Share Target POST requests (from WhatsApp, Files, Gallery, etc.)
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (
+    event.request.method !== 'POST' ||
+    url.origin !== self.location.origin ||
+    url.pathname !== '/share-target'
+  ) {
+    return;
+  }
+
+  event.respondWith(
+    (async () => {
+      try {
+        const formData = await event.request.formData();
+        const rawTitle = formData.get('title');
+        const rawText = formData.get('text');
+        const rawUrl = formData.get('url');
+        const rawFiles = formData.getAll('media');
+
+        const files: SharedMediaFileEntry[] = [];
+        for (const entry of rawFiles) {
+          if (files.length >= 10) break;
+          if (entry instanceof File && entry.size > 0) {
+            const safeName = (entry.name || 'shared-file').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 160);
+            const buffer = await entry.arrayBuffer();
+            const mimeType = entry.type || 'application/octet-stream';
+            files.push({
+              blob: new Blob([buffer], {type: mimeType}),
+              name: safeName,
+              type: mimeType,
+            });
+          }
+        }
+
+        await saveSharedTargetPayload({
+          title: typeof rawTitle === 'string' ? rawTitle.slice(0, 500) : '',
+          text: typeof rawText === 'string' ? rawText.slice(0, 4000) : '',
+          url: typeof rawUrl === 'string' ? rawUrl.slice(0, 2000) : '',
+          files,
+        });
+        return Response.redirect('/share-target', 303);
+      } catch {
+        return Response.redirect('/share-target?error=1', 303);
+      }
+    })(),
+  );
 });
 
 // Serve the precached SPA shell immediately for app routes (e.g. /channels/general)
@@ -166,7 +216,14 @@ registerRoute(
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 
-  let data: {title?: string; body?: string; url?: string; channelSlug?: string; tag?: string} = {};
+  let data: {
+    title?: string;
+    body?: string;
+    url?: string;
+    channelSlug?: string;
+    tag?: string;
+    alwaysShow?: boolean;
+  } = {};
   try {
     data = event.data.json() as {
       title?: string;
@@ -174,6 +231,7 @@ self.addEventListener('push', (event) => {
       url?: string;
       channelSlug?: string;
       tag?: string;
+      alwaysShow?: boolean;
     };
   } catch {
     data = {title: 'Huduma Hub', body: event.data.text()};
@@ -196,12 +254,28 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(title, options).catch(() =>
-      self.registration.showNotification(title, {
-        body,
-        data: {url: data.url || '/channels/general'},
-      }),
-    ),
+    (async () => {
+      if (!data.alwaysShow) {
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        const hasActiveForegroundClient = windowClients.some(
+          (client) =>
+            client.visibilityState === 'visible' &&
+            ('focused' in client ? Boolean((client as WindowClient).focused) : true),
+        );
+        if (hasActiveForegroundClient) {
+          return;
+        }
+      }
+      await self.registration.showNotification(title, options).catch(() =>
+        self.registration.showNotification(title, {
+          body,
+          data: {url: data.url || '/channels/general'},
+        }),
+      );
+    })(),
   );
 });
 
@@ -209,17 +283,26 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawUrl =
     (event.notification.data as {url?: string} | undefined)?.url || '/channels/general';
-  const targetUrl = new URL(rawUrl, self.location.origin).href;
+  const parsedTarget = new URL(rawUrl, self.location.origin);
+  const targetUrl = parsedTarget.href;
+  const relativeTarget = `${parsedTarget.pathname}${parsedTarget.search}${parsedTarget.hash}`;
 
   event.waitUntil(
     self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(async (windowClients) => {
       for (const client of windowClients) {
         if ('focus' in client) {
-          const focused = await client.focus();
-          if (focused && 'navigate' in focused) {
-            return (focused as WindowClient).navigate(targetUrl);
+          const focused = (await client.focus().catch(() => client)) as WindowClient;
+          if (focused.url && new URL(focused.url).origin === self.location.origin) {
+            focused.postMessage({
+              type: 'HUDUMA_NAVIGATE',
+              url: relativeTarget,
+            });
+            return focused;
           }
-          return focused || client;
+          if ('navigate' in focused) {
+            return focused.navigate(targetUrl);
+          }
+          return focused;
         }
       }
       if (self.clients.openWindow) {

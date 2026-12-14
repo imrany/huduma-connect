@@ -162,9 +162,24 @@ export interface OutboxItem {
   createdAt: string;
 }
 
+export interface SharedMediaFileEntry {
+  blob: Blob;
+  name: string;
+  type: string;
+}
+
+export interface SharedTargetPayload {
+  id: 'pending';
+  title: string;
+  text: string;
+  url: string;
+  files: SharedMediaFileEntry[];
+  createdAt: number;
+}
+
 const DB_NAME = 'huduma-offline-db';
-const DB_VERSION = 2;
-const REQUIRED_STORES = ['channels', 'messages', 'outbox'] as const;
+const DB_VERSION = 3;
+const REQUIRED_STORES = ['channels', 'messages', 'outbox', 'sharedMedia'] as const;
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
@@ -177,6 +192,9 @@ function ensureObjectStores(db: IDBPDatabase) {
   }
   if (!db.objectStoreNames.contains('outbox')) {
     db.createObjectStore('outbox', {keyPath: 'clientTempId'});
+  }
+  if (!db.objectStoreNames.contains('sharedMedia')) {
+    db.createObjectStore('sharedMedia', {keyPath: 'id'});
   }
 }
 
@@ -369,5 +387,44 @@ export async function clearAllOfflineCache() {
     await db.clear('messages');
   } catch {
     // Ignore IDB failures when clearing offline cache
+  }
+}
+
+export async function saveSharedTargetPayload(
+  payload: Omit<SharedTargetPayload, 'id' | 'createdAt'>,
+): Promise<void> {
+  const db = await getOfflineDb();
+  await db.put('sharedMedia', {
+    id: 'pending',
+    title: payload.title,
+    text: payload.text,
+    url: payload.url,
+    files: payload.files,
+    createdAt: Date.now(),
+  } satisfies SharedTargetPayload);
+}
+
+export async function getLatestSharedTargetPayload(): Promise<SharedTargetPayload | null> {
+  try {
+    const db = await getOfflineDb();
+    const row = (await db.get('sharedMedia', 'pending')) as SharedTargetPayload | undefined;
+    if (!row) return null;
+    // Expire stale unconsumed payloads older than 2 hours
+    if (Date.now() - row.createdAt > 2 * 60 * 60 * 1000) {
+      await db.delete('sharedMedia', 'pending');
+      return null;
+    }
+    return row;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearSharedTargetPayload(): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    await db.delete('sharedMedia', 'pending');
+  } catch {
+    // Ignore IDB cleanup failures
   }
 }

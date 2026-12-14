@@ -57,6 +57,7 @@ import {
   hasAdminRight,
   parsePermissions,
   serializePermissions,
+  type ManagerPermissionKey,
   type ManagerPermissions,
 } from './src/lib/permissions.ts';
 import {
@@ -699,6 +700,48 @@ async function touchDepartmentDataAccessGrant(grantId: number): Promise<void> {
   }
 }
 
+async function getStaffUsersByRight(
+  right?: ManagerPermissionKey | null,
+  excludeUserId?: number,
+) {
+  const rows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      permissions: users.permissions,
+      emailNotifications: users.emailNotifications,
+      pushNotifications: users.pushNotifications,
+    })
+    .from(users)
+    .where(and(eq(users.isBlocked, false), inArray(users.role, ['admin', 'manager'])));
+
+  return rows.filter((u) => {
+    if (excludeUserId && u.id === excludeUserId) return false;
+    if (u.role === 'admin') return true;
+    if (!right) return true;
+    return parsePermissions(u.permissions)[right];
+  });
+}
+
+async function getDepartmentOfficerIds(
+  departmentId: number,
+  excludeUserId?: number,
+): Promise<number[]> {
+  const rows = await db
+    .select({id: users.id})
+    .from(users)
+    .where(
+      and(
+        eq(users.departmentId, departmentId),
+        eq(users.role, 'department'),
+        eq(users.isBlocked, false),
+      ),
+    );
+  return rows.map((r) => r.id).filter((id) => id !== excludeUserId);
+}
+
 async function serializeUser(row: typeof users.$inferSelect) {
   const primaryAdminId = await getPrimaryAdminId();
   return {
@@ -1296,6 +1339,20 @@ async function recordFailedLoginAttempt(userRow: typeof users.$inferSelect): Pro
     await revokeAllUserSessions(userRow.id, 'account_locked');
     disconnectUserSockets(userRow.id, 'Account locked after multiple failed attempts');
     broadcastAdminAttentionUpdated('account_locked');
+    void getStaffUsersByRight('canManageUsers', userRow.id)
+      .then((staff) => {
+        if (staff.length === 0) return;
+        return sendPushToUsers(
+          staff.map((s) => s.id),
+          {
+            title: 'Security Alert: Account Locked',
+            body: `${userRow.name} (${userRow.email}) was temporarily locked after failed sign-in attempts.`,
+            url: '/admin/users',
+            tag: `admin-security-lock-${userRow.id}`,
+          },
+        );
+      })
+      .catch(() => {});
     return {lockedNow: true, lockedUntil, remainingAttempts: 0};
   }
   await db
@@ -2892,6 +2949,32 @@ async function startServer() {
       });
       broadcastAdminAttentionUpdated('citizen_registered');
 
+      void getStaffUsersByRight('canManageUsers', inserted.id)
+        .then((staff) => {
+          if (staff.length === 0) return;
+          if (resolvedNationalIdStatus === 'pending_review') {
+            return sendPushToUsers(
+              staff.map((s) => s.id),
+              {
+                title: 'ID Verification Review Needed',
+                body: `${inserted.name} registered with a National ID awaiting visual review.`,
+                url: '/admin/verifications',
+                tag: 'admin-verifications',
+              },
+            );
+          }
+          return sendPushToUsers(
+            staff.map((s) => s.id),
+            {
+              title: 'New Member Joined',
+              body: `${inserted.name} registered on ${branding.appName}.`,
+              url: '/admin/users',
+              tag: 'admin-new-members',
+            },
+          );
+        })
+        .catch(() => {});
+
       void sendEmailNotification({
         to: inserted.email,
         subject: `Welcome to ${branding.appName}`,
@@ -3914,10 +3997,34 @@ async function startServer() {
           html: `<p>Hello <strong>${escapeHtml(attachedOfficer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> has been submitted at <strong>${escapeHtml(officeLocation)}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
         });
 
-        const reviewers = (await db
-          .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
-          .from(users)
-          .where(and(or(eq(users.role, 'admin'), eq(users.role, 'manager')), eq(users.isBlocked, false))));
+        const reviewers = await getStaffUsersByRight('canManageDepartments', attachedOfficer.id);
+        if (reviewers.length > 0) {
+          void sendPushToUsers(
+            reviewers.map((r) => r.id),
+            {
+              title: `Department Approval Needed: ${createdDept.shortCode}`,
+              body: `${createdDept.name} registered at ${officeLocation} and awaits your review.`,
+              url: '/admin/departments',
+              tag: 'admin-departments',
+            },
+          );
+        }
+        if (newOfficerValues?.idVerifRecord?.status === 'pending_review') {
+          void getStaffUsersByRight('canManageUsers', attachedOfficer.id)
+            .then((idReviewers) => {
+              if (idReviewers.length === 0) return;
+              return sendPushToUsers(
+                idReviewers.map((r) => r.id),
+                {
+                  title: 'Officer ID Verification Needed',
+                  body: `${attachedOfficer.name} (${createdDept.shortCode}) submitted a National ID for visual review.`,
+                  url: '/admin/verifications',
+                  tag: 'admin-verifications',
+                },
+              );
+            })
+            .catch(() => {});
+        }
         for (const rev of reviewers) {
           if (rev.emailNotifications) {
             void sendEmailNotification({
@@ -6742,19 +6849,27 @@ async function startServer() {
       broadcastPhoneChangeUpdated(user.id);
 
       const branding = await getBrandingPayload();
-      const admins = (await db
-        .select({email: users.email, name: users.name, emailNotifications: users.emailNotifications})
-        .from(users)
-        .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))));
+      const reviewers = await getStaffUsersByRight('canManageUsers', user.id);
+      if (reviewers.length > 0) {
+        void sendPushToUsers(
+          reviewers.map((r) => r.id),
+          {
+            title: `Phone Change Request: ${user.name}`,
+            body: `${user.name} requested to change their phone number to ${phoneCheck.normalized}.`,
+            url: '/admin/verifications',
+            tag: 'admin-verifications',
+          },
+        );
+      }
       const escape = (s: string) =>
         s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      for (const adm of admins) {
+      for (const adm of reviewers) {
         if (adm.emailNotifications) {
           void sendEmailNotification({
             to: adm.email,
             subject: `[${branding.appName}] Phone change request from ${user.name}`,
-            text: `${user.name} requested a phone number change from ${user.phone || 'Not set'} to ${phoneCheck.normalized}. Review it in Admin Console -> Users.`,
-            html: `<p>Hello <strong>${escape(adm.name)}</strong>,</p><p>Citizen <strong>${escape(user.name)}</strong> requested to change their phone number from <code>${escape(user.phone || 'Not set')}</code> to <code>${escape(phoneCheck.normalized)}</code>.</p><p>Review this request in the Admin Console under Users.</p>`,
+            text: `${user.name} requested a phone number change from ${user.phone || 'Not set'} to ${phoneCheck.normalized}. Review it in Admin Console -> Verifications.`,
+            html: `<p>Hello <strong>${escape(adm.name)}</strong>,</p><p>Citizen <strong>${escape(user.name)}</strong> requested to change their phone number from <code>${escape(user.phone || 'Not set')}</code> to <code>${escape(phoneCheck.normalized)}</code>.</p><p>Review this request in the Admin Console under Verifications.</p>`,
           });
         }
       }
@@ -7114,21 +7229,25 @@ async function startServer() {
 
         if (isPendingReview) {
           const branding = await getBrandingPayload();
-          const admins = await db
-            .select({
-              email: users.email,
-              name: users.name,
-              emailNotifications: users.emailNotifications,
-            })
-            .from(users)
-            .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)));
-          for (const adm of admins) {
+          const reviewers = await getStaffUsersByRight('canManageUsers', user.id);
+          if (reviewers.length > 0) {
+            void sendPushToUsers(
+              reviewers.map((r) => r.id),
+              {
+                title: `ID Review Queued: ${user.name}`,
+                body: `${user.name} submitted a ${formatKenyanNationalIdKind(idCheck.kind)} requiring visual review.`,
+                url: '/admin/verifications',
+                tag: 'admin-verifications',
+              },
+            );
+          }
+          for (const adm of reviewers) {
             if (adm.emailNotifications) {
               void sendEmailNotification({
                 to: adm.email,
                 subject: `[${branding.appName}] National ID Review Queued: ${user.name}`,
                 text: `${user.name} submitted a ${formatKenyanNationalIdKind(idCheck.kind)} verification that was routed to the Admin review queue. Encrypted ID photos remain securely retained for service requests.`,
-                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Users</strong>.</p><p>Uploaded ID photos stay encrypted and saved securely for future centre requests.</p>`,
+                html: `<p>Hello <strong>${escapeHtml(adm.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> submitted a ${escapeHtml(formatKenyanNationalIdKind(idCheck.kind))} verification that requires visual review under <strong>Admin Console &rarr; Verifications</strong>.</p><p>Uploaded ID photos stay encrypted and saved securely for future centre requests.</p>`,
               });
             }
           }
@@ -9137,12 +9256,10 @@ async function startServer() {
                 .from(roomMembers)
                 .where(eq(roomMembers.channelId, dept.id)))
                 .map((m) => m.userId);
-              const adminIds = (await db
-                .select({id: users.id})
-                .from(users)
-                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))))
-                .map((u) => u.id);
-              allowedNotifyIdSet = new Set([...memberIds, ...adminIds]);
+              const staffRoomManagers = (await getStaffUsersByRight('canManageChatrooms')).map(
+                (u) => u.id,
+              );
+              allowedNotifyIdSet = new Set([...memberIds, ...staffRoomManagers]);
             }
 
             const matchesToken = (textBody: string, token: string): boolean => {
@@ -9301,24 +9418,39 @@ async function startServer() {
                 .from(users)
                 .where(and(eq(users.departmentId, dept.id), eq(users.isBlocked, false))));
 
-              const admins = (await db
-                .select({
-                  id: users.id,
-                  email: users.email,
-                  name: users.name,
-                  emailNotifications: users.emailNotifications,
-                })
-                .from(users)
-                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false))));
+              const ticketRow = (await db
+                .select({priority: inquiryTickets.priority, status: inquiryTickets.status})
+                .from(inquiryTickets)
+                .where(
+                  and(
+                    eq(inquiryTickets.channelId, dept.id),
+                    eq(inquiryTickets.citizenId, user.id),
+                  ),
+                )
+                .limit(1))[0];
+              const isUrgentOrEscalated =
+                ticketRow?.priority === 'urgent' || ticketRow?.status === 'escalated';
 
-              const recipients = deptStaff.length > 0 ? deptStaff : admins;
-              const recipientIds = recipients.map((r) => r.id).filter((id) => id !== user.id);
+              const chatManagers = await getStaffUsersByRight('canParticipateInChat', user.id);
+              const recipients =
+                deptStaff.length > 0
+                  ? deptStaff
+                  : chatManagers;
+              const pushRecipientIds = Array.from(
+                new Set([
+                  ...recipients.map((r) => r.id),
+                  ...(isUrgentOrEscalated ? chatManagers.map((m) => m.id) : []),
+                ]),
+              ).filter((id) => id !== user.id);
 
-              await sendPushToUsers(recipientIds, {
-                title: `New Inquiry · ${dept.name}`,
+              await sendPushToUsers(pushRecipientIds, {
+                title: isUrgentOrEscalated
+                  ? `Urgent Inquiry · ${dept.name}`
+                  : `New Inquiry · ${dept.name}`,
                 body: `${user.name}: ${previewText.slice(0, 100)}`,
-                url: `/channels/${dept.slug}`,
+                url: `/channels/${dept.slug}?citizenId=${user.id}#msg-${inserted.id}`,
                 channelSlug: dept.slug,
+                tag: `inquiry-${dept.id}-${user.id}`,
               });
 
               for (const staff of recipients) {
@@ -9344,7 +9476,7 @@ async function startServer() {
                   body: sendAsDepartment
                     ? previewText.slice(0, 110)
                     : `${user.name}: ${previewText.slice(0, 100)}`,
-                  url: `/channels/${dept.slug}`,
+                  url: `/channels/${dept.slug}#msg-${inserted.id}`,
                   channelSlug: dept.slug,
                 });
                 if (citizen.emailNotifications) {
@@ -9886,13 +10018,10 @@ async function startServer() {
                 .from(roomMembers)
                 .where(eq(roomMembers.channelId, dept.id))
             ).map((m) => m.userId);
-            const adminIds = (
-              await db
-                .select({id: users.id})
-                .from(users)
-                .where(and(eq(users.role, 'admin'), eq(users.isBlocked, false)))
-            ).map((u) => u.id);
-            targetIds = Array.from(new Set([...memberIds, ...adminIds])).filter(
+            const staffRoomManagers = (await getStaffUsersByRight('canManageChatrooms')).map(
+              (u) => u.id,
+            );
+            targetIds = Array.from(new Set([...memberIds, ...staffRoomManagers])).filter(
               (id) => id !== user.id,
             );
           } else {
@@ -11474,6 +11603,80 @@ async function startServer() {
         assignedOfficerId: updatedTicket.assignedOfficerId,
       });
 
+      void (async () => {
+        const citizenRow = (
+          await db
+            .select({name: users.name})
+            .from(users)
+            .where(eq(users.id, citizenId))
+            .limit(1)
+        )[0];
+        const citizenName = citizenRow?.name || `Citizen #${citizenId}`;
+        const assignedTargetId =
+          typeof updates.assignedOfficerId === 'number' &&
+          updates.assignedOfficerId !== ticket.assignedOfficerId &&
+          updates.assignedOfficerId !== user.id
+            ? updates.assignedOfficerId
+            : null;
+
+        if (transferredToDepartment) {
+          const targetOfficers = await getDepartmentOfficerIds(
+            transferredToDepartment.id,
+            user.id,
+          );
+          const fallbackManagers = await getStaffUsersByRight('canParticipateInChat', user.id);
+          const transferTargets =
+            targetOfficers.length > 0
+              ? targetOfficers
+              : fallbackManagers.map((m) => m.id);
+          if (transferTargets.length > 0) {
+            await sendPushToUsers(transferTargets, {
+              title: `Inquiry Transferred · ${transferredToDepartment.shortCode}`,
+              body: `${user.name} transferred ${citizenName}'s inquiry from ${dept.name}.`,
+              url: `/channels/${transferredToDepartment.slug}?citizenId=${citizenId}`,
+              channelSlug: transferredToDepartment.slug,
+              tag: `inquiry-transfer-${transferredToDepartment.id}-${citizenId}`,
+            });
+          }
+        }
+
+        if (assignedTargetId) {
+          await sendPushToUsers([assignedTargetId], {
+            title: `Inquiry Assigned · ${dept.shortCode}`,
+            body: `${user.name} assigned ${citizenName}'s inquiry in ${dept.name} to you.`,
+            url: `/channels/${dept.slug}?citizenId=${citizenId}`,
+            channelSlug: dept.slug,
+            tag: `inquiry-assign-${dept.id}-${citizenId}`,
+          });
+        }
+
+        const markedUrgent = nextPriority === 'urgent' && ticket.priority !== 'urgent';
+        const markedEscalated =
+          body.ticketStatus === 'escalated' &&
+          ticket.status !== 'escalated' &&
+          !transferredToDepartment;
+        if (markedUrgent || markedEscalated) {
+          const [managers, deptOfficers] = await Promise.all([
+            getStaffUsersByRight('canParticipateInChat', user.id),
+            getDepartmentOfficerIds(dept.id, user.id),
+          ]);
+          const urgentTargets = Array.from(
+            new Set([...managers.map((m) => m.id), ...deptOfficers]),
+          ).filter((id) => id !== assignedTargetId);
+          if (urgentTargets.length > 0) {
+            await sendPushToUsers(urgentTargets, {
+              title: markedEscalated
+                ? `Inquiry Escalated · ${dept.shortCode}`
+                : `Urgent Inquiry · ${dept.shortCode}`,
+              body: `${citizenName}'s inquiry in ${dept.name} was marked ${markedEscalated ? 'escalated' : 'urgent'} by ${user.name}.`,
+              url: `/channels/${dept.slug}?citizenId=${citizenId}`,
+              channelSlug: dept.slug,
+              tag: `inquiry-urgent-${dept.id}-${citizenId}`,
+            });
+          }
+        }
+      })().catch(() => {});
+
       res.json({
         ticket: updatedTicket,
         transferredTo: transferredToDepartment
@@ -12164,6 +12367,24 @@ async function startServer() {
         verificationId: savedRow.id,
       });
 
+      if (isSelfCitizen) {
+        void (async () => {
+          const officerIds = await getDepartmentOfficerIds(dept.id);
+          const targets =
+            officerIds.length > 0
+              ? officerIds
+              : (await getStaffUsersByRight('canParticipateInChat')).map((m) => m.id);
+          if (targets.length === 0) return;
+          await sendPushToUsers(targets, {
+            title: `Face Verification Submitted · ${dept.shortCode}`,
+            body: `${user.name} submitted a live face check for ${dept.name}${savedRow.status === 'verified' ? ' (matched).' : ' (review needed).'}`,
+            url: `/channels/${dept.slug}?citizenId=${citizenId}`,
+            channelSlug: dept.slug,
+            tag: `face-check-${dept.id}-${citizenId}`,
+          });
+        })().catch(() => {});
+      }
+
       res.status(201).json({
         verification: isStaff ? savedRow : redactFaceVerificationForCitizen(savedRow),
         mode,
@@ -12366,12 +12587,16 @@ async function startServer() {
       return;
     }
     const branding = await getBrandingPayload();
-    const report = await sendPushToUsersWithReport([req.user!.id], {
-      title: `${branding.appName} Alerts Active`,
-      body: 'Real-time service desk notifications are active for your account.',
-      url: '/channels/general',
-      tag: `huduma-test-${Date.now()}`,
-    });
+    const report = await sendPushToUsersWithReport(
+      [req.user!.id],
+      {
+        title: `${branding.appName} Alerts Active`,
+        body: 'Real-time service desk notifications are active for your account.',
+        url: '/channels/general',
+        tag: `huduma-test-${Date.now()}`,
+      },
+      {skipIfActive: false, alwaysShow: true},
+    );
     res.json({
       sent: report.sent,
       attempted: report.attempted,
@@ -14147,6 +14372,12 @@ async function startServer() {
             html: `<p>Hello <strong>${escapeHtml(createdUser.name)}</strong>,</p><p>An administrator created the <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> desk and assigned you as its department officer on <strong>${escapeHtml(branding.appName)}</strong>.</p>`,
           });
         } else if (existingManagerRow) {
+          void sendPushToUsers([existingManagerRow.id], {
+            title: `Assigned to ${createdDept.name}`,
+            body: `An administrator assigned you as desk officer for ${createdDept.name} (${createdDept.shortCode}).`,
+            url: `/channels/${createdDept.slug}`,
+            channelSlug: createdDept.slug,
+          });
           void sendEmailNotification({
             to: existingManagerRow.email,
             subject: `[${branding.appName}] Assigned to Department Desk: ${createdDept.name}`,
@@ -14230,6 +14461,17 @@ async function startServer() {
       invalidateDeptApprovalCache(deptId);
       for (const officer of assignedOfficers) {
         invalidateAuthUserCache(officer.id);
+      }
+      if (assignedOfficers.length > 0) {
+        void sendPushToUsers(
+          assignedOfficers.map((o) => o.id),
+          {
+            title: `Department Desk Approved: ${dept.shortCode}`,
+            body: `${dept.name} was approved by ${req.user!.name} and is now live.`,
+            url: `/channels/${dept.slug}`,
+            channelSlug: dept.slug,
+          },
+        );
       }
       broadcastDepartmentUpdated(deptId);
       res.json({ok: true, department: updated});
@@ -14344,6 +14586,27 @@ async function startServer() {
         .set(deptUpdates)
         .where(eq(departments.id, deptId))
         .returning())[0];
+
+      if (
+        typeof req.body?.isBlocked === 'boolean' &&
+        req.body.isBlocked !== Boolean(dept.isBlocked)
+      ) {
+        void getDepartmentOfficerIds(deptId, req.user!.id)
+          .then((officerIds) => {
+            if (officerIds.length === 0) return;
+            return sendPushToUsers(officerIds, {
+              title: updated.isBlocked
+                ? `Desk Paused: ${dept.shortCode}`
+                : `Desk Restored: ${dept.shortCode}`,
+              body: updated.isBlocked
+                ? `${dept.name} was paused by ${req.user!.name}.`
+                : `${dept.name} is active again for citizen inquiries.`,
+              url: `/channels/${dept.slug}`,
+              channelSlug: dept.slug,
+            });
+          })
+          .catch(() => {});
+      }
 
       broadcastDepartmentUpdated(deptId);
       res.json({
@@ -14973,6 +15236,27 @@ async function startServer() {
           summary: `Updated account #${targetId} (${changedSummaryParts.join(', ')}).`,
         });
 
+        if (
+          targetId !== actor.id &&
+          !nextBlocked &&
+          (nextRole !== target.role ||
+            resolvedDeptId !== target.departmentId ||
+            permissions !== undefined ||
+            unlockAccount === true)
+        ) {
+          void sendPushToUsers([targetId], {
+            title: 'Account Access Updated',
+            body: `An administrator updated your account access (${changedSummaryParts.join(', ')}).`,
+            url:
+              nextRole === 'admin' || nextRole === 'manager'
+                ? '/admin'
+                : nextRole === 'department'
+                  ? '/department-settings'
+                  : '/settings',
+            tag: `account-access-${targetId}`,
+          });
+        }
+
         res.json({ok: true, user: await serializeUser(updated)});
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
@@ -15529,7 +15813,8 @@ async function startServer() {
         void sendPushToUsers(notifyIds, {
           title: `${branding.appName}: Data Download Request`,
           body: `${user.name} requested to download their personal data.`,
-          url: '/admin?tab=users',
+          url: '/admin/verifications',
+          tag: 'admin-verifications',
         });
       }
       for (const reviewer of reviewers) {
@@ -17133,6 +17418,22 @@ async function startServer() {
           .where(eq(eventRsvps.eventId, ev.id)))[0]?.count || 0;
 
       broadcastEventUpdated(ev.id);
+      if (isRsvped && typeof ev.capacity === 'number' && ev.capacity > 0 && rsvpCount >= ev.capacity) {
+        void getStaffUsersByRight('canManageEvents', req.user!.id)
+          .then((eventManagers) => {
+            if (eventManagers.length === 0) return;
+            return sendPushToUsers(
+              eventManagers.map((m) => m.id),
+              {
+                title: `Event Full: ${ev.title}`,
+                body: `${ev.title} reached full capacity (${ev.capacity} RSVPs).`,
+                url: `/admin/events/${ev.id}/rsvps`,
+                tag: `event-full-${ev.id}`,
+              },
+            );
+          })
+          .catch(() => {});
+      }
       res.json({ok: true, isRsvped, rsvpCount});
     },
   );
@@ -17916,6 +18217,10 @@ async function startServer() {
     }
   });
 
+  app.post('/share-target', (_req: Request, res: Response) => {
+    res.redirect(303, '/share-target?swFallback=1');
+  });
+
   app.get('/robots.txt', (req: Request, res: Response) => {
     const origin = resolveRequestOrigin(req);
     const sitemapLine = origin ? `Sitemap: ${origin}/sitemap.xml\n` : '';
@@ -17923,7 +18228,7 @@ async function startServer() {
       .status(200)
       .set({'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'})
       .send(
-        `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\n${sitemapLine}`,
+        `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\nDisallow: /share-target\n${sitemapLine}`,
       );
   });
 

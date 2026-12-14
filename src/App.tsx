@@ -66,6 +66,7 @@ import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
 import {RegisterPage} from './pages/RegisterPage.tsx';
 import {RoomRulesPage} from './pages/RoomRulesPage.tsx';
 import {SettingsPage} from './pages/SettingsPage.tsx';
+import {ShareTargetPage} from './pages/ShareTargetPage.tsx';
 import {TermsPage} from './pages/TermsPage.tsx';
 
 const queryClient = new QueryClient({
@@ -199,13 +200,13 @@ const loginRoute = createRoute({
     mode?: 'login' | 'citizen' | 'department';
     join?: string;
     pendingDept?: string;
-    returnTo?: 'register-department';
+    returnTo?: 'register-department' | 'share-target';
   } => {
     const out: {
       mode?: 'login' | 'citizen' | 'department';
       join?: string;
       pendingDept?: string;
-      returnTo?: 'register-department';
+      returnTo?: 'register-department' | 'share-target';
     } = {};
     if (search.mode === 'citizen' || search.mode === 'department' || search.mode === 'login') {
       out.mode = search.mode;
@@ -216,8 +217,8 @@ const loginRoute = createRoute({
     if (typeof search.pendingDept === 'string' && search.pendingDept.trim()) {
       out.pendingDept = search.pendingDept.trim();
     }
-    if (search.returnTo === 'register-department') {
-      out.returnTo = 'register-department';
+    if (search.returnTo === 'register-department' || search.returnTo === 'share-target') {
+      out.returnTo = search.returnTo;
     }
     return out;
   },
@@ -275,13 +276,34 @@ const departmentPublicRoute = createRoute({
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$channelId',
-  validateSearch: (search: Record<string, unknown>): {shareEvent?: number} => {
-    const raw = search.shareEvent;
-    const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return {shareEvent: parsed};
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {shareEvent?: number; citizenId?: number; shared?: string} => {
+    const out: {shareEvent?: number; citizenId?: number; shared?: string} = {};
+    const rawShareEvent = search.shareEvent;
+    const parsedShareEvent =
+      typeof rawShareEvent === 'number'
+        ? rawShareEvent
+        : typeof rawShareEvent === 'string'
+          ? Number(rawShareEvent)
+          : NaN;
+    if (Number.isFinite(parsedShareEvent) && parsedShareEvent > 0) {
+      out.shareEvent = parsedShareEvent;
     }
-    return {};
+    const rawCitizen = search.citizenId;
+    const parsedCitizen =
+      typeof rawCitizen === 'number'
+        ? rawCitizen
+        : typeof rawCitizen === 'string'
+          ? Number(rawCitizen)
+          : NaN;
+    if (Number.isFinite(parsedCitizen) && parsedCitizen > 0) {
+      out.citizenId = parsedCitizen;
+    }
+    if (search.shared === '1') {
+      out.shared = '1';
+    }
+    return out;
   },
   component: ChatWorkspacePage,
 });
@@ -571,6 +593,20 @@ const posterEditRoute = createRoute({
   component: PosterEditPage,
 });
 
+const shareTargetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/share-target',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {swFallback?: string; error?: string} => {
+    const out: {swFallback?: string; error?: string} = {};
+    if (search.swFallback === '1') out.swFallback = '1';
+    if (search.error === '1') out.error = '1';
+    return out;
+  },
+  component: ShareTargetPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -612,6 +648,7 @@ const routeTree = rootRoute.addChildren([
   departmentSettingsRoute,
   posterRoute,
   posterEditRoute,
+  shareTargetRoute,
 ]);
 
 const router = createRouter({
@@ -626,6 +663,18 @@ declare module '@tanstack/react-router' {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as {type?: string; url?: string} | undefined;
+      if (data?.type === 'HUDUMA_NAVIGATE' && typeof data.url === 'string' && data.url.startsWith('/')) {
+        void router.navigate({href: data.url});
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
