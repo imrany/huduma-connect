@@ -234,8 +234,30 @@ export const CentreEventDetailPage: React.FC = () => {
     setMenuPos({x: rect.right - 180, y: rect.bottom + 4});
   };
 
+  const bgGradient = useMemo(() => {
+    const clean = accentColor.replace('#', '').trim();
+    let r = 220;
+    let g = 38;
+    let b = 38;
+    if (clean.length === 6) {
+      r = parseInt(clean.slice(0, 2), 16) || 220;
+      g = parseInt(clean.slice(2, 4), 16) || 38;
+      b = parseInt(clean.slice(4, 6), 16) || 38;
+    } else if (clean.length === 3) {
+      r = parseInt(clean[0] + clean[0], 16) || 220;
+      g = parseInt(clean[1] + clean[1], 16) || 38;
+      b = parseInt(clean[2] + clean[2], 16) || 38;
+    }
+    return `radial-gradient(ellipse 75% 55% at 100% 0%, rgba(${r}, ${g}, ${b}, 0.22) 0%, rgba(${r}, ${g}, ${b}, 0.06) 45%, transparent 75%)`;
+  }, [accentColor]);
+
   return (
-    <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
+    <div
+      className="relative flex min-h-screen flex-col text-black dark:text-neutral-100"
+      style={{
+        backgroundImage: bgGradient,
+      }}
+    >
       <div className="mx-auto w-full max-w-4xl px-4 pt-6 sm:px-6 sm:pt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" size="sm" onClick={backNav.goBack}>
