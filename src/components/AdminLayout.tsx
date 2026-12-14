@@ -280,6 +280,7 @@ export const AdminLayout: React.FC<{
   }, [navGroups]);
 
   const normalizedPathname = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const isOverview = normalizedPathname === '/admin';
   const isSidebarListedPage = sidebarPaths.has(normalizedPathname);
 
   const mainSwipe = useHorizontalSwipe({
@@ -290,14 +291,25 @@ export const AdminLayout: React.FC<{
   });
 
   const isNavItemActive = (item: NavItem) => {
-    if (item.exact) return pathname === item.to;
-    if (item.matchPrefix?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    if (item.exact) return normalizedPathname === item.to;
+    if (item.matchPrefix?.some((p) => normalizedPathname === p || normalizedPathname.startsWith(`${p}/`))) {
       return true;
     }
-    return pathname === item.to || pathname.startsWith(`${item.to}/`);
+    return normalizedPathname === item.to || normalizedPathname.startsWith(`${item.to}/`);
   };
 
-  const activeMatch = useMemo(() => {
+  const activeMatch = useMemo<{group: NavGroup | null; item: NavItem | undefined}>(() => {
+    if (isOverview) {
+      return {
+        group: null,
+        item: {
+          to: '/admin',
+          label: 'Overview',
+          icon: LayoutDashboard,
+          exact: true,
+        },
+      };
+    }
     for (const group of navGroups) {
       for (const item of group.items) {
         if (isNavItemActive(item)) {
@@ -305,10 +317,10 @@ export const AdminLayout: React.FC<{
         }
       }
     }
-    return {group: navGroups[0], item: navGroups[0]?.items[0]};
-  }, [navGroups, pathname]);
+    return {group: null, item: undefined};
+  }, [navGroups, isOverview, normalizedPathname]);
 
-  const ActiveIcon = pathname === '/admin' ? LayoutDashboard : activeMatch.item?.icon || LayoutDashboard;
+  const ActiveIcon = isOverview ? LayoutDashboard : activeMatch.item?.icon || LayoutDashboard;
   const centreName = data?.branding?.centerName || 'Huduma Centre';
 
   const fallbackBreadcrumb = useMemo(() => {
@@ -429,7 +441,7 @@ export const AdminLayout: React.FC<{
 
           <RailButton
             label="Overview"
-            active={pathname === '/admin'}
+            active={isOverview}
             accentColor="#DC2626"
             onClick={() => navigateAndClose('/admin')}
           >
@@ -509,9 +521,9 @@ export const AdminLayout: React.FC<{
             <Link
               to="/admin"
               onClick={() => setMobileNavOpen(false)}
-              aria-current={pathname === '/admin' ? 'page' : undefined}
+              aria-current={isOverview ? 'page' : undefined}
               className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${ADMIN_FOCUS_RING} ${
-                pathname === '/admin'
+                isOverview
                   ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
                   : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white'
               }`}
