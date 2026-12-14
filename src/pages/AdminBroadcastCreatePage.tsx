@@ -2,7 +2,7 @@ import {Link, useNavigate} from '@tanstack/react-router';
 import {Megaphone} from 'lucide-react';
 import React, {useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
-import {ADMIN_ROW_NEUTRAL, AdminField} from '../components/AdminUiPrimitives.tsx';
+import {ADMIN_CARD_SURFACE, ADMIN_ROW_NEUTRAL, AdminField} from '../components/AdminUiPrimitives.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Textarea} from '../components/ui/input.tsx';
 import {
@@ -74,7 +74,7 @@ export const AdminBroadcastCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleBroadcast(e)}
-        className="space-y-5 border-t border-neutral-200 pt-6 dark:border-neutral-800"
+        className={`${ADMIN_CARD_SURFACE} space-y-5 p-5 sm:p-6`}
       >
         {!generalChatroom && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/80 px-3 py-2 text-xs text-amber-950 dark:bg-amber-950/35 dark:text-amber-200">

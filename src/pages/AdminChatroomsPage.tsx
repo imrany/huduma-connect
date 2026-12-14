@@ -17,6 +17,7 @@ import {
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
+  ADMIN_CARD_SURFACE,
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
   ADMIN_ROW_BTN,
@@ -284,7 +285,7 @@ export const AdminChatroomsPage: React.FC = () => {
       }
     >
       {canManageChatrooms && data && !generalRoom && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50/70 px-4 py-3 text-xs text-neutral-700 dark:bg-emerald-950/30 dark:text-neutral-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/85 bg-emerald-50/80 px-5 py-4 text-xs text-neutral-700 backdrop-blur-md dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-neutral-300">
           <div>
             <p className="font-semibold text-black dark:text-white">
               No #general reception chatroom yet
@@ -314,7 +315,7 @@ export const AdminChatroomsPage: React.FC = () => {
         ].map((stat, idx) => (
           <div
             key={stat.label}
-            className={`border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60 ${
+            className={`border-neutral-200/75 px-4 py-4 dark:border-neutral-800/80 ${
               idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
             } ${idx > 0 ? 'sm:border-l' : ''} ${idx >= 2 ? 'border-t sm:border-t-0' : ''}`}
           >
@@ -349,7 +350,7 @@ export const AdminChatroomsPage: React.FC = () => {
             <form
               ref={formRef}
               onSubmit={(e) => void handleSaveChatroom(e)}
-              className="border-b border-neutral-200 py-6 dark:border-neutral-800"
+              className={`${ADMIN_CARD_SURFACE} p-5 sm:p-6`}
             >
               <div className="mx-auto max-w-3xl space-y-5">
                 <div>
@@ -583,7 +584,7 @@ export const AdminChatroomsPage: React.FC = () => {
               )}
             </AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
               {filteredChatrooms.map((room) => {
                 const members = room.members || [];
                 const menuOpen = roomMenu?.room.id === room.id;
@@ -600,10 +601,10 @@ export const AdminChatroomsPage: React.FC = () => {
                         viaButton: false,
                       });
                     }}
-                    className={`flex items-center justify-between gap-4 px-2 py-3.5 transition sm:px-3 ${
+                    className={`flex items-center justify-between gap-4 px-4 py-4 transition ${
                       menuOpen
-                        ? 'bg-white/65 dark:bg-neutral-900/75'
-                        : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
+                        ? 'bg-neutral-100/80 dark:bg-neutral-800/65'
+                        : 'hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40'
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
