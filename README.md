@@ -11,19 +11,21 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
   - `#general` serves as the public centre-wide reception lobby.
   - Administrators and authorized managers can create **custom centre chatrooms** (public or private) and add/remove room members from `/admin/chatrooms`.
   - Each department desk hosts private 1-on-1 inquiry threads (`open` / `resolved` status tracking) between an individual citizen and that department's officers.
-- **Huduma Centre Events & RSVPs**:
+- **Huduma Centre Events, RSVPs & Interactive Polls**:
   - Administrators and authorized managers create and manage outreach/service events from `/admin/events`.
   - Events appear as rich cards inside chat alongside a dedicated **Event details side-sheet/panel** with RSVP tracking (`going` / `interested`) and announcement posts.
-- **Cursor-Paginated History & Pinned Messages**:
+  - Interactive **Poll composer & voting cards** enable quick citizen feedback and service ratings.
+- **Cursor-Paginated History, Pinned Messages & Context Menus**:
   - Channels load messages in bounded pages (`limit=60`, `before` cursor) with a **Load earlier messages** control that preserves scroll position as older messages load.
   - Administrators and authorized managers can **pin or unpin messages** in `#general` and chatrooms; pinned messages remain accessible regardless of message history depth.
 - **Live WebSocket Updates**: Instant message delivery, edits, deletions, reactions, typing indicators, debounced delta online presence (`presence:delta`), and live inquiry/department/event/config synchronization.
 - **Dual Identity for Department Officers**: Department officers reply using their official **Department Desk** identity in private inquiry threads and can toggle between department and personal handles in `#general` and chatrooms.
-- **Multimedia, Bundled Image Galleries, Voice Notes & Link Previews**:
+- **Multimedia, Bundled Image Galleries, Voice Notes, Link Previews & Face/OCR Verification**:
   - Upload up to 10 attachments per message (images, videos, PDFs, Word documents, CSV/text files). The total upload size limit defaults to **5 MB** and can be configured between **1 MB and 100 MB** in **Admin Console → Settings**.
   - Multiple images sent in a single message bundle cleanly into an interactive grid and open in an animated lightbox gallery.
   - Record and send in-browser voice notes with an inline audio player.
   - Automatic external URL detection with server-fetched link previews and signed media URLs.
+  - Built-in **Face Capture & Liveness/Biometrics Verification** (`@vladmandic/human`) and **National ID OCR** (`tesseract.js` + `sharp`) for secure identity verification.
 
 ### Offline-First PWA & Notifications
 - **Installable Progressive Web App**: Powered by Vite PWA & Workbox (`src/sw.ts`) with install prompt support on desktop and mobile.
@@ -41,10 +43,11 @@ A real-time, offline-first digital citizen service platform for **Kenya Huduma C
   - Per-session/IP rate limiting on global API routes, authentication/recovery endpoints, and message uploads/link previews.
   - Strict path confinement and time-limited HMAC signatures on uploaded media URLs.
 
-### Printable QR Posters & Public Directory
+### Printable QR Posters, Public Directory & Multi-Theme Customization
 - **Public Centre Landing Page (`/centre`) & Directory**: Lists active departments, public chatrooms, and upcoming events with search, floor/wing filters, service hours, counter numbers, and public check-in links.
 - **Department Public Pages (`/departments/:slug`)**: Displays agency services, counter placement, contact lines, rules, and one-click join.
 - **QR Poster Studio (`/poster` & `/poster/edit`)**: Generates print-ready and PNG-exportable QR posters for the main Huduma Centre entrance and individual service counters.
+- **Adaptive Multi-Theme Engine**: Switch instantly between Paper, Sage, Slate, Sand, Light, and Dark visual themes.
 
 ---
 
