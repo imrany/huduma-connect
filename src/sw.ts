@@ -18,12 +18,18 @@ cleanupOutdatedCaches();
 const precacheManifest = self.__WB_MANIFEST || [];
 precacheAndRoute(precacheManifest);
 
-self.addEventListener('install', () => {
-  void self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && (event.data as {type?: string}).type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+  }
 });
 
 // Serve the precached SPA shell immediately for app routes (e.g. /channels/general)

@@ -5418,15 +5418,48 @@ async function startServer() {
     res.json({user: req.user});
   });
 
-  // Link preview (requires auth so it can't be used as an open proxy; resolves same-host Huduma Hub links directly from DB)
+  // Link preview (requires auth so it can't be used as an open proxy; resolves same-host Huduma Hub links directly from DB/SEO)
   app.get(
     '/api/link-preview',
     requireAuth,
     createLinkPreviewHandler(async (targetUrl, req) => {
-      const forwardedHost = (req.get('x-forwarded-host') || '').split(',')[0]?.trim().toLowerCase();
-      const requestHost = (req.get('host') || '').trim().toLowerCase();
       const targetHost = targetUrl.host.toLowerCase();
-      if (!targetHost || (targetHost !== requestHost && targetHost !== forwardedHost)) {
+      if (!targetHost) {
+        return null;
+      }
+
+      const ownHosts = new Set<string>();
+      const addHostCandidate = (raw: string | undefined | null) => {
+        const clean = (raw || '').trim().toLowerCase();
+        if (clean) ownHosts.add(clean);
+      };
+
+      const forwardedHost = (req.get('x-forwarded-host') || '').split(',')[0];
+      addHostCandidate(forwardedHost);
+      addHostCandidate(req.get('host'));
+      addHostCandidate(`localhost:${PORT}`);
+      addHostCandidate(`127.0.0.1:${PORT}`);
+
+      for (const allowed of (process.env.NG_ALLOWED_HOSTS || '').split(',')) {
+        addHostCandidate(allowed);
+      }
+
+      const envAppUrl = process.env.APP_URL?.trim();
+      if (envAppUrl && /^https?:\/\//i.test(envAppUrl)) {
+        try {
+          const appHost = new URL(envAppUrl).host.toLowerCase();
+          addHostCandidate(appHost);
+          if (appHost.startsWith('ais-dev-')) {
+            addHostCandidate(`ais-pre-${appHost.slice('ais-dev-'.length)}`);
+          } else if (appHost.startsWith('ais-pre-')) {
+            addHostCandidate(`ais-dev-${appHost.slice('ais-pre-'.length)}`);
+          }
+        } catch {
+          // ignore invalid APP_URL
+        }
+      }
+
+      if (!ownHosts.has(targetHost)) {
         return null;
       }
 
@@ -5441,6 +5474,9 @@ async function startServer() {
             (rt === 'department' && Boolean(dept.isApproved) && Boolean(dept.isPublic)) ||
             ((rt === 'general' || rt === 'custom') && Boolean(dept.isPublic));
           if (isPublicPreviewable) {
+            const rawImg = dept.logoUrl || branding.heroImageUrl || branding.logoUrl || null;
+            const resolvedImg =
+              rawImg && rawImg.startsWith('/') ? `${targetUrl.origin}${rawImg}` : rawImg;
             return {
               url: targetUrl.href,
               title: dept.isGeneral
@@ -5448,27 +5484,65 @@ async function startServer() {
                 : `${dept.name} (${dept.shortCode})`,
               description: dept.description || branding.centerDescription,
               siteName: branding.centerName,
-              imageUrl: dept.logoUrl || branding.logoUrl || null,
+              imageUrl: resolvedImg,
             };
           }
         }
+        return {skipExternalFetch: true};
       }
 
-      if (
+      const isPublicSeoRoute =
         targetUrl.pathname === '/' ||
-        targetUrl.pathname.startsWith('/centre') ||
-        targetUrl.pathname.startsWith('/info')
-      ) {
-        return {
-          url: targetUrl.href,
-          title: branding.centerName,
-          description: branding.centerDescription || branding.centerLocation,
-          siteName: 'Huduma Hub',
-          imageUrl: branding.heroImageUrl || branding.logoUrl || null,
-        };
+        targetUrl.pathname === '/centre' ||
+        targetUrl.pathname === '/info' ||
+        targetUrl.pathname === '/privacy' ||
+        targetUrl.pathname === '/terms' ||
+        targetUrl.pathname === '/login' ||
+        targetUrl.pathname === '/register' ||
+        targetUrl.pathname === '/events' ||
+        /^\/events\/\d+\/?$/i.test(targetUrl.pathname);
+
+      if (!isPublicSeoRoute) {
+        return {skipExternalFetch: true};
       }
 
-      return null;
+      const syntheticReq = {
+        path: targetUrl.pathname,
+        query: Object.fromEntries(targetUrl.searchParams.entries()),
+        headers: {
+          'x-forwarded-host': targetUrl.host,
+          'x-forwarded-proto': targetUrl.protocol.replace(/:$/, ''),
+        },
+        protocol: targetUrl.protocol.replace(/:$/, ''),
+        get(headerName: string) {
+          return headerName.toLowerCase() === 'host' ? targetUrl.host : undefined;
+        },
+      } as unknown as Request;
+
+      const seo = await resolveServerSeo(syntheticReq, branding);
+      if (/^\/events\/\d+\/?$/i.test(targetUrl.pathname) && seo.noindex) {
+        return {skipExternalFetch: true};
+      }
+
+      let imageUrl: string | null = seo.imageUrl || null;
+      if (imageUrl) {
+        try {
+          const parsedImg = new URL(imageUrl, targetUrl.origin);
+          if (ownHosts.has(parsedImg.host.toLowerCase())) {
+            imageUrl = `${targetUrl.origin}${parsedImg.pathname}${parsedImg.search}`;
+          }
+        } catch {
+          // keep as-is
+        }
+      }
+
+      return {
+        url: targetUrl.href,
+        title: seo.title,
+        description: seo.description,
+        siteName: seo.siteName || branding.centerName,
+        imageUrl,
+      };
     }),
   );
 
@@ -17866,6 +17940,43 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const devSwSourcePath = path.resolve(process.cwd(), 'src', 'sw.ts');
+    let cachedDevSwCode: string | null = null;
+    let cachedDevSwMtimeMs = -1;
+
+    app.get('/sw.js', async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const stat = await fsPromises.stat(devSwSourcePath);
+        if (!cachedDevSwCode || stat.mtimeMs !== cachedDevSwMtimeMs) {
+          const esbuild = await import('esbuild');
+          const built = await esbuild.build({
+            entryPoints: [devSwSourcePath],
+            bundle: true,
+            write: false,
+            format: 'iife',
+            platform: 'browser',
+            target: ['chrome90', 'firefox90', 'safari15'],
+            define: {
+              'self.__WB_MANIFEST': '[]',
+              'process.env.NODE_ENV': '"development"',
+            },
+          });
+          cachedDevSwCode = built.outputFiles[0]?.text ?? '';
+          cachedDevSwMtimeMs = stat.mtimeMs;
+        }
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Service-Worker-Allowed': '/',
+          })
+          .send(cachedDevSwCode);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {

@@ -18,10 +18,15 @@ export interface LinkPreviewPayload {
   imageUrl: string | null;
 }
 
+export type InternalLinkResolution =
+  | LinkPreviewPayload
+  | {skipExternalFetch: true}
+  | null;
+
 export type InternalLinkResolver = (
   url: URL,
   req: Request,
-) => LinkPreviewPayload | null | Promise<LinkPreviewPayload | null>;
+) => InternalLinkResolution | Promise<InternalLinkResolution>;
 
 function isPrivateAddress(ip: string): boolean {
   if (net.isIPv6(ip)) {
@@ -127,7 +132,7 @@ function extractMetaMap(html: string): Map<string, string> {
 
 function isBotChallengeTitle(title: string | null): boolean {
   if (!title) return false;
-  return /^(just a moment|attention required|before you continue to youtube|access denied|robot check)/i.test(
+  return /^(just a moment|attention required|before you continue to youtube|access denied|robot check|cookie check|sign in|verify you are human)/i.test(
     title.trim(),
   );
 }
@@ -301,6 +306,9 @@ export function createLinkPreviewHandler(resolveInternalUrl?: InternalLinkResolv
       try {
         const internal = await resolveInternalUrl(url, req);
         if (internal) {
+          if ('skipExternalFetch' in internal && internal.skipExternalFetch) {
+            return res.json(null);
+          }
           return res.json(internal);
         }
       } catch {

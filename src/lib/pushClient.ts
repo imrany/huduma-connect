@@ -71,38 +71,187 @@ export function getWebPushSupportState(): {
   };
 }
 
-async function getReadyServiceWorkerRegistration(
-  timeoutMs = 8000,
+let pendingSwReadyPromise: Promise<ServiceWorkerRegistration> | null = null;
+
+async function findExistingRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  const rootReg = await navigator.serviceWorker.getRegistration('/');
+  if (rootReg) return rootReg;
+  const all = await navigator.serviceWorker.getRegistrations();
+  return all.find((reg) => Boolean(reg.active)) || all[0];
+}
+
+function waitForRegistrationActive(
+  reg: ServiceWorkerRegistration,
+  timeoutMs: number,
+): Promise<ServiceWorkerRegistration> {
+  if (reg.active) {
+    return Promise.resolve(reg);
+  }
+
+  return new Promise<ServiceWorkerRegistration>((resolve, reject) => {
+    let settled = false;
+    const cleanups: Array<() => void> = [];
+
+    const finish = (err?: Error, resolvedReg?: ServiceWorkerRegistration) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      for (const cleanup of cleanups) {
+        try {
+          cleanup();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+      if (err) reject(err);
+      else if (resolvedReg) resolve(resolvedReg);
+    };
+
+    const timer = window.setTimeout(() => {
+      if (reg.active) {
+        finish(undefined, reg);
+        return;
+      }
+      finish(
+        new Error(
+          'Notification service worker is still starting up. Wait a moment and try again.',
+        ),
+      );
+    }, timeoutMs);
+
+    const watchWorker = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      if (worker.state === 'activated' || reg.active) {
+        finish(undefined, reg);
+        return;
+      }
+      if (worker.state === 'redundant' && !reg.active) {
+        finish(new Error('REDUNDANT_SW'));
+        return;
+      }
+      const onStateChange = () => {
+        if (reg.active || worker.state === 'activated') {
+          finish(undefined, reg);
+        } else if (worker.state === 'redundant' && !reg.active) {
+          finish(new Error('REDUNDANT_SW'));
+        }
+      };
+      worker.addEventListener('statechange', onStateChange);
+      cleanups.push(() => worker.removeEventListener('statechange', onStateChange));
+    };
+
+    if (reg.waiting) {
+      try {
+        reg.waiting.postMessage({type: 'SKIP_WAITING'});
+      } catch {
+        // ignore postMessage errors on waiting worker
+      }
+    }
+
+    watchWorker(reg.waiting || reg.installing);
+
+    const onUpdateFound = () => {
+      watchWorker(reg.installing);
+    };
+    reg.addEventListener('updatefound', onUpdateFound);
+    cleanups.push(() => reg.removeEventListener('updatefound', onUpdateFound));
+
+    const onControllerChange = () => {
+      if (reg.active) {
+        finish(undefined, reg);
+      }
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    cleanups.push(() =>
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange),
+    );
+
+    void navigator.serviceWorker.ready
+      .then((readyReg) => {
+        if (readyReg.active) {
+          finish(undefined, readyReg);
+        }
+      })
+      .catch(() => {
+        // Handled by worker statechange / timeout
+      });
+  });
+}
+
+async function resolveReadyServiceWorkerRegistration(
+  timeoutMs: number,
+  allowRegister: boolean,
 ): Promise<ServiceWorkerRegistration> {
   if (!('serviceWorker' in navigator)) {
     throw new Error('Service workers are not supported in this browser.');
   }
 
-  const existing = await navigator.serviceWorker.getRegistration('/');
+  const existing = await findExistingRegistration();
   if (existing?.active) {
     return existing;
   }
 
-  let timer: number | undefined;
-  try {
-    const ready = await Promise.race<ServiceWorkerRegistration>([
-      navigator.serviceWorker.ready,
-      new Promise<ServiceWorkerRegistration>((_, reject) => {
-        timer = window.setTimeout(() => {
-          reject(
-            new Error(
-              'Notification service worker is still starting up. Reload the page and try again.',
-            ),
-          );
-        }, timeoutMs);
-      }),
-    ]);
-    return ready;
-  } finally {
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
+  if (existing && (existing.installing || existing.waiting)) {
+    try {
+      const waitBudget = allowRegister ? Math.min(3500, timeoutMs) : timeoutMs;
+      return await waitForRegistrationActive(existing, waitBudget);
+    } catch (err) {
+      if (!allowRegister) {
+        throw err;
+      }
+      // Fall through to explicit classic /sw.js registration if existing registration stalled or became redundant
     }
   }
+
+  if (!allowRegister) {
+    throw new Error(
+      'Notification service worker is still starting up. Reload the page and try again.',
+    );
+  }
+
+  const support = getWebPushSupportState();
+  let registered: ServiceWorkerRegistration;
+  try {
+    registered = await navigator.serviceWorker.register('/sw.js', {scope: '/'});
+  } catch (err) {
+    if (support.inIframe) {
+      throw new Error(
+        'Push notifications could not start the service worker inside this embedded view. Open the app in its own browser tab and try again.',
+      );
+    }
+    const detail = err instanceof Error ? err.message : '';
+    throw new Error(
+      detail
+        ? `Could not start notification service worker (${detail}).`
+        : 'Could not start the notification service worker in this browser.',
+    );
+  }
+
+  try {
+    return await waitForRegistrationActive(registered, timeoutMs);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'REDUNDANT_SW') {
+      throw new Error(
+        'Notification service worker could not activate in this browser session. Reload the page and try again.',
+      );
+    }
+    throw err;
+  }
+}
+
+async function getReadyServiceWorkerRegistration(
+  timeoutMs = 10_000,
+  allowRegister = true,
+): Promise<ServiceWorkerRegistration> {
+  if (!allowRegister) {
+    return resolveReadyServiceWorkerRegistration(timeoutMs, false);
+  }
+  if (!pendingSwReadyPromise) {
+    pendingSwReadyPromise = resolveReadyServiceWorkerRegistration(timeoutMs, true).finally(() => {
+      pendingSwReadyPromise = null;
+    });
+  }
+  return pendingSwReadyPromise;
 }
 
 export async function isPushSubscribed(): Promise<boolean> {
@@ -118,7 +267,7 @@ export async function isPushSubscribed(): Promise<boolean> {
     return false;
   }
   try {
-    const reg = await getReadyServiceWorkerRegistration(3000);
+    const reg = await getReadyServiceWorkerRegistration(4000, true);
     const sub = await reg.pushManager.getSubscription();
     return Boolean(sub);
   } catch {
@@ -198,7 +347,7 @@ export async function unsubscribeFromWebPush(): Promise<void> {
     return;
   }
   try {
-    const reg = await getReadyServiceWorkerRegistration(4000);
+    const reg = await getReadyServiceWorkerRegistration(4000, false);
     const sub = await reg.pushManager.getSubscription();
     if (sub) {
       await api.unsubscribePush(sub.endpoint).catch(() => {});
