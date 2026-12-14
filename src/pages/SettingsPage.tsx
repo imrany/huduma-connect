@@ -16,6 +16,7 @@ import {
   Film,
   KeyRound,
   Link2,
+  Loader2,
   LocateFixed,
   Lock,
   LogOut,
@@ -95,6 +96,7 @@ import {
   getWebPushSupportState,
   isPushSubscribed,
   subscribeToWebPush,
+  syncWebPushSubscriptionIfPermitted,
   unsubscribeFromWebPush,
 } from '../lib/pushClient.ts';
 import {UI_THEMES} from '../lib/themes.ts';
@@ -159,6 +161,7 @@ export const SettingsPage: React.FC = () => {
   const [emailNotifications, setEmailNotifications] = useState(user?.emailNotifications ?? true);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [testPushBusy, setTestPushBusy] = useState(false);
   const [, setPushPermissionTick] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => isNotificationSoundEnabled());
 
@@ -864,19 +867,39 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleTestPush = async () => {
+    const pushSupport = getWebPushSupportState();
+    if (!pushSupport.supported) {
+      toast.error(pushSupport.reason || 'Web Push notifications are not supported in this browser.');
+      return;
+    }
+    setTestPushBusy(true);
     try {
+      if (Notification.permission !== 'granted') {
+        await subscribeToWebPush();
+        setPushSubscribed(true);
+      } else {
+        await syncWebPushSubscriptionIfPermitted();
+      }
+
       const res = await api.testPush();
       if (res.sent > 0) {
-        toast.success(`Test notification sent to ${res.sent} device(s).`);
+        toast.info(
+          'Test push sent from server! Look for your browser banner or notification center alert.',
+          {title: 'Browser Notification Sent'},
+        );
       } else if (res.error) {
         toast.error(res.error);
         const subActive = await isPushSubscribed();
         setPushSubscribed(Boolean(subActive && user.pushNotifications));
       } else {
-        toast.warning('No active push subscription found on the server. Re-enable Push on this device.');
+        toast.warning(
+          'No active browser subscription found on the server. Toggle "Push on this device" off and back on to register this browser.',
+        );
       }
     } catch (err) {
-      toast.error(failMessage(err, 'Could not send a test notification.'));
+      toast.error(failMessage(err, 'Could not send test push. Make sure notifications are allowed in browser settings.'));
+    } finally {
+      setTestPushBusy(false);
     }
   };
 
@@ -1913,9 +1936,18 @@ export const SettingsPage: React.FC = () => {
                     description={pushDescription}
                     extra={
                       pushSupport.supported && activePushChecked && (
-                        <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
-                          <Send className="h-3.5 w-3.5" />
-                          <span>Send test</span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleTestPush()}
+                          disabled={!isOnline || testPushBusy}
+                        >
+                          {testPushBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          <span>{testPushBusy ? 'Sending…' : 'Send test'}</span>
                         </Button>
                       )
                     }
