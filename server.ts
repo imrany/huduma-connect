@@ -12370,7 +12370,7 @@ async function startServer() {
       title: `${branding.appName} Alerts Active`,
       body: 'Real-time service desk notifications are active for your account.',
       url: '/channels/general',
-      channelSlug: 'general',
+      tag: `huduma-test-${Date.now()}`,
     });
     res.json({
       sent: report.sent,

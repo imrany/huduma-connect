@@ -3,7 +3,7 @@ import nodemailer, {type Transporter} from 'nodemailer';
 import * as webpush from 'web-push';
 import {db, getAppConfigMap, setAppConfigValue} from '../src/db/index.ts';
 import {emailLogs, pushSubscriptions, users} from '../src/db/schema.ts';
-import {decryptText, encryptText} from './crypto.ts';
+import {decryptText, encryptText, isEncryptionKeyConfigured} from './crypto.ts';
 
 let vapidInitialized = false;
 let cachedPublicKey = '';
@@ -168,6 +168,9 @@ export async function initWebPush(): Promise<string | null> {
       : 'mailto:support@hudumacentre.go.ke';
 
     if (!publicKey || !privateKey) {
+      if (!isEncryptionKeyConfigured()) {
+        return null;
+      }
       const generated = await generateAndPersistVapidKeys();
       publicKey = generated.publicKey;
       privateKey = generated.privateKey;
@@ -181,7 +184,7 @@ export async function initWebPush(): Promise<string | null> {
     try {
       webpush.setVapidDetails(subject, publicKey, privateKey);
     } catch {
-      if (wp.hasEnvPush) {
+      if (wp.hasEnvPush || !isEncryptionKeyConfigured()) {
         vapidInitialized = false;
         cachedPublicKey = '';
         cachedVapidSignature = '';
@@ -294,6 +297,7 @@ export async function sendPushToUsersWithReport(
     body: string;
     url: string;
     channelSlug?: string;
+    tag?: string;
   },
 ): Promise<PushDispatchReport> {
   if (userIds.length === 0 || !(await isWebPushConfigured())) {
@@ -405,6 +409,7 @@ export async function sendPushToUsers(
     body: string;
     url: string;
     channelSlug?: string;
+    tag?: string;
   },
 ): Promise<number> {
   const report = await sendPushToUsersWithReport(userIds, payload);

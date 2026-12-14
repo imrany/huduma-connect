@@ -166,13 +166,14 @@ registerRoute(
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 
-  let data: {title?: string; body?: string; url?: string; channelSlug?: string} = {};
+  let data: {title?: string; body?: string; url?: string; channelSlug?: string; tag?: string} = {};
   try {
     data = event.data.json() as {
       title?: string;
       body?: string;
       url?: string;
       channelSlug?: string;
+      tag?: string;
     };
   } catch {
     data = {title: 'Huduma Hub', body: event.data.text()};
@@ -180,29 +181,27 @@ self.addEventListener('push', (event) => {
 
   const title = data.title || 'Huduma Hub';
   const body = data.body || 'New message in your Huduma Centre channel.';
+  const tag =
+    data.tag ||
+    (data.channelSlug ? `huduma-${data.channelSlug}` : `huduma-notification-${Date.now()}`);
   const options: NotificationOptions & {vibrate?: number[]; renotify?: boolean} = {
     body,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     silent: false,
-    tag: data.channelSlug ? `huduma-${data.channelSlug}` : 'huduma-notification',
+    tag,
     renotify: true,
     vibrate: [140, 60, 140],
     data: {url: data.url || '/channels/general'},
   };
 
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(title, options),
-      self.clients.matchAll({type: 'window', includeUncontrolled: true}).then((windowClients) => {
-        for (const client of windowClients) {
-          client.postMessage({
-            type: 'HUDUMA_PUSH_RECEIVED',
-            payload: {title, body, url: data.url || '/channels/general'},
-          });
-        }
+    self.registration.showNotification(title, options).catch(() =>
+      self.registration.showNotification(title, {
+        body,
+        data: {url: data.url || '/channels/general'},
       }),
-    ]),
+    ),
   );
 });
 

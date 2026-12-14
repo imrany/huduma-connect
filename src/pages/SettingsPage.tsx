@@ -159,6 +159,7 @@ export const SettingsPage: React.FC = () => {
   const [emailNotifications, setEmailNotifications] = useState(user?.emailNotifications ?? true);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [, setPushPermissionTick] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => isNotificationSoundEnabled());
 
   // Security
@@ -337,7 +338,8 @@ export const SettingsPage: React.FC = () => {
   }, [user, isAuthLoading, navigate]);
 
   useEffect(() => {
-    if (!user || !webpushSupported) {
+    const pushSupport = getWebPushSupportState();
+    if (!user || !webpushSupported || !pushSupport.supported) {
       setPushSubscribed(false);
       return;
     }
@@ -350,15 +352,35 @@ export const SettingsPage: React.FC = () => {
       });
     };
     syncPushUiState();
+
+    let permissionStatus: PermissionStatus | null = null;
+    const handlePermissionChange = () => {
+      if (cancelled) return;
+      setPushPermissionTick((t) => t + 1);
+      syncPushUiState();
+    };
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({name: 'notifications'})
+        .then((status) => {
+          if (cancelled) return;
+          permissionStatus = status;
+          status.addEventListener('change', handlePermissionChange);
+        })
+        .catch(() => {});
+    }
+
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', syncPushUiState);
       return () => {
         cancelled = true;
+        permissionStatus?.removeEventListener('change', handlePermissionChange);
         navigator.serviceWorker.removeEventListener('controllerchange', syncPushUiState);
       };
     }
     return () => {
       cancelled = true;
+      permissionStatus?.removeEventListener('change', handlePermissionChange);
     };
   }, [user, webpushSupported]);
 
@@ -813,6 +835,11 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleTogglePush = async () => {
+    const pushSupport = getWebPushSupportState();
+    if (!pushSupport.supported) {
+      toast.error(pushSupport.reason || 'Web Push notifications are not supported in this browser.');
+      return;
+    }
     setPushBusy(true);
     try {
       if (pushSubscribed) {
@@ -1868,13 +1895,14 @@ export const SettingsPage: React.FC = () => {
             )}
             {webpushSupported && (() => {
               const pushSupport = getWebPushSupportState();
+              const activePushChecked = pushSupport.supported ? pushSubscribed : false;
               const pushDescription = !pushSupport.supported
                 ? pushSupport.reason || 'Web Push notifications are not supported in this browser.'
                 : pushSupport.permission === 'denied'
                   ? pushSupport.inIframe
                     ? 'Notifications are blocked in this embedded view. Open the app in a separate browser tab and allow notifications.'
                     : 'Notifications are blocked in your browser site settings. Allow notifications in the address bar and toggle on.'
-                  : pushSubscribed
+                  : activePushChecked
                     ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
                     : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.';
               return (
@@ -1884,7 +1912,7 @@ export const SettingsPage: React.FC = () => {
                     title="Push on this device"
                     description={pushDescription}
                     extra={
-                      pushSubscribed && (
+                      pushSupport.supported && activePushChecked && (
                         <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
                           <Send className="h-3.5 w-3.5" />
                           <span>Send test</span>
@@ -1893,7 +1921,7 @@ export const SettingsPage: React.FC = () => {
                     }
                     control={
                       <Switch
-                        checked={pushSubscribed}
+                        checked={activePushChecked}
                         onChange={() => void handleTogglePush()}
                         label="Push notifications on this device"
                         disabled={!isOnline || pushBusy || !pushSupport.supported}

@@ -51,16 +51,31 @@ export function getWebPushSupportState(): {
     };
   }
 
-  if (
-    !('serviceWorker' in navigator) ||
-    !('PushManager' in window) ||
-    !('Notification' in window)
-  ) {
+  const hasPushApis =
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window &&
+    'ServiceWorkerRegistration' in window &&
+    'showNotification' in ServiceWorkerRegistration.prototype &&
+    typeof Notification.requestPermission === 'function';
+
+  if (!hasPushApis) {
+    const isIos =
+      typeof navigator !== 'undefined' &&
+      /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+    const isStandalone =
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches) ||
+      Boolean((navigator as {standalone?: boolean}).standalone);
+
     return {
       supported: false,
       permission: 'unsupported',
       inIframe,
-      reason: 'Web Push notifications are not supported in this browser.',
+      reason:
+        isIos && !isStandalone
+          ? 'On iPhone and iPad, install Huduma Hub to your Home Screen to enable Web Push notifications.'
+          : 'Web Push notifications are not supported in this browser.',
     };
   }
 

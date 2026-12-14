@@ -418,8 +418,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Listen for Service Worker push messages so open clients play notification sound + toast,
-  // and re-sync rotated push subscriptions with the server.
+  // Re-sync rotated browser push subscriptions reported by the Service Worker.
   const pushUserId = user?.id ?? null;
   const pushUserPref = Boolean(user?.pushNotifications);
   useEffect(() => {
@@ -428,15 +427,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       const data = event.data as
         | {
             type?: string;
-            payload?: {title?: string; body?: string};
             subscription?: PushSubscriptionJSON;
           }
         | undefined;
-      if (data?.type === 'HUDUMA_PUSH_RECEIVED') {
-        const title = data.payload?.title || 'Huduma Hub Alert';
-        const body = data.payload?.body || 'New activity in your service desk.';
-        toastRef.current.info(body, {title});
-      } else if (data?.type === 'HUDUMA_PUSH_SUBSCRIPTION_CHANGED' && pushUserId && pushUserPref) {
+      if (data?.type === 'HUDUMA_PUSH_SUBSCRIPTION_CHANGED' && pushUserId && pushUserPref) {
         if (data.subscription?.endpoint && data.subscription?.keys?.p256dh && data.subscription?.keys?.auth) {
           void api.subscribePush(data.subscription).catch(() => {});
         } else {
