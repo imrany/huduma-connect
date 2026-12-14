@@ -340,7 +340,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
       {!data && isLoading ? (
         <AdminEmptyState>Loading centre configuration…</AdminEmptyState>
       ) : (
-        <div className="space-y-6">
+        <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {/* Centre public profile & emblem */}
           <AdminSettingsSection
             id="centre-profile"
@@ -424,7 +424,7 @@ export const AdminSettingsCentrePage: React.FC = () => {
                 e.preventDefault();
                 void handleSaveProfile();
               }}
-              className="space-y-4 border-t border-neutral-200/75 pt-6 dark:border-neutral-800/80"
+              className="space-y-4 border-t border-neutral-100 pt-6 dark:border-neutral-800"
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <AdminField label="Centre name">

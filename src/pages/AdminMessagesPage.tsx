@@ -235,7 +235,7 @@ export const AdminMessagesPage: React.FC = () => {
             : 'Recent activity across all rooms'
         }
       >
-        <div className="grid gap-2 pt-0.5 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
+        <div className="grid gap-2 py-3 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
             <Input
@@ -295,9 +295,8 @@ export const AdminMessagesPage: React.FC = () => {
             {hasMessageFilters ? 'No messages match these filters.' : 'No messages yet.'}
           </AdminEmptyState>
         ) : (
-          <div className={ADMIN_TABLE_SURFACE}>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left">
+          <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
+            <table className="w-full min-w-[720px] border-collapse text-left">
               <thead className={ADMIN_TABLE_HEAD}>
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id}>
@@ -349,7 +348,7 @@ export const AdminMessagesPage: React.FC = () => {
                 {table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    className="transition hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40"
+                    className="transition hover:bg-white/45 dark:hover:bg-neutral-900/45"
                   >
                     {row.getAllCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-top">
@@ -360,7 +359,6 @@ export const AdminMessagesPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
-            </div>
           </div>
         )}
       </AdminSection>

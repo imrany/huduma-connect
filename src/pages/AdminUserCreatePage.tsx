@@ -146,7 +146,7 @@ export const AdminUserCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="space-y-6"
+        className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
       >
         <AdminSettingsSection
           id="create-role"

@@ -60,7 +60,7 @@ export const AdminAuditLogPage: React.FC = () => {
             : 'Kenya Data Protection Act, 2019 accountability log'
         }
       >
-        <div className="grid gap-2 pt-0.5 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+        <div className="grid gap-2 py-3 sm:grid-cols-[1fr_auto_auto] sm:items-center">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
             <Input
@@ -112,9 +112,9 @@ export const AdminAuditLogPage: React.FC = () => {
             </div>
           </AdminEmptyState>
         ) : (
-          <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+          <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
             {filteredLogs.map((log) => (
-              <li key={log.id} className="space-y-1 px-4 py-3.5 text-xs transition hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40">
+              <li key={log.id} className="space-y-1 px-2 py-3.5 text-xs sm:px-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">

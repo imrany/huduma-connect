@@ -4,13 +4,9 @@ import {useCallback, useMemo} from 'react';
 import type {CachedChannel} from './offlineDb.ts';
 
 const STORAGE_KEY = 'huduma-nav-history';
-const LAST_HREF_KEY = 'huduma-nav-last-href';
-const ADMIN_RETURN_KEY = 'huduma-admin-return-href';
 const MAX_HISTORY = 30;
 
 let memoryHistory: string[] = [];
-let memoryLastHref: string | null = null;
-let memoryAdminReturnHref: string | null = null;
 
 function normalizePathname(href: string): string {
   const idx = href.search(/[?#]/);
@@ -44,65 +40,6 @@ function writeStack(next: string[]): void {
   }
 }
 
-function readLastHref(): string | null {
-  if (memoryLastHref) return memoryLastHref;
-  try {
-    const raw = window.sessionStorage.getItem(LAST_HREF_KEY);
-    if (raw && raw.startsWith('/')) {
-      memoryLastHref = raw;
-      return raw;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return memoryLastHref;
-}
-
-function writeLastHref(href: string | null): void {
-  memoryLastHref = href;
-  try {
-    if (href) {
-      window.sessionStorage.setItem(LAST_HREF_KEY, href);
-    } else {
-      window.sessionStorage.removeItem(LAST_HREF_KEY);
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-}
-
-function readAdminReturnHref(): string | null {
-  try {
-    const raw = window.sessionStorage.getItem(ADMIN_RETURN_KEY);
-    if (raw && raw.startsWith('/')) {
-      memoryAdminReturnHref = raw;
-      return raw;
-    }
-    if (raw === null) {
-      memoryAdminReturnHref = null;
-      return null;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return memoryAdminReturnHref;
-}
-
-function writeAdminReturnHref(href: string | null): void {
-  memoryAdminReturnHref = href;
-  try {
-    if (href) {
-      window.sessionStorage.setItem(ADMIN_RETURN_KEY, href);
-    } else {
-      window.sessionStorage.removeItem(ADMIN_RETURN_KEY);
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-}
-
-const ADMIN_ORIGIN_BOUNDARIES = new Set(['/', '/login', '/register']);
-
 export function isProtectedPathname(pathname: string): boolean {
   return (
     pathname.startsWith('/admin') ||
@@ -123,23 +60,6 @@ export function recordVisitedRoute(href: string): void {
   if (pathname === '/') return;
   if (pathname === '/events' && /[?&]event=/.test(href)) return;
 
-  const prevHref = readLastHref();
-  if (prevHref !== href) {
-    const prevPath = prevHref ? normalizePathname(prevHref) : null;
-    if (pathname === '/admin') {
-      writeAdminReturnHref(null);
-    } else if (pathname.startsWith('/admin/')) {
-      if (prevPath === '/admin') {
-        writeAdminReturnHref(null);
-      } else if (prevHref && prevPath && !prevPath.startsWith('/admin') && !ADMIN_ORIGIN_BOUNDARIES.has(prevPath)) {
-        writeAdminReturnHref(prevHref);
-      }
-    } else {
-      writeAdminReturnHref(null);
-    }
-    writeLastHref(href);
-  }
-
   const stack = [...readStack()];
   if (stack[stack.length - 1] === href) return;
   if (stack.length >= 2 && stack[stack.length - 2] === href) {
@@ -159,15 +79,35 @@ function popStackTo(targetHref: string): void {
   }
 }
 
+const ADMIN_ORIGIN_BOUNDARIES = new Set([
+  '/',
+  '/login',
+  '/register',
+  '/privacy',
+  '/terms',
+  '/share-target',
+]);
+
 /**
- * Returns the previous non-`/admin` href an `/admin/...` subpage was opened
- * from, or `null` when on `/admin` Overview or entered via `/admin` (so the
- * full admin console sidebar & navbar stay visible).
+ * Returns the workplace href an `/admin/...` subpage was opened from, or `null`
+ * when on the `/admin` overview page or entered via `/admin` (so the full
+ * admin console sidebar & navbar stay visible).
  */
 export function findAdminWorkplaceOrigin(currentHref: string): string | null {
   const currentPath = normalizePathname(currentHref);
   if (currentPath === '/admin') return null;
-  return readAdminReturnHref();
+
+  const stack = readStack();
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    const candidate = stack[i];
+    const candidatePath = normalizePathname(candidate);
+    if (candidatePath === currentPath) continue;
+    if (candidatePath === '/admin') return null;
+    if (candidatePath.startsWith('/admin/')) continue;
+    if (ADMIN_ORIGIN_BOUNDARIES.has(candidatePath)) return null;
+    return candidate;
+  }
+  return null;
 }
 
 function titleFromSlug(slug: string): string {

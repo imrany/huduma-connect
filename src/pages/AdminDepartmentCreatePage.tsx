@@ -14,7 +14,6 @@ import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
-  ADMIN_CARD_SURFACE,
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
   ADMIN_ROW_NEUTRAL,
@@ -580,9 +579,9 @@ export const AdminDepartmentCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleCreateDepartment(e)}
-        className={`${ADMIN_CARD_SURFACE} p-5 sm:p-6`}
+        className="border-t border-neutral-200 pt-5 dark:border-neutral-800"
       >
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200/75 pb-3 text-xs text-neutral-500 dark:border-neutral-800/80 dark:text-neutral-400">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
           <span>Step {deptCreateStep} of 3</span>
           <button
             type="button"

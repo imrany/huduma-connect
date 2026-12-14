@@ -364,7 +364,7 @@ export const AdminUserEditPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-6">
+          <div className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
             <AdminSettingsSection
               id="edit-profile"
               icon={<User className="h-4 w-4" />}

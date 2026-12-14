@@ -3,7 +3,6 @@ import {Globe, Hash, Lock, Plus, Search, Sparkles} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
-  ADMIN_CARD_SURFACE,
   ADMIN_FIELD,
   ADMIN_ROLE_LABELS,
   ADMIN_ROW_NEUTRAL,
@@ -155,7 +154,7 @@ export const AdminChatroomCreatePage: React.FC = () => {
     >
       <form
         onSubmit={(e) => void handleCreateChatroom(e)}
-        className={`${ADMIN_CARD_SURFACE} space-y-6 p-5 sm:p-6`}
+        className="space-y-6 border-t border-neutral-200 pt-6 dark:border-neutral-800"
       >
         {!generalRoom && (
           <div className="grid gap-3 sm:grid-cols-2">

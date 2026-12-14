@@ -137,7 +137,7 @@ export const AdminUsersPage: React.FC = () => {
           )
         }
       >
-        <div className="grid gap-2 pt-0.5 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div className="grid gap-2 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
             <Input
@@ -170,9 +170,8 @@ export const AdminUsersPage: React.FC = () => {
         ) : filteredUsers.length === 0 ? (
           <AdminEmptyState>No users match your search.</AdminEmptyState>
         ) : (
-          <div className={ADMIN_TABLE_SURFACE}>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left">
+          <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
+            <table className="w-full min-w-[780px] border-collapse text-left">
               <thead className={ADMIN_TABLE_HEAD}>
                 <tr>
                   <th className={TH}>User</th>
@@ -210,8 +209,8 @@ export const AdminUsersPage: React.FC = () => {
                       }}
                       className={`transition ${
                         menuOpen
-                          ? 'bg-neutral-100/80 dark:bg-neutral-800/65'
-                          : 'hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40'
+                          ? 'bg-white/65 dark:bg-neutral-900/75'
+                          : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                       }`}
                     >
                       <td className="px-4 py-3 align-top">
@@ -489,7 +488,6 @@ export const AdminUsersPage: React.FC = () => {
                 })}
               </tbody>
             </table>
-            </div>
           </div>
         )}
       </AdminSection>

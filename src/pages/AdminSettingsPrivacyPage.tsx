@@ -5,6 +5,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_FIELD,
+  ADMIN_TABLE_SURFACE,
   AdminEmptyState,
   AdminField,
   AdminSettingsSection,
@@ -160,7 +161,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
             e.preventDefault();
             void handleSave();
           }}
-          className="space-y-6"
+          className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
         >
           <AdminSettingsSection
             id="face-policy"
@@ -355,10 +356,10 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
             title="Audit & queues"
             description="Inspect identity verification reviews and the compliance audit log directly."
           >
-            <div className="divide-y divide-neutral-200/75 border-t border-neutral-200/75 dark:divide-neutral-800/80 dark:border-neutral-800/80">
+            <div className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               <Link
                 to="/admin/audit-log"
-                className="flex items-center justify-between gap-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
+                className="flex items-center justify-between gap-3 px-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
               >
                 <div className="flex items-center gap-3">
                   <History className="h-4 w-4 text-red-600" aria-hidden />
@@ -376,7 +377,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
 
               <Link
                 to="/admin/verifications"
-                className="flex items-center justify-between gap-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
+                className="flex items-center justify-between gap-3 px-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
               >
                 <div className="flex items-center gap-3">
                   <ShieldCheck className="h-4 w-4 text-red-600" aria-hidden />

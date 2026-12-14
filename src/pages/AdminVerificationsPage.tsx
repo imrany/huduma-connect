@@ -128,7 +128,7 @@ export const AdminVerificationsPage: React.FC = () => {
       <div
         role="tablist"
         aria-label="Filter verification queues"
-        className="flex flex-wrap gap-1.5"
+        className="flex flex-wrap gap-1.5 border-b border-neutral-200 pb-3 dark:border-neutral-800"
       >
         {filterTabs.map((tab) => {
           const active = queueFilter === tab.id;
@@ -169,14 +169,14 @@ export const AdminVerificationsPage: React.FC = () => {
           {pendingNationalIds.length === 0 ? (
             <AdminEmptyState>No National ID verifications awaiting review.</AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {pendingNationalIds.map((item) => {
                 const revealKey = `nid-${item.id}`;
                 const revealed = Boolean(revealedIds[revealKey]);
                 const busy = isBusy(revealKey) || !isOnline;
 
                 return (
-                  <li key={item.id} className="space-y-4 px-4 py-5">
+                  <li key={item.id} className="space-y-4 px-3 py-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="flex min-w-0 items-start gap-3">
                         <UserAvatar
@@ -364,13 +364,13 @@ export const AdminVerificationsPage: React.FC = () => {
           )}
 
           {resolvedNationalIds.length > 0 && (
-            <div className="mt-5 space-y-2">
+            <div className="mt-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
               <h3 className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                 Recent National ID decisions
               </h3>
-              <ul className={`divide-y divide-neutral-200/75 text-xs dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+              <ul className={`mt-2 divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
                 {resolvedNationalIds.map((item) => (
-                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div className="min-w-0">
                       <span className="font-semibold text-neutral-900 dark:text-neutral-100">
                         {item.userName || `User #${item.userId}`}
@@ -415,7 +415,7 @@ export const AdminVerificationsPage: React.FC = () => {
           {pendingPhoneRequests.length === 0 ? (
             <AdminEmptyState>No phone number change requests pending.</AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {pendingPhoneRequests.map((req) => {
                 const key = `phone-${req.id}`;
                 const revealed = Boolean(revealedIds[key]);
@@ -423,7 +423,7 @@ export const AdminVerificationsPage: React.FC = () => {
                 const blurMatched = req.faceVerificationStatus === 'verified';
 
                 return (
-                  <li key={req.id} className="space-y-3 px-4 py-5">
+                  <li key={req.id} className="space-y-3 px-3 py-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="flex min-w-0 items-start gap-3">
                         <UserAvatar
@@ -576,14 +576,14 @@ export const AdminVerificationsPage: React.FC = () => {
           {pendingDataExports.length === 0 ? (
             <AdminEmptyState>No personal data download requests pending.</AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {pendingDataExports.map((req) => {
                 const key = `export-${req.id}`;
                 const revealed = Boolean(revealedIds[key]);
                 const busy = isBusy(key) || !isOnline;
 
                 return (
-                  <li key={req.id} className="space-y-3 px-4 py-4">
+                  <li key={req.id} className="space-y-3 px-3 py-4">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="flex min-w-0 items-start gap-3">
                         <UserAvatar
@@ -687,13 +687,13 @@ export const AdminVerificationsPage: React.FC = () => {
           )}
 
           {resolvedDataExports.length > 0 && (
-            <div className="mt-5 space-y-2">
+            <div className="mt-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
               <h3 className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                 Recent data export decisions
               </h3>
-              <ul className={`divide-y divide-neutral-200/75 text-xs dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+              <ul className={`mt-2 divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
                 {resolvedDataExports.map((item) => (
-                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div className="min-w-0">
                       <span className="font-semibold text-neutral-900 dark:text-neutral-100">
                         {item.userName || `User #${item.userId}`}
@@ -735,7 +735,7 @@ export const AdminVerificationsPage: React.FC = () => {
           {deptAccessGrants.length === 0 ? (
             <AdminEmptyState>No department citizen data access requests recorded.</AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {deptAccessGrants.map((grant) => {
                 const key = `grant-${grant.id}`;
                 const busy = isBusy(key) || !isOnline;
@@ -750,7 +750,7 @@ export const AdminVerificationsPage: React.FC = () => {
                 return (
                   <li
                     key={grant.id}
-                    className="flex flex-wrap items-start justify-between gap-4 px-4 py-4 text-xs"
+                    className="flex flex-wrap items-start justify-between gap-4 px-3 py-3.5 text-xs"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
