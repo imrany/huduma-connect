@@ -14,12 +14,10 @@ export const ADMIN_ROW_OK = `${ADMIN_ROW_BTN} border-emerald-300 bg-emerald-50 t
 export const ADMIN_FIELD = 'w-full px-3 py-2 text-sm';
 export const ADMIN_CARD_SURFACE =
   'rounded-2xl border border-neutral-200/85 bg-white/85 backdrop-blur-md supports-[not(backdrop-filter)]:bg-white/95 dark:border-neutral-800/90 dark:bg-neutral-900/80 dark:supports-[not(backdrop-filter)]:bg-neutral-950/95';
-const ADMIN_GLASS_SURFACE_BASE =
-  'bg-white/45 backdrop-blur-[6px] backdrop-saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.7),0_1px_2px_rgb(0_0_0/0.02)] supports-[not(backdrop-filter)]:bg-white/90 dark:bg-neutral-900/40 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_2px_rgb(0_0_0/0.2)] dark:supports-[not(backdrop-filter)]:bg-neutral-950/90';
-export const ADMIN_TABLE_SURFACE = `border-y border-neutral-200/70 dark:border-neutral-800/70 ${ADMIN_GLASS_SURFACE_BASE}`;
-export const ADMIN_TABLE_SURFACE_BOTTOM = `border-b border-neutral-200/70 dark:border-neutral-800/70 ${ADMIN_GLASS_SURFACE_BASE}`;
+export const ADMIN_TABLE_SURFACE = `overflow-hidden ${ADMIN_CARD_SURFACE}`;
+export const ADMIN_TABLE_SURFACE_BOTTOM = ADMIN_TABLE_SURFACE;
 export const ADMIN_TABLE_HEAD =
-  'border-b border-neutral-200/70 bg-white/35 dark:border-neutral-800/70 dark:bg-neutral-900/50';
+  'border-b border-neutral-200/80 bg-neutral-50/75 dark:border-neutral-800/80 dark:bg-neutral-950/60';
 
 export const ADMIN_ROLE_LABELS: Record<string, string> = {
   admin: 'Primary admin',
@@ -48,7 +46,7 @@ export const ADMIN_ACCENT_SWATCHES = [
 export const adminErrorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
 
-/** A flat section: a heading row with a hairline under it, then content. No box around it. */
+/** A flat section header paired with department-style content cards below it. */
 export const AdminSection: React.FC<{
   title: string;
   description?: React.ReactNode;
@@ -56,8 +54,8 @@ export const AdminSection: React.FC<{
   className?: string;
   children: React.ReactNode;
 }> = ({title, description, actions, className = '', children}) => (
-  <section className={`min-w-0 ${className}`}>
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+  <section className={`min-w-0 space-y-3 ${className}`}>
+    <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
         <h2 className="font-display text-base font-semibold text-black dark:text-white">{title}</h2>
         {description && (
@@ -70,7 +68,7 @@ export const AdminSection: React.FC<{
   </section>
 );
 
-/** Settings-style two-column flat section with icon, title/description on left and open content on right. */
+/** Settings-style two-column department-style card with icon, title/description on left and open controls on right. */
 export const AdminSettingsSection: React.FC<{
   id?: string;
   icon?: React.ReactNode;
@@ -83,7 +81,7 @@ export const AdminSettingsSection: React.FC<{
   <section
     id={id}
     aria-labelledby={id ? `${id}-title` : undefined}
-    className={`grid gap-6 py-8 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10 ${className}`}
+    className={`${ADMIN_CARD_SURFACE} grid gap-6 p-5 sm:p-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10 ${className}`}
   >
     <header className="min-w-0">
       <div className="flex items-center gap-2 text-neutral-900 dark:text-white">
@@ -125,7 +123,11 @@ export const AdminField: React.FC<{
 );
 
 export const AdminEmptyState: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>
+  <div
+    className={`${ADMIN_CARD_SURFACE} px-6 py-10 text-center text-sm text-neutral-500 dark:text-neutral-400`}
+  >
+    {children}
+  </div>
 );
 
 export const AdminStatusText: React.FC<{blocked?: boolean | null; locked?: boolean | null}> = ({
