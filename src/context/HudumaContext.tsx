@@ -19,6 +19,7 @@ import {
   type ChatPoll,
   type ChatReaction,
 } from '../lib/offlineDb.ts';
+import {syncWebPushSubscriptionIfPermitted} from '../lib/pushClient.ts';
 import {
   clearAllPwaCache,
   readCachedBootstrap,
@@ -417,22 +418,41 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Listen for Service Worker push messages so open clients play notification sound + toast
+  // Listen for Service Worker push messages so open clients play notification sound + toast,
+  // and re-sync rotated push subscriptions with the server.
+  const pushUserId = user?.id ?? null;
+  const pushUserPref = Boolean(user?.pushNotifications);
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const handleSwMessage = (event: MessageEvent) => {
       const data = event.data as
-        | {type?: string; payload?: {title?: string; body?: string}}
+        | {
+            type?: string;
+            payload?: {title?: string; body?: string};
+            subscription?: PushSubscriptionJSON;
+          }
         | undefined;
       if (data?.type === 'HUDUMA_PUSH_RECEIVED') {
         const title = data.payload?.title || 'Huduma Hub Alert';
         const body = data.payload?.body || 'New activity in your service desk.';
         toastRef.current.info(body, {title});
+      } else if (data?.type === 'HUDUMA_PUSH_SUBSCRIPTION_CHANGED' && pushUserId && pushUserPref) {
+        if (data.subscription?.endpoint && data.subscription?.keys?.p256dh && data.subscription?.keys?.auth) {
+          void api.subscribePush(data.subscription).catch(() => {});
+        } else {
+          void syncWebPushSubscriptionIfPermitted().catch(() => {});
+        }
       }
     };
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
-  }, []);
+  }, [pushUserId, pushUserPref]);
+
+  // Keep browser Web Push subscription synced whenever user allows push and browser permission is granted
+  useEffect(() => {
+    if (!pushUserId || !pushUserPref || !webpushSupported || !isOnline) return;
+    void syncWebPushSubscriptionIfPermitted().catch(() => {});
+  }, [pushUserId, pushUserPref, webpushSupported, isOnline]);
 
   // Clear local auth session immediately if an active API call detects server-side revocation
   useEffect(() => {

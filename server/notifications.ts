@@ -62,14 +62,24 @@ export async function isEmailConfigured(): Promise<boolean> {
   return Boolean(s.enabled && s.host && s.user && s.pass);
 }
 
+function resolveDefaultVapidSubject(cfg: Record<string, string>): string {
+  const configured = (cfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
+  if (configured) return configured;
+  const supportEmail = (cfg.support_email || '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) {
+    return `mailto:${supportEmail}`;
+  }
+  return 'mailto:support@hudumacentre.go.ke';
+}
+
 async function getWebPushSettings() {
   const cfg = await getAppConfigMap();
   const envPublic = process.env.VAPID_PUBLIC_KEY?.trim() || '';
   const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim() || '';
   const hasEnvPush = Boolean(envPublic && envPrivate);
   const enabled =
-    cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : hasEnvPush;
-  const subject = (cfg.vapid_subject || process.env.VAPID_SUBJECT || '').trim();
+    cfg.webpush_enabled !== undefined ? cfg.webpush_enabled === 'true' : true;
+  const subject = resolveDefaultVapidSubject(cfg);
   const publicKey = envPublic || (cfg.vapid_public_key || '').trim();
   const rawStoredPrivate = (cfg.vapid_private_key || '').trim();
   const decryptedPrivate = rawStoredPrivate ? decryptText(rawStoredPrivate) : '';
@@ -86,8 +96,7 @@ async function getWebPushSettings() {
 export async function isWebPushConfigured(): Promise<boolean> {
   const wp = await getWebPushSettings();
   if (!wp.enabled) return false;
-  if (isValidVapidSubject(wp.subject)) return true;
-  return Boolean(wp.hasEnvPush && !wp.subject);
+  return isValidVapidSubject(wp.subject) || Boolean(wp.hasEnvPush);
 }
 
 export async function getWebPushAdminStatus(): Promise<{
@@ -183,7 +192,8 @@ export async function initWebPush(): Promise<string | null> {
       privateKey = regenerated.privateKey;
       try {
         webpush.setVapidDetails(subject, publicKey, privateKey);
-      } catch {
+      } catch (err) {
+        console.warn('Web Push VAPID initialization failed:', err);
         vapidInitialized = false;
         cachedPublicKey = '';
         cachedVapidSignature = '';
@@ -270,7 +280,14 @@ export async function sendEmailNotification(params: {
   }
 }
 
-export async function sendPushToUsers(
+export interface PushDispatchReport {
+  sent: number;
+  attempted: number;
+  failed: number;
+  lastError: string | null;
+}
+
+export async function sendPushToUsersWithReport(
   userIds: number[],
   payload: {
     title: string;
@@ -278,13 +295,18 @@ export async function sendPushToUsers(
     url: string;
     channelSlug?: string;
   },
-) {
+): Promise<PushDispatchReport> {
   if (userIds.length === 0 || !(await isWebPushConfigured())) {
-    return 0;
+    return {sent: 0, attempted: 0, failed: 0, lastError: null};
   }
   const publicKey = await initWebPush();
   if (!publicKey) {
-    return 0;
+    return {
+      sent: 0,
+      attempted: 0,
+      failed: 0,
+      lastError: 'Web Push VAPID keys are not initialized.',
+    };
   }
 
   const eligibleRows = await db
@@ -297,7 +319,7 @@ export async function sendPushToUsers(
     .map((u) => u.id);
 
   if (eligibleUsers.length === 0) {
-    return 0;
+    return {sent: 0, attempted: 0, failed: 0, lastError: null};
   }
 
   const subs = await db
@@ -305,11 +327,30 @@ export async function sendPushToUsers(
     .from(pushSubscriptions)
     .where(inArray(pushSubscriptions.userId, eligibleUsers));
 
+  if (subs.length === 0) {
+    return {sent: 0, attempted: 0, failed: 0, lastError: null};
+  }
+
   let sentCount = 0;
+  let failedCount = 0;
+  let lastError: string | null = null;
   const serialized = JSON.stringify(payload);
 
   await Promise.all(
     subs.map(async (sub) => {
+      if (
+        !sub.endpoint ||
+        !sub.p256dh ||
+        !sub.auth ||
+        sub.p256dh === UNREADABLE_ENCRYPTED_MARKER ||
+        sub.auth === UNREADABLE_ENCRYPTED_MARKER
+      ) {
+        failedCount += 1;
+        lastError = 'Stored push subscription keys are invalid; please re-enable notifications.';
+        await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
+        return;
+      }
+
       try {
         await webpush.sendNotification(
           {
@@ -323,16 +364,49 @@ export async function sendPushToUsers(
         );
         sentCount += 1;
       } catch (err: unknown) {
+        failedCount += 1;
         const statusCode =
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? (err as {statusCode?: number}).statusCode
             : undefined;
-        if (statusCode === 404 || statusCode === 410) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : typeof err === 'object' && err !== null && 'body' in err
+              ? String((err as {body?: unknown}).body || 'Push delivery failed')
+              : 'Push delivery failed';
+        lastError = statusCode ? `Push service responded with HTTP ${statusCode}: ${message}` : message;
+        console.warn(`Web Push send failed (sub #${sub.id}, status=${statusCode ?? 'unknown'}): ${message}`);
+        if (
+          statusCode === 400 ||
+          statusCode === 401 ||
+          statusCode === 403 ||
+          statusCode === 404 ||
+          statusCode === 410
+        ) {
           await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
         }
       }
     }),
   );
 
-  return sentCount;
+  return {
+    sent: sentCount,
+    attempted: subs.length,
+    failed: failedCount,
+    lastError,
+  };
+}
+
+export async function sendPushToUsers(
+  userIds: number[],
+  payload: {
+    title: string;
+    body: string;
+    url: string;
+    channelSlug?: string;
+  },
+): Promise<number> {
+  const report = await sendPushToUsersWithReport(userIds, payload);
+  return report.sent;
 }

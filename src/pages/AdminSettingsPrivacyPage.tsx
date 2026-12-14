@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
-import {ArrowRight, History, Save, Scale, ScanFace, ShieldCheck} from 'lucide-react';
+import {ArrowRight, CreditCard, History, Save, Scale, ScanFace, ShieldCheck} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -38,6 +38,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
   const [initialized, setInitialized] = useState(false);
   const [faceMode, setFaceMode] = useState<FaceVerificationMode>('auto');
   const [faceAuthEnabled, setFaceAuthEnabled] = useState(true);
+  const [enforceSignupIdVerification, setEnforceSignupIdVerification] = useState(true);
   const [dpoName, setDpoName] = useState('');
   const [dpoEmail, setDpoEmail] = useState('');
   const [dpoPhone, setDpoPhone] = useState('');
@@ -49,6 +50,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
     if (!cfg || initialized) return;
     setFaceMode(cfg.faceVerificationMode === 'manual' ? 'manual' : 'auto');
     setFaceAuthEnabled(cfg.faceAuthEnabled !== false);
+    setEnforceSignupIdVerification(cfg.enforceSignupIdVerification !== false);
     setDpoName(cfg.dpoName || '');
     setDpoEmail(cfg.dpoEmail || '');
     setDpoPhone(cfg.dpoPhone || '');
@@ -61,12 +63,23 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
     return (
       faceMode !== (cfg.faceVerificationMode === 'manual' ? 'manual' : 'auto') ||
       faceAuthEnabled !== (cfg.faceAuthEnabled !== false) ||
+      enforceSignupIdVerification !== (cfg.enforceSignupIdVerification !== false) ||
       dpoName.trim() !== (cfg.dpoName || '').trim() ||
       dpoEmail.trim() !== (cfg.dpoEmail || '').trim() ||
       dpoPhone.trim() !== (cfg.dpoPhone || '').trim() ||
       odpcReg.trim() !== (cfg.odpcRegistrationNumber || '').trim()
     );
-  }, [cfg, initialized, faceMode, faceAuthEnabled, dpoName, dpoEmail, dpoPhone, odpcReg]);
+  }, [
+    cfg,
+    initialized,
+    faceMode,
+    faceAuthEnabled,
+    enforceSignupIdVerification,
+    dpoName,
+    dpoEmail,
+    dpoPhone,
+    odpcReg,
+  ]);
 
   if (!ready) return null;
 
@@ -74,6 +87,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
     if (!cfg) return;
     setFaceMode(cfg.faceVerificationMode === 'manual' ? 'manual' : 'auto');
     setFaceAuthEnabled(cfg.faceAuthEnabled !== false);
+    setEnforceSignupIdVerification(cfg.enforceSignupIdVerification !== false);
     setDpoName(cfg.dpoName || '');
     setDpoEmail(cfg.dpoEmail || '');
     setDpoPhone(cfg.dpoPhone || '');
@@ -96,6 +110,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
         await api.updateAdminConfig({
           faceVerificationMode: faceMode,
           faceAuthEnabled,
+          enforceSignupIdVerification,
           dpoName: dpoName.trim(),
           dpoEmail: cleanDpoEmail,
           dpoPhone: validPhone,
@@ -218,6 +233,53 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
                   back to manual review until models are present.
                 </p>
               )}
+            </div>
+          </AdminSettingsSection>
+
+          <AdminSettingsSection
+            id="signup-id-policy"
+            icon={<CreditCard className="h-4 w-4" />}
+            title="Sign-up ID verification"
+            description="Require citizens and new officers to verify their Kenyan National ID or Maisha card during sign-up."
+          >
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-neutral-200 bg-white/60 p-3.5 text-xs transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:hover:border-neutral-600">
+                <input
+                  type="checkbox"
+                  checked={enforceSignupIdVerification}
+                  onChange={(e) => setEnforceSignupIdVerification(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-red-600"
+                />
+                <div>
+                  <div className="font-semibold text-black dark:text-white">
+                    Enforce ID verification for sign-up
+                  </div>
+                  <p className="mt-1 text-neutral-500 dark:text-neutral-400">
+                    When enabled, the manual National ID input field on sign-up is disabled—users
+                    must upload or capture the front of their ID card and the system captures the
+                    ID number automatically. Uncheck to allow manual National ID entry without
+                    requiring an ID photo.
+                  </p>
+                </div>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {isDirty && (
+                  <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
+                    Discard
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!isDirty || isBusy('save-privacy-config') || !isOnline}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>
+                    {isBusy('save-privacy-config') ? 'Saving…' : 'Save verification settings'}
+                  </span>
+                </Button>
+              </div>
             </div>
           </AdminSettingsSection>
 

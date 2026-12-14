@@ -206,6 +206,101 @@ export async function resolveServerSeo(
     }
   }
 
+  const buildEventSeoPayload = (
+    ev: typeof centreEvents.$inferSelect,
+  ): ServerSeoPayload => {
+    const title = `${ev.title} — ${centreName} Events | Huduma Hub`;
+    const venueName = ev.location?.trim() || centreName;
+    const reqSuffix = ev.requirements?.trim()
+      ? ` Bring: ${ev.requirements.trim()}.`
+      : '';
+    const description = truncateText(
+      ev.summary?.trim() ||
+        `${ev.category} on ${ev.eventDate} at ${venueName}.${reqSuffix}`,
+    );
+    const canonicalUrl = toAbsoluteUrl(`/events/${ev.id}`, '/events', origin);
+    const imageUrl = toAbsoluteUrl(
+      ev.coverImageUrl || defaultImage,
+      DEFAULT_OG_IMAGE_PATH,
+      origin,
+    );
+    const startDate =
+      !ev.isAllDay && ev.startTime
+        ? `${ev.eventDate}T${ev.startTime}:00+03:00`
+        : ev.eventDate;
+    const endDate =
+      !ev.isAllDay && ev.endTime
+        ? `${ev.eventDate}T${ev.endTime}:00+03:00`
+        : undefined;
+
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'article',
+      imageUrl,
+      imageAlt: ev.title,
+      siteName: DEFAULT_SITE_NAME,
+      noindex: !ev.isPublished,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'Event',
+        name: ev.title,
+        description,
+        startDate,
+        ...(endDate ? {endDate} : {}),
+        eventStatus: ev.isCancelled
+          ? 'https://schema.org/EventCancelled'
+          : 'https://schema.org/EventScheduled',
+        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        location: {
+          '@type': 'Place',
+          name: venueName,
+          ...(branding.centerLocation?.trim() ? {address: branding.centerLocation.trim()} : {}),
+        },
+        organizer: {
+          '@type': 'GovernmentOrganization',
+          name: centreName,
+          ...(branding.supportEmail?.trim() ? {email: branding.supportEmail.trim()} : {}),
+          ...(branding.supportPhone?.trim() ? {telephone: branding.supportPhone.trim()} : {}),
+        },
+        ...(typeof ev.capacity === 'number' && ev.capacity > 0
+          ? {maximumAttendeeCapacity: ev.capacity}
+          : {}),
+        url: canonicalUrl,
+        image: imageUrl,
+      },
+    };
+  };
+
+  const eventDetailMatch = pathname.match(/^\/events\/(\d+)\/?$/i);
+  if (eventDetailMatch) {
+    const rawEventId = Number(eventDetailMatch[1]);
+    if (Number.isFinite(rawEventId) && rawEventId > 0) {
+      try {
+        const ev = (
+          await db.select().from(centreEvents).where(eq(centreEvents.id, rawEventId))
+        )[0];
+        if (ev && ev.isPublished) {
+          return buildEventSeoPayload(ev);
+        }
+      } catch {
+        // Fallback below if DB unavailable
+      }
+    }
+    return {
+      title: `Centre Event — ${centreName} | Huduma Hub`,
+      description: `Schedule, venue, attendance, and RSVP details at ${centreName}.`,
+      canonicalUrl: toAbsoluteUrl(pathname, '/events', origin),
+      ogType: 'article',
+      imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
+      imageAlt: `${centreName} Event`,
+      siteName: DEFAULT_SITE_NAME,
+      noindex: true,
+      jsonLd: null,
+    };
+  }
+
   if (pathname === '/events') {
     const rawEventId = typeof req.query.event === 'string' ? Number(req.query.event) : NaN;
     if (Number.isFinite(rawEventId) && rawEventId > 0) {
@@ -214,40 +309,7 @@ export async function resolveServerSeo(
           await db.select().from(centreEvents).where(eq(centreEvents.id, rawEventId))
         )[0];
         if (ev && ev.isPublished) {
-          const title = `${ev.title} — ${centreName} Events | Huduma Hub`;
-          const description = truncateText(
-            ev.summary?.trim() ||
-              `${ev.category} on ${ev.eventDate} at ${ev.location || centreName}.`,
-          );
-          const canonicalUrl = toAbsoluteUrl(`/events?event=${ev.id}`, '/events', origin);
-          const imageUrl = toAbsoluteUrl(
-            ev.coverImageUrl || defaultImage,
-            DEFAULT_OG_IMAGE_PATH,
-            origin,
-          );
-          return {
-            title,
-            description,
-            canonicalUrl,
-            ogType: 'article',
-            imageUrl,
-            imageAlt: ev.title,
-            siteName: DEFAULT_SITE_NAME,
-            noindex: true,
-            jsonLd: {
-              '@context': 'https://schema.org',
-              '@type': 'Event',
-              name: ev.title,
-              description,
-              startDate: ev.eventDate,
-              location: {
-                '@type': 'Place',
-                name: ev.location || centreName,
-              },
-              url: canonicalUrl,
-              image: imageUrl,
-            },
-          };
+          return buildEventSeoPayload(ev);
         }
       } catch {
         // Fallback below

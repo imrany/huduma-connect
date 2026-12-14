@@ -202,18 +202,19 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
+  const rawUrl =
     (event.notification.data as {url?: string} | undefined)?.url || '/channels/general';
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({type: 'window', includeUncontrolled: true}).then((windowClients) => {
+    self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(async (windowClients) => {
       for (const client of windowClients) {
         if ('focus' in client) {
-          void client.focus();
-          if ('navigate' in client) {
-            return (client as WindowClient).navigate(targetUrl);
+          const focused = await client.focus();
+          if (focused && 'navigate' in focused) {
+            return (focused as WindowClient).navigate(targetUrl);
           }
-          return client;
+          return focused || client;
         }
       }
       if (self.clients.openWindow) {
@@ -221,5 +222,58 @@ self.addEventListener('notificationclick', (event) => {
       }
       return undefined;
     }),
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const pushEvent = event as ExtendableEvent & {
+    oldSubscription?: PushSubscription | null;
+    newSubscription?: PushSubscription | null;
+  };
+  pushEvent.waitUntil(
+    (async () => {
+      try {
+        let nextSub = pushEvent.newSubscription || null;
+        if (!nextSub) {
+          let applicationServerKey = pushEvent.oldSubscription?.options?.applicationServerKey;
+          if (!applicationServerKey) {
+            const res = await fetch('/api/push/vapid-public-key');
+            if (res.ok) {
+              const {publicKey} = (await res.json()) as {publicKey?: string};
+              if (publicKey) {
+                const padding = '='.repeat((4 - (publicKey.length % 4)) % 4);
+                const base64 = (publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+                const rawData = atob(base64);
+                const bytes = new Uint8Array(rawData.length);
+                for (let i = 0; i < rawData.length; ++i) {
+                  bytes[i] = rawData.charCodeAt(i);
+                }
+                applicationServerKey = bytes.buffer;
+              }
+            }
+          }
+          if (applicationServerKey) {
+            nextSub = await self.registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey,
+            });
+          }
+        }
+        if (nextSub) {
+          const windowClients = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true,
+          });
+          for (const client of windowClients) {
+            client.postMessage({
+              type: 'HUDUMA_PUSH_SUBSCRIPTION_CHANGED',
+              subscription: nextSub.toJSON(),
+            });
+          }
+        }
+      } catch {
+        // Ignore background re-subscription failure; active window sync will retry
+      }
+    })(),
   );
 });

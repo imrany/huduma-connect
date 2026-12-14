@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
+import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -57,7 +58,7 @@ import {
   inspectIdCardPortraitInBrowser,
   prefetchBrowserFaceGuideDetector,
 } from '../lib/faceGuideDetector.ts';
-import {normalizeIdCardFileToCanvas} from '../lib/idCardImage.ts';
+import {loadCanvasFromImageDataUrl, normalizeIdCardFileToCanvas} from '../lib/idCardImage.ts';
 import {bannerReveal, FAST_TRANSITION} from '../lib/motion.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from '../lib/nationalId.ts';
@@ -143,6 +144,8 @@ export const RegisterPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
+  const enforceSignupIdVerification =
+    bootstrap?.capabilities?.enforceSignupIdVerification !== false;
   const backNav = useGoBack(
     user ? '/channels/general' : '/centre',
     user ? 'workspace' : bootstrap?.branding?.centerName || 'home',
@@ -241,6 +244,7 @@ export const RegisterPage: React.FC = () => {
   const [ocrHint, setOcrHint] = useState<string | null>(registerDraft?.ocrHint ?? null);
   const [loadingIdImage, setLoadingIdImage] = useState(false);
   const [idDragging, setIdDragging] = useState(false);
+  const [idCameraModalOpen, setIdCameraModalOpen] = useState(false);
 
   const [residencyManuallyEdited, setResidencyManuallyEdited] = useState(false);
   const [residencySource, setResidencySource] = useState<LocationSource>('self_declared');
@@ -611,6 +615,13 @@ export const RegisterPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, citizenStep, isOnline]);
 
+  useEffect(() => {
+    if (!enforceSignupIdVerification) return;
+    if (!idCardDataUrl || ocrStatus === 'not_found') {
+      if (nationalId) setNationalId('');
+    }
+  }, [enforceSignupIdVerification, idCardDataUrl, ocrStatus, nationalId, setNationalId]);
+
   if (isFirstRunSetup) return <Navigate to="/login" />;
 
   const citizenTotalSteps = liveDepts.length > 0 ? 3 : 2;
@@ -660,6 +671,46 @@ export const RegisterPage: React.FC = () => {
     clearRouteDraft('register');
   };
 
+  const processIdCardCapture = async (dataUrl: string, canvas: HTMLCanvasElement) => {
+    setIdCardDataUrl(dataUrl);
+    setLoadingIdImage(false);
+
+    const [preCheck, ocrRes] = await Promise.all([
+      inspectIdCardPortraitInBrowser(canvas),
+      isOnline
+        ? api.extractRegistrationNationalId({idCardDataUrl: dataUrl}).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    if (preCheck.ready || ocrRes) {
+      const detected = Boolean(preCheck.detected || ocrRes?.portraitDetected);
+      setIdPortraitStatus(detected ? 'detected' : 'missing');
+    }
+
+    if (ocrRes?.extractedIdNumber) {
+      setNationalId(ocrRes.extractedIdNumber);
+      setOcrStatus('extracted');
+      const label = formatKenyanNationalIdKind(ocrRes.idKind);
+      setOcrHint(`Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`);
+    } else {
+      setOcrStatus('not_found');
+      if (enforceSignupIdVerification) {
+        setNationalId('');
+        setOcrHint(
+          isOnline
+            ? 'Could not capture a valid ID number from this photo — upload or capture a clearer, glare-free front photo.'
+            : 'Offline — connect to the internet so the system can verify and capture your ID number.',
+        );
+      } else {
+        setOcrHint(
+          isOnline
+            ? 'Could not read the ID number automatically — enter it manually below.'
+            : 'Offline — enter your ID number manually below.',
+        );
+      }
+    }
+  };
+
   const handleIdCardFileSelected = async (file: File | undefined) => {
     if (!file || submitting) return;
     setError(null);
@@ -669,39 +720,30 @@ export const RegisterPage: React.FC = () => {
     setOcrHint('Reading ID number and portrait from front card photo…');
     try {
       const {dataUrl, canvas} = await normalizeIdCardFileToCanvas(file);
-      setIdCardDataUrl(dataUrl);
-      setLoadingIdImage(false);
-
-      const [preCheck, ocrRes] = await Promise.all([
-        inspectIdCardPortraitInBrowser(canvas),
-        isOnline
-          ? api.extractRegistrationNationalId({idCardDataUrl: dataUrl}).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      if (preCheck.ready || ocrRes) {
-        const detected = Boolean(preCheck.detected || ocrRes?.portraitDetected);
-        setIdPortraitStatus(detected ? 'detected' : 'missing');
-      }
-
-      if (ocrRes?.extractedIdNumber) {
-        setNationalId(ocrRes.extractedIdNumber);
-        setOcrStatus('extracted');
-        const label = formatKenyanNationalIdKind(ocrRes.idKind);
-        setOcrHint(`Captured ${label} ${ocrRes.extractedIdNumber} automatically from front ID photo.`);
-      } else {
-        setOcrStatus('not_found');
-        setOcrHint(
-          isOnline
-            ? 'Could not read the ID number automatically — enter it manually below.'
-            : 'Offline — enter your ID number manually below.',
-        );
-      }
+      await processIdCardCapture(dataUrl, canvas);
     } catch (err) {
       setLoadingIdImage(false);
       setOcrStatus('idle');
       setOcrHint(null);
       setError(err instanceof Error ? err.message : 'Unable to process the ID card photo.');
+    }
+  };
+
+  const handleIdCardDataUrlSelected = async (dataUrl: string) => {
+    if (!dataUrl || submitting) return;
+    setError(null);
+    setLoadingIdImage(true);
+    setIdPortraitStatus('idle');
+    setOcrStatus('reading');
+    setOcrHint('Reading ID number and portrait from captured ID card…');
+    try {
+      const canvas = await loadCanvasFromImageDataUrl(dataUrl);
+      await processIdCardCapture(dataUrl, canvas);
+    } catch (err) {
+      setLoadingIdImage(false);
+      setOcrStatus('idle');
+      setOcrHint(null);
+      setError(err instanceof Error ? err.message : 'Unable to process the captured ID card photo.');
     }
   };
 
@@ -764,13 +806,36 @@ export const RegisterPage: React.FC = () => {
 
   const handleNextCitizenStep = () => {
     setError(null);
-    if (!fullName.trim() || !nationalId.trim() || !location.trim() || !phone.trim()) {
-      setError('Fill in your name, phone number, ID and location before continuing.');
+    if (!fullName.trim() || !location.trim() || !phone.trim()) {
+      setError('Fill in your name, phone number, and location before continuing.');
       return;
     }
     const phoneCheck = validateKenyanPhone(phone);
     if (!phoneCheck.valid) {
       fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
+      return;
+    }
+    if (enforceSignupIdVerification) {
+      if (!idCardDataUrl) {
+        fail(
+          'Upload or capture the front of your Kenyan National ID or Maisha card so the system can capture your ID number.',
+          'ID verification required',
+        );
+        return;
+      }
+      if (loadingIdImage || ocrStatus === 'reading') {
+        setError('Please wait while the system captures your National ID from the card photo.');
+        return;
+      }
+      if (ocrStatus !== 'extracted') {
+        fail(
+          'Could not capture a valid Kenyan National ID from your ID photo. Replace it with a clearer, glare-free photo of the front side.',
+          'ID verification required',
+        );
+        return;
+      }
+    } else if (!nationalId.trim()) {
+      setError('Fill in your National ID before continuing.');
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
@@ -799,6 +864,14 @@ export const RegisterPage: React.FC = () => {
     if (!phoneCheck.valid) {
       goToCitizenStep(1);
       fail(phoneCheck.error || 'Enter a valid Kenyan phone number.', 'Invalid Kenyan phone number');
+      return;
+    }
+    if (enforceSignupIdVerification && (!idCardDataUrl || ocrStatus !== 'extracted')) {
+      goToCitizenStep(1);
+      fail(
+        'Upload or capture a clear front photo of your National ID or Maisha card so the system captures your ID number.',
+        'ID verification required',
+      );
       return;
     }
     const idCheck = validateKenyanNationalId(nationalId);
@@ -1152,6 +1225,26 @@ export const RegisterPage: React.FC = () => {
         return;
       }
       normalizedOfficerPhone = officerPhoneCheck.normalized;
+      if (enforceSignupIdVerification) {
+        if (!idCardDataUrl) {
+          fail(
+            'Upload or capture the front of the officer’s Kenyan National ID or Maisha card so the system can capture the ID number.',
+            'ID verification required',
+          );
+          return;
+        }
+        if (loadingIdImage || ocrStatus === 'reading') {
+          setError('Please wait while the system captures the officer ID number from the card photo.');
+          return;
+        }
+        if (ocrStatus !== 'extracted') {
+          fail(
+            'Could not capture a valid Kenyan National ID from the officer ID photo. Replace it with a clearer photo of the front side.',
+            'ID verification required',
+          );
+          return;
+        }
+      }
       const officerIdCheck = validateKenyanNationalId(nationalId);
       if (!officerIdCheck.valid) {
         fail(
@@ -1217,6 +1310,7 @@ export const RegisterPage: React.FC = () => {
         form.append('password', password);
         if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
         if (faceCaptureDataUrl) form.append('faceCaptureDataUrl', faceCaptureDataUrl);
+        if (idCardDataUrl) form.append('idCardDataUrl', idCardDataUrl);
       }
       form.append('acceptedTerms', 'true');
       if (deptSignupCode.trim()) form.append('signupCode', deptSignupCode.trim());
@@ -1806,16 +1900,22 @@ export const RegisterPage: React.FC = () => {
                       </Field>
                     </div>
 
-                    {/* National ID photo verification (placed above the National ID number field) */}
+                    {/* National ID photo verification + National ID field */}
                     <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
                             <CreditCard className="h-4 w-4 text-red-600" />
-                            <span>National ID photo verification (optional)</span>
+                            <span>
+                              {enforceSignupIdVerification
+                                ? 'National ID verification (required)'
+                                : 'National ID photo verification (optional)'}
+                            </span>
                           </div>
                           <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                            Upload or capture the front of your Kenyan National ID or Maisha card to fill your ID number and verify your National ID once registration is complete.
+                            {enforceSignupIdVerification
+                              ? 'Verify the front of your Kenyan National ID or Maisha card. The system will automatically capture your ID number below.'
+                              : 'Upload or capture the front of your Kenyan National ID or Maisha card to fill your ID number and verify your National ID once registration is complete.'}
                           </p>
                         </div>
                         {idCardDataUrl && (
@@ -1889,7 +1989,16 @@ export const RegisterPage: React.FC = () => {
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-2">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={loadingIdImage || submitting}
+                                onClick={() => setIdCameraModalOpen(true)}
+                                className={outlineBtn}
+                              >
+                                <Camera className="h-3.5 w-3.5" />
+                                <span>Camera</span>
+                              </button>
                               <button
                                 type="button"
                                 disabled={loadingIdImage || submitting}
@@ -1907,6 +2016,9 @@ export const RegisterPage: React.FC = () => {
                                   setIdPortraitStatus('idle');
                                   setOcrStatus('idle');
                                   setOcrHint(null);
+                                  if (enforceSignupIdVerification) {
+                                    setNationalId('');
+                                  }
                                 }}
                                 aria-label="Remove National ID card photo"
                                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
@@ -1916,26 +2028,39 @@ export const RegisterPage: React.FC = () => {
                             </div>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={loadingIdImage || submitting}
-                            onClick={() => idFileInputRef.current?.click()}
-                            className="flex w-full items-center justify-center gap-3 px-4 py-4 text-left text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
-                          >
-                            {loadingIdImage ? (
-                              <RefreshCw className="h-5 w-5 animate-spin shrink-0" />
-                            ) : (
-                              <Upload className="h-5 w-5 shrink-0 text-neutral-400" />
-                            )}
-                            <div>
-                              <div className="font-semibold text-neutral-900 dark:text-white">
-                                {loadingIdImage ? 'Preparing ID image…' : 'Upload or capture front of ID card'}
+                          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                            <button
+                              type="button"
+                              disabled={loadingIdImage || submitting}
+                              onClick={() => idFileInputRef.current?.click()}
+                              className="flex flex-1 items-center gap-3 text-left text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+                            >
+                              {loadingIdImage ? (
+                                <RefreshCw className="h-5 w-5 animate-spin shrink-0" />
+                              ) : (
+                                <Upload className="h-5 w-5 shrink-0 text-neutral-400" />
+                              )}
+                              <div>
+                                <div className="font-semibold text-neutral-900 dark:text-white">
+                                  {loadingIdImage
+                                    ? 'Preparing ID image…'
+                                    : 'Upload front of ID card'}
+                                </div>
+                                <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                  Drag &amp; drop or choose a clear photo (JPEG, PNG, WEBP)
+                                </div>
                               </div>
-                              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                                Drag &amp; drop or choose a photo (JPEG, PNG, WEBP)
-                              </div>
-                            </div>
-                          </button>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingIdImage || submitting}
+                              onClick={() => setIdCameraModalOpen(true)}
+                              className={outlineBtn}
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              <span>Use camera</span>
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -1956,24 +2081,36 @@ export const RegisterPage: React.FC = () => {
                     {/* National ID number field moved below National ID photo verification */}
                     <Field
                       label="National ID"
-                      hint="7–8 digit ID or 9-digit Maisha Namba"
+                      hint={
+                        enforceSignupIdVerification
+                          ? 'Captured automatically from your verified ID card above (manual typing disabled).'
+                          : '7–8 digit ID or 9-digit Maisha Namba'
+                      }
                       labelAside={
                         nationalId.trim() ? (() => {
                           const check = validateKenyanNationalId(nationalId);
                           return (
                             <span
-                              className={`text-[11px] font-semibold ${
+                              className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
                                 check.valid
                                   ? 'text-emerald-700 dark:text-emerald-400'
                                   : 'text-red-600 dark:text-red-400'
                               }`}
                             >
-                              {check.valid
-                                ? `${check.label} (${check.normalized.length} digits)`
-                                : 'Invalid format'}
+                              {enforceSignupIdVerification && <Lock className="h-3 w-3" aria-hidden />}
+                              <span>
+                                {check.valid
+                                  ? `${enforceSignupIdVerification ? 'Captured · ' : ''}${check.label} (${check.normalized.length} digits)`
+                                  : 'Invalid format'}
+                              </span>
                             </span>
                           );
-                        })() : undefined
+                        })() : enforceSignupIdVerification ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                            <Lock className="h-3 w-3" aria-hidden />
+                            <span>Auto-captured</span>
+                          </span>
+                        ) : undefined
                       }
                     >
                       {(id) => (
@@ -1981,11 +2118,25 @@ export const RegisterPage: React.FC = () => {
                           id={id}
                           type="text"
                           inputMode="numeric"
-                          required
+                          required={!enforceSignupIdVerification}
+                          disabled={enforceSignupIdVerification}
+                          readOnly={enforceSignupIdVerification}
                           value={nationalId}
-                          onChange={(e) => setNationalId(e.target.value)}
-                          placeholder="e.g. 34567890"
-                          className={`${inputCls} font-mono`}
+                          onChange={(e) => {
+                            if (!enforceSignupIdVerification) {
+                              setNationalId(e.target.value);
+                            }
+                          }}
+                          placeholder={
+                            enforceSignupIdVerification
+                              ? 'Captured automatically from ID photo'
+                              : 'e.g. 34567890'
+                          }
+                          className={`${inputCls} font-mono ${
+                            enforceSignupIdVerification
+                              ? 'cursor-not-allowed bg-neutral-100 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300'
+                              : ''
+                          }`}
                         />
                       )}
                     </Field>
@@ -2813,11 +2964,240 @@ export const RegisterPage: React.FC = () => {
                         <Field label="Officer login email">
                           {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="officer@agency.go.ke" className={inputCls} />}
                         </Field>
-                        <Field label="Officer phone number">
+                        <Field label="Officer phone number" className="sm:col-span-2">
                           {(id) => <input id={id} type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+254 7XX XXX XXX" className={inputCls} />}
                         </Field>
-                        <Field label="Officer National ID" hint="7–8 digit ID or 9-digit Maisha Namba">
-                          {(id) => <input id={id} type="text" inputMode="numeric" required value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="e.g. 34567890" className={inputCls} />}
+
+                        <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
+                                <CreditCard className="h-4 w-4 text-red-600" />
+                                <span>
+                                  {enforceSignupIdVerification
+                                    ? 'Officer National ID verification (required)'
+                                    : 'Officer National ID photo verification (optional)'}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                                {enforceSignupIdVerification
+                                  ? 'Verify the front of the officer’s Kenyan National ID or Maisha card so the system captures the ID number automatically.'
+                                  : 'Upload or capture the front of the officer’s National ID card to fill and verify the ID number.'}
+                              </p>
+                            </div>
+                            {idCardDataUrl && (
+                              <span
+                                className={`text-xs font-semibold ${
+                                  idPortraitStatus === 'missing'
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-emerald-700 dark:text-emerald-400'
+                                }`}
+                              >
+                                {idPortraitStatus === 'detected'
+                                  ? 'Portrait detected'
+                                  : idPortraitStatus === 'missing'
+                                    ? 'Check front portrait'
+                                    : 'Ready'}
+                              </span>
+                            )}
+                          </div>
+
+                          <div
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setIdDragging(true);
+                            }}
+                            onDragLeave={() => setIdDragging(false)}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setIdDragging(false);
+                              void handleIdCardFileSelected(e.dataTransfer.files?.[0]);
+                            }}
+                            className={`mt-3 overflow-hidden rounded-lg border border-dashed transition ${
+                              idDragging
+                                ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20'
+                                : 'border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950'
+                            }`}
+                          >
+                            {idCardDataUrl ? (
+                              <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex items-center gap-3">
+                                  <img
+                                    src={idCardDataUrl}
+                                    alt="Front of officer National ID card preview"
+                                    className="h-16 w-24 shrink-0 rounded-md border border-neutral-200 bg-neutral-950 object-contain dark:border-neutral-700"
+                                  />
+                                  <div className="min-w-0 text-xs">
+                                    {ocrStatus === 'reading' ? (
+                                      <span className="inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-300">
+                                        <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                        <span>Reading ID number from front card…</span>
+                                      </span>
+                                    ) : ocrHint ? (
+                                      <span
+                                        className={
+                                          ocrStatus === 'extracted'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-amber-700 dark:text-amber-400'
+                                        }
+                                      >
+                                        {ocrHint}
+                                      </span>
+                                    ) : (
+                                      <span className="text-neutral-600 dark:text-neutral-400">
+                                        Front ID photo ready
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={loadingIdImage || submitting}
+                                    onClick={() => setIdCameraModalOpen(true)}
+                                    className={outlineBtn}
+                                  >
+                                    <Camera className="h-3.5 w-3.5" />
+                                    <span>Camera</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={loadingIdImage || submitting}
+                                    onClick={() => idFileInputRef.current?.click()}
+                                    className={outlineBtn}
+                                  >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    <span>Replace</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => {
+                                      setIdCardDataUrl(null);
+                                      setIdPortraitStatus('idle');
+                                      setOcrStatus('idle');
+                                      setOcrHint(null);
+                                      if (enforceSignupIdVerification) {
+                                        setNationalId('');
+                                      }
+                                    }}
+                                    aria-label="Remove officer National ID card photo"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                <button
+                                  type="button"
+                                  disabled={loadingIdImage || submitting}
+                                  onClick={() => idFileInputRef.current?.click()}
+                                  className="flex flex-1 items-center gap-3 text-left text-xs text-neutral-600 transition hover:text-black disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+                                >
+                                  {loadingIdImage ? (
+                                    <RefreshCw className="h-5 w-5 animate-spin shrink-0" />
+                                  ) : (
+                                    <Upload className="h-5 w-5 shrink-0 text-neutral-400" />
+                                  )}
+                                  <div>
+                                    <div className="font-semibold text-neutral-900 dark:text-white">
+                                      {loadingIdImage ? 'Preparing ID image…' : 'Upload front of ID card'}
+                                    </div>
+                                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                                      Drag &amp; drop or choose a clear photo (JPEG, PNG, WEBP)
+                                    </div>
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={loadingIdImage || submitting}
+                                  onClick={() => setIdCameraModalOpen(true)}
+                                  className={outlineBtn}
+                                >
+                                  <Camera className="h-3.5 w-3.5" />
+                                  <span>Use camera</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <input
+                            ref={idFileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              void handleIdCardFileSelected(file);
+                            }}
+                          />
+                        </div>
+
+                        <Field
+                          label="Officer National ID"
+                          className="sm:col-span-2"
+                          hint={
+                            enforceSignupIdVerification
+                              ? 'Captured automatically from the officer’s verified ID card above (manual typing disabled).'
+                              : '7–8 digit ID or 9-digit Maisha Namba'
+                          }
+                          labelAside={
+                            nationalId.trim() ? (() => {
+                              const check = validateKenyanNationalId(nationalId);
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                                    check.valid
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-red-600 dark:text-red-400'
+                                  }`}
+                                >
+                                  {enforceSignupIdVerification && <Lock className="h-3 w-3" aria-hidden />}
+                                  <span>
+                                    {check.valid
+                                      ? `${enforceSignupIdVerification ? 'Captured · ' : ''}${check.label} (${check.normalized.length} digits)`
+                                      : 'Invalid format'}
+                                  </span>
+                                </span>
+                              );
+                            })() : enforceSignupIdVerification ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                <Lock className="h-3 w-3" aria-hidden />
+                                <span>Auto-captured</span>
+                              </span>
+                            ) : undefined
+                          }
+                        >
+                          {(id) => (
+                            <input
+                              id={id}
+                              type="text"
+                              inputMode="numeric"
+                              required={!enforceSignupIdVerification}
+                              disabled={enforceSignupIdVerification}
+                              readOnly={enforceSignupIdVerification}
+                              value={nationalId}
+                              onChange={(e) => {
+                                if (!enforceSignupIdVerification) {
+                                  setNationalId(e.target.value);
+                                }
+                              }}
+                              placeholder={
+                                enforceSignupIdVerification
+                                  ? 'Captured automatically from ID photo'
+                                  : 'e.g. 34567890'
+                              }
+                              className={`${inputCls} font-mono ${
+                                enforceSignupIdVerification
+                                  ? 'cursor-not-allowed bg-neutral-100 text-neutral-600 dark:bg-neutral-800/70 dark:text-neutral-300'
+                                  : ''
+                              }`}
+                            />
+                          )}
                         </Field>
                         <Field label="Recovery email (optional)" className="sm:col-span-2">
                           {(id) => <input id={id} type="email" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} placeholder="backup-desk@agency.go.ke" className={inputCls} />}
@@ -2907,6 +3287,12 @@ export const RegisterPage: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
+
+      <IdCardCaptureModal
+        open={idCameraModalOpen}
+        onClose={() => setIdCameraModalOpen(false)}
+        onCapture={(dataUrl) => void handleIdCardDataUrlSelected(dataUrl)}
+      />
     </div>
   );
 };

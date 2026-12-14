@@ -12,6 +12,7 @@ import {
   MapPin,
   MessageSquare,
   MoreHorizontal,
+  Pencil,
   Share2,
   Users,
 } from 'lucide-react';
@@ -37,7 +38,7 @@ export const CentreEventDetailPage: React.FC = () => {
   const {eventId} = useParams({from: '/events/$eventId'});
   const search = useSearch({from: '/events/$eventId'});
   const queryClient = useQueryClient();
-  const {user, isAuthLoading, isOnline} = useHuduma();
+  const {user, isOnline} = useHuduma();
   const toast = useToast();
 
   const numericEventId = Number(eventId);
@@ -59,15 +60,9 @@ export const CentreEventDetailPage: React.FC = () => {
     },
   );
 
-  useEffect(() => {
-    if (!isAuthLoading && !user) {
-      void navigate({to: '/login'});
-    }
-  }, [isAuthLoading, user, navigate]);
-
   const {data: eventsData, isLoading: loadingEvents} = useQuery({
     queryKey: ['events', user?.id ?? 'anon'],
-    enabled: Boolean(user && isOnline),
+    enabled: Boolean(isOnline),
     queryFn: () => api.getEvents(),
   });
 
@@ -88,47 +83,104 @@ export const CentreEventDetailPage: React.FC = () => {
     setCoverBroken(false);
   }, [numericEventId]);
 
+  const seoStartDate = useMemo(() => {
+    if (!ev) return '';
+    return !ev.isAllDay && ev.startTime
+      ? `${ev.eventDate}T${ev.startTime}:00+03:00`
+      : ev.eventDate;
+  }, [ev]);
+
+  const seoEndDate = useMemo(() => {
+    if (!ev || ev.isAllDay || !ev.endTime) return undefined;
+    return `${ev.eventDate}T${ev.endTime}:00+03:00`;
+  }, [ev]);
+
+  const seoDescription = useMemo(() => {
+    if (!ev) {
+      return `Schedule, venue, attendance, and RSVP details at ${centreName}.`;
+    }
+    if (ev.summary?.trim()) return ev.summary.trim();
+    const venueName = ev.location?.trim() || centreName;
+    const reqSuffix = ev.requirements?.trim()
+      ? ` Bring: ${ev.requirements.trim()}.`
+      : '';
+    return `${ev.category} on ${ev.eventDate} at ${venueName}.${reqSuffix}`;
+  }, [ev, centreName]);
+
   useDocumentSeo(
     {
       title: ev
         ? `${ev.title} — ${centreName} Events | Huduma Hub`
         : `Centre Event — ${centreName} | Huduma Hub`,
-      description: ev
-        ? ev.summary?.trim() ||
-          `${ev.category} on ${ev.eventDate} at ${ev.location || centreName}.`
-        : `Schedule, venue, attendance, and RSVP details at ${centreName}.`,
+      description: seoDescription,
       path: ev ? `/events/${ev.id}` : `/events/${eventId}`,
-      image: ev?.coverImageUrl || bootstrap?.branding?.heroImageUrl || '/og-image.png',
+      canonicalUrl: resolveSeoUrl(ev ? `/events/${ev.id}` : `/events/${eventId}`, '/events'),
+      ogType: 'article',
+      image:
+        ev?.coverImageUrl ||
+        bootstrap?.branding?.heroImageUrl ||
+        bootstrap?.branding?.logoUrl ||
+        '/og-image.png',
       imageAlt: ev ? ev.title : `${centreName} Event`,
-      noindex: true,
+      noindex: loadingEvents ? false : ev ? !ev.isPublished : true,
       siteName: 'Huduma Hub',
       jsonLd: ev
         ? {
             '@context': 'https://schema.org',
             '@type': 'Event',
             name: ev.title,
-            description: ev.summary || ev.category,
-            startDate: ev.eventDate,
+            description: seoDescription,
+            startDate: seoStartDate,
+            ...(seoEndDate ? {endDate: seoEndDate} : {}),
+            eventStatus: ev.isCancelled
+              ? 'https://schema.org/EventCancelled'
+              : 'https://schema.org/EventScheduled',
+            eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
             location: {
               '@type': 'Place',
-              name: ev.location || centreName,
+              name: ev.location?.trim() || centreName,
+              ...(bootstrap?.branding?.centerLocation?.trim()
+                ? {address: bootstrap.branding.centerLocation.trim()}
+                : {}),
             },
+            organizer: {
+              '@type': 'GovernmentOrganization',
+              name: centreName,
+              ...(bootstrap?.branding?.supportEmail?.trim()
+                ? {email: bootstrap.branding.supportEmail.trim()}
+                : {}),
+              ...(bootstrap?.branding?.supportPhone?.trim()
+                ? {telephone: bootstrap.branding.supportPhone.trim()}
+                : {}),
+            },
+            ...(typeof ev.capacity === 'number' && ev.capacity > 0
+              ? {maximumAttendeeCapacity: ev.capacity}
+              : {}),
             url: resolveSeoUrl(`/events/${ev.id}`, '/events'),
-            image: resolveSeoUrl(ev.coverImageUrl || '/og-image.png', '/og-image.png'),
+            image: resolveSeoUrl(
+              ev.coverImageUrl ||
+                bootstrap?.branding?.heroImageUrl ||
+                bootstrap?.branding?.logoUrl ||
+                '/og-image.png',
+              '/og-image.png',
+            ),
           }
         : null,
     },
     `/events/${eventId}`,
   );
 
-  if (isAuthLoading || !user) return null;
-
-  const canManageEvents = hasAdminRight(user, 'canManageEvents');
-  const canParticipateInChat = hasAdminRight(user, 'canParticipateInChat');
-  const isReadOnlyManager = user.role === 'manager' && !canParticipateInChat;
-  const canShareToChat = !isReadOnlyManager;
+  const canManageEvents = Boolean(user && hasAdminRight(user, 'canManageEvents'));
+  const canParticipateInChat = Boolean(user && hasAdminRight(user, 'canParticipateInChat'));
+  const isReadOnlyManager = Boolean(user && user.role === 'manager' && !canParticipateInChat);
+  const canShareToChat = Boolean(user && !isReadOnlyManager);
 
   const handleToggleRsvp = async (target: CentreEvent) => {
+    if (!user) {
+      toast.info('Sign in to RSVP to this event.');
+      void navigate({to: '/login'});
+      return;
+    }
     if (!isOnline || rsvpBusy) return;
     setRsvpBusy(true);
     try {
@@ -145,6 +197,10 @@ export const CentreEventDetailPage: React.FC = () => {
   };
 
   const handleShareToChat = (target: CentreEvent) => {
+    if (!user) {
+      void navigate({to: '/login'});
+      return;
+    }
     const targetSlug = returnToSlug || target.linkedChannelSlug || 'general';
     void navigate({
       to: '/channels/$channelId',
@@ -181,18 +237,30 @@ export const CentreEventDetailPage: React.FC = () => {
       });
     }
     if (canManageEvents) {
-      entries.push({
-        id: 'manage-rsvps',
-        label: 'Manage RSVPs',
-        icon: <Users />,
-        onSelect: () =>
-          void navigate({
-            to: '/admin/events/$eventId/rsvps',
-            params: {eventId: String(ev.id)},
-          }),
-      });
+      entries.push(
+        {
+          id: 'edit-event',
+          label: 'Edit event',
+          icon: <Pencil />,
+          onSelect: () =>
+            void navigate({
+              to: '/admin/events',
+              search: {edit: ev.id},
+            }),
+        },
+        {
+          id: 'manage-rsvps',
+          label: 'Manage RSVPs',
+          icon: <Users />,
+          onSelect: () =>
+            void navigate({
+              to: '/admin/events/$eventId/rsvps',
+              params: {eventId: String(ev.id)},
+            }),
+        },
+      );
     }
-    if (ev.linkedChannelSlug && ev.linkedChannelName) {
+    if (user && ev.linkedChannelSlug && ev.linkedChannelName) {
       entries.push({
         id: 'open-room',
         label: `Open ${ev.linkedChannelName}`,
@@ -222,7 +290,7 @@ export const CentreEventDetailPage: React.FC = () => {
       },
     );
     return entries;
-  }, [ev, backNav.targetHref, canManageEvents, canShareToChat, centreName, navigate, returnToSlug]);
+  }, [ev, user, backNav.targetHref, canManageEvents, canShareToChat, centreName, navigate, returnToSlug]);
 
   const openActionMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -471,12 +539,17 @@ export const CentreEventDetailPage: React.FC = () => {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() =>
+                      onClick={() => {
+                        if (!user) {
+                          toast.info('Sign in to open this channel.');
+                          void navigate({to: '/login'});
+                          return;
+                        }
                         void navigate({
                           to: '/channels/$channelId',
                           params: {channelId: ev.linkedChannelSlug!},
-                        })
-                      }
+                        });
+                      }}
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       <span>Open #{ev.linkedChannelName}</span>
@@ -591,12 +664,17 @@ export const CentreEventDetailPage: React.FC = () => {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() =>
+                      onClick={() => {
+                        if (!user) {
+                          toast.info('Sign in to join the event discussion.');
+                          void navigate({to: '/login'});
+                          return;
+                        }
                         void navigate({
                           to: '/channels/$channelId',
                           params: {channelId: ev.linkedChannelSlug!},
-                        })
-                      }
+                        });
+                      }}
                     >
                       <span>Join conversation</span>
                     </Button>

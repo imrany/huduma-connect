@@ -119,6 +119,7 @@ export interface BootstrapStatus {
     faceVerificationMode?: FaceVerificationMode;
     faceVerificationAutoSupported?: boolean;
     faceAuthEnabled?: boolean;
+    enforceSignupIdVerification?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -881,6 +882,7 @@ export type AdminConfig = {
   faceVerificationMode?: FaceVerificationMode;
   faceVerificationAutoSupported?: boolean;
   faceAuthEnabled?: boolean;
+  enforceSignupIdVerification?: boolean;
   emailSupported?: boolean;
   webpushSupported?: boolean;
   vapidKeysConfigured?: boolean;
@@ -1016,7 +1018,7 @@ export const api = {
     name: string;
     email: string;
     phone: string;
-    nationalId: string;
+    nationalId?: string;
     location: string;
     locationSource?: LocationSource;
     password: string;
@@ -1956,10 +1958,13 @@ export const api = {
     }),
 
   testPush: () =>
-    apiFetch<{sent: number}>('/api/push/test', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
+    apiFetch<{sent: number; attempted?: number; failed?: number; error?: string | null}>(
+      '/api/push/test',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
 
   getAdminOverview: () => apiFetch<AdminOverviewData>('/api/admin/overview'),
 

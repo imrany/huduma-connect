@@ -1,5 +1,5 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useNavigate} from '@tanstack/react-router';
+import {Link, useNavigate, useSearch} from '@tanstack/react-router';
 import {
   Ban,
   ChevronDown,
@@ -62,6 +62,7 @@ import {hasAdminRight} from '../lib/permissions.ts';
 
 export const AdminEventsPage: React.FC = () => {
   const navigate = useNavigate();
+  const search = useSearch({from: '/admin/events'});
   const queryClient = useQueryClient();
   const {user, isAuthLoading, isOnline} = useHuduma();
   const toast = useToast();
@@ -175,6 +176,7 @@ export const AdminEventsPage: React.FC = () => {
 
   const allAdminEvents = adminEventsQuery.data?.events || [];
   const customChatrooms = data?.customChatrooms || [];
+  const consumedEditIdRef = useRef<number | null>(null);
 
   const eventCounts = useMemo(() => {
     let upcoming = 0;
@@ -270,6 +272,21 @@ export const AdminEventsPage: React.FC = () => {
     setEventFormError(null);
     focusEventForm();
   };
+
+  useEffect(() => {
+    const editId = search.edit;
+    if (!editId || !canManageEvents || consumedEditIdRef.current === editId) return;
+    if (!adminEventsQuery.isFetched && allAdminEvents.length === 0) return;
+
+    const target = allAdminEvents.find((item) => item.id === editId);
+    consumedEditIdRef.current = editId;
+    if (target) {
+      openEditEvent(target);
+    } else if (adminEventsQuery.isFetched) {
+      toast.warning('That event could not be found.');
+    }
+    void navigate({to: '/admin/events', search: {}, replace: true});
+  }, [search.edit, canManageEvents, allAdminEvents, adminEventsQuery.isFetched, navigate, toast]);
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();

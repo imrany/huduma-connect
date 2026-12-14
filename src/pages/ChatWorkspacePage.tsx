@@ -149,7 +149,6 @@ import {
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {checkTextAppropriateness, checkUrlSafety} from '../lib/profanityFilter.ts';
-import {subscribeToWebPush} from '../lib/pushClient.ts';
 import {
   readCachedChannelsPayload,
   readCachedEventsPayload,
@@ -773,7 +772,6 @@ export const ChatWorkspacePage: React.FC = () => {
 
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [pushActive, setPushActive] = useState(false);
 
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);

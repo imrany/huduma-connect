@@ -61,8 +61,8 @@ export function readSessionJson<T>(key: string, fallback: T): T {
 
 export function validateVapidContactInput(
   subjectRaw: string,
-  enabled: boolean,
-  keySource?: string,
+  _enabled?: boolean,
+  _keySource?: string,
 ): string | null {
   const cleanSub = subjectRaw.trim();
   if (cleanSub) {
@@ -83,8 +83,6 @@ export function validateVapidContactInput(
     } else {
       return 'Notification contact must start with mailto: or https://.';
     }
-  } else if (enabled && keySource !== 'env') {
-    return 'Enter a notification contact (mailto: or https://) before enabling browser alerts.';
   }
   return null;
 }

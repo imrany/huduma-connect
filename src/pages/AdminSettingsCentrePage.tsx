@@ -718,6 +718,22 @@ export const AdminSettingsCentrePage: React.FC = () => {
                   </Button>
                 </div>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200/80 bg-neutral-50/70 px-3 py-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+                <span className="text-neutral-600 dark:text-neutral-400">
+                  Citizen &amp; officer sign-up ID card verification:{' '}
+                  <strong className="text-black dark:text-white">
+                    {adminConfigQuery.data?.enforceSignupIdVerification !== false
+                      ? 'Enforced (ID captured automatically)'
+                      : 'Optional (manual entry allowed)'}
+                  </strong>
+                </span>
+                <Link
+                  to="/admin/settings/privacy"
+                  className="font-semibold text-red-600 hover:underline dark:text-red-400"
+                >
+                  Configure in Biometrics &amp; DPA
+                </Link>
+              </div>
             </form>
           </AdminSettingsSection>
 

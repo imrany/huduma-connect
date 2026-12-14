@@ -269,7 +269,8 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
       title: `Centre Event — ${centreName} | Huduma Hub`,
       description: `Schedule, venue, attendance, and RSVP details for this ${centreName} event.`,
       path: pathname,
-      noindex: true,
+      ogType: 'article',
+      noindex: false,
       siteName: 'Huduma Hub',
     };
   }

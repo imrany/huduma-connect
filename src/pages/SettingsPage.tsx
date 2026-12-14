@@ -92,6 +92,7 @@ import {evaluatePasswordStrength} from '../lib/password.ts';
 import {countGrantedRights, formatManagerRightsSummary} from '../lib/permissions.ts';
 import {validateKenyanPhone} from '../lib/phone.ts';
 import {
+  getWebPushSupportState,
   isPushSubscribed,
   subscribeToWebPush,
   unsubscribeFromWebPush,
@@ -300,7 +301,9 @@ export const SettingsPage: React.FC = () => {
       setEmailNotifications(user.emailNotifications);
       setRecoveryEmail(user.recoveryEmail || '');
       setHasPasscode(Boolean(user.hasPasscode));
-      void isPushSubscribed().then(setPushSubscribed);
+      void isPushSubscribed().then((subActive) =>
+        setPushSubscribed(Boolean(subActive && user.pushNotifications)),
+      );
       void api
         .getSecurityStatus()
         .then((sec) => {
@@ -332,6 +335,32 @@ export const SettingsPage: React.FC = () => {
       setRecoveryEmail((prev) => prev || user.recoveryEmail || '');
     }
   }, [user, isAuthLoading, navigate]);
+
+  useEffect(() => {
+    if (!user || !webpushSupported) {
+      setPushSubscribed(false);
+      return;
+    }
+    let cancelled = false;
+    const syncPushUiState = () => {
+      void isPushSubscribed().then((subActive) => {
+        if (!cancelled) {
+          setPushSubscribed(Boolean(subActive && user.pushNotifications));
+        }
+      });
+    };
+    syncPushUiState();
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', syncPushUiState);
+      return () => {
+        cancelled = true;
+        navigator.serviceWorker.removeEventListener('controllerchange', syncPushUiState);
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [user, webpushSupported]);
 
   useConsumeFaceCaptureResults(
     ['settings_enroll', 'settings_self_check', 'settings_phone_change', 'settings_link_device'],
@@ -790,10 +819,12 @@ export const SettingsPage: React.FC = () => {
         await unsubscribeFromWebPush();
         await api.updatePreferences({pushNotifications: false});
         setPushSubscribed(false);
+        toast.info('Web Push notifications turned off for this device.');
       } else {
         await subscribeToWebPush();
         await api.updatePreferences({pushNotifications: true});
         setPushSubscribed(true);
+        toast.success('Web Push notifications enabled on this device.');
       }
       await refreshUser();
     } catch (err) {
@@ -808,8 +839,15 @@ export const SettingsPage: React.FC = () => {
   const handleTestPush = async () => {
     try {
       const res = await api.testPush();
-      if (res.sent > 0) toast.success(`Test notification sent to ${res.sent} device(s).`);
-      else toast.warning('No push subscription found. Turn on push notifications first.');
+      if (res.sent > 0) {
+        toast.success(`Test notification sent to ${res.sent} device(s).`);
+      } else if (res.error) {
+        toast.error(res.error);
+        const subActive = await isPushSubscribed();
+        setPushSubscribed(Boolean(subActive && user.pushNotifications));
+      } else {
+        toast.warning('No active push subscription found on the server. Re-enable Push on this device.');
+      }
     } catch (err) {
       toast.error(failMessage(err, 'Could not send a test notification.'));
     }
@@ -1828,35 +1866,43 @@ export const SettingsPage: React.FC = () => {
                 }
               />
             )}
-            {webpushSupported && (
-              <div className={emailSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
-                <SettingRow
-                  icon={<Bell className="h-4 w-4" />}
-                  title="Push on this device"
-                  description={
-                    pushSubscribed
-                      ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
-                      : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.'
-                  }
-                  extra={
-                    pushSubscribed && (
-                      <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
-                        <Send className="h-3.5 w-3.5" />
-                        <span>Send test</span>
-                      </Button>
-                    )
-                  }
-                  control={
-                    <Switch
-                      checked={pushSubscribed}
-                      onChange={() => void handleTogglePush()}
-                      label="Push notifications on this device"
-                      disabled={!isOnline || pushBusy}
-                    />
-                  }
-                />
-              </div>
-            )}
+            {webpushSupported && (() => {
+              const pushSupport = getWebPushSupportState();
+              const pushDescription = !pushSupport.supported
+                ? pushSupport.reason || 'Web Push notifications are not supported in this browser.'
+                : pushSupport.permission === 'denied'
+                  ? pushSupport.inIframe
+                    ? 'Notifications are blocked in this embedded view. Open the app in a separate browser tab and allow notifications.'
+                    : 'Notifications are blocked in your browser site settings. Allow notifications in the address bar and toggle on.'
+                  : pushSubscribed
+                    ? 'On. You will get alerts from this browser even when Huduma Hub is closed.'
+                    : 'Off. Turn on to get alerts from this browser when Huduma Hub is closed.';
+              return (
+                <div className={emailSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
+                  <SettingRow
+                    icon={<Bell className="h-4 w-4" />}
+                    title="Push on this device"
+                    description={pushDescription}
+                    extra={
+                      pushSubscribed && (
+                        <Button variant="outline" size="sm" onClick={() => void handleTestPush()} disabled={!isOnline}>
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Send test</span>
+                        </Button>
+                      )
+                    }
+                    control={
+                      <Switch
+                        checked={pushSubscribed}
+                        onChange={() => void handleTogglePush()}
+                        label="Push notifications on this device"
+                        disabled={!isOnline || pushBusy || !pushSupport.supported}
+                      />
+                    }
+                  />
+                </div>
+              );
+            })()}
             <div className={emailSupported || webpushSupported ? 'border-t border-neutral-100 pt-6 dark:border-neutral-800' : ''}>
               <SettingRow
                 icon={<Volume2 className="h-4 w-4" />}

@@ -325,15 +325,15 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                   <Bell className="h-3.5 w-3.5 text-neutral-400" aria-hidden />
                   <span>
                     {cfg?.webpushSupported
-                      ? 'VAPID keys active'
-                      : 'Keys generated automatically on save'}
+                      ? 'Web Push & VAPID keys active'
+                      : 'Keys generated automatically when enabled'}
                   </span>
                 </span>
               </div>
 
               <AdminField
                 label="VAPID contact URI"
-                hint="Required for push service registration (e.g. mailto:admin@huduma.go.ke or https://huduma.go.ke)."
+                hint="Optional push contact (e.g. mailto:admin@huduma.go.ke or https://huduma.go.ke). Defaults to your centre support email if blank."
               >
                 <Input
                   placeholder="mailto:support@hudumacentre.go.ke"

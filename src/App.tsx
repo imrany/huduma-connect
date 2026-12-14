@@ -481,6 +481,15 @@ const adminChatroomCreateRoute = createRoute({
 const adminEventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/events',
+  validateSearch: (search: Record<string, unknown>): {edit?: number} => {
+    const parsed =
+      typeof search.edit === 'number'
+        ? search.edit
+        : typeof search.edit === 'string'
+          ? Number(search.edit)
+          : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? {edit: parsed} : {};
+  },
   component: AdminEventsPage,
 });
 
