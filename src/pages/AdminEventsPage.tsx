@@ -34,6 +34,7 @@ import {
 } from '../components/AdminUiPrimitives.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {RequirementsAutocompleteInput} from '../components/RequirementsAutocompleteInput.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
@@ -579,15 +580,16 @@ export const AdminEventsPage: React.FC = () => {
 
                     <AdminField
                       label="What citizens should bring (optional)"
-                      hint="Separate multiple items with commas or short phrases."
+                      hint="Auto-predicts requirements as you type (press Tab ⇥ to autocomplete), or separate with commas."
                       className="sm:col-span-2"
                     >
-                      <Input
-                        placeholder="Original National ID, KRA PIN certificate, birth certificate copy"
+                      <RequirementsAutocompleteInput
+                        placeholder="e.g. Original National ID, KRA PIN certificate, birth certificate copy"
                         value={eventForm.requirements}
-                        onChange={(e) =>
-                          setEventForm((p) => ({...p, requirements: e.target.value}))
+                        onChange={(val) =>
+                          setEventForm((p) => ({...p, requirements: val}))
                         }
+                        category={eventForm.category}
                         className={ADMIN_FIELD}
                       />
                     </AdminField>
