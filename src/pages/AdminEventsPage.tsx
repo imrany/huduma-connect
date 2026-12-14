@@ -18,7 +18,6 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_ACCENT_SWATCHES,
-  ADMIN_CARD_SURFACE,
   ADMIN_EVENT_CATEGORIES,
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
@@ -414,7 +413,7 @@ export const AdminEventsPage: React.FC = () => {
         ].map((item, idx) => (
           <div
             key={item.label}
-            className={`border-neutral-200/75 px-4 py-4 dark:border-neutral-800/80 ${
+            className={`border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60 ${
               idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
             } ${idx > 0 ? 'sm:border-l' : ''} ${idx >= 2 ? 'border-t sm:border-t-0' : ''}`}
           >
@@ -445,7 +444,7 @@ export const AdminEventsPage: React.FC = () => {
             <form
               ref={eventFormRef}
               onSubmit={(e) => void handleSaveEvent(e)}
-              className={`${ADMIN_CARD_SURFACE} p-5 sm:p-6`}
+              className="border-b border-neutral-200 py-6 dark:border-neutral-800"
             >
               <div className="grid items-start gap-8 lg:grid-cols-12">
                 <div className="space-y-4 lg:col-span-7">
@@ -725,7 +724,7 @@ export const AdminEventsPage: React.FC = () => {
                       endTime: eventForm.endTime,
                     });
                     return (
-                      <article className={ADMIN_TABLE_SURFACE}>
+                      <article className="overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
                         <div
                           className="h-1 w-full"
                           style={{backgroundColor: eventForm.accentColor}}
@@ -810,7 +809,7 @@ export const AdminEventsPage: React.FC = () => {
           )}
 
           {/* Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 py-3 dark:border-neutral-800">
             <div
               role="group"
               aria-label="Filter events"
@@ -873,7 +872,7 @@ export const AdminEventsPage: React.FC = () => {
               )}
             </AdminEmptyState>
           ) : (
-            <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
               {filteredAdminEvents.map((ev) => {
                 const cal = getEventCalendarParts(ev.eventDate);
                 const schedState = getEventScheduleState(ev);
@@ -891,10 +890,10 @@ export const AdminEventsPage: React.FC = () => {
                         viaButton: false,
                       });
                     }}
-                    className={`flex items-start justify-between gap-4 px-4 py-4 transition ${
+                    className={`flex items-start justify-between gap-4 px-2 py-4 transition sm:px-3 ${
                       menuOpen
-                        ? 'bg-neutral-100/80 dark:bg-neutral-800/65'
-                        : 'hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40'
+                        ? 'bg-white/65 dark:bg-neutral-900/75'
+                        : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3.5">

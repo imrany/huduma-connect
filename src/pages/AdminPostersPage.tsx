@@ -4,7 +4,6 @@ import {motion} from 'motion/react';
 import React from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
-  ADMIN_CARD_SURFACE,
   ADMIN_ROW_NEUTRAL,
   ADMIN_TABLE_SURFACE,
   AdminEmptyState,
@@ -39,7 +38,7 @@ export const AdminPostersPage: React.FC = () => {
       isError={isError}
       onRetry={() => void refetch()}
     >
-      <section className={`${ADMIN_CARD_SURFACE} grid gap-6 p-5 sm:p-6 md:grid-cols-[1fr_auto] md:items-center`}>
+      <section className="grid gap-6 border-t border-neutral-200 py-6 md:grid-cols-[1fr_auto] md:items-center dark:border-neutral-800">
         <div className="space-y-3">
           <h2 className="font-display text-xl font-bold text-black dark:text-white">
             Main entrance poster
@@ -77,14 +76,14 @@ export const AdminPostersPage: React.FC = () => {
             variants={staggerContainer}
             initial="hidden"
             animate="visible"
-            className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}
+            className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}
           >
             {approvedDepts.map((dept) => (
               <motion.li
                 key={dept.id}
                 variants={staggerItem}
                 transition={FAST_TRANSITION}
-                className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 transition hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40"
+                className="flex flex-wrap items-center justify-between gap-4 px-2 py-4 sm:px-3"
               >
                 <div className="flex min-w-0 items-start gap-3">
                   <AdminEntityBadge entity={dept} />

@@ -884,7 +884,7 @@ export const AdminLayout: React.FC<{
             </div>
 
             {user?.role === 'manager' && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-neutral-200/85 bg-white/85 px-4 py-3 text-xs text-neutral-700 backdrop-blur-md dark:border-neutral-800/90 dark:bg-neutral-900/80 dark:text-neutral-300">
+              <div className="flex items-start gap-2.5 rounded-lg bg-neutral-100/80 px-4 py-3 text-xs text-neutral-700 dark:bg-neutral-900/70 dark:text-neutral-300">
                 <Eye className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
                 <p>
                   <span className="font-semibold text-black dark:text-white">
@@ -899,7 +899,7 @@ export const AdminLayout: React.FC<{
             {isError && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200/85 bg-red-50/85 px-4 py-3 text-xs font-medium text-red-800 backdrop-blur-md dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50/80 px-4 py-3 text-xs font-medium text-red-800 dark:bg-red-950/35 dark:text-red-300"
               >
                 <span>{errorText}</span>
                 {onRetry && (

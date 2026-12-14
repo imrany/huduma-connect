@@ -18,7 +18,6 @@ import {
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
-  ADMIN_CARD_SURFACE,
   ADMIN_FOCUS_RING,
   ADMIN_ROW_BTN,
   ADMIN_ROW_DANGER,
@@ -441,7 +440,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
             {canManageEvents && showInvitePanel && activeEvent && !activeEvent.isCancelled && (
               <form
                 onSubmit={(e) => void handleAddEventInvite(e)}
-                className={`${ADMIN_CARD_SURFACE} space-y-3 p-5`}
+                className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/80 p-4 dark:border-neutral-800 dark:bg-neutral-950/60"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-black dark:text-white">
@@ -505,7 +504,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
 
             {/* Bulk selection bar */}
             {canManageEvents && filteredRsvpAttendees.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 py-1 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-neutral-200/80 py-2 text-xs dark:border-neutral-800">
                 <div className="flex items-center gap-3">
                   <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-neutral-700 dark:text-neutral-300">
                     <input
@@ -562,7 +561,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
               <div
                 role="region"
                 aria-label="Confirm invite revocation"
-                className="space-y-3 rounded-2xl border border-red-200/85 bg-red-50/80 p-5 backdrop-blur-md dark:border-red-900/70 dark:bg-red-950/35"
+                className="space-y-3 rounded-xl border border-red-200 bg-red-50/70 p-4 dark:border-red-900/70 dark:bg-red-950/30"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -666,7 +665,7 @@ export const AdminEventRsvpsPage: React.FC = () => {
                   : 'No attendees match your search or filter.'}
               </AdminEmptyState>
             ) : (
-              <ul className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
+              <ul className={`divide-y divide-neutral-200/70 px-4 dark:divide-neutral-800/70 ${ADMIN_TABLE_SURFACE}`}>
                 {filteredRsvpAttendees.map((att) => {
                   const isSelected = selectedRsvpUserIds.includes(att.userId);
                   const revokingThis = isBusy(`rsvp-revoke-${att.userId}`);
@@ -681,10 +680,8 @@ export const AdminEventRsvpsPage: React.FC = () => {
                   return (
                     <li
                       key={att.rsvpId}
-                      className={`flex flex-col gap-3 px-4 py-4 transition sm:flex-row sm:items-start sm:justify-between ${
-                        isSelected
-                          ? 'bg-red-50/45 dark:bg-red-950/20'
-                          : 'hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40'
+                      className={`flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between ${
+                        isSelected ? 'bg-red-50/40 dark:bg-red-950/15' : ''
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3">

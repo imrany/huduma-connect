@@ -190,7 +190,7 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
             e.preventDefault();
             void handleSave();
           }}
-          className="space-y-6"
+          className="divide-y divide-neutral-200 border-t border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
         >
           <AdminSettingsSection
             id="smtp-delivery"
