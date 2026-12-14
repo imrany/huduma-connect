@@ -26,7 +26,7 @@ import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {useAdminOverviewQuery} from '../lib/adminHelpers.ts';
-import {useGoBack} from '../lib/navigationHistory.ts';
+import {findAdminWorkplaceOrigin, useGoBack} from '../lib/navigationHistory.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
 import {useHorizontalSwipe} from '../lib/touchGestures.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
@@ -103,6 +103,7 @@ export const AdminLayout: React.FC<{
   const {user, isOnline, wsConnected} = useHuduma();
   const navigate = useNavigate();
   const pathname = useRouterState({select: (s) => s.location.pathname});
+  const currentHref = useRouterState({select: (s) => s.location.href});
   const prefersReducedMotion = useReducedMotion();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -282,9 +283,14 @@ export const AdminLayout: React.FC<{
   const normalizedPathname = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   const isOverview = normalizedPathname === '/admin';
   const isSidebarListedPage = sidebarPaths.has(normalizedPathname);
+  const workplaceOriginHref = useMemo(
+    () => (isOverview ? null : findAdminWorkplaceOrigin(currentHref)),
+    [isOverview, currentHref],
+  );
+  const showAdminChrome = isSidebarListedPage && (isOverview || !workplaceOriginHref);
 
   const mainSwipe = useHorizontalSwipe({
-    enabled: isSidebarListedPage && !mobileNavOpen && !adminMenu,
+    enabled: showAdminChrome && !mobileNavOpen && !adminMenu,
     allowRight: true,
     allowLeft: false,
     onSwipeRight: () => setMobileNavOpen(true),
@@ -337,6 +343,7 @@ export const AdminLayout: React.FC<{
     {
       isAuthenticated: Boolean(user),
       centreName,
+      overrideHref: isSidebarListedPage && !isOverview ? workplaceOriginHref : null,
     },
   );
 
@@ -631,7 +638,7 @@ export const AdminLayout: React.FC<{
   return (
     <div className="min-h-screen text-black dark:text-neutral-100">
       <div className="flex min-h-screen">
-        {isSidebarListedPage && (
+        {showAdminChrome && (
           <>
             {/* Desktop Workplace-style Sidebar */}
             <aside
@@ -678,8 +685,8 @@ export const AdminLayout: React.FC<{
 
         {/* Main column (swipe right from content to open mobile nav) */}
         <div {...mainSwipe.handlers} className="flex min-w-0 flex-1 flex-col">
-          {/* Workplace-matching h-12 Channel/Console Header (shown only on sidebar-listed pages) */}
-          {isSidebarListedPage && (
+          {/* Workplace-matching h-12 Channel/Console Header (shown only when admin chrome is active) */}
+          {showAdminChrome && (
             <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-neutral-200 bg-white/90 px-2.5 shadow-[0_1px_0_rgb(0_0_0/0.02)] backdrop-blur-md sm:gap-3 sm:px-3 dark:border-neutral-800 dark:bg-neutral-950/90">
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               <button
@@ -837,15 +844,15 @@ export const AdminLayout: React.FC<{
           <main
             className={`mx-auto w-full ${maxWidthClassName} flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10`}
           >
-            {!isSidebarListedPage && (
+            {!showAdminChrome && (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={backNav.goBack}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-50 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
+                  className={`inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-50 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-white ${ADMIN_FOCUS_RING}`}
                 >
                   <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span>{backNav.label}</span>
+                  <span className="truncate">{backNav.label}</span>
                 </button>
                 {(onRefresh || actions) && (
                   <div className="flex flex-wrap items-center gap-2">
