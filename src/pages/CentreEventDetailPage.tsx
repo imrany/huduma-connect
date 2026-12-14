@@ -31,7 +31,11 @@ import {
 } from '../lib/events.ts';
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
-import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
+import {
+  buildEventDetailSeoMeta,
+  hasMatchingServerEventSeo,
+  useDocumentSeo,
+} from '../lib/seo.ts';
 
 export const CentreEventDetailPage: React.FC = () => {
   const navigate = useNavigate();
@@ -85,90 +89,32 @@ export const CentreEventDetailPage: React.FC = () => {
 
   const seoStartDate = useMemo(() => {
     if (!ev) return '';
-    return !ev.isAllDay && ev.startTime
-      ? `${ev.eventDate}T${ev.startTime}:00+03:00`
-      : ev.eventDate;
-  }, [ev]);
-
-  const seoEndDate = useMemo(() => {
-    if (!ev || ev.isAllDay || !ev.endTime) return undefined;
-    return `${ev.eventDate}T${ev.endTime}:00+03:00`;
-  }, [ev]);
-
-  const seoDescription = useMemo(() => {
-    if (!ev) {
-      return `Schedule, venue, attendance, and RSVP details at ${centreName}.`;
+    const time = (ev.startTime || '').trim();
+    if (!ev.isAllDay && /^\d{2}:\d{2}(:\d{2})?$/.test(time)) {
+      return `${ev.eventDate}T${time.length === 5 ? `${time}:00` : time}+03:00`;
     }
-    if (ev.summary?.trim()) return ev.summary.trim();
-    const venueName = ev.location?.trim() || centreName;
-    const reqSuffix = ev.requirements?.trim()
-      ? ` Bring: ${ev.requirements.trim()}.`
-      : '';
-    return `${ev.category} on ${ev.eventDate} at ${venueName}.${reqSuffix}`;
-  }, [ev, centreName]);
+    return ev.eventDate;
+  }, [ev]);
 
-  useDocumentSeo(
-    {
-      title: ev
-        ? `${ev.title} — ${centreName} Events | Huduma Hub`
-        : `Centre Event — ${centreName} | Huduma Hub`,
-      description: seoDescription,
-      path: ev ? `/events/${ev.id}` : `/events/${eventId}`,
-      canonicalUrl: resolveSeoUrl(ev ? `/events/${ev.id}` : `/events/${eventId}`, '/events'),
-      ogType: 'article',
-      image:
-        ev?.coverImageUrl ||
-        bootstrap?.branding?.heroImageUrl ||
-        bootstrap?.branding?.logoUrl ||
-        '/og-image.png',
-      imageAlt: ev ? ev.title : `${centreName} Event`,
-      noindex: loadingEvents ? false : ev ? !ev.isPublished : true,
-      siteName: 'Huduma Hub',
-      jsonLd: ev
-        ? {
-            '@context': 'https://schema.org',
-            '@type': 'Event',
-            name: ev.title,
-            description: seoDescription,
-            startDate: seoStartDate,
-            ...(seoEndDate ? {endDate: seoEndDate} : {}),
-            eventStatus: ev.isCancelled
-              ? 'https://schema.org/EventCancelled'
-              : 'https://schema.org/EventScheduled',
-            eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-            location: {
-              '@type': 'Place',
-              name: ev.location?.trim() || centreName,
-              ...(bootstrap?.branding?.centerLocation?.trim()
-                ? {address: bootstrap.branding.centerLocation.trim()}
-                : {}),
-            },
-            organizer: {
-              '@type': 'GovernmentOrganization',
-              name: centreName,
-              ...(bootstrap?.branding?.supportEmail?.trim()
-                ? {email: bootstrap.branding.supportEmail.trim()}
-                : {}),
-              ...(bootstrap?.branding?.supportPhone?.trim()
-                ? {telephone: bootstrap.branding.supportPhone.trim()}
-                : {}),
-            },
-            ...(typeof ev.capacity === 'number' && ev.capacity > 0
-              ? {maximumAttendeeCapacity: ev.capacity}
-              : {}),
-            url: resolveSeoUrl(`/events/${ev.id}`, '/events'),
-            image: resolveSeoUrl(
-              ev.coverImageUrl ||
-                bootstrap?.branding?.heroImageUrl ||
-                bootstrap?.branding?.logoUrl ||
-                '/og-image.png',
-              '/og-image.png',
-            ),
-          }
-        : null,
-    },
-    `/events/${eventId}`,
+  const preserveSsrEventSeo = Boolean(
+    loadingEvents && !ev && hasMatchingServerEventSeo(eventId),
   );
+
+  const eventSeoMeta = useMemo(
+    () =>
+      preserveSsrEventSeo
+        ? null
+        : buildEventDetailSeoMeta({
+            ev,
+            eventId,
+            centreName,
+            branding: bootstrap?.branding,
+            isLoading: loadingEvents,
+          }),
+    [preserveSsrEventSeo, ev, eventId, centreName, bootstrap?.branding, loadingEvents],
+  );
+
+  useDocumentSeo(eventSeoMeta, `/events/${eventId}`);
 
   const canManageEvents = Boolean(user && hasAdminRight(user, 'canManageEvents'));
   const canParticipateInChat = Boolean(user && hasAdminRight(user, 'canParticipateInChat'));
@@ -591,7 +537,9 @@ export const CentreEventDetailPage: React.FC = () => {
                     <div className="min-w-0">
                       <dt className="font-semibold text-black dark:text-white">Schedule</dt>
                       <dd className="mt-0.5 text-neutral-600 tabular-nums dark:text-neutral-300">
-                        {parts.fullDate} · {formatEventTimeWindow(ev)}
+                        <time dateTime={seoStartDate}>
+                          {parts.fullDate} · {formatEventTimeWindow(ev)}
+                        </time>
                       </dd>
                     </div>
                   </div>

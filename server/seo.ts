@@ -1,7 +1,8 @@
-import {eq} from 'drizzle-orm';
+import {and, eq} from 'drizzle-orm';
 import type {Request} from 'express';
 import {db, getDepartmentBySlug} from '../src/db/index.ts';
-import {centreEvents} from '../src/db/schema.ts';
+import {centreEvents, departments, eventRsvps} from '../src/db/schema.ts';
+import {sql} from 'drizzle-orm';
 
 export interface ServerBranding {
   appName: string;
@@ -22,9 +23,11 @@ export interface ServerSeoPayload {
   ogType: 'website' | 'article' | 'profile';
   imageUrl: string;
   imageAlt: string;
+  imageWidth?: number;
+  imageHeight?: number;
   siteName: string;
   noindex: boolean;
-  jsonLd: Record<string, unknown> | null;
+  jsonLd: Record<string, unknown> | Array<Record<string, unknown>> | null;
 }
 
 const DEFAULT_OG_IMAGE_PATH = '/og-image.png';
@@ -40,7 +43,18 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function escapeJsonLd(payload: Record<string, unknown>): string {
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function escapeJsonLd(
+  payload: Record<string, unknown> | Array<Record<string, unknown>>,
+): string {
   return JSON.stringify(payload)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')
@@ -49,14 +63,91 @@ function escapeJsonLd(payload: Record<string, unknown>): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-function truncateText(text: string | null | undefined, maxLen = 165): string {
+function truncateText(text: string | null | undefined, maxLen = 160): string {
   const normalized = (text || '').replace(/\s+/g, ' ').trim();
   if (!normalized) return DEFAULT_DESCRIPTION;
   if (normalized.length <= maxLen) return normalized;
-  return `${normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+  const sliced = normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd();
+  const lastSpace = sliced.lastIndexOf(' ');
+  const clean = lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return `${clean.trimEnd()}…`;
+}
+
+function formatIsoTimePart(rawTime: string | null | undefined): string {
+  const clean = (rawTime || '').trim();
+  if (!clean) return '';
+  if (/^\d{2}:\d{2}$/.test(clean)) return `${clean}:00`;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(clean)) return clean;
+  return '';
+}
+
+function formatReadableEventDate(eventDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return eventDate;
+  const parsed = new Date(`${eventDate}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return eventDate;
+  return parsed.toLocaleDateString('en-KE', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function buildEventTitle(eventTitle: string, centreName: string): string {
+  const cleanTitle = eventTitle.trim() || 'Centre Event';
+  const withCentre = `${cleanTitle} — ${centreName}`;
+  if (withCentre.length <= 60) return withCentre;
+  const withBrand = `${cleanTitle} | ${DEFAULT_SITE_NAME}`;
+  if (withBrand.length <= 60) return withBrand;
+  return truncateText(withBrand, 60);
+}
+
+function buildEventDescription(
+  ev: typeof centreEvents.$inferSelect,
+  centreName: string,
+): string {
+  const venue = ev.location?.trim() || centreName;
+  const dateStr = formatReadableEventDate(ev.eventDate);
+  const timeStr = ev.isAllDay
+    ? 'All day'
+    : ev.startTime
+      ? `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`
+      : '';
+  const whenWhere = `${dateStr}${timeStr ? ` (${timeStr})` : ''} at ${venue}`;
+  const summary = (ev.summary || '').replace(/\s+/g, ' ').trim();
+  const req = (ev.requirements || '').replace(/\s+/g, ' ').trim();
+
+  if (summary) {
+    const base = `${summary.replace(/[.!?]+$/, '')}. ${whenWhere}.`;
+    if (base.length >= 120) return truncateText(base, 160);
+    const withReq = req ? `${base} Bring: ${req}.` : base;
+    if (withReq.length >= 120) return truncateText(withReq, 160);
+    return truncateText(`${withReq} View details and RSVP on Huduma Hub.`, 160);
+  }
+
+  const base = `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Hub.`;
+  return truncateText(base, 160);
 }
 
 export function resolveRequestOrigin(req: Request): string {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = Array.isArray(forwardedHost)
+    ? forwardedHost[0]
+    : typeof forwardedHost === 'string'
+      ? forwardedHost.split(',')[0]
+      : req.get('host') || '';
+  const host = rawHost.trim();
+  const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+
+  const envAppUrl = process.env.APP_URL?.trim();
+  if (envAppUrl && /^https?:\/\//i.test(envAppUrl) && (!isLocalHost || !host)) {
+    try {
+      return new URL(envAppUrl).origin;
+    } catch {
+      // ignore invalid APP_URL and fall back to request headers
+    }
+  }
+
   const forwardedProto = req.headers['x-forwarded-proto'];
   const protoRaw = Array.isArray(forwardedProto)
     ? forwardedProto[0]
@@ -65,18 +156,15 @@ export function resolveRequestOrigin(req: Request): string {
       : req.protocol || 'http';
   const proto = protoRaw.trim() || 'http';
 
-  const forwardedHost = req.headers['x-forwarded-host'];
-  const hostRaw = Array.isArray(forwardedHost)
-    ? forwardedHost[0]
-    : typeof forwardedHost === 'string'
-      ? forwardedHost.split(',')[0]
-      : req.get('host') || '';
-  const host = hostRaw.trim();
   if (!host) return '';
   return `${proto}://${host}`;
 }
 
-function toAbsoluteUrl(pathOrUrl: string | null | undefined, fallbackPath: string, origin: string): string {
+function toAbsoluteUrl(
+  pathOrUrl: string | null | undefined,
+  fallbackPath: string,
+  origin: string,
+): string {
   const raw = (pathOrUrl || '').trim();
   if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) {
     const cleanFallback = fallbackPath.startsWith('/') ? fallbackPath : `/${fallbackPath}`;
@@ -150,6 +238,7 @@ export async function resolveServerSeo(
   const pathname = req.path || '/';
   const centreName = branding.centerName?.trim() || 'Huduma Centre';
   const defaultImage = branding.heroImageUrl || branding.logoUrl || DEFAULT_OG_IMAGE_PATH;
+  const usesDefaultOgBanner = !branding.heroImageUrl && !branding.logoUrl;
 
   const deptMatch = pathname.match(/^\/departments\/([^/]+)\/?$/i);
   if (deptMatch) {
@@ -168,11 +257,9 @@ export async function resolveServerSeo(
                 `Private 1-to-1 citizen inquiries, counter details, and room rules for ${dept.name} at ${centreName}.`,
             );
         const canonicalUrl = toAbsoluteUrl(`/departments/${dept.slug}`, '/departments', origin);
-        const imageUrl = toAbsoluteUrl(
-          dept.logoUrl || defaultImage,
-          DEFAULT_OG_IMAGE_PATH,
-          origin,
-        );
+        const rawDeptImg = dept.logoUrl || defaultImage;
+        const imageUrl = toAbsoluteUrl(rawDeptImg, DEFAULT_OG_IMAGE_PATH, origin);
+        const isDefaultBanner = !dept.logoUrl && usesDefaultOgBanner;
         return {
           title,
           description,
@@ -180,6 +267,7 @@ export async function resolveServerSeo(
           ogType: 'profile',
           imageUrl,
           imageAlt: `${dept.name} — ${centreName}`,
+          ...(isDefaultBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
           siteName: DEFAULT_SITE_NAME,
           noindex: isBlocked || !isPublic,
           jsonLd:
@@ -208,68 +296,97 @@ export async function resolveServerSeo(
 
   const buildEventSeoPayload = (
     ev: typeof centreEvents.$inferSelect,
+    rsvpCount = 0,
   ): ServerSeoPayload => {
-    const title = `${ev.title} — ${centreName} Events | Huduma Hub`;
+    const title = buildEventTitle(ev.title, centreName);
     const venueName = ev.location?.trim() || centreName;
-    const reqSuffix = ev.requirements?.trim()
-      ? ` Bring: ${ev.requirements.trim()}.`
-      : '';
-    const description = truncateText(
-      ev.summary?.trim() ||
-        `${ev.category} on ${ev.eventDate} at ${venueName}.${reqSuffix}`,
-    );
+    const description = buildEventDescription(ev, centreName);
     const canonicalUrl = toAbsoluteUrl(`/events/${ev.id}`, '/events', origin);
-    const imageUrl = toAbsoluteUrl(
-      ev.coverImageUrl || defaultImage,
-      DEFAULT_OG_IMAGE_PATH,
-      origin,
-    );
-    const startDate =
-      !ev.isAllDay && ev.startTime
-        ? `${ev.eventDate}T${ev.startTime}:00+03:00`
-        : ev.eventDate;
-    const endDate =
-      !ev.isAllDay && ev.endTime
-        ? `${ev.eventDate}T${ev.endTime}:00+03:00`
-        : undefined;
+    const rawEventImage = ev.coverImageUrl || defaultImage;
+    const imageUrl = toAbsoluteUrl(rawEventImage, DEFAULT_OG_IMAGE_PATH, origin);
+    const isDefaultBanner = !ev.coverImageUrl && usesDefaultOgBanner;
+
+    const startTimeIso = !ev.isAllDay ? formatIsoTimePart(ev.startTime) : '';
+    const endTimeIso = !ev.isAllDay ? formatIsoTimePart(ev.endTime) : '';
+    const startDate = startTimeIso ? `${ev.eventDate}T${startTimeIso}+03:00` : ev.eventDate;
+    const endDate = endTimeIso ? `${ev.eventDate}T${endTimeIso}+03:00` : undefined;
+    const isFull = Boolean(typeof ev.capacity === 'number' && ev.capacity > 0 && rsvpCount >= ev.capacity);
 
     return {
       title,
       description,
       canonicalUrl,
-      ogType: 'article',
+      ogType: 'website',
       imageUrl,
-      imageAlt: ev.title,
+      imageAlt: `${ev.title} — ${centreName}`,
+      ...(isDefaultBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: !ev.isPublished,
-      jsonLd: {
-        '@context': 'https://schema.org',
-        '@type': 'Event',
-        name: ev.title,
-        description,
-        startDate,
-        ...(endDate ? {endDate} : {}),
-        eventStatus: ev.isCancelled
-          ? 'https://schema.org/EventCancelled'
-          : 'https://schema.org/EventScheduled',
-        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-        location: {
-          '@type': 'Place',
-          name: venueName,
-          ...(branding.centerLocation?.trim() ? {address: branding.centerLocation.trim()} : {}),
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'Event',
+          name: ev.title,
+          description,
+          startDate,
+          ...(endDate ? {endDate} : {}),
+          eventStatus: ev.isCancelled
+            ? 'https://schema.org/EventCancelled'
+            : 'https://schema.org/EventScheduled',
+          eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+          isAccessibleForFree: true,
+          ...(ev.category ? {keywords: ev.category} : {}),
+          location: {
+            '@type': 'Place',
+            name: venueName,
+            ...(branding.centerLocation?.trim() ? {address: branding.centerLocation.trim()} : {}),
+          },
+          organizer: {
+            '@type': 'GovernmentOrganization',
+            name: centreName,
+            ...(branding.supportEmail?.trim() ? {email: branding.supportEmail.trim()} : {}),
+            ...(branding.supportPhone?.trim() ? {telephone: branding.supportPhone.trim()} : {}),
+          },
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'KES',
+            availability: ev.isCancelled || isFull
+              ? 'https://schema.org/SoldOut'
+              : 'https://schema.org/InStock',
+            url: canonicalUrl,
+          },
+          ...(typeof ev.capacity === 'number' && ev.capacity > 0
+            ? {maximumAttendeeCapacity: ev.capacity}
+            : {}),
+          url: canonicalUrl,
+          image: [imageUrl],
         },
-        organizer: {
-          '@type': 'GovernmentOrganization',
-          name: centreName,
-          ...(branding.supportEmail?.trim() ? {email: branding.supportEmail.trim()} : {}),
-          ...(branding.supportPhone?.trim() ? {telephone: branding.supportPhone.trim()} : {}),
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: centreName,
+              item: toAbsoluteUrl('/centre', '/centre', origin),
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: 'Centre Events',
+              item: toAbsoluteUrl('/events', '/events', origin),
+            },
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: ev.title,
+              item: canonicalUrl,
+            },
+          ],
         },
-        ...(typeof ev.capacity === 'number' && ev.capacity > 0
-          ? {maximumAttendeeCapacity: ev.capacity}
-          : {}),
-        url: canonicalUrl,
-        image: imageUrl,
-      },
+      ],
     };
   };
 
@@ -282,7 +399,14 @@ export async function resolveServerSeo(
           await db.select().from(centreEvents).where(eq(centreEvents.id, rawEventId))
         )[0];
         if (ev && ev.isPublished) {
-          return buildEventSeoPayload(ev);
+          const rsvpCount =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(eventRsvps)
+                .where(eq(eventRsvps.eventId, ev.id))
+            )[0]?.count || 0;
+          return buildEventSeoPayload(ev, rsvpCount);
         }
       } catch {
         // Fallback below if DB unavailable
@@ -290,11 +414,12 @@ export async function resolveServerSeo(
     }
     return {
       title: `Centre Event — ${centreName} | Huduma Hub`,
-      description: `Schedule, venue, attendance, and RSVP details at ${centreName}.`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
       canonicalUrl: toAbsoluteUrl(pathname, '/events', origin),
-      ogType: 'article',
+      ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `${centreName} Event`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: true,
       jsonLd: null,
@@ -309,7 +434,14 @@ export async function resolveServerSeo(
           await db.select().from(centreEvents).where(eq(centreEvents.id, rawEventId))
         )[0];
         if (ev && ev.isPublished) {
-          return buildEventSeoPayload(ev);
+          const rsvpCount =
+            (
+              await db
+                .select({count: sql<number>`cast(count(*) as integer)`})
+                .from(eventRsvps)
+                .where(eq(eventRsvps.eventId, ev.id))
+            )[0]?.count || 0;
+          return buildEventSeoPayload(ev, rsvpCount);
         }
       } catch {
         // Fallback below
@@ -317,11 +449,12 @@ export async function resolveServerSeo(
     }
     return {
       title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
-      description: `Upcoming mobile desks, outreach clinics, and citizen announcements at ${centreName}.`,
+      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Hub.`,
       canonicalUrl: toAbsoluteUrl('/events', '/events', origin),
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `${centreName} Events`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: true,
       jsonLd: null,
@@ -339,6 +472,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(branding.heroImageUrl || DEFAULT_OG_IMAGE_PATH, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
+      ...(!branding.heroImageUrl ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
       jsonLd: {
@@ -361,6 +495,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `Privacy Policy — ${centreName} | Huduma Hub`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
       jsonLd: null,
@@ -375,6 +510,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `Terms & Conditions — ${centreName} | Huduma Hub`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
       jsonLd: null,
@@ -389,6 +525,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `Sign In — ${centreName} | Huduma Hub`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
       jsonLd: null,
@@ -410,6 +547,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `${centreName} — Huduma Hub Registration`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: false,
       jsonLd: null,
@@ -433,6 +571,7 @@ export async function resolveServerSeo(
       ogType: 'website',
       imageUrl: toAbsoluteUrl(defaultImage, DEFAULT_OG_IMAGE_PATH, origin),
       imageAlt: `${centreName} — Huduma Hub`,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
       siteName: DEFAULT_SITE_NAME,
       noindex: true,
       jsonLd: null,
@@ -456,6 +595,7 @@ export async function resolveServerSeo(
     ogType: 'website',
     imageUrl,
     imageAlt: `${centreName} — Huduma Hub Citizen Service Directory`,
+    ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
     siteName: DEFAULT_SITE_NAME,
     noindex: false,
     jsonLd: {
@@ -471,6 +611,68 @@ export async function resolveServerSeo(
       ...(branding.supportEmail ? {email: branding.supportEmail} : {}),
     },
   };
+}
+
+export async function buildSitemapXml(req: Request): Promise<string> {
+  const origin = resolveRequestOrigin(req);
+  const staticPaths = ['/centre', '/info', '/privacy', '/terms', '/login', '/register'];
+
+  const urls: Array<{loc: string; lastmod?: string; changefreq?: string; priority?: string}> =
+    staticPaths.map((p) => ({
+      loc: toAbsoluteUrl(p, p, origin),
+      changefreq: p === '/centre' ? 'daily' : 'monthly',
+      priority: p === '/centre' ? '1.0' : '0.7',
+    }));
+
+  try {
+    const publicDepts = await db
+      .select({slug: departments.slug})
+      .from(departments)
+      .where(
+        and(
+          eq(departments.isGeneral, false),
+          eq(departments.roomType, 'department'),
+          eq(departments.isApproved, true),
+          eq(departments.isBlocked, false),
+          eq(departments.isPublic, true),
+        ),
+      );
+    for (const d of publicDepts) {
+      urls.push({
+        loc: toAbsoluteUrl(`/departments/${d.slug}`, '/departments', origin),
+        changefreq: 'weekly',
+        priority: '0.8',
+      });
+    }
+
+    const publishedEvents = await db
+      .select({id: centreEvents.id, updatedAt: centreEvents.updatedAt, createdAt: centreEvents.createdAt})
+      .from(centreEvents)
+      .where(eq(centreEvents.isPublished, true));
+    for (const ev of publishedEvents) {
+      const rawDate = (ev.updatedAt || ev.createdAt || '').slice(0, 10);
+      urls.push({
+        loc: toAbsoluteUrl(`/events/${ev.id}`, '/events', origin),
+        ...(rawDate ? {lastmod: rawDate} : {}),
+        changefreq: 'weekly',
+        priority: '0.8',
+      });
+    }
+  } catch {
+    // Return static paths if DB is temporarily unavailable
+  }
+
+  const entries = urls
+    .map((u) => {
+      const parts = [`    <loc>${escapeXml(u.loc)}</loc>`];
+      if (u.lastmod) parts.push(`    <lastmod>${escapeXml(u.lastmod)}</lastmod>`);
+      if (u.changefreq) parts.push(`    <changefreq>${u.changefreq}</changefreq>`);
+      if (u.priority) parts.push(`    <priority>${u.priority}</priority>`);
+      return `  <url>\n${parts.join('\n')}\n  </url>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
 export function injectSeoIntoHtml(html: string, seo: ServerSeoPayload): string {
@@ -505,6 +707,8 @@ export function injectSeoIntoHtml(html: string, seo: ServerSeoPayload): string {
     `<meta property="og:description" content="${safeDesc}" />`,
     `<meta property="og:url" content="${safeCanonical}" />`,
     `<meta property="og:image" content="${safeImage}" />`,
+    ...(seo.imageWidth ? [`<meta property="og:image:width" content="${seo.imageWidth}" />`] : []),
+    ...(seo.imageHeight ? [`<meta property="og:image:height" content="${seo.imageHeight}" />`] : []),
     `<meta property="og:image:alt" content="${safeImageAlt}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${safeTitle}" />`,

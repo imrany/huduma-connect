@@ -8,6 +8,8 @@ export interface SeoMeta {
   ogType?: 'website' | 'article' | 'profile';
   image?: string | null;
   imageAlt?: string;
+  imageWidth?: number;
+  imageHeight?: number;
   siteName?: string;
   noindex?: boolean;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -79,6 +81,11 @@ function upsertMetaTag(attrName: 'name' | 'property', attrValue: string, content
   el.setAttribute('content', content);
 }
 
+function removeMetaTag(attrName: 'name' | 'property', attrValue: string): void {
+  const el = document.head.querySelector<HTMLMetaElement>(`meta[${attrName}="${attrValue}"]`);
+  if (el) el.remove();
+}
+
 function upsertLinkTag(rel: string, href: string): void {
   let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
   if (!el) {
@@ -132,6 +139,13 @@ export function applyDocumentSeo(meta: SeoMeta): void {
   upsertMetaTag('property', 'og:description', description);
   upsertMetaTag('property', 'og:url', canonicalUrl);
   upsertMetaTag('property', 'og:image', imageUrl);
+  if (meta.imageWidth && meta.imageHeight) {
+    upsertMetaTag('property', 'og:image:width', String(meta.imageWidth));
+    upsertMetaTag('property', 'og:image:height', String(meta.imageHeight));
+  } else {
+    removeMetaTag('property', 'og:image:width');
+    removeMetaTag('property', 'og:image:height');
+  }
   upsertMetaTag('property', 'og:image:alt', imageAlt);
 
   upsertMetaTag('name', 'twitter:card', 'summary_large_image');
@@ -257,7 +271,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
   if (pathname === '/events') {
     return {
       title: `Centre Events & Service Clinics — ${centreName} | Huduma Hub`,
-      description: `Upcoming mobile desks, outreach clinics, and citizen announcements at ${centreName}.`,
+      description: `Browse upcoming mobile service desks, outreach clinics, and citizen announcements at ${centreName} on Huduma Hub.`,
       path: '/events',
       noindex: true,
       siteName: 'Huduma Hub',
@@ -267,9 +281,9 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
   if (/^\/events\/[^/]+$/.test(pathname)) {
     return {
       title: `Centre Event — ${centreName} | Huduma Hub`,
-      description: `Schedule, venue, attendance, and RSVP details for this ${centreName} event.`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
       path: pathname,
-      ogType: 'article',
+      ogType: 'website',
       noindex: false,
       siteName: 'Huduma Hub',
     };
@@ -563,6 +577,237 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     path: pathname,
     siteName: 'Huduma Hub',
   };
+}
+
+export interface EventSeoInput {
+  id: number;
+  title: string;
+  summary?: string | null;
+  category?: string | null;
+  location?: string | null;
+  eventDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  isAllDay?: boolean;
+  requirements?: string | null;
+  coverImageUrl?: string | null;
+  capacity?: number | null;
+  rsvpCount?: number;
+  isPublished?: boolean;
+  isCancelled?: boolean;
+}
+
+function formatClientIsoTime(rawTime: string | null | undefined): string {
+  const clean = (rawTime || '').trim();
+  if (!clean) return '';
+  if (/^\d{2}:\d{2}$/.test(clean)) return `${clean}:00`;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(clean)) return clean;
+  return '';
+}
+
+function formatClientReadableDate(eventDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return eventDate;
+  const parsed = new Date(`${eventDate}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return eventDate;
+  return parsed.toLocaleDateString('en-KE', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function truncateSeoAtWord(text: string, maxLen = 160): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLen) return normalized;
+  const sliced = normalized.slice(0, Math.max(0, maxLen - 1)).trimEnd();
+  const lastSpace = sliced.lastIndexOf(' ');
+  const clean = lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return `${clean.trimEnd()}…`;
+}
+
+export function buildEventDetailSeoMeta(params: {
+  ev: EventSeoInput | null;
+  eventId: string | number;
+  centreName: string;
+  branding?: RouteBrandingHint;
+  isLoading: boolean;
+}): SeoMeta {
+  const {ev, eventId, centreName, branding, isLoading} = params;
+  const usesDefaultOgBanner = !branding?.heroImageUrl && !branding?.logoUrl;
+
+  if (!ev) {
+    const rawFallbackImg =
+      branding?.heroImageUrl || branding?.logoUrl || DEFAULT_OG_IMAGE_PATH;
+    return {
+      title: `Centre Event — ${centreName} | Huduma Hub`,
+      description: `View event schedule, venue, required documents, and RSVP availability at ${centreName} on Huduma Hub.`,
+      path: `/events/${eventId}`,
+      canonicalUrl: resolveSeoUrl(`/events/${eventId}`, '/events'),
+      ogType: 'website',
+      image: rawFallbackImg,
+      ...(usesDefaultOgBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
+      imageAlt: `${centreName} Event`,
+      noindex: !isLoading,
+      siteName: DEFAULT_SITE_NAME,
+      jsonLd: null,
+    };
+  }
+
+  const cleanTitle = ev.title.trim() || 'Centre Event';
+  const withCentre = `${cleanTitle} — ${centreName}`;
+  const title =
+    withCentre.length <= 60
+      ? withCentre
+      : truncateSeoAtWord(`${cleanTitle} | ${DEFAULT_SITE_NAME}`, 60);
+
+  const venueName = ev.location?.trim() || centreName;
+  const dateStr = formatClientReadableDate(ev.eventDate);
+  const timeStr = ev.isAllDay
+    ? 'All day'
+    : ev.startTime
+      ? `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`
+      : '';
+  const whenWhere = `${dateStr}${timeStr ? ` (${timeStr})` : ''} at ${venueName}`;
+  const summary = (ev.summary || '').replace(/\s+/g, ' ').trim();
+  const req = (ev.requirements || '').replace(/\s+/g, ' ').trim();
+
+  let description: string;
+  if (summary) {
+    const base = `${summary.replace(/[.!?]+$/, '')}. ${whenWhere}.`;
+    if (base.length >= 120) {
+      description = truncateSeoAtWord(base, 160);
+    } else {
+      const withReq = req ? `${base} Bring: ${req}.` : base;
+      description =
+        withReq.length >= 120
+          ? truncateSeoAtWord(withReq, 160)
+          : truncateSeoAtWord(`${withReq} View details and RSVP on Huduma Hub.`, 160);
+    }
+  } else {
+    description = truncateSeoAtWord(
+      `${ev.category || 'Centre Event'} on ${whenWhere}.${req ? ` Bring: ${req}.` : ''} View event schedule and RSVP on Huduma Hub.`,
+      160,
+    );
+  }
+
+  const canonicalUrl = resolveSeoUrl(`/events/${ev.id}`, '/events');
+  const rawImage =
+    ev.coverImageUrl || branding?.heroImageUrl || branding?.logoUrl || DEFAULT_OG_IMAGE_PATH;
+  const imageUrl = resolveSeoUrl(rawImage, DEFAULT_OG_IMAGE_PATH);
+  const isDefaultBanner = !ev.coverImageUrl && usesDefaultOgBanner;
+
+  const startIso = !ev.isAllDay ? formatClientIsoTime(ev.startTime) : '';
+  const endIso = !ev.isAllDay ? formatClientIsoTime(ev.endTime) : '';
+  const startDate = startIso ? `${ev.eventDate}T${startIso}+03:00` : ev.eventDate;
+  const endDate = endIso ? `${ev.eventDate}T${endIso}+03:00` : undefined;
+  const isFull = Boolean(
+    typeof ev.capacity === 'number' &&
+      ev.capacity > 0 &&
+      (ev.rsvpCount ?? 0) >= ev.capacity,
+  );
+
+  return {
+    title,
+    description,
+    path: `/events/${ev.id}`,
+    canonicalUrl,
+    ogType: 'website',
+    image: rawImage,
+    ...(isDefaultBanner ? {imageWidth: 1200, imageHeight: 630} : {}),
+    imageAlt: `${ev.title} — ${centreName}`,
+    noindex: ev.isPublished === false,
+    siteName: DEFAULT_SITE_NAME,
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Event',
+        name: ev.title,
+        description,
+        startDate,
+        ...(endDate ? {endDate} : {}),
+        eventStatus: ev.isCancelled
+          ? 'https://schema.org/EventCancelled'
+          : 'https://schema.org/EventScheduled',
+        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        isAccessibleForFree: true,
+        ...(ev.category ? {keywords: ev.category} : {}),
+        location: {
+          '@type': 'Place',
+          name: venueName,
+          ...(branding?.centerLocation?.trim()
+            ? {address: branding.centerLocation.trim()}
+            : {}),
+        },
+        organizer: {
+          '@type': 'GovernmentOrganization',
+          name: centreName,
+          ...(branding?.supportEmail?.trim() ? {email: branding.supportEmail.trim()} : {}),
+          ...(branding?.supportPhone?.trim() ? {telephone: branding.supportPhone.trim()} : {}),
+        },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'KES',
+          availability:
+            ev.isCancelled || isFull
+              ? 'https://schema.org/SoldOut'
+              : 'https://schema.org/InStock',
+          url: canonicalUrl,
+        },
+        ...(typeof ev.capacity === 'number' && ev.capacity > 0
+          ? {maximumAttendeeCapacity: ev.capacity}
+          : {}),
+        url: canonicalUrl,
+        image: [imageUrl],
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: centreName,
+            item: resolveSeoUrl('/centre', '/centre'),
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Centre Events',
+            item: resolveSeoUrl('/events', '/events'),
+          },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: ev.title,
+            item: canonicalUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function hasMatchingServerEventSeo(eventId: string | number): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const script = document.getElementById('huduma-jsonld');
+    if (!script?.textContent) return false;
+    const parsed = JSON.parse(script.textContent) as unknown;
+    const nodes = Array.isArray(parsed) ? parsed : [parsed];
+    return nodes.some((node) => {
+      if (!node || typeof node !== 'object') return false;
+      const obj = node as Record<string, unknown>;
+      return (
+        obj['@type'] === 'Event' &&
+        typeof obj.url === 'string' &&
+        obj.url.endsWith(`/events/${eventId}`)
+      );
+    });
+  } catch {
+    return false;
+  }
 }
 
 export function useDocumentSeo(meta: SeoMeta | null | undefined, registeredPath?: string): void {

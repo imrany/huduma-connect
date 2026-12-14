@@ -72,7 +72,13 @@ import {
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
-import {buildDynamicManifest, injectSeoIntoHtml, resolveServerSeo} from './server/seo.ts';
+import {
+  buildDynamicManifest,
+  buildSitemapXml,
+  injectSeoIntoHtml,
+  resolveRequestOrigin,
+  resolveServerSeo,
+} from './server/seo.ts';
 import {
   activeStorageDriver,
   deleteStoredFile,
@@ -17836,6 +17842,29 @@ async function startServer() {
     }
   });
 
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const origin = resolveRequestOrigin(req);
+    const sitemapLine = origin ? `Sitemap: ${origin}/sitemap.xml\n` : '';
+    res
+      .status(200)
+      .set({'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'})
+      .send(
+        `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\n${sitemapLine}`,
+      );
+  });
+
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    try {
+      const xml = await buildSitemapXml(req);
+      res
+        .status(200)
+        .set({'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300'})
+        .send(xml);
+    } catch {
+      res.status(500).send('Unable to generate sitemap');
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
@@ -17862,13 +17891,15 @@ async function startServer() {
         urlPath.startsWith('/src/') ||
         urlPath.startsWith('/node_modules/') ||
         urlPath === '/manifest.json' ||
+        urlPath === '/robots.txt' ||
+        urlPath === '/sitemap.xml' ||
         /\.[a-z0-9]+$/i.test(urlPath)
       ) {
         next();
         return;
       }
       const accept = req.headers.accept || '';
-      if (!accept.includes('text/html') && !accept.includes('*/*')) {
+      if (accept && !accept.includes('text/html') && !accept.includes('*/*')) {
         next();
         return;
       }
