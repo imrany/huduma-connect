@@ -17,6 +17,7 @@ import {
   subscribeFaceCaptureRequest,
 } from '../lib/faceCaptureBridge.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
+import {ADMIN_CARD_SURFACE} from './AdminUiPrimitives.tsx';
 import {Button} from './ui/button.tsx';
 
 const EXCLUDED_PREFIXES = ['/login', '/register', '/terms', '/privacy', '/admin'];
@@ -210,7 +211,7 @@ export const AdminAttentionReminder: React.FC = () => {
     <aside
       role="region"
       aria-label="Administrator activity briefing"
-      className="fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-md rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 print:hidden"
+      className={`fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-md ${ADMIN_CARD_SURFACE} p-5 shadow-2xl print:hidden`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">

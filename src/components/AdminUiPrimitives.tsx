@@ -12,6 +12,8 @@ export const ADMIN_ROW_SOLID_DANGER = `${ADMIN_ROW_BTN} border-red-600 bg-red-60
 export const ADMIN_ROW_WARN = `${ADMIN_ROW_BTN} border-amber-300 bg-white text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-300 dark:hover:bg-amber-950/50`;
 export const ADMIN_ROW_OK = `${ADMIN_ROW_BTN} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950`;
 export const ADMIN_FIELD = 'w-full px-3 py-2 text-sm';
+export const ADMIN_CARD_SURFACE =
+  'rounded-2xl border border-neutral-200/85 bg-white/85 backdrop-blur-md supports-[not(backdrop-filter)]:bg-white/95 dark:border-neutral-800/90 dark:bg-neutral-900/80 dark:supports-[not(backdrop-filter)]:bg-neutral-950/95';
 const ADMIN_GLASS_SURFACE_BASE =
   'bg-white/45 backdrop-blur-[6px] backdrop-saturate-150 shadow-[inset_0_1px_0_rgb(255_255_255/0.7),0_1px_2px_rgb(0_0_0/0.02)] supports-[not(backdrop-filter)]:bg-white/90 dark:bg-neutral-900/40 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_2px_rgb(0_0_0/0.2)] dark:supports-[not(backdrop-filter)]:bg-neutral-950/90';
 export const ADMIN_TABLE_SURFACE = `border-y border-neutral-200/70 dark:border-neutral-800/70 ${ADMIN_GLASS_SURFACE_BASE}`;

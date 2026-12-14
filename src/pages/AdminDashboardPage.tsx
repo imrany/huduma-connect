@@ -25,7 +25,6 @@ import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
   ADMIN_ROW_NEUTRAL,
   ADMIN_TABLE_SURFACE,
-  ADMIN_TABLE_SURFACE_BOTTOM,
   AdminEmptyState,
 } from '../components/AdminUiPrimitives.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -132,7 +131,7 @@ export const AdminDashboardPage: React.FC = () => {
       {attention && attention.hasAttention && (
         <section
           aria-label="Activity briefing and pending reviews"
-          className="border-t border-neutral-200 pt-6 dark:border-neutral-800"
+          className="space-y-3"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -183,7 +182,7 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </div>
 
-          <div className={`mt-3 divide-y divide-neutral-200/60 dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+          <div className={`divide-y divide-neutral-200/75 dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
             {attention.counts.pendingDepartments > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0">
@@ -320,7 +319,7 @@ export const AdminDashboardPage: React.FC = () => {
           <Link
             key={stat.label}
             to={stat.to}
-            className={`group block border-neutral-200/60 px-3 py-4 transition hover:bg-white/45 dark:border-neutral-800/60 dark:hover:bg-neutral-900/45 ${
+            className={`group block border-neutral-200/75 px-4 py-4 transition hover:bg-neutral-50/90 dark:border-neutral-800/80 dark:hover:bg-neutral-800/40 ${
               idx % 2 === 1 ? 'border-l sm:border-l-0' : ''
             } ${idx % 3 !== 0 ? 'sm:border-l lg:border-l-0' : ''} ${
               idx > 0 ? 'lg:border-l' : ''
@@ -341,8 +340,8 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Main two-column operational overview */}
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Recent communications */}
-        <section className="lg:col-span-7">
-          <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+        <section className="space-y-3 lg:col-span-7">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-semibold text-black dark:text-white">
                 Recent communications
@@ -414,11 +413,11 @@ export const AdminDashboardPage: React.FC = () => {
 
         {/* Queues & platform status */}
         <div className="space-y-8 lg:col-span-5">
-          <section>
-            <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
+          <section className="space-y-3">
+            <h2 className="font-display text-base font-semibold text-black dark:text-white">
               Workspace &amp; queues
             </h2>
-            <ul className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+            <ul className={`divide-y divide-neutral-200/75 text-xs dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}>
               {[
                 {
                   icon: Building2,
@@ -485,11 +484,12 @@ export const AdminDashboardPage: React.FC = () => {
             </ul>
           </section>
 
-          <section>
-            <h2 className="border-b border-neutral-200 pb-3 font-display text-base font-semibold text-black dark:border-neutral-800 dark:text-white">
+          <section className="space-y-3">
+            <h2 className="font-display text-base font-semibold text-black dark:text-white">
               Quick actions &amp; settings
             </h2>
-            <ul className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}>
+            <div className={ADMIN_TABLE_SURFACE}>
+            <ul className="divide-y divide-neutral-200/75 text-xs dark:divide-neutral-800/80">
               <li>
                 <Link
                   to="/admin/broadcasts/new"
@@ -555,7 +555,7 @@ export const AdminDashboardPage: React.FC = () => {
             </ul>
 
             {cfg && (
-              <dl className={`divide-y divide-neutral-200/60 text-xs dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE_BOTTOM}`}>
+              <dl className="divide-y divide-neutral-200/75 border-t border-neutral-200/75 text-xs dark:divide-neutral-800/80 dark:border-neutral-800/80">
                 <Link
                   to="/admin/settings"
                   className="flex items-center justify-between px-3 py-2.5 hover:text-red-600 dark:hover:text-red-400"
@@ -608,6 +608,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </Link>
               </dl>
             )}
+            </div>
           </section>
         </div>
       </div>

@@ -51,7 +51,7 @@ export const AdminBroadcastsPage: React.FC = () => {
       onRetry={() => void refetch()}
     >
       {canSendBroadcasts && data && !generalChatroom && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50/80 px-4 py-3 text-xs text-amber-950 dark:bg-amber-950/35 dark:text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/85 bg-amber-50/80 px-5 py-4 text-xs text-amber-950 backdrop-blur-md dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-200">
           <span>
             No <strong className="font-semibold">#general</strong> room exists yet. Create #general
             to post announcements in-app alongside push and email delivery.
@@ -84,7 +84,7 @@ export const AdminBroadcastsPage: React.FC = () => {
         }
       >
         {(data?.emailLogs || []).length > 0 && (
-          <div className="py-3">
+          <div className="pt-0.5">
             <div className="relative max-w-md">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
               <Input
@@ -122,10 +122,10 @@ export const AdminBroadcastsPage: React.FC = () => {
           </AdminEmptyState>
         ) : (
           <ul
-            className={`max-h-[540px] divide-y divide-neutral-200/60 overflow-y-auto dark:divide-neutral-800/60 ${ADMIN_TABLE_SURFACE}`}
+            className={`max-h-[540px] divide-y divide-neutral-200/75 overflow-y-auto dark:divide-neutral-800/80 ${ADMIN_TABLE_SURFACE}`}
           >
             {filteredLogs.map((log) => (
-              <li key={log.id} className="px-3 py-3.5">
+              <li key={log.id} className="px-4 py-3.5 transition hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40">
                 <div className="flex items-start justify-between gap-3">
                   <span className="min-w-0 truncate text-sm font-semibold">{log.subject}</span>
                   <span className="whitespace-nowrap text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
