@@ -16,6 +16,7 @@ import {AdminAttentionReminder} from './components/AdminAttentionReminder.tsx';
 import {ChatDoodleBackdrop} from './components/chat/ChatDoodleBackdrop.tsx';
 import {FaceCaptureModal} from './components/FaceCaptureModal.tsx';
 import {OfflineNoticeDialog} from './components/OfflineNoticeDialog.tsx';
+import {PushNotificationReminder} from './components/PushNotificationReminder.tsx';
 import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
@@ -177,6 +178,7 @@ function AnimatedRootShell() {
       </motion.div>
       <AdminAttentionReminder />
       <VerificationReminder />
+      <PushNotificationReminder />
     </>
   );
 }

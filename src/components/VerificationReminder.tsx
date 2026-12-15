@@ -52,6 +52,18 @@ const EXCLUDED_ROUTE_PREFIXES = [
   '/centre',
 ];
 
+function setVerificationReminderBodyFlag(active: boolean) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (active) {
+    document.body.dataset.verificationReminderVisible = 'true';
+  } else {
+    delete document.body.dataset.verificationReminderVisible;
+  }
+  window.dispatchEvent(
+    new CustomEvent('huduma:verification-reminder-visibility', {detail: active}),
+  );
+}
+
 export const VerificationReminder: React.FC = () => {
   const {user, isAuthLoading, faceAuthEnabled, refreshUser} = useHuduma();
   const navigate = useNavigate();
@@ -150,7 +162,14 @@ export const VerificationReminder: React.FC = () => {
     };
   }, [isEligible, user, pathname]);
 
-  if (!visible || !isEligible || !user || adminBriefingActive) {
+  const shouldRender = Boolean(visible && isEligible && user && !adminBriefingActive);
+
+  useEffect(() => {
+    setVerificationReminderBodyFlag(shouldRender);
+    return () => setVerificationReminderBodyFlag(false);
+  }, [shouldRender]);
+
+  if (!shouldRender || !user) {
     return null;
   }
 

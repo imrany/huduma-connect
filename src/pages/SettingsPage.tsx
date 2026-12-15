@@ -373,19 +373,34 @@ export const SettingsPage: React.FC = () => {
         .catch(() => {});
     }
 
+    window.addEventListener('huduma:push-state-changed', syncPushUiState);
+
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', syncPushUiState);
       return () => {
         cancelled = true;
         permissionStatus?.removeEventListener('change', handlePermissionChange);
+        window.removeEventListener('huduma:push-state-changed', syncPushUiState);
         navigator.serviceWorker.removeEventListener('controllerchange', syncPushUiState);
       };
     }
     return () => {
       cancelled = true;
       permissionStatus?.removeEventListener('change', handlePermissionChange);
+      window.removeEventListener('huduma:push-state-changed', syncPushUiState);
     };
   }, [user, webpushSupported]);
+
+  useEffect(() => {
+    if (isAuthLoading || !user || typeof window === 'undefined') return;
+    const rawHash = window.location.hash.replace(/^#/, '');
+    if (!rawHash) return;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(rawHash);
+      target?.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isAuthLoading, user]);
 
   useConsumeFaceCaptureResults(
     ['settings_enroll', 'settings_self_check', 'settings_phone_change', 'settings_link_device'],
@@ -857,6 +872,7 @@ export const SettingsPage: React.FC = () => {
         toast.success('Web Push notifications enabled on this device.');
       }
       await refreshUser();
+      window.dispatchEvent(new CustomEvent('huduma:push-state-changed'));
     } catch (err) {
       toast.error(
         failMessage(err, 'Could not change push settings. Check your browser permissions.'),
