@@ -3,7 +3,7 @@ import type {IncomingMessage, Server as HttpServer} from 'http';
 import type {Duplex} from 'stream';
 import {WebSocket, WebSocketServer} from 'ws';
 import {db} from '../src/db/index.ts';
-import {departments, roomMembers, type RoomType} from '../src/db/schema.ts';
+import {departments, directConversations, roomMembers, type RoomType} from '../src/db/schema.ts';
 import {hasAdminRight} from '../src/lib/permissions.ts';
 import {
   hashSessionToken,
@@ -111,6 +111,54 @@ export interface HydratedMessage {
   poll?: ChatPoll | null;
 }
 
+export interface DirectReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  content: string;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentCount?: number;
+}
+
+export interface DirectQuotedRoomPreview {
+  roomMessageId: number;
+  roomSlug: string;
+  roomName: string;
+  senderName: string;
+  content: string;
+}
+
+export interface HydratedDirectMessage {
+  id: number;
+  conversationId: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  senderAvatarColor: string;
+  senderAvatarUrl?: string | null;
+  senderDepartmentShortCode?: string | null;
+  recipientId: number;
+  replyToMessageId: number | null;
+  replyTo?: DirectReplyPreview | null;
+  quotedRoomMessage?: DirectQuotedRoomPreview | null;
+  content: string;
+  attachmentUrl: string | null;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentSize: number | null;
+  attachments?: MessageAttachment[];
+  clientTempId: string | null;
+  createdAt: string;
+  editedAt?: string | null;
+  reactions: Array<{
+    emoji: string;
+    count: number;
+    userIds: number[];
+  }>;
+}
+
 interface ClientConnection {
   ws: WebSocket;
   user: AuthUser;
@@ -141,8 +189,15 @@ const clients = new Set<ClientConnection>();
 const userSocketCounts = new Map<number, number>();
 const pendingJoinedUserIds = new Set<number>();
 const pendingLeftUserIds = new Set<number>();
+interface CachedDmPair {
+  userOneId: number;
+  userTwoId: number;
+  expiresAt: number;
+}
+
 const roomAccessCache = new Map<number, CachedRoomMeta>();
 const roomMembersCache = new Map<number, CachedRoomMembers>();
+const dmPairCache = new Map<number, CachedDmPair>();
 let activeWss: WebSocketServer | null = null;
 let activeHttpServer: HttpServer | null = null;
 let activeUpgradeHandler:
@@ -159,6 +214,39 @@ export function invalidateWsRoomCache(channelId?: number): void {
   }
   roomAccessCache.clear();
   roomMembersCache.clear();
+}
+
+export function invalidateWsDmCache(conversationId?: number): void {
+  if (typeof conversationId === 'number') {
+    dmPairCache.delete(conversationId);
+    return;
+  }
+  dmPairCache.clear();
+}
+
+async function ensureDmPairCache(
+  conversationId: number,
+): Promise<{userOneId: number; userTwoId: number} | null> {
+  const now = Date.now();
+  const cached = dmPairCache.get(conversationId);
+  if (cached && cached.expiresAt > now) {
+    return {userOneId: cached.userOneId, userTwoId: cached.userTwoId};
+  }
+  const [row] = await db
+    .select({
+      userOneId: directConversations.userOneId,
+      userTwoId: directConversations.userTwoId,
+    })
+    .from(directConversations)
+    .where(eq(directConversations.id, conversationId))
+    .limit(1);
+  if (!row) return null;
+  dmPairCache.set(conversationId, {
+    userOneId: row.userOneId,
+    userTwoId: row.userTwoId,
+    expiresAt: now + ROOM_CACHE_TTL_MS,
+  });
+  return row;
 }
 
 function safeWsSend(ws: WebSocket, payload: string): void {
@@ -594,6 +682,86 @@ export async function broadcastMessageDeleted(params: {
   }
 }
 
+export function broadcastDirectMessageCreated(
+  userOneId: number,
+  userTwoId: number,
+  message: HydratedDirectMessage,
+) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'dm:message:created',
+    conversationId: message.conversationId,
+    message,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (c.user.id === userOneId || c.user.id === userTwoId) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
+export function broadcastDirectMessageUpdated(
+  userOneId: number,
+  userTwoId: number,
+  message: HydratedDirectMessage,
+) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'dm:message:updated',
+    conversationId: message.conversationId,
+    message,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (c.user.id === userOneId || c.user.id === userTwoId) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
+export function broadcastDirectMessageDeleted(
+  userOneId: number,
+  userTwoId: number,
+  conversationId: number,
+  messageId: number,
+) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'dm:message:deleted',
+    conversationId,
+    messageId,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (c.user.id === userOneId || c.user.id === userTwoId) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
+export function broadcastDirectReactionUpdate(
+  userOneId: number,
+  userTwoId: number,
+  conversationId: number,
+  messageId: number,
+  reactions: HydratedDirectMessage['reactions'],
+) {
+  if (clients.size === 0) return;
+  const payload = JSON.stringify({
+    type: 'dm:reaction:updated',
+    conversationId,
+    messageId,
+    reactions,
+  });
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (c.user.id === userOneId || c.user.id === userTwoId) {
+      safeWsSend(c.ws, payload);
+    }
+  }
+}
+
 export function broadcastDepartmentUpdated(departmentId: number) {
   invalidateWsRoomCache(departmentId);
   if (clients.size === 0) return;
@@ -907,8 +1075,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             type: 'typing:stop',
             userId,
           });
+          const dmStopPayload = JSON.stringify({
+            type: 'dm:typing:stop',
+            userId,
+          });
           for (const c of clients) {
             safeWsSend(c.ws, stopPayload);
+            safeWsSend(c.ws, dmStopPayload);
           }
         }
       }
@@ -990,10 +1163,44 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             channelId?: number;
             channelIsGeneral?: boolean;
             citizenId?: number | null;
+            conversationId?: number;
           };
 
           if (data.type === 'presence:state' && typeof data.active === 'boolean') {
             clientConn.isForegroundActive = data.active;
+            return;
+          }
+
+          if (
+            (data.type === 'dm:typing:start' || data.type === 'dm:typing:stop') &&
+            typeof data.conversationId === 'number' &&
+            Number.isFinite(data.conversationId) &&
+            data.conversationId > 0
+          ) {
+            if (
+              user.isBlocked ||
+              (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat'))
+            ) {
+              return;
+            }
+            const pair = await ensureDmPairCache(data.conversationId);
+            if (!pair || (user.id !== pair.userOneId && user.id !== pair.userTwoId)) {
+              return;
+            }
+            const peerId = pair.userOneId === user.id ? pair.userTwoId : pair.userOneId;
+            const dmTypingPayload = JSON.stringify({
+              type: data.type,
+              conversationId: data.conversationId,
+              userId: user.id,
+              userName: user.name,
+              userRole: user.role,
+            });
+            for (const c of clients) {
+              if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+              if (c.user.id === peerId) {
+                safeWsSend(c.ws, dmTypingPayload);
+              }
+            }
             return;
           }
 

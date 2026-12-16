@@ -9,15 +9,18 @@ import path from 'path';
 import {
   clearDeviceChallengeFailures,
   clearSessionCookie,
+  consumeEmailOtpChallengeForRecovery,
   consumeFaceTwoFactorChallenge,
   createDepartmentLinkToken,
   createDeviceChallengeToken,
+  createEmailOtpChallenge,
   createFaceTwoFactorToken,
   DUMMY_PASSWORD_HASH,
   evaluateSingleDeviceLogin,
   extractDeviceMetadata,
   extractRequestToken,
   generateRecoveryCodesForUser,
+  getEmailOtpResendCooldownRemaining,
   getPrimaryAdminId,
   hashPassword,
   hashResetToken,
@@ -32,6 +35,7 @@ import {
   isUserAccountLocked,
   issueSingleDeviceSession,
   loadUserById,
+  maskEmailAddress,
   recordDeviceChallengeFailure,
   recordFaceTwoFactorChallengeFailure,
   requireAdmin,
@@ -44,11 +48,13 @@ import {
   signUploadFilename,
   upsertUserDevice,
   verifyAccessToken,
+  verifyAndConsumeEmailOtpCode,
   verifyAndConsumeRecoveryCode,
   verifyDepartmentLinkToken,
   verifyDeviceChallengeToken,
   verifyFaceTwoFactorToken,
   verifyPassword,
+  verifySignedEmailOtpChallengeToken,
   verifyUploadSignature,
   type AuthenticatedRequest,
   type DeviceVerificationMethodUsed,
@@ -61,15 +67,18 @@ import {
   type ManagerPermissions,
 } from './src/lib/permissions.ts';
 import {
+  getSmtpTestStatus,
   getWebPushAdminStatus,
   initWebPush,
   isEmailConfigured,
+  isSmtpTested,
   isValidVapidSubject,
   isWebPushConfigured,
   resetNotificationTransporter,
   sendEmailNotification,
   sendPushToUsers,
   sendPushToUsersWithReport,
+  sendSmtpTestEmail,
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
@@ -117,6 +126,10 @@ import {
   broadcastDataExportUpdated,
   broadcastDepartmentDataAccessUpdated,
   broadcastDepartmentUpdated,
+  broadcastDirectMessageCreated,
+  broadcastDirectMessageDeleted,
+  broadcastDirectMessageUpdated,
+  broadcastDirectReactionUpdate,
   broadcastEventUpdated,
   broadcastFaceVerificationUpdated,
   broadcastInquiryStatus,
@@ -133,9 +146,13 @@ import {
   disconnectDepartmentSockets,
   disconnectUserSockets,
   getOnlineUserIds,
+  invalidateWsDmCache,
   isUserCustomRoomMember,
   type ChatPoll,
   type ChatPollOption,
+  type DirectQuotedRoomPreview,
+  type DirectReplyPreview,
+  type HydratedDirectMessage,
   type HydratedMessage,
   type MessageAttachment,
   type PollVoterSummary,
@@ -163,6 +180,10 @@ import {
   dataExportRequests,
   departmentDataAccessRequests,
   departments,
+  directConversations,
+  directMediaAssets,
+  directMessages,
+  directReactions,
   emailLogs,
   eventRsvps,
   faceVerifications,
@@ -754,6 +775,8 @@ async function serializeUser(row: typeof users.$inferSelect) {
     faceReferenceUrl: row.faceReferenceUrl || null,
     faceCapturedAt: row.faceCapturedAt || null,
     face2faEnabled: Boolean(row.face2faEnabled),
+    emailVerified: Boolean(row.emailVerified),
+    email2faEnabled: Boolean(row.email2faEnabled),
     phone: row.phone,
     nationalId: row.nationalId,
     nationalIdStatus: (row.nationalIdStatus || 'unverified') as NationalIdStatus,
@@ -1168,6 +1191,349 @@ async function getReactionsForMessage(messageId: number): Promise<HydratedMessag
   return Array.from(byEmoji.values());
 }
 
+async function unlinkDirectMediaForMessage(messageId: number): Promise<number> {
+  const assets = await db
+    .select()
+    .from(directMediaAssets)
+    .where(eq(directMediaAssets.messageId, messageId));
+
+  const results = await Promise.all(
+    assets.map(async (asset) => {
+      const safeName = path.basename(asset.storageFilename || '');
+      if (!safeName) return false;
+      return await deleteStoredFile('uploads', safeName);
+    }),
+  );
+  const unlinked = results.filter(Boolean).length;
+  await db.delete(directMediaAssets).where(eq(directMediaAssets.messageId, messageId));
+  return unlinked;
+}
+
+async function getDirectReactionsForMessage(
+  messageId: number,
+): Promise<HydratedDirectMessage['reactions']> {
+  const rows = await db
+    .select()
+    .from(directReactions)
+    .where(eq(directReactions.messageId, messageId));
+  const byEmoji = new Map<string, {emoji: string; count: number; userIds: number[]}>();
+  for (const rx of rows) {
+    let entry = byEmoji.get(rx.emoji);
+    if (!entry) {
+      entry = {emoji: rx.emoji, count: 0, userIds: []};
+      byEmoji.set(rx.emoji, entry);
+    }
+    entry.count += 1;
+    entry.userIds.push(rx.userId);
+  }
+  return Array.from(byEmoji.values());
+}
+
+async function hydrateDirectMessages(
+  rows: Array<typeof directMessages.$inferSelect>,
+): Promise<HydratedDirectMessage[]> {
+  if (rows.length === 0) return [];
+
+  const userIds = new Set<number>();
+  const messageIds: number[] = [];
+  const replyIds = new Set<number>();
+
+  for (const r of rows) {
+    userIds.add(r.senderId);
+    userIds.add(r.recipientId);
+    if (r.replyToMessageId) replyIds.add(r.replyToMessageId);
+    messageIds.push(r.id);
+  }
+
+  const parentRows =
+    replyIds.size > 0
+      ? await db
+          .select()
+          .from(directMessages)
+          .where(inArray(directMessages.id, Array.from(replyIds)))
+      : [];
+  for (const pr of parentRows) {
+    userIds.add(pr.senderId);
+  }
+  const parentMap = new Map(parentRows.map((p) => [p.id, p]));
+
+  const userRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      role: users.role,
+      departmentId: users.departmentId,
+      avatarColor: users.avatarColor,
+      avatarUrl: users.avatarUrl,
+    })
+    .from(users)
+    .where(inArray(users.id, Array.from(userIds)));
+  const userMap = new Map(userRows.map((u) => [u.id, u]));
+
+  const deptRows = await db
+    .select({
+      id: departments.id,
+      shortCode: departments.shortCode,
+    })
+    .from(departments)
+    .where(eq(departments.isGeneral, false));
+  const deptMap = new Map(deptRows.map((d) => [d.id, d]));
+
+  const reactionRows = await db
+    .select()
+    .from(directReactions)
+    .where(inArray(directReactions.messageId, messageIds));
+  const reactionMap = new Map<
+    number,
+    Map<string, {emoji: string; count: number; userIds: number[]}>
+  >();
+  for (const rx of reactionRows) {
+    let byEmoji = reactionMap.get(rx.messageId);
+    if (!byEmoji) {
+      byEmoji = new Map();
+      reactionMap.set(rx.messageId, byEmoji);
+    }
+    let entry = byEmoji.get(rx.emoji);
+    if (!entry) {
+      entry = {emoji: rx.emoji, count: 0, userIds: []};
+      byEmoji.set(rx.emoji, entry);
+    }
+    entry.count += 1;
+    entry.userIds.push(rx.userId);
+  }
+
+  const allAssetMessageIds = Array.from(new Set([...messageIds, ...Array.from(replyIds)]));
+  const assetRows =
+    allAssetMessageIds.length > 0
+      ? (
+          await db
+            .select()
+            .from(directMediaAssets)
+            .where(inArray(directMediaAssets.messageId, allAssetMessageIds))
+        ).sort((a, b) => a.id - b.id)
+      : [];
+  const assetMap = new Map<number, MessageAttachment[]>();
+  for (const asset of assetRows) {
+    let list = assetMap.get(asset.messageId);
+    if (!list) {
+      list = [];
+      assetMap.set(asset.messageId, list);
+    }
+    list.push({
+      id: asset.id,
+      url: signUploadFilename(asset.storageFilename),
+      name: asset.originalName,
+      type: asset.mediaKind,
+      size: asset.sizeBytes,
+      mimeType: asset.mimeType,
+    });
+  }
+
+  return rows.map((r) => {
+    const sender = userMap.get(r.senderId);
+    const senderDept =
+      sender?.role === 'department' && sender.departmentId
+        ? deptMap.get(sender.departmentId)
+        : undefined;
+    const msgReactions = reactionMap.get(r.id);
+    const parent = r.replyToMessageId ? parentMap.get(r.replyToMessageId) : undefined;
+    const parentSender = parent ? userMap.get(parent.senderId) : undefined;
+    const parentAssets = parent ? assetMap.get(parent.id) || [] : [];
+    const parentAttachmentCount =
+      parentAssets.length > 0 ? parentAssets.length : parent?.attachmentUrl ? 1 : 0;
+
+    const msgAttachments = assetMap.get(r.id) || [];
+    const attachments: MessageAttachment[] =
+      msgAttachments.length > 0
+        ? msgAttachments
+        : r.attachmentUrl
+          ? [
+              {
+                url: r.attachmentUrl,
+                name: r.attachmentName || 'attachment',
+                type: r.attachmentType || 'document',
+                size: r.attachmentSize ?? null,
+              },
+            ]
+          : [];
+
+    const replyTo: DirectReplyPreview | null = parent
+      ? {
+          id: parent.id,
+          senderId: parent.senderId,
+          senderName: parentSender?.name || 'Unknown User',
+          senderRole: parentSender?.role || 'citizen',
+          content: parent.content || '',
+          attachmentName: parent.attachmentName,
+          attachmentType: parent.attachmentType,
+          attachmentCount: parentAttachmentCount,
+        }
+      : null;
+
+    const quotedRoomMessage: DirectQuotedRoomPreview | null =
+      r.quotedRoomMessageId && r.quotedRoomSlug && r.quotedRoomName && r.quotedSenderName
+        ? {
+            roomMessageId: r.quotedRoomMessageId,
+            roomSlug: r.quotedRoomSlug,
+            roomName: r.quotedRoomName,
+            senderName: r.quotedSenderName,
+            content: r.quotedContent || '',
+          }
+        : null;
+
+    return {
+      id: r.id,
+      conversationId: r.conversationId,
+      senderId: r.senderId,
+      senderName: sender?.name || 'Unknown User',
+      senderRole: sender?.role || 'citizen',
+      senderAvatarColor: sender?.avatarColor || '#059669',
+      senderAvatarUrl: sender?.avatarUrl || null,
+      senderDepartmentShortCode: senderDept?.shortCode || null,
+      recipientId: r.recipientId,
+      replyToMessageId: r.replyToMessageId ?? null,
+      replyTo,
+      quotedRoomMessage,
+      content: r.content,
+      attachmentUrl: attachments[0]?.url ?? r.attachmentUrl,
+      attachmentName: attachments[0]?.name ?? r.attachmentName,
+      attachmentType: attachments[0]?.type ?? r.attachmentType,
+      attachmentSize: attachments[0]?.size ?? r.attachmentSize,
+      attachments,
+      clientTempId: r.clientTempId,
+      createdAt: r.createdAt,
+      editedAt: r.editedAt ?? null,
+      reactions: msgReactions ? Array.from(msgReactions.values()) : [],
+    };
+  });
+}
+
+async function serializeDirectConversations(
+  convRows: Array<typeof directConversations.$inferSelect>,
+  viewerUserId: number,
+) {
+  if (convRows.length === 0) return [];
+  const convIds = convRows.map((c) => c.id);
+  const peerIds = Array.from(
+    new Set(convRows.map((c) => (c.userOneId === viewerUserId ? c.userTwoId : c.userOneId))),
+  );
+  const onlineSet = new Set(getOnlineUserIds());
+
+  const [peerRows, deptRows, latestIdRows] = await Promise.all([
+    peerIds.length > 0
+      ? db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            departmentId: users.departmentId,
+          })
+          .from(users)
+          .where(inArray(users.id, peerIds))
+      : Promise.resolve([]),
+    db
+      .select({id: departments.id, shortCode: departments.shortCode})
+      .from(departments)
+      .where(eq(departments.isGeneral, false)),
+    db
+      .select({
+        conversationId: directMessages.conversationId,
+        maxId: sql<number>`cast(max(${directMessages.id}) as integer)`,
+      })
+      .from(directMessages)
+      .where(inArray(directMessages.conversationId, convIds))
+      .groupBy(directMessages.conversationId),
+  ]);
+
+  const peerMap = new Map(peerRows.map((u) => [u.id, u]));
+  const deptShortCodeMap = new Map(deptRows.map((d) => [d.id, d.shortCode]));
+  const latestIds = latestIdRows.map((r) => r.maxId).filter((id) => Number.isFinite(id) && id > 0);
+  const latestMessages =
+    latestIds.length > 0
+      ? await db.select().from(directMessages).where(inArray(directMessages.id, latestIds))
+      : [];
+  const latestMsgByConv = new Map(latestMessages.map((m) => [m.conversationId, m]));
+
+  const minReadId = convRows.reduce((minVal, c) => {
+    const readId = (c.userOneId === viewerUserId ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId) || 0;
+    return Math.min(minVal, readId);
+  }, Number.MAX_SAFE_INTEGER);
+
+  const unreadCandidates = await db
+    .select({
+      id: directMessages.id,
+      conversationId: directMessages.conversationId,
+      senderId: directMessages.senderId,
+    })
+    .from(directMessages)
+    .where(
+      and(
+        inArray(directMessages.conversationId, convIds),
+        ne(directMessages.senderId, viewerUserId),
+        minReadId < Number.MAX_SAFE_INTEGER && minReadId > 0
+          ? gt(directMessages.id, minReadId)
+          : sql`1 = 1`,
+      ),
+    );
+
+  const readCutoffByConv = new Map<number, number>();
+  for (const c of convRows) {
+    const readId = c.userOneId === viewerUserId ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId;
+    readCutoffByConv.set(c.id, readId || 0);
+  }
+  const unreadCountByConv = new Map<number, number>();
+  for (const candidate of unreadCandidates) {
+    const cutoff = readCutoffByConv.get(candidate.conversationId) ?? 0;
+    if (candidate.id > cutoff) {
+      unreadCountByConv.set(
+        candidate.conversationId,
+        (unreadCountByConv.get(candidate.conversationId) || 0) + 1,
+      );
+    }
+  }
+
+  return convRows
+    .map((c) => {
+      const peerId = c.userOneId === viewerUserId ? c.userTwoId : c.userOneId;
+      const peer = peerMap.get(peerId);
+      if (!peer) return null;
+      const lastMsg = latestMsgByConv.get(c.id) || null;
+      return {
+        id: c.id,
+        peer: {
+          id: peer.id,
+          name: peer.name,
+          role: peer.role,
+          avatarColor: peer.avatarColor,
+          avatarUrl: peer.avatarUrl || null,
+          isOnline: onlineSet.has(peer.id),
+          departmentId: peer.departmentId ?? null,
+          departmentShortCode:
+            peer.role === 'department' && peer.departmentId
+              ? deptShortCodeMap.get(peer.departmentId) || null
+              : null,
+        },
+        lastMessageAt: c.lastMessageAt ?? null,
+        unreadCount: unreadCountByConv.get(c.id) || 0,
+        lastMessage: lastMsg
+          ? {
+              id: lastMsg.id,
+              senderId: lastMsg.senderId,
+              content: lastMsg.content,
+              attachmentName: lastMsg.attachmentName ?? null,
+              attachmentType: lastMsg.attachmentType ?? null,
+              hasAttachment: Boolean(lastMsg.attachmentUrl),
+              createdAt: lastMsg.createdAt,
+            }
+          : null,
+        createdAt: c.createdAt,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+}
+
 type DepartmentSignupMode = 'open' | 'restricted' | 'disabled';
 
 function isAcceptedTerms(value: unknown): boolean {
@@ -1390,8 +1756,17 @@ async function completeLoginWithSingleDeviceCheck(params: {
   authMethod: 'password' | 'passcode' | 'face';
   faceVerified?: boolean;
   explicitDeviceId?: string;
+  extraPayload?: Record<string, unknown>;
 }): Promise<void> {
-  const {req, res, userRow, authMethod, faceVerified = false, explicitDeviceId} = params;
+  const {
+    req,
+    res,
+    userRow,
+    authMethod,
+    faceVerified = false,
+    explicitDeviceId,
+    extraPayload,
+  } = params;
   if ((userRow.failedLoginAttempts || 0) > 0 || userRow.lockedUntil) {
     await clearLoginFailuresAndLocks(userRow.id);
   }
@@ -1420,6 +1795,7 @@ async function completeLoginWithSingleDeviceCheck(params: {
     setSessionCookie(res, token);
     const freshRow = (await db.select().from(users).where(eq(users.id, userRow.id)))[0] ?? userRow;
     res.json({
+      ...(extraPayload || {}),
       token,
       user: await serializeUser(freshRow),
       currentDeviceId: device.deviceId,
@@ -1476,6 +1852,108 @@ async function completeLoginWithSingleDeviceCheck(params: {
     availableMethods,
     hasPasscode: Boolean(userRow.passcodeHash),
     emailSupported,
+  });
+}
+
+async function sendSignupVerificationChallenge(
+  res: Response,
+  params: {
+    userRow: typeof users.$inferSelect;
+    branding: Awaited<ReturnType<typeof getBrandingPayload>>;
+    statusCode: 201 | 403;
+    pendingApproval?: boolean;
+    department?: typeof departments.$inferSelect;
+  },
+): Promise<void> {
+  const {userRow, branding, statusCode, pendingApproval = false, department} = params;
+  if (!(await isEmailConfigured())) {
+    res.status(403).json({
+      error:
+        'Your email address has not been verified yet and SMTP email delivery is unavailable. Ask the centre administrator to configure SMTP or verify your account.',
+    });
+    return;
+  }
+
+  const challenge = await createEmailOtpChallenge({
+    userId: userRow.id,
+    purpose: 'signup_verify',
+    ttlSeconds: 900,
+  });
+
+  await sendEmailNotification({
+    to: userRow.email,
+    subject: `[${branding.appName}] Verify your email address`,
+    text: `Hello ${userRow.name}, your email verification code for ${branding.appName} is ${challenge.code}. It expires in 15 minutes.`,
+    html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit verification code to confirm your email address on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 15 minutes.</p>`,
+  });
+
+  const masked = maskEmailAddress(userRow.email);
+  res.status(statusCode).json({
+    error:
+      statusCode === 403
+        ? `Verify your email address before continuing. We sent a 6-digit verification code to ${masked}.`
+        : undefined,
+    requiresEmailVerification: true,
+    verificationToken: challenge.challengeToken,
+    emailMasked: masked,
+    expiresAt: challenge.expiresAt,
+    resendCooldownSeconds: 45,
+    pendingApproval,
+    ...(department ? {department} : {}),
+    ...(statusCode === 201
+      ? {
+          email: userRow.email,
+          user: await serializeUser(userRow),
+          message: `We sent a 6-digit verification code to ${userRow.email}. Enter it below to finish verifying your account.`,
+        }
+      : {}),
+  });
+}
+
+async function sendEmailTwoFactorChallenge(
+  res: Response,
+  params: {
+    userRow: typeof users.$inferSelect;
+    context: 'login' | 'dept_link';
+    authMethod?: 'password' | 'passcode';
+    deviceId?: string;
+  },
+): Promise<void> {
+  const {userRow, context, authMethod, deviceId} = params;
+  if (!(await isEmailConfigured())) {
+    res.status(503).json({
+      error:
+        'Two-factor email verification is enabled on this account, but SMTP email delivery is currently unavailable. Contact the centre administrator or use account recovery.',
+    });
+    return;
+  }
+  const branding = await getBrandingPayload();
+  const challenge = await createEmailOtpChallenge({
+    userId: userRow.id,
+    purpose: context === 'login' ? 'login_email_2fa' : 'dept_link_email_2fa',
+    authMethod,
+    deviceId,
+    ttlSeconds: 600,
+  });
+
+  await sendEmailNotification({
+    to: userRow.email,
+    subject: `[${branding.appName}] Your two-factor sign-in code`,
+    text: `Hello ${userRow.name}, your two-factor sign-in code for ${branding.appName} is ${challenge.code}. It expires in 10 minutes. If you did not try to sign in, change your password immediately.`,
+    html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit two-factor verification code to complete your ${context === 'login' ? 'sign-in' : 'account verification'} on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 10 minutes. If you did not attempt to sign in, secure your account immediately.</p>`,
+  });
+
+  const masked = maskEmailAddress(userRow.email);
+  res.status(409).json({
+    error: `Two-factor email verification is enabled on this account. Enter the 6-digit code sent to ${masked} to continue.`,
+    requiresEmail2fa: true,
+    challengeToken: challenge.challengeToken,
+    context,
+    ...(authMethod ? {authMethod} : {}),
+    userName: userRow.name,
+    emailMasked: masked,
+    expiresAt: challenge.expiresAt,
+    resendCooldownSeconds: 45,
   });
 }
 
@@ -1774,13 +2252,18 @@ async function startServer() {
       '/api/auth/login-passcode',
       '/api/auth/login-face',
       '/api/auth/verify-face-2fa',
+      '/api/auth/verify-email-2fa',
+      '/api/auth/verify-email-2fa/resend',
       '/api/auth/face-check',
       '/api/auth/verify-device',
       '/api/auth/verify-device/email-code',
       '/api/auth/unlock',
       '/api/auth/register',
+      '/api/auth/verify-email',
+      '/api/auth/verify-email/resend',
       '/api/auth/verify-department-account',
       '/api/auth/verify-department-account/face-2fa',
+      '/api/auth/verify-department-account/email-2fa',
       '/api/auth/register-department',
       '/api/auth/forgot-password',
       '/api/auth/reset-password',
@@ -2194,6 +2677,8 @@ async function startServer() {
       publicChatrooms,
       capabilities: {
         emailSupported: await isEmailConfigured(),
+        smtpTested: await isSmtpTested(),
+        signupEmailVerificationEnabled: (await isEmailConfigured()) && (await isSmtpTested()),
         webpushSupported: await isWebPushConfigured(),
         maxMessageMediaMb: await getMessageMediaLimitMb(),
         faceVerificationMode: await getFaceVerificationMode(),
@@ -2407,6 +2892,7 @@ async function startServer() {
             role: 'admin',
             departmentId: null,
             avatarColor: '#059669',
+            emailVerified: true,
             emailNotifications: true,
             pushNotifications: true,
             termsAcceptedAt: now,
@@ -2840,6 +3326,8 @@ async function startServer() {
           ? savedOnlyIdCardUrl
           : null;
 
+      const requireEmailVerification = (await isEmailConfigured()) && (await isSmtpTested());
+
       const inserted = await runTransaction(async (tx) => {
         const created = (await tx
           .insert(users)
@@ -2863,6 +3351,7 @@ async function startServer() {
             role: 'citizen',
             departmentId: null,
             avatarColor: pickAvatarColor(cleanEmail),
+            emailVerified: !requireEmailVerification,
             emailNotifications: true,
             pushNotifications: true,
             termsAcceptedAt: now,
@@ -2928,16 +3417,7 @@ async function startServer() {
 
       savedFaceUrl = null; // committed
       savedIdDocUrls = []; // committed
-      const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
-      const {token} = await issueSingleDeviceSession({
-        userId: inserted.id,
-        device,
-        verifiedVia: 'initial_login',
-      });
-      setSessionCookie(res, token);
       const branding = await getBrandingPayload();
-
-      const citizenRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
 
       void recordComplianceAudit({
         req,
@@ -2945,7 +3425,7 @@ async function startServer() {
         targetUserId: inserted.id,
         category: 'consent',
         action: 'citizen_registered',
-        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : frontOnlyVerif ? ` and National ID card verification (${frontOnlyVerif.status})` : ''}.`,
+        summary: `Citizen account registered with Terms & Privacy consent (${CONSENT_POLICY_VERSION})${faceCapturedAt ? ' and face verification consent' : ''}${idMatchResult ? ` and National ID check (${idMatchResult.status})` : frontOnlyVerif ? ` and National ID card verification (${frontOnlyVerif.status})` : ''}${requireEmailVerification ? ' (pending email verification)' : ''}.`,
       });
       broadcastAdminAttentionUpdated('citizen_registered');
 
@@ -2974,6 +3454,25 @@ async function startServer() {
           );
         })
         .catch(() => {});
+
+      if (requireEmailVerification) {
+        await sendSignupVerificationChallenge(res, {
+          userRow: inserted,
+          branding,
+          statusCode: 201,
+        });
+        return;
+      }
+
+      const device = extractDeviceMetadata(req, typeof deviceId === 'string' ? deviceId : undefined);
+      const {token} = await issueSingleDeviceSession({
+        userId: inserted.id,
+        device,
+        verifiedVia: 'initial_login',
+      });
+      setSessionCookie(res, token);
+
+      const citizenRecoveryCodes = await generateRecoveryCodesForUser(inserted.id, 6);
 
       void sendEmailNotification({
         to: inserted.email,
@@ -3079,6 +3578,15 @@ async function startServer() {
 
       if (rawPasscode) clearPasscodeFailures(throttleKey);
 
+      if (!matched.emailVerified) {
+        await sendSignupVerificationChallenge(res, {
+          userRow: matched,
+          branding: await getBrandingPayload(),
+          statusCode: 403,
+        });
+        return;
+      }
+
       if (matched.face2faEnabled && matched.faceReferenceUrl) {
         const challengeToken = createFaceTwoFactorToken({
           purpose: 'dept_link_2fa',
@@ -3095,7 +3603,18 @@ async function startServer() {
         return;
       }
 
-      const linkToken = createDepartmentLinkToken(matched.id, {face2faVerified: false});
+      if (matched.email2faEnabled) {
+        await sendEmailTwoFactorChallenge(res, {
+          userRow: matched,
+          context: 'dept_link',
+        });
+        return;
+      }
+
+      const linkToken = createDepartmentLinkToken(matched.id, {
+        face2faVerified: false,
+        email2faVerified: false,
+      });
       res.json({
         user: await serializeUser(matched),
         linkToken,
@@ -3266,6 +3785,124 @@ async function startServer() {
     } catch (err) {
       console.error('Department account 2FA verification failed:', err);
       res.status(500).json({error: 'Two-factor face verification failed.'});
+    }
+  });
+
+  // Complete 2FA email OTP verification before pulling an existing account for department desk setup
+  app.post('/api/auth/verify-department-account/email-2fa', async (req: Request, res: Response) => {
+    try {
+      const signupPolicy = await getDepartmentSignupPolicy();
+      if (signupPolicy.mode === 'disabled') {
+        res.status(403).json({
+          error: 'Department desk sign-up is currently disabled by the centre administrator.',
+        });
+        return;
+      }
+
+      const {challengeToken, code, recoveryCode} = (req.body || {}) as {
+        challengeToken?: string;
+        code?: string;
+        recoveryCode?: string;
+      };
+      const rawChallenge = (challengeToken || '').trim();
+      const rawCode = (code || '').trim();
+      const rawRecovery = (recoveryCode || '').trim().toUpperCase();
+
+      if (!rawChallenge || (!rawCode && !rawRecovery)) {
+        res.status(400).json({
+          error: 'Enter the 6-digit verification code sent to your email (or a backup recovery code).',
+        });
+        return;
+      }
+
+      let matchedUserId: number;
+      if (rawRecovery) {
+        const consumedChallenge = await consumeEmailOtpChallengeForRecovery({
+          challengeToken: rawChallenge,
+          expectedPurpose: 'dept_link_email_2fa',
+        });
+        if (!consumedChallenge.ok) {
+          res.status(401).json({
+            error: 'Two-factor email verification challenge expired or invalid. Re-verify your credentials to continue.',
+          });
+          return;
+        }
+        const okRecovery = await verifyAndConsumeRecoveryCode(consumedChallenge.userId, rawRecovery);
+        if (!okRecovery) {
+          res.status(401).json({error: 'Invalid or already used backup recovery code.'});
+          return;
+        }
+        matchedUserId = consumedChallenge.userId;
+      } else {
+        const otpCheck = await verifyAndConsumeEmailOtpCode({
+          challengeToken: rawChallenge,
+          expectedPurpose: 'dept_link_email_2fa',
+          code: rawCode,
+        });
+        if (!otpCheck.ok) {
+          if (otpCheck.reason === 'max_attempts') {
+            res.status(429).json({
+              error: 'Too many invalid verification codes. Re-verify your credentials or request a new code.',
+            });
+            return;
+          }
+          if (otpCheck.reason === 'expired' || otpCheck.reason === 'used' || otpCheck.reason === 'invalid_token') {
+            res.status(401).json({
+              error: 'Verification code expired or invalid. Request a new code or re-verify your credentials.',
+            });
+            return;
+          }
+          res.status(401).json({
+            error: `Invalid verification code${typeof otpCheck.attemptsRemaining === 'number' ? ` (${otpCheck.attemptsRemaining} attempt${otpCheck.attemptsRemaining === 1 ? '' : 's'} remaining)` : ''}.`,
+          });
+          return;
+        }
+        matchedUserId = otpCheck.userId;
+      }
+
+      const matched = (await db.select().from(users).where(eq(users.id, matchedUserId)))[0];
+      if (!matched || matched.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(matched)) {
+        await sendAccountLockedResponse(res, matched);
+        return;
+      }
+      if (matched.role === 'admin') {
+        res.status(403).json({
+          error: 'Primary administrator accounts cannot be converted to a department desk account.',
+        });
+        return;
+      }
+      if (matched.role === 'department' && matched.departmentId) {
+        res.status(409).json({
+          error: 'This user account already manages an existing department desk.',
+        });
+        return;
+      }
+
+      if ((matched.failedLoginAttempts || 0) > 0 || matched.lockedUntil) {
+        await clearLoginFailuresAndLocks(matched.id);
+      }
+      void recordComplianceAudit({
+        req,
+        actorUserId: matched.id,
+        targetUserId: matched.id,
+        category: 'security',
+        action: 'email_2fa_dept_link_verified',
+        summary: 'Completed two-factor email OTP verification before pulling account for department desk setup.',
+      });
+
+      const linkToken = createDepartmentLinkToken(matched.id, {email2faVerified: true});
+      const freshMatched = (await db.select().from(users).where(eq(users.id, matched.id)))[0] ?? matched;
+      res.json({
+        user: await serializeUser(freshMatched),
+        linkToken,
+      });
+    } catch (err) {
+      console.error('Department account Email 2FA verification failed:', err);
+      res.status(500).json({error: 'Two-factor email verification failed.'});
     }
   });
 
@@ -3497,6 +4134,15 @@ async function startServer() {
               });
               return;
             }
+            if (!matched.emailVerified) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              await sendSignupVerificationChallenge(res, {
+                userRow: matched,
+                branding,
+                statusCode: 403,
+              });
+              return;
+            }
             if (matched.face2faEnabled && matched.faceReferenceUrl && !verifiedLink.face2faVerified) {
               deleteOldLogoFile(uploadedLogoUrl);
               const challengeToken = createFaceTwoFactorToken({
@@ -3510,6 +4156,14 @@ async function startServer() {
                 challengeToken,
                 context: 'dept_link',
                 userName: matched.name,
+              });
+              return;
+            }
+            if (matched.email2faEnabled && !verifiedLink.email2faVerified) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              await sendEmailTwoFactorChallenge(res, {
+                userRow: matched,
+                context: 'dept_link',
               });
               return;
             }
@@ -3613,6 +4267,15 @@ async function startServer() {
               return;
             }
             if (rawPasscode) clearPasscodeFailures(throttleKey);
+            if (!matched.emailVerified) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              await sendSignupVerificationChallenge(res, {
+                userRow: matched,
+                branding,
+                statusCode: 403,
+              });
+              return;
+            }
             if (matched.face2faEnabled && matched.faceReferenceUrl) {
               deleteOldLogoFile(uploadedLogoUrl);
               const challengeToken = createFaceTwoFactorToken({
@@ -3626,6 +4289,14 @@ async function startServer() {
                 challengeToken,
                 context: 'dept_link',
                 userName: matched.name,
+              });
+              return;
+            }
+            if (matched.email2faEnabled) {
+              deleteOldLogoFile(uploadedLogoUrl);
+              await sendEmailTwoFactorChallenge(res, {
+                userRow: matched,
+                context: 'dept_link',
               });
               return;
             }
@@ -3846,6 +4517,9 @@ async function startServer() {
 
         const now = new Date().toISOString();
 
+        const requireOfficerEmailVerification =
+          !existingUserRow && (await isEmailConfigured()) && (await isSmtpTested());
+
         let createdDept: typeof departments.$inferSelect;
         let attachedOfficer: typeof users.$inferSelect;
         try {
@@ -3920,6 +4594,7 @@ async function startServer() {
                   role: 'department',
                   departmentId: insertedDept.id,
                   avatarColor: accentColor,
+                  emailVerified: !requireOfficerEmailVerification,
                   emailNotifications: true,
                   pushNotifications: true,
                   termsAcceptedAt: now,
@@ -3976,9 +4651,6 @@ async function startServer() {
           throw txErr;
         }
 
-        const generatedRecoveryCodes = existingUserRow
-          ? undefined
-          : await generateRecoveryCodesForUser(attachedOfficer.id, 6);
         broadcastDepartmentUpdated(createdDept.id);
         broadcastAdminAttentionUpdated('department_registered');
         void recordComplianceAudit({
@@ -3987,14 +4659,7 @@ async function startServer() {
           targetUserId: attachedOfficer.id,
           category: 'consent',
           action: 'department_registered',
-          summary: `Department desk "${createdDept.name}" registered with Terms & Privacy Notice consent (${CONSENT_POLICY_VERSION}).`,
-        });
-
-        void sendEmailNotification({
-          to: attachedOfficer.email,
-          subject: `Department Registration Pending Approval: ${createdDept.name}`,
-          text: `Hello ${attachedOfficer.name}, your registration for ${createdDept.name} (${createdDept.shortCode}) has been received and is pending approval by the Huduma Centre Administrator or Manager.`,
-          html: `<p>Hello <strong>${escapeHtml(attachedOfficer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> has been submitted at <strong>${escapeHtml(officeLocation)}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
+          summary: `Department desk "${createdDept.name}" registered with Terms & Privacy Notice consent (${CONSENT_POLICY_VERSION})${requireOfficerEmailVerification ? ' (pending email verification)' : ''}.`,
         });
 
         const reviewers = await getStaffUsersByRight('canManageDepartments', attachedOfficer.id);
@@ -4041,6 +4706,28 @@ async function startServer() {
           clearSessionCookie(res);
         }
 
+        if (requireOfficerEmailVerification) {
+          await sendSignupVerificationChallenge(res, {
+            userRow: attachedOfficer,
+            branding,
+            pendingApproval: true,
+            department: createdDept,
+            statusCode: 201,
+          });
+          return;
+        }
+
+        const generatedRecoveryCodes = existingUserRow
+          ? undefined
+          : await generateRecoveryCodesForUser(attachedOfficer.id, 6);
+
+        void sendEmailNotification({
+          to: attachedOfficer.email,
+          subject: `Department Registration Pending Approval: ${createdDept.name}`,
+          text: `Hello ${attachedOfficer.name}, your registration for ${createdDept.name} (${createdDept.shortCode}) has been received and is pending approval by the Huduma Centre Administrator or Manager.`,
+          html: `<p>Hello <strong>${escapeHtml(attachedOfficer.name)}</strong>,</p><p>Your registration for <strong>${escapeHtml(createdDept.name)} (${escapeHtml(createdDept.shortCode)})</strong> has been submitted at <strong>${escapeHtml(officeLocation)}</strong>. An Administrator or Manager will review and approve it before your room goes live.</p>`,
+        });
+
         res.status(201).json({
           pendingApproval: true,
           message: `${createdDept.name} registration submitted. It will go live once approved by the centre Administrator or Manager.`,
@@ -4058,10 +4745,11 @@ async function startServer() {
     },
   );
 
-  // Login (Password)
+  // Login (Password — accepts email, phone number, or National ID)
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     try {
-      const {email, password, acceptedTerms, deviceId} = req.body as {
+      const {identifier, email, password, acceptedTerms, deviceId} = req.body as {
+        identifier?: string;
         email?: string;
         password?: string;
         acceptedTerms?: boolean;
@@ -4071,19 +4759,19 @@ async function startServer() {
         res.status(400).json({error: 'You must accept the Terms & Conditions to sign in.'});
         return;
       }
-      const cleanEmail = (email || '').trim().toLowerCase();
-      if (!cleanEmail || !password) {
-        res.status(400).json({error: 'Email and password are required.'});
+      const rawIdentifier = (identifier || email || '').trim();
+      if (!rawIdentifier || !password) {
+        res.status(400).json({error: 'Email, phone number, or ID number and password are required.'});
         return;
       }
 
-      const userRow = (await db.select().from(users).where(eq(users.email, cleanEmail)))[0];
+      const userRow = await findUserByIdentifier(rawIdentifier);
       const valid = await verifyPassword(password, userRow ? userRow.passwordHash : DUMMY_PASSWORD_HASH);
       if (!userRow || !valid) {
         if (userRow && !userRow.isBlocked) {
           await recordFailedLoginAttempt(userRow);
         }
-        res.status(401).json({error: 'Invalid email or password.'});
+        res.status(401).json({error: 'Invalid credentials.'});
         return;
       }
 
@@ -4096,6 +4784,15 @@ async function startServer() {
 
       if (isUserAccountLocked(userRow)) {
         await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+
+      if (!userRow.emailVerified) {
+        await sendSignupVerificationChallenge(res, {
+          userRow,
+          branding: await getBrandingPayload(),
+          statusCode: 403,
+        });
         return;
       }
 
@@ -4123,6 +4820,17 @@ async function startServer() {
           context: 'login',
           authMethod: 'password',
           userName: userRow.name,
+        });
+        return;
+      }
+
+      if (userRow.email2faEnabled) {
+        const device = extractDeviceMetadata(req, deviceId);
+        await sendEmailTwoFactorChallenge(res, {
+          userRow,
+          context: 'login',
+          authMethod: 'password',
+          deviceId: device.deviceId,
         });
         return;
       }
@@ -4200,6 +4908,15 @@ async function startServer() {
 
       clearPasscodeFailures(throttleKey);
 
+      if (!userRow.emailVerified) {
+        await sendSignupVerificationChallenge(res, {
+          userRow,
+          branding: await getBrandingPayload(),
+          statusCode: 403,
+        });
+        return;
+      }
+
       if (!await isDepartmentApprovedForUser(userRow)) {
         res.status(403).json({
           error:
@@ -4224,6 +4941,17 @@ async function startServer() {
           context: 'login',
           authMethod: 'passcode',
           userName: userRow.name,
+        });
+        return;
+      }
+
+      if (userRow.email2faEnabled) {
+        const device = extractDeviceMetadata(req, deviceId);
+        await sendEmailTwoFactorChallenge(res, {
+          userRow,
+          context: 'login',
+          authMethod: 'passcode',
+          deviceId: device.deviceId,
         });
         return;
       }
@@ -4390,6 +5118,14 @@ async function startServer() {
       }
       if (isUserAccountLocked(userRow)) {
         await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!userRow.emailVerified) {
+        await sendSignupVerificationChallenge(res, {
+          userRow,
+          branding: await getBrandingPayload(),
+          statusCode: 403,
+        });
         return;
       }
       if (!await isDepartmentApprovedForUser(userRow)) {
@@ -4568,6 +5304,407 @@ async function startServer() {
     } catch (err) {
       console.error('Two-factor face login verification failed:', err);
       res.status(500).json({error: 'Two-factor face verification failed.'});
+    }
+  });
+
+  // Verify Sign-up Email Address via 6-digit OTP
+  app.post('/api/auth/verify-email', async (req: Request, res: Response) => {
+    try {
+      const {verificationToken, code, deviceId} = (req.body || {}) as {
+        verificationToken?: string;
+        code?: string;
+        deviceId?: string;
+      };
+      const rawToken = (verificationToken || '').trim();
+      const rawCode = (code || '').trim();
+      if (!rawToken || !rawCode) {
+        res.status(400).json({
+          error: 'Verification session and 6-digit code are required.',
+        });
+        return;
+      }
+
+      const otpCheck = await verifyAndConsumeEmailOtpCode({
+        challengeToken: rawToken,
+        expectedPurpose: 'signup_verify',
+        code: rawCode,
+      });
+      if (!otpCheck.ok) {
+        if (otpCheck.reason === 'max_attempts') {
+          res.status(429).json({
+            error: 'Too many invalid attempts. Request a new verification code below.',
+          });
+          return;
+        }
+        if (otpCheck.reason === 'expired' || otpCheck.reason === 'used' || otpCheck.reason === 'invalid_token') {
+          res.status(401).json({
+            error: 'Verification code expired or invalid. Click "Resend code" to get a fresh one.',
+          });
+          return;
+        }
+        res.status(401).json({
+          error: `Invalid verification code${typeof otpCheck.attemptsRemaining === 'number' ? ` (${otpCheck.attemptsRemaining} attempt${otpCheck.attemptsRemaining === 1 ? '' : 's'} remaining)` : ''}.`,
+        });
+        return;
+      }
+
+      const existingRow = (await db.select().from(users).where(eq(users.id, otpCheck.userId)))[0];
+      if (!existingRow || existingRow.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(existingRow)) {
+        await sendAccountLockedResponse(res, existingRow);
+        return;
+      }
+
+      const wasUnverified = !existingRow.emailVerified;
+      const freshRow = wasUnverified
+        ? (
+            await db
+              .update(users)
+              .set({emailVerified: true})
+              .where(eq(users.id, existingRow.id))
+              .returning()
+          )[0] ?? existingRow
+        : existingRow;
+      invalidateAuthUserCache(freshRow.id);
+
+      const existingCodeCount =
+        (
+          await db
+            .select({count: sql<number>`cast(count(*) as integer)`})
+            .from(recoveryCodes)
+            .where(eq(recoveryCodes.userId, freshRow.id))
+        )[0]?.count || 0;
+      const generatedRecoveryCodes =
+        existingCodeCount === 0 ? await generateRecoveryCodesForUser(freshRow.id, 6) : undefined;
+
+      const branding = await getBrandingPayload();
+      void recordComplianceAudit({
+        req,
+        actorUserId: freshRow.id,
+        targetUserId: freshRow.id,
+        category: 'security',
+        action: 'signup_email_verified',
+        summary: `Verified account email address (${freshRow.email}).`,
+      });
+
+      if (!(await isDepartmentApprovedForUser(freshRow))) {
+        let deptRow: typeof departments.$inferSelect | undefined;
+        if (freshRow.departmentId) {
+          deptRow = (
+            await db
+              .select()
+              .from(departments)
+              .where(eq(departments.id, freshRow.departmentId))
+              .limit(1)
+          )[0];
+        }
+        if (wasUnverified && deptRow) {
+          void sendEmailNotification({
+            to: freshRow.email,
+            subject: `Department Registration Pending Approval: ${deptRow.name}`,
+            text: `Hello ${freshRow.name}, your email is verified and your registration for ${deptRow.name} (${deptRow.shortCode}) is pending approval by the Huduma Centre Administrator or Manager.`,
+            html: `<p>Hello <strong>${escapeHtml(freshRow.name)}</strong>,</p><p>Your email address is verified. Your registration for <strong>${escapeHtml(deptRow.name)} (${escapeHtml(deptRow.shortCode)})</strong> is pending review by an Administrator or Manager before your room goes live.</p>`,
+          });
+        }
+        res.json({
+          ok: true,
+          verified: true,
+          pendingApproval: true,
+          message:
+            'Email verified! Your department desk registration is awaiting approval by the centre Administrator or Manager.',
+          user: await serializeUser(freshRow),
+          ...(deptRow ? {department: deptRow} : {}),
+          ...(generatedRecoveryCodes ? {recoveryCodes: generatedRecoveryCodes} : {}),
+        });
+        return;
+      }
+
+      if (wasUnverified && freshRow.role === 'citizen') {
+        void sendEmailNotification({
+          to: freshRow.email,
+          subject: `Welcome to ${branding.appName}`,
+          text: `Hello ${freshRow.name}, your email is verified and your citizen account is active on ${branding.appName}.`,
+          html: `<p>Hello <strong>${escapeHtml(freshRow.name)}</strong>,</p><p>Your email address is verified and your citizen account is now active on <strong>${escapeHtml(branding.appName)}</strong>. Join #general or select any registered department room to begin a private inquiry.</p>`,
+        });
+      }
+
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow: freshRow,
+        authMethod: 'password',
+        explicitDeviceId: deviceId,
+        extraPayload: {
+          ok: true,
+          verified: true,
+          ...(generatedRecoveryCodes ? {recoveryCodes: generatedRecoveryCodes} : {}),
+        },
+      });
+    } catch (err) {
+      console.error('Signup email verification failed:', err);
+      res.status(500).json({error: 'Failed to verify email code.'});
+    }
+  });
+
+  // Resend Sign-up Email Verification Code
+  app.post('/api/auth/verify-email/resend', async (req: Request, res: Response) => {
+    try {
+      const {verificationToken, identifier} = (req.body || {}) as {
+        verificationToken?: string;
+        identifier?: string;
+      };
+      if (!(await isEmailConfigured())) {
+        res.status(503).json({error: 'SMTP email delivery is not configured on this server.'});
+        return;
+      }
+
+      let userRow: typeof users.$inferSelect | null = null;
+      const rawToken = (verificationToken || '').trim();
+      if (rawToken) {
+        const parsed = verifySignedEmailOtpChallengeToken(rawToken, 'signup_verify');
+        if (parsed) {
+          userRow = (await db.select().from(users).where(eq(users.id, parsed.uid)))[0] ?? null;
+        }
+      }
+      if (!userRow && typeof identifier === 'string' && identifier.trim()) {
+        userRow = await findUserByIdentifier(identifier.trim());
+      }
+
+      if (!userRow || userRow.isBlocked) {
+        res.status(400).json({
+          error: 'Could not locate an unverified pending account. Try registering or signing in again.',
+        });
+        return;
+      }
+      if (userRow.emailVerified) {
+        res.status(400).json({error: 'This email address is already verified. You can sign in now.'});
+        return;
+      }
+
+      const waitSeconds = await getEmailOtpResendCooldownRemaining(userRow.id, 'signup_verify', 45);
+      if (waitSeconds > 0) {
+        res.status(429).json({
+          error: `Please wait ${waitSeconds}s before requesting another verification code.`,
+          retryAfterSeconds: waitSeconds,
+        });
+        return;
+      }
+
+      const branding = await getBrandingPayload();
+      const challenge = await createEmailOtpChallenge({
+        userId: userRow.id,
+        purpose: 'signup_verify',
+        ttlSeconds: 900,
+      });
+
+      await sendEmailNotification({
+        to: userRow.email,
+        subject: `[${branding.appName}] Your new email verification code`,
+        text: `Hello ${userRow.name}, your new email verification code for ${branding.appName} is ${challenge.code}. It expires in 15 minutes.`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit verification code to confirm your email address on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 15 minutes.</p>`,
+      });
+
+      res.json({
+        ok: true,
+        verificationToken: challenge.challengeToken,
+        emailMasked: maskEmailAddress(userRow.email),
+        expiresAt: challenge.expiresAt,
+        resendCooldownSeconds: 45,
+      });
+    } catch (err) {
+      console.error('Resend verification email failed:', err);
+      res.status(500).json({error: 'Failed to resend verification email.'});
+    }
+  });
+
+  // Two-Factor Email OTP Verification Challenge during Password/Passcode Sign-In
+  app.post('/api/auth/verify-email-2fa', async (req: Request, res: Response) => {
+    try {
+      const {challengeToken, code, recoveryCode, deviceId} = (req.body || {}) as {
+        challengeToken?: string;
+        code?: string;
+        recoveryCode?: string;
+        deviceId?: string;
+      };
+      const rawChallenge = (challengeToken || '').trim();
+      const rawCode = (code || '').trim();
+      const rawRecovery = (recoveryCode || '').trim().toUpperCase();
+
+      if (!rawChallenge || (!rawCode && !rawRecovery)) {
+        res.status(400).json({
+          error: 'Enter the 6-digit verification code from your email (or a backup recovery code).',
+        });
+        return;
+      }
+
+      const parsedToken = verifySignedEmailOtpChallengeToken(rawChallenge, 'login_email_2fa');
+      if (!parsedToken) {
+        res.status(401).json({
+          error: 'Two-factor email verification challenge expired. Please sign in again.',
+        });
+        return;
+      }
+
+      const device = extractDeviceMetadata(req, deviceId || parsedToken.deviceId);
+      if (device.deviceId !== parsedToken.deviceId) {
+        res.status(403).json({
+          error: 'Two-factor verification must be completed on the same browser where sign-in started.',
+        });
+        return;
+      }
+
+      let verifiedMethodLabel: 'otp' | 'recovery_code' = 'otp';
+      if (rawRecovery) {
+        const consumed = await consumeEmailOtpChallengeForRecovery({
+          challengeToken: rawChallenge,
+          expectedPurpose: 'login_email_2fa',
+        });
+        if (!consumed.ok) {
+          res.status(401).json({
+            error: 'Two-factor verification challenge expired or already used. Please sign in again.',
+          });
+          return;
+        }
+        const okRecovery = await verifyAndConsumeRecoveryCode(consumed.userId, rawRecovery);
+        if (!okRecovery) {
+          res.status(401).json({error: 'Invalid or already used backup recovery code.'});
+          return;
+        }
+        verifiedMethodLabel = 'recovery_code';
+      } else {
+        const otpCheck = await verifyAndConsumeEmailOtpCode({
+          challengeToken: rawChallenge,
+          expectedPurpose: 'login_email_2fa',
+          code: rawCode,
+        });
+        if (!otpCheck.ok) {
+          if (otpCheck.reason === 'max_attempts') {
+            res.status(429).json({
+              error: 'Too many invalid codes entered. Please sign in again to receive a fresh code.',
+            });
+            return;
+          }
+          if (otpCheck.reason === 'expired' || otpCheck.reason === 'used' || otpCheck.reason === 'invalid_token') {
+            res.status(401).json({
+              error: 'Two-factor email code expired or already used. Request a new code or sign in again.',
+            });
+            return;
+          }
+          res.status(401).json({
+            error: `Invalid verification code${typeof otpCheck.attemptsRemaining === 'number' ? ` (${otpCheck.attemptsRemaining} attempt${otpCheck.attemptsRemaining === 1 ? '' : 's'} remaining)` : ''}.`,
+          });
+          return;
+        }
+      }
+
+      const userRow = (await db.select().from(users).where(eq(users.id, parsedToken.uid)))[0];
+      if (!userRow || userRow.isBlocked) {
+        res.status(403).json({error: 'Account unavailable or blocked.'});
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+      if (!await isDepartmentApprovedForUser(userRow)) {
+        res.status(403).json({
+          error: 'Your department desk registration is pending approval by the administrator.',
+        });
+        return;
+      }
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: userRow.id,
+        targetUserId: userRow.id,
+        category: 'security',
+        action: 'email_2fa_login_verified',
+        summary: `Completed two-factor email verification (${verifiedMethodLabel}) after ${parsedToken.authMethod || 'password'} login.`,
+      });
+
+      await completeLoginWithSingleDeviceCheck({
+        req,
+        res,
+        userRow,
+        authMethod: parsedToken.authMethod || 'password',
+        explicitDeviceId: device.deviceId,
+      });
+    } catch (err) {
+      console.error('Two-factor email login verification failed:', err);
+      res.status(500).json({error: 'Two-factor email verification failed.'});
+    }
+  });
+
+  // Resend Two-Factor Email OTP code for Sign-In or Department Account Linking
+  app.post('/api/auth/verify-email-2fa/resend', async (req: Request, res: Response) => {
+    try {
+      const {challengeToken} = (req.body || {}) as {challengeToken?: string};
+      const rawChallenge = (challengeToken || '').trim();
+      if (!rawChallenge) {
+        res.status(400).json({error: 'Verification challenge token is required.'});
+        return;
+      }
+      if (!(await isEmailConfigured())) {
+        res.status(503).json({error: 'SMTP email delivery is not configured on this server.'});
+        return;
+      }
+
+      const parsed = verifySignedEmailOtpChallengeToken(rawChallenge);
+      if (!parsed || (parsed.purpose !== 'login_email_2fa' && parsed.purpose !== 'dept_link_email_2fa')) {
+        res.status(401).json({
+          error: 'Two-factor verification session expired. Please sign in again.',
+        });
+        return;
+      }
+
+      const userRow = (await db.select().from(users).where(eq(users.id, parsed.uid)))[0];
+      if (!userRow || userRow.isBlocked || !userRow.email2faEnabled) {
+        res.status(403).json({error: 'Account unavailable for email OTP verification.'});
+        return;
+      }
+      if (isUserAccountLocked(userRow)) {
+        await sendAccountLockedResponse(res, userRow);
+        return;
+      }
+
+      const waitSeconds = await getEmailOtpResendCooldownRemaining(userRow.id, parsed.purpose, 45);
+      if (waitSeconds > 0) {
+        res.status(429).json({
+          error: `Please wait ${waitSeconds}s before requesting another code.`,
+          retryAfterSeconds: waitSeconds,
+        });
+        return;
+      }
+
+      const branding = await getBrandingPayload();
+      const challenge = await createEmailOtpChallenge({
+        userId: userRow.id,
+        purpose: parsed.purpose,
+        authMethod: parsed.authMethod,
+        deviceId: parsed.deviceId,
+        ttlSeconds: 600,
+      });
+
+      await sendEmailNotification({
+        to: userRow.email,
+        subject: `[${branding.appName}] Your two-factor sign-in code`,
+        text: `Hello ${userRow.name}, your new two-factor verification code for ${branding.appName} is ${challenge.code}. It expires in 10 minutes.`,
+        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit two-factor verification code on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 10 minutes.</p>`,
+      });
+
+      res.json({
+        ok: true,
+        challengeToken: challenge.challengeToken,
+        emailMasked: maskEmailAddress(userRow.email),
+        expiresAt: challenge.expiresAt,
+        resendCooldownSeconds: 45,
+      });
+    } catch (err) {
+      console.error('Resend 2FA email OTP failed:', err);
+      res.status(500).json({error: 'Failed to resend two-factor verification email.'});
     }
   });
 
@@ -6040,6 +7177,7 @@ async function startServer() {
       remainingRecoveryCodes,
       hasPasscode: user.hasPasscode,
       face2faEnabled: user.face2faEnabled,
+      email2faEnabled: user.email2faEnabled,
     });
   });
 
@@ -6558,6 +7696,13 @@ async function startServer() {
     }
 
     if (enabled) {
+      if (row.email2faEnabled) {
+        res.status(409).json({
+          error:
+            'Email OTP two-factor verification is currently enabled. Turn it off before enabling Face Verification 2FA.',
+        });
+        return;
+      }
       if (!row.faceReferenceUrl) {
         res.status(400).json({
           error: 'Enroll a face verification reference photo before enabling two-factor face verification.',
@@ -6602,6 +7747,88 @@ async function startServer() {
 
   app.patch('/api/auth/security/face-2fa', requireAuth, handleFaceTwoFactorUpdate);
   app.post('/api/auth/security/face-2fa', requireAuth, handleFaceTwoFactorUpdate);
+
+  // Enable or disable per-account Two-Factor Email OTP Verification (2FA)
+  const handleEmailTwoFactorUpdate = async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role === 'manager' && !Object.values(user.permissions).some(Boolean)) {
+      res.status(403).json({
+        error: 'Read-only monitor accounts cannot modify security settings.',
+      });
+      return;
+    }
+    const {enabled, currentPassword} = (req.body || {}) as {
+      enabled?: boolean;
+      currentPassword?: string;
+    };
+    if (typeof enabled !== 'boolean') {
+      res.status(400).json({error: 'Specify whether Email OTP two-factor verification should be enabled.'});
+      return;
+    }
+
+    const row = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!row) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+
+    if (enabled) {
+      if (!(await isEmailConfigured())) {
+        res.status(503).json({
+          error:
+            'Email OTP two-factor verification requires SMTP email delivery to be configured by the administrator.',
+        });
+        return;
+      }
+      if (!row.email) {
+        res.status(400).json({error: 'Your account must have an email address to enable Email OTP 2FA.'});
+        return;
+      }
+      if (row.face2faEnabled) {
+        res.status(409).json({
+          error:
+            'Face Verification 2FA is currently enabled. Turn it off before enabling Email OTP two-factor verification.',
+        });
+        return;
+      }
+    } else {
+      if (!currentPassword) {
+        res.status(400).json({
+          error: 'Enter your current password to disable Email OTP two-factor verification.',
+        });
+        return;
+      }
+      const valid = await verifyPassword(currentPassword, row.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Current password is incorrect.'});
+        return;
+      }
+    }
+
+    const updated = (await db
+      .update(users)
+      .set({email2faEnabled: enabled})
+      .where(eq(users.id, user.id))
+      .returning())[0];
+    invalidateAuthUserCache(user.id);
+    void recordComplianceAudit({
+      req,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      category: 'security',
+      action: enabled ? 'email_2fa_enabled' : 'email_2fa_disabled',
+      summary: enabled
+        ? 'Enabled Email OTP two-factor verification for sign-in and department desk linking.'
+        : 'Disabled Email OTP two-factor verification on account.',
+    });
+    res.json({
+      user: await serializeUser(updated),
+      email2faEnabled: Boolean(updated.email2faEnabled),
+    });
+  };
+
+  app.patch('/api/auth/security/email-2fa', requireAuth, handleEmailTwoFactorUpdate);
+  app.post('/api/auth/security/email-2fa', requireAuth, handleEmailTwoFactorUpdate);
 
   app.patch(
     '/api/auth/preferences',
@@ -9514,10 +10741,16 @@ async function startServer() {
       return;
     }
 
-    const asset = (await db
+    let asset = (await db
       .select({mimeType: mediaAssets.mimeType, mediaKind: mediaAssets.mediaKind})
       .from(mediaAssets)
       .where(eq(mediaAssets.storageFilename, filename)))[0];
+    if (!asset) {
+      asset = (await db
+        .select({mimeType: directMediaAssets.mimeType, mediaKind: directMediaAssets.mediaKind})
+        .from(directMediaAssets)
+        .where(eq(directMediaAssets.storageFilename, filename)))[0];
+    }
 
     let contentType: string | undefined;
     if (asset?.mimeType && asset.mimeType !== 'application/octet-stream') {
@@ -14352,6 +15585,7 @@ async function startServer() {
                 role: 'department',
                 departmentId: deptRow.id,
                 avatarColor: accentColor,
+                emailVerified: true,
                 emailNotifications: true,
                 pushNotifications: true,
                 createdAt: now,
@@ -14886,6 +16120,7 @@ async function startServer() {
             departmentId: resolvedDeptId,
             permissions: serializedPermissions,
             avatarColor: pickAvatarColor(cleanEmail),
+            emailVerified: true,
             emailNotifications: true,
             pushNotifications: true,
             isBlocked: false,
@@ -16255,6 +17490,8 @@ async function startServer() {
     const faceAuthEnabled = await getFaceAuthEnabled();
     const enforceSignupIdVerification = await getEnforceSignupIdVerification();
     const webpushStatus = await getWebPushAdminStatus();
+    const emailSupported = await isEmailConfigured();
+    const smtpTestStatus = await getSmtpTestStatus();
     res.json({
       smtpHost: cfg.smtp_host || '',
       smtpPort: cfg.smtp_port || '587',
@@ -16271,7 +17508,9 @@ async function startServer() {
       faceAuthEnabled,
       enforceSignupIdVerification,
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
-      emailSupported: await isEmailConfigured(),
+      emailSupported,
+      ...smtpTestStatus,
+      signupEmailVerificationEnabled: emailSupported && smtpTestStatus.smtpTested,
       webpushSupported: await isWebPushConfigured(),
       dpoName: cfg.dpo_name || '',
       dpoEmail: cfg.dpo_email || '',
@@ -16432,6 +17671,8 @@ async function startServer() {
       const faceAuthEnabled = await getFaceAuthEnabled();
       const enforceSignupIdVerification = await getEnforceSignupIdVerification();
       const webpushStatus = await getWebPushAdminStatus();
+      const emailSupported = await isEmailConfigured();
+      const smtpTestStatus = await getSmtpTestStatus();
       res.json({
         smtpHost: cfg.smtp_host || '',
         smtpPort: cfg.smtp_port || '587',
@@ -16448,13 +17689,69 @@ async function startServer() {
         faceAuthEnabled,
         enforceSignupIdVerification,
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
-        emailSupported: await isEmailConfigured(),
+        emailSupported,
+        ...smtpTestStatus,
+        signupEmailVerificationEnabled: emailSupported && smtpTestStatus.smtpTested,
         webpushSupported: await isWebPushConfigured(),
         dpoName: cfg.dpo_name || '',
         dpoEmail: cfg.dpo_email || '',
         dpoPhone: cfg.dpo_phone || '',
         odpcRegistrationNumber: cfg.odpc_registration_number || '',
         ...webpushStatus,
+      });
+    },
+  );
+
+  // Admin & authorized Manager: Verify saved SMTP configuration by sending a live test email
+  app.post(
+    '/api/admin/config/test-email',
+    requireAuth,
+    requireRight('canManageSettings'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {recipientEmail} = (req.body || {}) as {recipientEmail?: string};
+      const targetEmail = (recipientEmail || req.user!.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        res.status(400).json({error: 'Enter a valid recipient email address for the SMTP test.'});
+        return;
+      }
+
+      const branding = await getBrandingPayload();
+      const result = await sendSmtpTestEmail({
+        to: targetEmail,
+        appName: branding.appName,
+        subject: `[${branding.appName}] SMTP Configuration Test`,
+        text: `Your SMTP configuration for ${branding.appName} is verified and working. Sign-up email verification and Email OTP 2FA can now deliver messages.`,
+        html: `<p>Your SMTP configuration for <strong>${escapeHtml(branding.appName)}</strong> is verified and working.</p><p>Sign-up email verification and Email OTP two-factor authentication are ready to deliver messages.</p>`,
+      });
+
+      broadcastConfigUpdated();
+
+      if (!result.ok) {
+        res.status(400).json({
+          error: result.error || 'SMTP test failed.',
+          smtpTested: false,
+          emailSupported: await isEmailConfigured(),
+          signupEmailVerificationEnabled: false,
+        });
+        return;
+      }
+
+      void recordComplianceAudit({
+        req,
+        actorUserId: req.user!.id,
+        targetUserId: null,
+        category: 'governance',
+        action: 'smtp_tested',
+        summary: `Verified SMTP configuration by sending a test email to ${targetEmail}.`,
+      });
+
+      res.json({
+        ok: true,
+        smtpTested: true,
+        smtpTestedAt: result.smtpTestedAt || new Date().toISOString(),
+        smtpTestedRecipient: result.smtpTestedRecipient || targetEmail,
+        emailSupported: await isEmailConfigured(),
+        signupEmailVerificationEnabled: true,
       });
     },
   );
@@ -16572,6 +17869,7 @@ async function startServer() {
           role: 'department',
           departmentId: dept.id,
           avatarColor: dept.accentColor,
+          emailVerified: true,
           emailNotifications: true,
           pushNotifications: true,
           createdAt: new Date().toISOString(),
@@ -18188,6 +19486,1000 @@ async function startServer() {
     },
   );
 
+  // =========================================================================
+  // Direct Messaging (1-on-1 Private Chats)
+  // =========================================================================
+
+  // List active users eligible to start a private conversation with (non-PII fields only)
+  app.get(
+    '/api/dm/users',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+      const q = rawQuery.toLowerCase();
+      const onlineSet = new Set(getOnlineUserIds());
+
+      const [allUsers, activeDepts] = await Promise.all([
+        db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+            avatarColor: users.avatarColor,
+            avatarUrl: users.avatarUrl,
+            departmentId: users.departmentId,
+            isBlocked: users.isBlocked,
+          })
+          .from(users)
+          .where(and(ne(users.id, user.id), eq(users.isBlocked, false))),
+        db
+          .select({
+            id: departments.id,
+            name: departments.name,
+            shortCode: departments.shortCode,
+            isApproved: departments.isApproved,
+            isBlocked: departments.isBlocked,
+            isGeneral: departments.isGeneral,
+          })
+          .from(departments)
+          .where(eq(departments.isGeneral, false)),
+      ]);
+
+      const deptMap = new Map(activeDepts.map((d) => [d.id, d]));
+
+      const filtered = allUsers
+        .filter((u) => {
+          if (u.isBlocked) return false;
+          if (u.role === 'department') {
+            if (!u.departmentId) return false;
+            const dept = deptMap.get(u.departmentId);
+            if (!dept || !dept.isApproved || dept.isBlocked) return false;
+          }
+          if (!q) return true;
+          const dept = u.departmentId ? deptMap.get(u.departmentId) : undefined;
+          return (
+            u.name.toLowerCase().includes(q) ||
+            (dept?.shortCode?.toLowerCase().includes(q) ?? false) ||
+            (dept?.name?.toLowerCase().includes(q) ?? false)
+          );
+        })
+        .map((u) => {
+          const dept = u.role === 'department' && u.departmentId ? deptMap.get(u.departmentId) : undefined;
+          return {
+            id: u.id,
+            name: u.name,
+            role: u.role,
+            avatarColor: u.avatarColor,
+            avatarUrl: u.avatarUrl || null,
+            isOnline: onlineSet.has(u.id),
+            departmentId: u.departmentId ?? null,
+            departmentShortCode: dept?.shortCode || null,
+          };
+        })
+        .sort((a, b) => {
+          if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        })
+        .slice(0, 120);
+
+      res.json({users: filtered});
+    },
+  );
+
+  // List caller's 1-on-1 conversations ordered by latest activity
+  app.get(
+    '/api/dm/conversations',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const convRows = await db
+        .select()
+        .from(directConversations)
+        .where(
+          or(
+            eq(directConversations.userOneId, user.id),
+            eq(directConversations.userTwoId, user.id),
+          ),
+        )
+        .orderBy(
+          desc(sql`COALESCE(${directConversations.lastMessageAt}, ${directConversations.createdAt})`),
+          desc(directConversations.id),
+        );
+
+      const serialized = await serializeDirectConversations(convRows, user.id);
+      res.json({conversations: serialized});
+    },
+  );
+
+  // Find or create a canonical 1-on-1 conversation with peerUserId
+  app.post(
+    '/api/dm/conversations',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+        res.status(403).json({
+          error: 'Read-only manager accounts cannot start private conversations.',
+        });
+        return;
+      }
+
+      const peerUserId = Number(req.body?.peerUserId);
+      if (!Number.isFinite(peerUserId) || peerUserId <= 0 || !Number.isInteger(peerUserId)) {
+        res.status(400).json({error: 'Invalid recipient user ID.'});
+        return;
+      }
+      if (peerUserId === user.id) {
+        res.status(400).json({error: 'You cannot start a private chat with yourself.'});
+        return;
+      }
+
+      const peer = (
+        await db
+          .select({
+            id: users.id,
+            role: users.role,
+            departmentId: users.departmentId,
+            isBlocked: users.isBlocked,
+          })
+          .from(users)
+          .where(eq(users.id, peerUserId))
+      )[0];
+      if (!peer || peer.isBlocked) {
+        res.status(404).json({error: 'Recipient user is unavailable.'});
+        return;
+      }
+      if (peer.role === 'department') {
+        const peerDept = peer.departmentId
+          ? (
+              await db
+                .select({isApproved: departments.isApproved, isBlocked: departments.isBlocked})
+                .from(departments)
+                .where(eq(departments.id, peer.departmentId))
+            )[0]
+          : null;
+        if (!peerDept || !peerDept.isApproved || peerDept.isBlocked) {
+          res.status(403).json({error: 'This department officer account is currently unavailable.'});
+          return;
+        }
+      }
+
+      const userOneId = Math.min(user.id, peer.id);
+      const userTwoId = Math.max(user.id, peer.id);
+      const now = new Date().toISOString();
+
+      await db
+        .insert(directConversations)
+        .values({
+          userOneId,
+          userTwoId,
+          createdAt: now,
+        })
+        .onConflictDoNothing();
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(
+            and(
+              eq(directConversations.userOneId, userOneId),
+              eq(directConversations.userTwoId, userTwoId),
+            ),
+          )
+      )[0];
+
+      if (!conv) {
+        res.status(500).json({error: 'Unable to open private conversation.'});
+        return;
+      }
+
+      invalidateWsDmCache(conv.id);
+      const [serialized] = await serializeDirectConversations([conv], user.id);
+      res.json({conversation: serialized});
+    },
+  );
+
+  // Fetch paginated messages for a direct conversation (participant-only)
+  app.get(
+    '/api/dm/conversations/:id/messages',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const convId = Number(req.params.id);
+      if (!Number.isFinite(convId) || convId <= 0 || !Number.isInteger(convId)) {
+        res.status(400).json({error: 'Invalid conversation ID.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, convId))
+      )[0];
+      if (!conv) {
+        res.status(404).json({error: 'Conversation not found.'});
+        return;
+      }
+      if (conv.userOneId !== user.id && conv.userTwoId !== user.id) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.trunc(rawLimit))) : 60;
+      const rawBefore = Number(req.query.before);
+      const beforeId = Number.isFinite(rawBefore) && rawBefore > 0 ? Math.trunc(rawBefore) : null;
+
+      const rowsDesc = await db
+        .select()
+        .from(directMessages)
+        .where(
+          beforeId
+            ? and(eq(directMessages.conversationId, conv.id), lt(directMessages.id, beforeId))
+            : eq(directMessages.conversationId, conv.id),
+        )
+        .orderBy(desc(directMessages.id))
+        .limit(limit + 1);
+
+      const hasMore = rowsDesc.length > limit;
+      const sliced = hasMore ? rowsDesc.slice(0, limit) : rowsDesc;
+      const chronological = sliced.reverse();
+      const nextBeforeId = hasMore && chronological.length > 0 ? chronological[0].id : null;
+
+      const [serializedConv] = await serializeDirectConversations([conv], user.id);
+      const hydrated = await hydrateDirectMessages(chronological);
+
+      res.json({
+        conversation: serializedConv,
+        messages: hydrated,
+        pagination: {
+          hasMore,
+          nextBeforeId,
+          limit,
+        },
+      });
+    },
+  );
+
+  // Mark a direct conversation as read up to the latest message
+  app.post(
+    '/api/dm/conversations/:id/read',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const convId = Number(req.params.id);
+      if (!Number.isFinite(convId) || convId <= 0 || !Number.isInteger(convId)) {
+        res.status(400).json({error: 'Invalid conversation ID.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, convId))
+      )[0];
+      if (!conv) {
+        res.status(404).json({error: 'Conversation not found.'});
+        return;
+      }
+      if (conv.userOneId !== user.id && conv.userTwoId !== user.id) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      const latestRow = (
+        await db
+          .select({id: directMessages.id})
+          .from(directMessages)
+          .where(eq(directMessages.conversationId, conv.id))
+          .orderBy(desc(directMessages.id))
+          .limit(1)
+      )[0];
+      const latestId = latestRow?.id ?? null;
+
+      if (latestId) {
+        if (conv.userOneId === user.id) {
+          const nextId = Math.max(conv.userOneLastReadMsgId || 0, latestId);
+          await db
+            .update(directConversations)
+            .set({userOneLastReadMsgId: nextId})
+            .where(eq(directConversations.id, conv.id));
+        } else {
+          const nextId = Math.max(conv.userTwoLastReadMsgId || 0, latestId);
+          await db
+            .update(directConversations)
+            .set({userTwoLastReadMsgId: nextId})
+            .where(eq(directConversations.id, conv.id));
+        }
+      }
+
+      res.json({ok: true, lastReadMsgId: latestId});
+    },
+  );
+
+  // Send a private direct message (supports text, replyToMessageId, quotedRoomMessageId, and up to 10 attachments)
+  app.post(
+    '/api/dm/conversations/:id/messages',
+    requireAuth,
+    uploadChannelAttachments,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const fileMap = (req.files as Record<string, Express.Multer.File[]> | undefined) || {};
+      const uploadedFiles: Express.Multer.File[] = [
+        ...(fileMap.attachments || []),
+        ...(fileMap.attachment || []),
+      ];
+      const cleanupUploadedFiles = () => {
+        const names = uploadedFiles
+          .map((f) => path.basename(f.filename || ''))
+          .filter(Boolean);
+        if (names.length > 0) {
+          void Promise.allSettled(names.map((n) => deleteStoredFile('uploads', n)));
+        }
+      };
+
+      try {
+        const user = req.user!;
+        if (user.isBlocked) {
+          cleanupUploadedFiles();
+          res.status(403).json({error: 'Your account is currently blocked.'});
+          return;
+        }
+        if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+          cleanupUploadedFiles();
+          res.status(403).json({
+            error: 'Read-only manager accounts do not have permission to send private messages.',
+          });
+          return;
+        }
+
+        const convId = Number(req.params.id);
+        if (!Number.isFinite(convId) || convId <= 0 || !Number.isInteger(convId)) {
+          cleanupUploadedFiles();
+          res.status(400).json({error: 'Invalid conversation ID.'});
+          return;
+        }
+
+        const conv = (
+          await db
+            .select()
+            .from(directConversations)
+            .where(eq(directConversations.id, convId))
+        )[0];
+        if (!conv) {
+          cleanupUploadedFiles();
+          res.status(404).json({error: 'Conversation not found.'});
+          return;
+        }
+        if (conv.userOneId !== user.id && conv.userTwoId !== user.id) {
+          cleanupUploadedFiles();
+          res.status(403).json({error: 'You do not have access to this private conversation.'});
+          return;
+        }
+
+        const peerId = conv.userOneId === user.id ? conv.userTwoId : conv.userOneId;
+        const peer = (
+          await db
+            .select({
+              id: users.id,
+              name: users.name,
+              role: users.role,
+              departmentId: users.departmentId,
+              isBlocked: users.isBlocked,
+            })
+            .from(users)
+            .where(eq(users.id, peerId))
+        )[0];
+        if (!peer || peer.isBlocked) {
+          cleanupUploadedFiles();
+          res.status(403).json({error: 'This recipient account is currently unavailable.'});
+          return;
+        }
+
+        const rawTempId = typeof req.body.clientTempId === 'string' ? req.body.clientTempId.trim() : '';
+        const clientTempId = rawTempId ? rawTempId.slice(0, 120) : null;
+        if (clientTempId) {
+          const existing = (
+            await db
+              .select()
+              .from(directMessages)
+              .where(
+                and(
+                  eq(directMessages.senderId, user.id),
+                  eq(directMessages.clientTempId, clientTempId),
+                ),
+              )
+          )[0];
+          if (existing && existing.conversationId === conv.id) {
+            cleanupUploadedFiles();
+            const [hydrated] = await hydrateDirectMessages([existing]);
+            res.status(200).json({message: hydrated, deduplicated: true});
+            return;
+          }
+        }
+
+        const content = typeof req.body.content === 'string' ? req.body.content.trim() : '';
+        if (!content && uploadedFiles.length === 0) {
+          cleanupUploadedFiles();
+          res.status(400).json({error: 'Please enter a message or attach a file.'});
+          return;
+        }
+        if (content.length > 4000) {
+          cleanupUploadedFiles();
+          res.status(400).json({error: 'Message is too long (maximum 4000 characters).'});
+          return;
+        }
+        if (content) {
+          const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+            .split(',')[0]
+            ?.trim();
+          const contentCheck = checkTextAppropriateness(content, {
+            fieldLabel: 'Message',
+            allowHost: reqHost || undefined,
+          });
+          if (!contentCheck.allowed) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: contentCheck.reason});
+            return;
+          }
+        }
+
+        let validReplyToMessageId: number | null = null;
+        if (req.body.replyToMessageId !== undefined && req.body.replyToMessageId !== '') {
+          const rawReplyId = Number(req.body.replyToMessageId);
+          if (!Number.isFinite(rawReplyId) || rawReplyId <= 0) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: 'Invalid reply target message ID.'});
+            return;
+          }
+          const parentMsg = (
+            await db
+              .select({id: directMessages.id, conversationId: directMessages.conversationId})
+              .from(directMessages)
+              .where(eq(directMessages.id, rawReplyId))
+          )[0];
+          if (!parentMsg || parentMsg.conversationId !== conv.id) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: 'Reply target does not belong to this conversation.'});
+            return;
+          }
+          validReplyToMessageId = parentMsg.id;
+        }
+
+        let quotedRoomMessageId: number | null = null;
+        let quotedRoomSlug: string | null = null;
+        let quotedRoomName: string | null = null;
+        let quotedSenderName: string | null = null;
+        let quotedContent = '';
+
+        if (req.body.quotedRoomMessageId !== undefined && req.body.quotedRoomMessageId !== '') {
+          const rawQuotedId = Number(req.body.quotedRoomMessageId);
+          if (!Number.isFinite(rawQuotedId) || rawQuotedId <= 0) {
+            cleanupUploadedFiles();
+            res.status(400).json({error: 'Invalid quoted chatroom message ID.'});
+            return;
+          }
+          const roomMsg = (
+            await db
+              .select()
+              .from(messages)
+              .where(eq(messages.id, rawQuotedId))
+          )[0];
+          if (!roomMsg) {
+            cleanupUploadedFiles();
+            res.status(404).json({error: 'Quoted chatroom message not found.'});
+            return;
+          }
+          const roomDept = (
+            await db
+              .select()
+              .from(departments)
+              .where(eq(departments.id, roomMsg.channelId))
+          )[0];
+          if (!roomDept || (!roomDept.isGeneral && roomDept.isBlocked)) {
+            cleanupUploadedFiles();
+            res.status(403).json({error: 'Quoted chatroom is unavailable.'});
+            return;
+          }
+          const roomType = getDeptRoomType(roomDept);
+          const canAccessQuoted = await canUserReceiveChannelMessage(
+            user,
+            roomDept.isGeneral,
+            roomDept.id,
+            roomMsg.citizenId,
+            roomType,
+          );
+          if (!canAccessQuoted) {
+            cleanupUploadedFiles();
+            res.status(403).json({error: 'You do not have access to the quoted chatroom message.'});
+            return;
+          }
+
+          const roomSender = (
+            await db
+              .select({
+                id: users.id,
+                name: users.name,
+                role: users.role,
+                departmentId: users.departmentId,
+              })
+              .from(users)
+              .where(eq(users.id, roomMsg.senderId))
+          )[0];
+          let resolvedQuotedSender = roomSender?.name || 'Member';
+          if (roomMsg.sendAsDepartment && roomSender?.departmentId) {
+            const senderDept = (
+              await db
+                .select({name: departments.name, shortCode: departments.shortCode})
+                .from(departments)
+                .where(eq(departments.id, roomSender.departmentId))
+            )[0];
+            if (senderDept) {
+              resolvedQuotedSender = `${senderDept.name} (${senderDept.shortCode})`;
+            }
+          }
+
+          const linkedPoll = (
+            await db
+              .select({question: polls.question})
+              .from(polls)
+              .where(eq(polls.messageId, roomMsg.id))
+          )[0];
+          const fallbackAttachmentLabel = roomMsg.attachmentName
+            ? `Attachment: ${roomMsg.attachmentName}`
+            : roomMsg.attachmentUrl
+              ? 'Media attachment'
+              : '';
+          const rawQuotePreview =
+            roomMsg.content?.trim() ||
+            (linkedPoll ? `Poll: ${linkedPoll.question}` : fallbackAttachmentLabel);
+
+          quotedRoomMessageId = roomMsg.id;
+          quotedRoomSlug = roomDept.slug;
+          quotedRoomName = roomDept.isGeneral ? '#general' : roomDept.name;
+          quotedSenderName = resolvedQuotedSender.slice(0, 120);
+          quotedContent = rawQuotePreview.slice(0, 500);
+        }
+
+        const primaryFile = uploadedFiles[0];
+        const attachmentUrl = primaryFile ? signUploadFilename(primaryFile.filename) : null;
+        const attachmentName = primaryFile ? primaryFile.originalname : null;
+        const attachmentType = primaryFile
+          ? inferAttachmentKind(primaryFile.mimetype, primaryFile.originalname)
+          : null;
+        const attachmentSize = primaryFile ? primaryFile.size : null;
+
+        const now = new Date().toISOString();
+        const inserted = (
+          await db
+            .insert(directMessages)
+            .values({
+              conversationId: conv.id,
+              senderId: user.id,
+              recipientId: peerId,
+              replyToMessageId: validReplyToMessageId,
+              quotedRoomMessageId,
+              quotedRoomSlug,
+              quotedRoomName,
+              quotedSenderName,
+              quotedContent,
+              content,
+              attachmentUrl,
+              attachmentName,
+              attachmentType,
+              attachmentSize,
+              clientTempId,
+              createdAt: now,
+            })
+            .returning()
+        )[0];
+
+        for (const uploaded of uploadedFiles) {
+          const mediaKind = inferAttachmentKind(uploaded.mimetype, uploaded.originalname);
+          await db.insert(directMediaAssets).values({
+            messageId: inserted.id,
+            conversationId: conv.id,
+            senderId: user.id,
+            recipientId: peerId,
+            mediaKind,
+            storageFilename: uploaded.filename,
+            originalName: uploaded.originalname,
+            mimeType: uploaded.mimetype || 'application/octet-stream',
+            sizeBytes: uploaded.size,
+            createdAt: now,
+          });
+        }
+
+        await db
+          .update(directConversations)
+          .set({
+            lastMessageAt: now,
+            ...(conv.userOneId === user.id
+              ? {userOneLastReadMsgId: inserted.id}
+              : {userTwoLastReadMsgId: inserted.id}),
+          })
+          .where(eq(directConversations.id, conv.id));
+
+        const [hydrated] = await hydrateDirectMessages([inserted]);
+        invalidateWsDmCache(conv.id);
+        await broadcastDirectMessageCreated(conv.userOneId, conv.userTwoId, hydrated);
+
+        void (async () => {
+          const previewText =
+            content ||
+            (uploadedFiles.length > 1
+              ? `Sent ${uploadedFiles.length} attachments`
+              : `Sent attachment: ${attachmentName || 'file'}`);
+          await sendPushToUsers([peerId], {
+            title: user.name,
+            body: previewText.slice(0, 140),
+            url: `/dm/${conv.id}`,
+            tag: `dm-${conv.id}`,
+          });
+        })();
+
+        res.status(201).json({message: hydrated});
+      } catch (err) {
+        cleanupUploadedFiles();
+        console.error('Failed to send direct message:', err);
+        res.status(500).json({error: 'Failed to send private message.'});
+      }
+    },
+  );
+
+  // Sender-only direct message edit
+  app.patch(
+    '/api/dm/messages/:id',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+        res.status(403).json({
+          error: 'Read-only manager accounts do not have permission to edit private messages.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId) || msgId <= 0 || !Number.isInteger(msgId)) {
+        res.status(400).json({error: 'Invalid message ID.'});
+        return;
+      }
+
+      const msg = (
+        await db.select().from(directMessages).where(eq(directMessages.id, msgId))
+      )[0];
+      if (!msg) {
+        res.status(404).json({error: 'Message not found.'});
+        return;
+      }
+      if (msg.senderId !== user.id) {
+        res.status(403).json({error: 'Only the sender can edit this message.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, msg.conversationId))
+      )[0];
+      if (!conv || (conv.userOneId !== user.id && conv.userTwoId !== user.id)) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      const nextContent = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+      if (nextContent.length > 4000) {
+        res.status(400).json({error: 'Message is too long (maximum 4000 characters).'});
+        return;
+      }
+
+      const hasLinkedMedia =
+        Boolean(msg.attachmentUrl) ||
+        Boolean(
+          (
+            await db
+              .select({id: directMediaAssets.id})
+              .from(directMediaAssets)
+              .where(eq(directMediaAssets.messageId, msg.id))
+          )[0],
+        );
+      if (!nextContent && !hasLinkedMedia) {
+        res.status(400).json({
+          error: 'Message text cannot be empty. Delete the message instead.',
+        });
+        return;
+      }
+
+      if (nextContent) {
+        const reqHost = (req.get('x-forwarded-host') || req.get('host') || '')
+          .split(',')[0]
+          ?.trim();
+        const editCheck = checkTextAppropriateness(nextContent, {
+          fieldLabel: 'Message',
+          allowHost: reqHost || undefined,
+        });
+        if (!editCheck.allowed) {
+          res.status(400).json({error: editCheck.reason});
+          return;
+        }
+      }
+
+      if (nextContent === msg.content) {
+        const [hydrated] = await hydrateDirectMessages([msg]);
+        res.json({message: hydrated});
+        return;
+      }
+
+      const editedAt = new Date().toISOString();
+      const updated = (
+        await db
+          .update(directMessages)
+          .set({content: nextContent, editedAt})
+          .where(eq(directMessages.id, msg.id))
+          .returning()
+      )[0];
+
+      const [hydrated] = await hydrateDirectMessages([updated]);
+      if (hydrated) {
+        await broadcastDirectMessageUpdated(conv.userOneId, conv.userTwoId, hydrated);
+      }
+      res.json({message: hydrated});
+    },
+  );
+
+  // Sender-only direct message media deletion (single ?assetId=... or all attachments)
+  app.delete(
+    '/api/dm/messages/:id/media',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+        res.status(403).json({
+          error: 'Read-only manager accounts do not have permission to delete media.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId) || msgId <= 0 || !Number.isInteger(msgId)) {
+        res.status(400).json({error: 'Invalid message ID.'});
+        return;
+      }
+
+      const msg = (
+        await db.select().from(directMessages).where(eq(directMessages.id, msgId))
+      )[0];
+      if (!msg) {
+        res.status(404).json({error: 'Message not found.'});
+        return;
+      }
+      if (msg.senderId !== user.id) {
+        res.status(403).json({error: 'Only the original sender can delete uploaded media.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, msg.conversationId))
+      )[0];
+      if (!conv || (conv.userOneId !== user.id && conv.userTwoId !== user.id)) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      const rawAssetId = req.query.assetId ? Number(req.query.assetId) : null;
+      if (rawAssetId && Number.isFinite(rawAssetId)) {
+        const targetAsset = (
+          await db
+            .select()
+            .from(directMediaAssets)
+            .where(
+              and(
+                eq(directMediaAssets.id, rawAssetId),
+                eq(directMediaAssets.messageId, msg.id),
+              ),
+            )
+        )[0];
+        if (!targetAsset) {
+          res.status(404).json({error: 'Attachment not found on this message.'});
+          return;
+        }
+        const safeName = path.basename(targetAsset.storageFilename || '');
+        if (safeName) {
+          await deleteStoredFile('uploads', safeName);
+        }
+        await db.delete(directMediaAssets).where(eq(directMediaAssets.id, targetAsset.id));
+
+        const remaining = (
+          await db
+            .select()
+            .from(directMediaAssets)
+            .where(eq(directMediaAssets.messageId, msg.id))
+        ).sort((a, b) => a.id - b.id);
+
+        if (remaining.length > 0) {
+          const nextPrimary = remaining[0];
+          const updated = (
+            await db
+              .update(directMessages)
+              .set({
+                attachmentUrl: signUploadFilename(nextPrimary.storageFilename),
+                attachmentName: nextPrimary.originalName,
+                attachmentType: nextPrimary.mediaKind,
+                attachmentSize: nextPrimary.sizeBytes,
+              })
+              .where(eq(directMessages.id, msg.id))
+              .returning()
+          )[0];
+          const [hydrated] = await hydrateDirectMessages([updated]);
+          if (hydrated) {
+            await broadcastDirectMessageUpdated(conv.userOneId, conv.userTwoId, hydrated);
+          }
+          res.json({ok: true, deletedMessage: false, message: hydrated});
+          return;
+        }
+      } else {
+        await unlinkDirectMediaForMessage(msg.id);
+      }
+
+      if (msg.content.trim().length > 0) {
+        const updated = (
+          await db
+            .update(directMessages)
+            .set({
+              attachmentUrl: null,
+              attachmentName: null,
+              attachmentType: null,
+              attachmentSize: null,
+            })
+            .where(eq(directMessages.id, msg.id))
+            .returning()
+        )[0];
+        const [hydrated] = await hydrateDirectMessages([updated]);
+        if (hydrated) {
+          await broadcastDirectMessageUpdated(conv.userOneId, conv.userTwoId, hydrated);
+        }
+        res.json({ok: true, deletedMessage: false, message: hydrated});
+        return;
+      }
+
+      await db.delete(directMessages).where(eq(directMessages.id, msg.id));
+      await broadcastDirectMessageDeleted(conv.userOneId, conv.userTwoId, conv.id, msg.id);
+      res.json({ok: true, deletedMessage: true});
+    },
+  );
+
+  // Sender-only direct message deletion
+  app.delete(
+    '/api/dm/messages/:id',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+        res.status(403).json({
+          error: 'Read-only manager accounts do not have permission to delete private messages.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      if (!Number.isFinite(msgId) || msgId <= 0 || !Number.isInteger(msgId)) {
+        res.status(400).json({error: 'Invalid message ID.'});
+        return;
+      }
+
+      const msg = (
+        await db.select().from(directMessages).where(eq(directMessages.id, msgId))
+      )[0];
+      if (!msg) {
+        res.status(404).json({error: 'Message not found.'});
+        return;
+      }
+      if (msg.senderId !== user.id) {
+        res.status(403).json({error: 'Only the sender can delete this message and its media.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, msg.conversationId))
+      )[0];
+      if (!conv || (conv.userOneId !== user.id && conv.userTwoId !== user.id)) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      await unlinkDirectMediaForMessage(msg.id);
+      await db.delete(directMessages).where(eq(directMessages.id, msg.id));
+      await broadcastDirectMessageDeleted(conv.userOneId, conv.userTwoId, conv.id, msg.id);
+      res.json({ok: true});
+    },
+  );
+
+  // Toggle emoji reaction on a direct message (participant-only)
+  app.post(
+    '/api/dm/messages/:id/reactions',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      if (user.role === 'manager' && !hasAdminRight(user, 'canParticipateInChat')) {
+        res.status(403).json({
+          error: 'Read-only manager accounts do not have permission to react to messages.',
+        });
+        return;
+      }
+
+      const msgId = Number(req.params.id);
+      const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim() : '';
+      if (!Number.isFinite(msgId) || msgId <= 0 || !emoji || emoji.length > 16) {
+        res.status(400).json({error: 'Invalid reaction payload.'});
+        return;
+      }
+
+      const msg = (
+        await db.select().from(directMessages).where(eq(directMessages.id, msgId))
+      )[0];
+      if (!msg) {
+        res.status(404).json({error: 'Message not found.'});
+        return;
+      }
+
+      const conv = (
+        await db
+          .select()
+          .from(directConversations)
+          .where(eq(directConversations.id, msg.conversationId))
+      )[0];
+      if (!conv || (conv.userOneId !== user.id && conv.userTwoId !== user.id)) {
+        res.status(403).json({error: 'You do not have access to this private conversation.'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(directReactions)
+          .where(
+            and(
+              eq(directReactions.messageId, msg.id),
+              eq(directReactions.userId, user.id),
+              eq(directReactions.emoji, emoji),
+            ),
+          )
+      )[0];
+
+      if (existing) {
+        await db.delete(directReactions).where(eq(directReactions.id, existing.id));
+      } else {
+        await db.insert(directReactions).values({
+          messageId: msg.id,
+          userId: user.id,
+          emoji,
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      const updatedReactions = await getDirectReactionsForMessage(msg.id);
+      await broadcastDirectReactionUpdate(
+        conv.userOneId,
+        conv.userTwoId,
+        conv.id,
+        msg.id,
+        updatedReactions,
+      );
+      res.json({messageId: msg.id, reactions: updatedReactions});
+    },
+  );
+
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof multer.MulterError) {
       res.status(400).json({error: err.message});
@@ -18228,7 +20520,7 @@ async function startServer() {
       .status(200)
       .set({'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'})
       .send(
-        `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\nDisallow: /share-target\n${sitemapLine}`,
+        `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /dm\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\nDisallow: /share-target\n${sitemapLine}`,
       );
   });
 

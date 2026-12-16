@@ -1,5 +1,5 @@
 import {useQuery} from '@tanstack/react-query';
-import {Bell, Copy, LifeBuoy, Mail, Save} from 'lucide-react';
+import {AlertCircle, Bell, CheckCircle2, Copy, LifeBuoy, Mail, Save, Send} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -12,6 +12,7 @@ import {
 import {AdminUnsavedDialog} from '../components/AdminUnsavedDialog.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input} from '../components/ui/input.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   useAdminActions,
@@ -24,6 +25,7 @@ import {api, DEVELOPER_CONTACT_EMAIL} from '../lib/api.ts';
 
 export const AdminSettingsDeliveryPage: React.FC = () => {
   const toast = useToast();
+  const {user} = useHuduma();
   const {ready, isOnline, canManageSettings, developerEmail} = useAdminGuard();
   const overviewQuery = useAdminOverviewQuery(ready);
   const refreshAll = useAdminRefresh();
@@ -46,8 +48,15 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
   const [smtpSecure, setSmtpSecure] = useState(false);
   const [webpushEnabled, setWebpushEnabled] = useState(false);
   const [vapidSubject, setVapidSubject] = useState('');
+  const [testRecipientEmail, setTestRecipientEmail] = useState('');
 
   const cfg = configQuery.data;
+
+  useEffect(() => {
+    if (!testRecipientEmail && user?.email) {
+      setTestRecipientEmail(user.email);
+    }
+  }, [testRecipientEmail, user?.email]);
 
   useEffect(() => {
     if (!cfg || initialized) return;
@@ -148,6 +157,24 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
       'Failed to save delivery settings',
     );
     return ok;
+  };
+
+  const handleTestSmtp = async () => {
+    if (!canManageSettings || isDirty) return;
+    const recipient = (testRecipientEmail || user?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      toast.warning('Enter a valid recipient email address for the SMTP test.');
+      return;
+    }
+    await runAction(
+      'test-smtp-config',
+      async () => {
+        const res = await api.testAdminSmtpEmail(recipient);
+        await refreshAll();
+        return `Test email delivered to ${res.smtpTestedRecipient}. Sign-up email verification is now active.`;
+      },
+      'SMTP test failed',
+    );
   };
 
   const contactDevEmail = developerEmail || DEVELOPER_CONTACT_EMAIL;
@@ -298,6 +325,64 @@ export const AdminSettingsDeliveryPage: React.FC = () => {
                       <span>Clear saved SMTP password on save</span>
                     </label>
                   )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/80 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/50">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-black dark:text-white">
+                      {cfg?.smtpTested && !isDirty ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>SMTP tested — sign-up email verification active</span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>
+                            {isDirty
+                              ? 'Save changes before testing SMTP'
+                              : cfg?.emailSupported
+                                ? 'SMTP saved — test delivery to enable sign-up email verification'
+                                : 'SMTP not ready for testing'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {cfg?.smtpTested && !isDirty
+                        ? `Last verified${cfg.smtpTestedAt ? ` on ${new Date(cfg.smtpTestedAt).toLocaleString()}` : ''}${cfg.smtpTestedRecipient ? ` to ${cfg.smtpTestedRecipient}` : ''}. New sign-ups must verify their email, and users can enable Email OTP 2FA.`
+                        : 'New sign-up accounts require 6-digit email verification only after SMTP is configured and passes a live test email.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    type="email"
+                    placeholder="test-recipient@example.go.ke"
+                    value={testRecipientEmail}
+                    onChange={(e) => setTestRecipientEmail(e.target.value)}
+                    className={`${ADMIN_FIELD} sm:flex-1`}
+                    disabled={!cfg?.emailSupported || isDirty || isBusy('test-smtp-config')}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleTestSmtp()}
+                    disabled={
+                      !cfg?.emailSupported ||
+                      isDirty ||
+                      isBusy('test-smtp-config') ||
+                      !isOnline
+                    }
+                    className="shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{isBusy('test-smtp-config') ? 'Sending test…' : 'Send test email'}</span>
+                  </Button>
                 </div>
               </div>
             </div>

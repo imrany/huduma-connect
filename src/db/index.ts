@@ -732,4 +732,7 @@ export async function cleanupExpiredAuthRecords(): Promise<void> {
   await db
     .delete(schema.passwordResetTokens)
     .where(or(lt(schema.passwordResetTokens.expiresAt, nowIso)));
+  await db
+    .delete(schema.emailOtpChallenges)
+    .where(lt(schema.emailOtpChallenges.expiresAt, nowIso));
 }

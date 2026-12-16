@@ -18,6 +18,8 @@ import {
   type ChatMessage,
   type ChatPoll,
   type ChatReaction,
+  type DirectConversation,
+  type DirectMessage,
 } from '../lib/offlineDb.ts';
 import {
   syncWebPushSubscriptionIfPermitted,
@@ -43,6 +45,14 @@ export interface TypingUser {
   expiresAt: number;
 }
 
+export interface DmTypingUser {
+  userId: number;
+  userName: string;
+  userRole: UserRole;
+  conversationId: number;
+  expiresAt: number;
+}
+
 interface HudumaContextValue {
   user: UserProfile | null;
   isAuthLoading: boolean;
@@ -50,9 +60,12 @@ interface HudumaContextValue {
   wsConnected: boolean;
   onlineUserIds: number[];
   typingUsers: TypingUser[];
+  dmTypingUsers: DmTypingUser[];
   outboxCount: number;
   isSyncingOutbox: boolean;
   emailSupported: boolean;
+  smtpTested: boolean;
+  signupEmailVerificationEnabled: boolean;
   webpushSupported: boolean;
   maxMessageMediaMb: number;
   maxMessageMediaBytes: number;
@@ -78,6 +91,8 @@ interface HudumaContextValue {
   logout: () => void;
   sendTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
   stopTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
+  sendDmTyping: (conversationId: number) => void;
+  stopDmTyping: (conversationId: number) => void;
   syncOutbox: () => Promise<void>;
   refreshOutboxCount: () => Promise<void>;
 }
@@ -111,9 +126,9 @@ function readStoredUiTheme(): UiThemeId {
 
 function readStoredDoodleBackdrop(): boolean {
   try {
-    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) !== 'false';
+    return window.localStorage.getItem(USER_DOODLE_BACKDROP_STORAGE_KEY) === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -161,6 +176,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   const [wsConnected, setWsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
+  const [dmTypingUsers, setDmTypingUsers] = useState<DmTypingUser[]>([]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const [userThemePreference, setUserThemeState] = useState<ThemeMode>(readStoredUserTheme);
@@ -178,6 +194,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   );
   const wsRef = useRef<WebSocket | null>(null);
   const lastTypingSentRef = useRef<number>(0);
+  const lastDmTypingSentRef = useRef<number>(0);
   const syncingOutboxRef = useRef(false);
   const toastRef = useRef(toast);
 
@@ -199,6 +216,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   });
 
   const emailSupported = Boolean(bootstrap?.capabilities?.emailSupported);
+  const smtpTested = Boolean(bootstrap?.capabilities?.smtpTested);
+  const signupEmailVerificationEnabled = Boolean(
+    bootstrap?.capabilities?.signupEmailVerificationEnabled ?? (emailSupported && smtpTested),
+  );
   const webpushSupported = Boolean(bootstrap?.capabilities?.webpushSupported);
   const rawMaxMediaMb = bootstrap?.capabilities?.maxMessageMediaMb;
   const maxMessageMediaMb =
@@ -417,6 +438,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     const timer = window.setInterval(() => {
       const now = Date.now();
       setTypingUsers((prev) => prev.filter((t) => t.expiresAt > now));
+      setDmTypingUsers((prev) => prev.filter((t) => t.expiresAt > now));
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -460,6 +482,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       setIsAuthLoading(false);
       setOnlineUserIds([]);
       setTypingUsers([]);
+      setDmTypingUsers([]);
       queryClient.clear();
       clearAllPwaCache();
       void clearAllOfflineCache().catch(() => {});
@@ -531,6 +554,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           setUser(null);
           setOnlineUserIds([]);
           setTypingUsers([]);
+          setDmTypingUsers([]);
           queryClient.clear();
           clearAllPwaCache();
           void clearAllOfflineCache().catch(() => {});
@@ -553,9 +577,10 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         try {
           const payload = JSON.parse(event.data as string) as {
             type: string;
-            message?: ChatMessage;
+            message?: ChatMessage | DirectMessage;
             messageId?: number;
             channelId?: number;
+            conversationId?: number;
             reactions?: ChatReaction[];
             poll?: ChatPoll;
             actorUserId?: number;
@@ -578,6 +603,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             pagination?: {hasMore: boolean; nextBeforeId: number | null; limit: number};
           };
 
+          type CachedDmMessagesPayload = {
+            conversation: DirectConversation;
+            messages: DirectMessage[];
+            pagination: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+          };
+
           if (payload.type === 'presence:update' && payload.onlineUserIds) {
             setOnlineUserIds(payload.onlineUserIds);
           } else if (payload.type === 'presence:delta') {
@@ -591,7 +622,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
               });
             }
           } else if (payload.type === 'message:created' && payload.message) {
-            const incoming = payload.message;
+            const incoming = payload.message as ChatMessage;
             for (const q of queryClient.getQueryCache().findAll({queryKey: ['messages']})) {
               const qSelectedCitizen = q.queryKey[2];
               if (
@@ -713,7 +744,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
               },
             );
           } else if (payload.type === 'message:updated' && payload.message) {
-            const updated = payload.message;
+            const updated = payload.message as ChatMessage;
             const resolveUpdatedMessageForUser = (existing?: ChatMessage | null): ChatMessage => {
               if (!updated.poll) return updated;
               const incomingPoll = updated.poll;
@@ -888,6 +919,146 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'admin:attention') {
             void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+          } else if (payload.type === 'dm:message:created' && payload.message) {
+            const incoming = payload.message as DirectMessage;
+            setDmTypingUsers((prev) =>
+              prev.filter(
+                (t) =>
+                  !(t.userId === incoming.senderId && t.conversationId === incoming.conversationId),
+              ),
+            );
+            queryClient.setQueriesData<CachedDmMessagesPayload>(
+              {queryKey: ['dm-messages', incoming.conversationId]},
+              (old) => {
+                if (!old) return old;
+                const exists = old.messages.some(
+                  (m) =>
+                    m.id === incoming.id ||
+                    (incoming.clientTempId && m.clientTempId === incoming.clientTempId),
+                );
+                if (exists) {
+                  return {
+                    ...old,
+                    messages: old.messages.map((m) =>
+                      incoming.clientTempId && m.clientTempId === incoming.clientTempId
+                        ? incoming
+                        : m,
+                    ),
+                  };
+                }
+                return {
+                  ...old,
+                  messages: [...old.messages, incoming],
+                };
+              },
+            );
+            const activeDmPath =
+              typeof window !== 'undefined' &&
+              window.location.pathname === `/dm/${incoming.conversationId}`;
+            if (incoming.senderId !== wsUserId && !activeDmPath) {
+              const preview =
+                incoming.content?.trim() ||
+                (incoming.attachments && incoming.attachments.length > 1
+                  ? `Sent ${incoming.attachments.length} attachments`
+                  : incoming.attachmentName
+                    ? `Sent ${incoming.attachmentName}`
+                    : 'Sent an attachment');
+              toastRef.current.info(
+                preview.length > 90 ? `${preview.slice(0, 90)}…` : preview,
+                {title: incoming.senderName || 'Private Message'},
+              );
+            }
+            void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
+          } else if (payload.type === 'dm:message:updated' && payload.message) {
+            const updated = payload.message as DirectMessage;
+            queryClient.setQueriesData<CachedDmMessagesPayload>(
+              {queryKey: ['dm-messages', updated.conversationId]},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.map((m) => {
+                    if (m.id === updated.id) return updated;
+                    if (m.replyTo?.id === updated.id) {
+                      return {
+                        ...m,
+                        replyTo: {
+                          ...m.replyTo,
+                          content: updated.content || m.replyTo.content,
+                        },
+                      };
+                    }
+                    return m;
+                  }),
+                };
+              },
+            );
+            void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
+          } else if (
+            payload.type === 'dm:message:deleted' &&
+            typeof payload.conversationId === 'number' &&
+            typeof payload.messageId === 'number'
+          ) {
+            queryClient.setQueriesData<CachedDmMessagesPayload>(
+              {queryKey: ['dm-messages', payload.conversationId]},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.filter((m) => m.id !== payload.messageId),
+                };
+              },
+            );
+            void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
+          } else if (
+            payload.type === 'dm:reaction:updated' &&
+            typeof payload.conversationId === 'number' &&
+            typeof payload.messageId === 'number' &&
+            payload.reactions
+          ) {
+            queryClient.setQueriesData<CachedDmMessagesPayload>(
+              {queryKey: ['dm-messages', payload.conversationId]},
+              (old) => {
+                if (!old) return old;
+                return {
+                  ...old,
+                  messages: old.messages.map((m) =>
+                    m.id === payload.messageId ? {...m, reactions: payload.reactions!} : m,
+                  ),
+                };
+              },
+            );
+          } else if (
+            payload.type === 'dm:typing:start' &&
+            typeof payload.userId === 'number' &&
+            typeof payload.conversationId === 'number'
+          ) {
+            setDmTypingUsers((prev) => {
+              const filtered = prev.filter(
+                (t) => !(t.userId === payload.userId && t.conversationId === payload.conversationId),
+              );
+              return [
+                ...filtered,
+                {
+                  userId: payload.userId!,
+                  userName: payload.userName || 'Someone',
+                  userRole: payload.userRole || 'citizen',
+                  conversationId: payload.conversationId!,
+                  expiresAt: Date.now() + 4000,
+                },
+              ];
+            });
+          } else if (payload.type === 'dm:typing:stop' && typeof payload.userId === 'number') {
+            setDmTypingUsers((prev) =>
+              prev.filter(
+                (t) =>
+                  !(
+                    t.userId === payload.userId &&
+                    (typeof payload.conversationId !== 'number' ||
+                      t.conversationId === payload.conversationId)
+                  ),
+              ),
+            );
           }
         } catch {
           // ignore invalid frame
@@ -960,6 +1131,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     setLastLoginAt(0);
     setOnlineUserIds([]);
     setTypingUsers([]);
+    setDmTypingUsers([]);
     queryClient.clear();
     clearAllPwaCache();
     clearAllFaceCaptureBridgeState();
@@ -1020,6 +1192,32 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     [],
   );
 
+  const sendDmTyping = useCallback((conversationId: number) => {
+    const now = Date.now();
+    if (now - lastDmTypingSentRef.current < 1200) return;
+    lastDmTypingSentRef.current = now;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'dm:typing:start',
+          conversationId,
+        }),
+      );
+    }
+  }, []);
+
+  const stopDmTyping = useCallback((conversationId: number) => {
+    lastDmTypingSentRef.current = 0;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'dm:typing:stop',
+          conversationId,
+        }),
+      );
+    }
+  }, []);
+
   return (
     <HudumaContext.Provider
       value={{
@@ -1029,9 +1227,12 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         wsConnected,
         onlineUserIds,
         typingUsers,
+        dmTypingUsers,
         outboxCount,
         isSyncingOutbox,
         emailSupported,
+        smtpTested,
+        signupEmailVerificationEnabled,
         webpushSupported,
         maxMessageMediaMb,
         maxMessageMediaBytes,
@@ -1057,6 +1258,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         logout,
         sendTyping,
         stopTyping,
+        sendDmTyping,
+        stopDmTyping,
         syncOutbox,
         refreshOutboxCount,
       }}

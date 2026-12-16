@@ -36,6 +36,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   MessageSquare,
   Mic,
   Monitor,
@@ -170,6 +171,7 @@ import {
 import {useDocumentSeo} from '../lib/seo.ts';
 import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
+import {saveQuotedRoomDraft} from './DirectMessagesPage.tsx';
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
@@ -1039,6 +1041,23 @@ export const ChatWorkspacePage: React.FC = () => {
       pauseAllMedia();
     };
   }, []);
+
+  const {data: dmConversationsData} = useQuery({
+    queryKey: ['dm-conversations', user?.id ?? 'anon'],
+    queryFn: api.getDirectConversations,
+    enabled: Boolean(user),
+    refetchInterval: wsConnected ? false : 15_000,
+    staleTime: 20_000,
+  });
+
+  const totalDmUnread = useMemo(
+    () =>
+      (dmConversationsData?.conversations || []).reduce(
+        (sum, c) => sum + (c.unreadCount || 0),
+        0,
+      ),
+    [dmConversationsData],
+  );
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
     queryKey: ['channels', user?.id],
@@ -2543,6 +2562,71 @@ export const ChatWorkspacePage: React.FC = () => {
     }, 0);
   };
 
+  const handleReplyPrivately = async (msg: ChatMessage) => {
+    if (!user || isReadOnlyManager || msg.senderId === user.id || msg.senderId <= 0) return;
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to reply privately.');
+      return;
+    }
+    try {
+      const res = await api.openDirectConversation(msg.senderId);
+      const roomName = activeChannel
+        ? activeChannel.isGeneral
+          ? '#general'
+          : activeChannel.name
+        : 'Chatroom';
+      const roomSlug = activeChannel?.slug || msg.channelSlug || 'general';
+      const senderDept = msg.sendAsDepartment && msg.senderDepartmentName
+        ? `${msg.senderDepartmentName}${msg.senderDepartmentShortCode ? ` (${msg.senderDepartmentShortCode})` : ''}`
+        : msg.senderName;
+      const previewContent =
+        msg.content?.trim() ||
+        (msg.poll
+          ? `Poll: ${msg.poll.question}`
+          : attachmentSummaryLabel(
+              msg.attachmentType,
+              msg.attachmentName,
+              msg.attachments?.length,
+            ));
+      saveQuotedRoomDraft(res.conversation.id, {
+        roomMessageId: msg.id,
+        roomSlug,
+        roomName,
+        senderName: senderDept,
+        content: previewContent.slice(0, 500),
+      });
+      await queryClient.invalidateQueries({queryKey: ['dm-conversations']});
+      setMobileDrawerOpen(false);
+      void navigate({
+        to: '/dm/$conversationId',
+        params: {conversationId: String(res.conversation.id)},
+        search: {quoteMsgId: msg.id},
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to start private reply.');
+    }
+  };
+
+  const handleStartPrivateChat = async (peerUserId: number) => {
+    if (!user || isReadOnlyManager || peerUserId === user.id || peerUserId <= 0) return;
+    if (!isOnline) {
+      toast.warning('Reconnect to the internet to start a private chat.');
+      return;
+    }
+    try {
+      const res = await api.openDirectConversation(peerUserId);
+      await queryClient.invalidateQueries({queryKey: ['dm-conversations']});
+      setMobileDrawerOpen(false);
+      setMobileRightDrawerOpen(false);
+      void navigate({
+        to: '/dm/$conversationId',
+        params: {conversationId: String(res.conversation.id)},
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to start private chat.');
+    }
+  };
+
   const scrollToMessage = (messageId: number) => {
     const el = document.getElementById(`msg-${messageId}`);
     if (!el) return;
@@ -2710,6 +2794,14 @@ export const ChatWorkspacePage: React.FC = () => {
         {id: 'react', label: 'Add reaction', icon: <Smile />, onSelect: () => setReactionTargetMsgId(msg.id)},
         {id: 'reply', label: 'Reply', icon: <Reply />, onSelect: () => handleStartReply(msg)},
       );
+      if (!isOwn && msg.senderId > 0 && msg.senderRole !== 'system') {
+        items.push({
+          id: 'reply-privately',
+          label: 'Reply privately',
+          icon: <MessageCircle />,
+          onSelect: () => void handleReplyPrivately(msg),
+        });
+      }
       if (isOwn && !msg.poll) {
         items.push({id: 'edit', label: 'Edit text', icon: <Pencil />, onSelect: () => handleStartEdit(msg)});
       } else if (isOwn && msg.poll && real) {
@@ -4185,6 +4277,20 @@ export const ChatWorkspacePage: React.FC = () => {
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
           <RailButton
+            label="Private Chats"
+            accentColor="#059669"
+            badge={totalDmUnread}
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              void navigate({to: '/dm'});
+            }}
+          >
+            <MessageCircle className="h-5 w-5" />
+          </RailButton>
+
+          <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+
+          <RailButton
             label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''} (right-click or hold for options)`}
             active={Boolean(!inDept && (activeChannel?.isGeneral || isCustomRoom || !activeChannel))}
             accentColor="#059669"
@@ -4323,8 +4429,27 @@ export const ChatWorkspacePage: React.FC = () => {
             </>
           ) : (
             <>
-              {/* Discord-style Events entry at top of server sidebar */}
-              <div className="pt-2">
+              {/* Discord-style Private Chats & Events entries at top of server sidebar */}
+              <div className="space-y-0.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    void navigate({to: '/dm'});
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 transition hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white [@media(pointer:coarse)]:py-2 ${FOCUS_RING}`}
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
+                    <MessageCircle className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">Private Chats</span>
+                  {totalDmUnread > 0 && (
+                    <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                      {totalDmUnread > 99 ? '99+' : totalDmUnread}
+                    </span>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -5867,26 +5992,39 @@ export const ChatWorkspacePage: React.FC = () => {
                 {members.map((p) => (
                   <li
                     key={p.id}
-                    className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
-                      group === 'Offline' ? 'opacity-55' : ''
+                    className={`group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-neutral-200/50 dark:hover:bg-neutral-800/60 ${
+                      group === 'Offline' ? 'opacity-65' : ''
                     }`}
                   >
-                    <UserAvatar
-                      name={p.name}
-                      color={p.avatarColor}
-                      src={p.avatarUrl}
-                      size="sm"
-                      online={p.isOnline}
-                    />
-                    <div className="min-w-0 leading-tight">
-                      <div className="truncate text-[13px] font-medium text-black dark:text-neutral-100">
-                        {p.name}
-                        {p.id === user.id ? ' (you)' : ''}
-                      </div>
-                      <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-                        {roleLabel(p.role)} · Personal
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <UserAvatar
+                        name={p.name}
+                        color={p.avatarColor}
+                        src={p.avatarUrl}
+                        size="sm"
+                        online={p.isOnline}
+                      />
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-[13px] font-medium text-black dark:text-neutral-100">
+                          {p.name}
+                          {p.id === user.id ? ' (you)' : ''}
+                        </div>
+                        <div className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {roleLabel(p.role)} · Personal
+                        </div>
                       </div>
                     </div>
+                    {p.id !== user.id && !isReadOnlyManager && (
+                      <button
+                        type="button"
+                        onClick={() => void handleStartPrivateChat(p.id)}
+                        aria-label={`Message ${p.name} privately`}
+                        title={`Message ${p.name} privately`}
+                        className={`shrink-0 rounded p-1 text-neutral-500 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

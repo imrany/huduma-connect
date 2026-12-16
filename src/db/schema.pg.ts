@@ -33,6 +33,7 @@ import type {
   DepartmentDataAccessStatus,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
+  EmailOtpPurpose,
   EventCategory,
   FaceVerificationMethod,
   FaceVerificationPurpose,
@@ -108,6 +109,8 @@ export const users = pgTable('users', {
   faceReferenceUrl: text('face_reference_url'),
   faceCapturedAt: text('face_captured_at'),
   face2faEnabled: boolean('face_2fa_enabled').notNull().default(false),
+  emailVerified: boolean('email_verified').notNull().default(false),
+  email2faEnabled: boolean('email_2fa_enabled').notNull().default(false),
   emailNotifications: boolean('email_notifications').notNull().default(true),
   pushNotifications: boolean('push_notifications').notNull().default(true),
   isBlocked: boolean('is_blocked').notNull().default(false),
@@ -248,6 +251,21 @@ export const passwordResetTokens = pgTable('password_reset_tokens', {
     .notNull()
     .references(() => users.id, {onDelete: 'cascade'}),
   tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  usedAt: text('used_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const emailOtpChallenges = pgTable('email_otp_challenges', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  purpose: text('purpose').$type<EmailOtpPurpose>().notNull(),
+  challengeTokenHash: text('challenge_token_hash').notNull().unique(),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(5),
   expiresAt: text('expires_at').notNull(),
   usedAt: text('used_at'),
   createdAt: text('created_at').notNull(),
@@ -627,4 +645,102 @@ export const pollVotes = pgTable(
     uniqueIndex('poll_votes_unique_idx').on(table.pollId, table.optionId, table.userId),
   ],
 );
+
+export const directConversations = pgTable(
+  'direct_conversations',
+  {
+    id: serial('id').primaryKey(),
+    userOneId: integer('user_one_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    userTwoId: integer('user_two_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    lastMessageAt: text('last_message_at'),
+    userOneLastReadMsgId: integer('user_one_last_read_msg_id'),
+    userTwoLastReadMsgId: integer('user_two_last_read_msg_id'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('direct_conversations_pair_idx').on(table.userOneId, table.userTwoId),
+  ],
+);
+
+export const directMessages = pgTable(
+  'direct_messages',
+  {
+    id: serial('id').primaryKey(),
+    conversationId: integer('conversation_id')
+      .notNull()
+      .references(() => directConversations.id, {onDelete: 'cascade'}),
+    senderId: integer('sender_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    recipientId: integer('recipient_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    replyToMessageId: integer('reply_to_message_id'),
+    quotedRoomMessageId: integer('quoted_room_message_id'),
+    quotedRoomSlug: text('quoted_room_slug'),
+    quotedRoomName: text('quoted_room_name'),
+    quotedSenderName: text('quoted_sender_name'),
+    quotedContent: encryptedText('quoted_content').notNull().default(''),
+    content: encryptedText('content').notNull().default(''),
+    attachmentUrl: text('attachment_url'),
+    attachmentName: encryptedText('attachment_name'),
+    attachmentType: text('attachment_type').$type<AttachmentKind>(),
+    attachmentSize: integer('attachment_size'),
+    clientTempId: text('client_temp_id'),
+    createdAt: text('created_at').notNull(),
+    editedAt: text('edited_at'),
+  },
+  (table) => [
+    uniqueIndex('direct_messages_sender_temp_idx').on(table.senderId, table.clientTempId),
+  ],
+);
+
+export const directMediaAssets = pgTable('direct_media_assets', {
+  id: serial('id').primaryKey(),
+  messageId: integer('message_id')
+    .notNull()
+    .references(() => directMessages.id, {onDelete: 'cascade'}),
+  conversationId: integer('conversation_id')
+    .notNull()
+    .references(() => directConversations.id, {onDelete: 'cascade'}),
+  senderId: integer('sender_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  recipientId: integer('recipient_id')
+    .notNull()
+    .references(() => users.id, {onDelete: 'cascade'}),
+  mediaKind: text('media_kind').$type<AttachmentKind>().notNull(),
+  storageFilename: text('storage_filename').notNull(),
+  originalName: encryptedText('original_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const directReactions = pgTable(
+  'direct_reactions',
+  {
+    id: serial('id').primaryKey(),
+    messageId: integer('message_id')
+      .notNull()
+      .references(() => directMessages.id, {onDelete: 'cascade'}),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    emoji: text('emoji').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('direct_reactions_unique_idx').on(
+      table.messageId,
+      table.userId,
+      table.emoji,
+    ),
+  ],
+);
+
 

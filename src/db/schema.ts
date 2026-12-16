@@ -12,6 +12,7 @@ export type {
   DepartmentDataAccessStatus,
   DepartmentTaskPriority,
   DepartmentTaskStatus,
+  EmailOtpPurpose,
   EventCategory,
   FaceVerificationMethod,
   FaceVerificationPurpose,
@@ -48,6 +49,7 @@ export const emailLogs = active.emailLogs;
 export const appConfig = active.appConfig;
 export const recoveryCodes = active.recoveryCodes;
 export const passwordResetTokens = active.passwordResetTokens;
+export const emailOtpChallenges = active.emailOtpChallenges;
 export const userDepartments = active.userDepartments;
 export const userSessions = active.userSessions;
 export const userDevices = active.userDevices;
@@ -65,3 +67,8 @@ export const departmentDataAccessRequests = active.departmentDataAccessRequests;
 export const polls = active.polls;
 export const pollOptions = active.pollOptions;
 export const pollVotes = active.pollVotes;
+export const directConversations = active.directConversations;
+export const directMessages = active.directMessages;
+export const directMediaAssets = active.directMediaAssets;
+export const directReactions = active.directReactions;
+

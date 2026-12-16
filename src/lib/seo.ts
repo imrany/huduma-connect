@@ -300,6 +300,16 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     };
   }
 
+  if (pathname === '/dm' || pathname.startsWith('/dm/')) {
+    return {
+      title: `Direct Messages — ${centreName} | Huduma Hub`,
+      description: `Private 1-on-1 direct messaging workspace at ${centreName}.`,
+      path: pathname,
+      noindex: true,
+      siteName: 'Huduma Hub',
+    };
+  }
+
   if (pathname.startsWith('/channels/')) {
     const slug = pathname.slice('/channels/'.length).split('/')[0] || 'general';
     return {

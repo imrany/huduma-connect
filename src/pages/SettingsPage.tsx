@@ -213,13 +213,16 @@ export const SettingsPage: React.FC = () => {
   const [attachedPhoneFaceVerification, setAttachedPhoneFaceVerification] =
     useState<FaceVerificationItem | null>(settingsDraft?.attachedPhoneFaceVerification ?? null);
 
-  // Face verification reference & checks
+  // Face verification reference & two-factor authentication (Face OR Email OTP)
   const [faceBusy, setFaceBusy] = useState(false);
   const [face2faBusy, setFace2faBusy] = useState(false);
+  const [email2faBusy, setEmail2faBusy] = useState(false);
   const [showRemoveFaceConfirm, setShowRemoveFaceConfirm] = useState(false);
   const [removeFacePassword, setRemoveFacePassword] = useState('');
   const [showDisableFace2faConfirm, setShowDisableFace2faConfirm] = useState(false);
   const [disableFace2faPassword, setDisableFace2faPassword] = useState('');
+  const [showDisableEmail2faConfirm, setShowDisableEmail2faConfirm] = useState(false);
+  const [disableEmail2faPassword, setDisableEmail2faPassword] = useState('');
   const pendingEnable2faAfterEnrollRef = useRef(false);
 
   // Device linking, active session control, & manual emergency account lock
@@ -2284,9 +2287,11 @@ export const SettingsPage: React.FC = () => {
                       icon={<ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
                       title="Two-factor face verification (2FA)"
                       description={
-                        user.hasFaceReference
-                          ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
-                          : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
+                        user.email2faEnabled && !user.face2faEnabled
+                          ? 'Only one two-factor method can be active at a time. Turn off Email OTP 2FA below before enabling Face verification 2FA.'
+                          : user.hasFaceReference
+                            ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
+                            : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
                       }
                       control={
                         <div className="flex items-center gap-2.5">
@@ -2295,7 +2300,13 @@ export const SettingsPage: React.FC = () => {
                               type="button"
                               variant="outline"
                               size="sm"
-                              disabled={faceBusy || face2faBusy || !isOnline}
+                              disabled={
+                                faceBusy ||
+                                face2faBusy ||
+                                email2faBusy ||
+                                !isOnline ||
+                                Boolean(user.email2faEnabled)
+                              }
                               onClick={() => {
                                 pendingEnable2faAfterEnrollRef.current = true;
                                 launchFaceCapture('enroll');
@@ -2318,10 +2329,23 @@ export const SettingsPage: React.FC = () => {
                           <Switch
                             label="Two-factor face verification"
                             checked={Boolean(user.face2faEnabled)}
-                            disabled={faceBusy || face2faBusy || !isOnline || !user.hasFaceReference}
+                            disabled={
+                              faceBusy ||
+                              face2faBusy ||
+                              email2faBusy ||
+                              !isOnline ||
+                              !user.hasFaceReference ||
+                              (!user.face2faEnabled && Boolean(user.email2faEnabled))
+                            }
                             onChange={async () => {
                               if (!user.hasFaceReference) return;
                               const nextEnabled = !user.face2faEnabled;
+                              if (nextEnabled && user.email2faEnabled) {
+                                toast.error(
+                                  'Turn off Email OTP 2FA before enabling Face verification 2FA.',
+                                );
+                                return;
+                              }
                               if (!nextEnabled) {
                                 setDisableFace2faPassword('');
                                 setShowDisableFace2faConfirm(true);
@@ -2337,6 +2361,76 @@ export const SettingsPage: React.FC = () => {
                                 );
                               } finally {
                                 setFace2faBusy(false);
+                              }
+                            }}
+                          />
+                        </div>
+                      }
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                    <SettingRow
+                      icon={<Mail className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
+                      title="Two-factor email OTP (2FA)"
+                      description={
+                        !emailSupported && !user.email2faEnabled
+                          ? 'Requires SMTP email delivery to be configured by your Huduma Centre administrator.'
+                          : user.face2faEnabled && !user.email2faEnabled
+                            ? 'Only one two-factor method can be active at a time. Turn off Face verification 2FA above before enabling Email OTP 2FA.'
+                            : 'Send a 6-digit verification code to your account email whenever you sign in with a password or passcode.'
+                      }
+                      control={
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`text-xs font-semibold ${
+                              user.email2faEnabled
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-neutral-500 dark:text-neutral-400'
+                            }`}
+                          >
+                            {user.email2faEnabled ? 'Active' : 'Off'}
+                          </span>
+                          <Switch
+                            label="Two-factor email OTP verification"
+                            checked={Boolean(user.email2faEnabled)}
+                            disabled={
+                              email2faBusy ||
+                              face2faBusy ||
+                              !isOnline ||
+                              (!user.email2faEnabled &&
+                                (!emailSupported || Boolean(user.face2faEnabled)))
+                            }
+                            onChange={async () => {
+                              const nextEnabled = !user.email2faEnabled;
+                              if (nextEnabled && !emailSupported) {
+                                toast.error(
+                                  'Email OTP 2FA requires SMTP email delivery to be configured by the administrator.',
+                                );
+                                return;
+                              }
+                              if (nextEnabled && user.face2faEnabled) {
+                                toast.error(
+                                  'Turn off Face verification 2FA before enabling Email OTP 2FA.',
+                                );
+                                return;
+                              }
+                              if (!nextEnabled) {
+                                setDisableEmail2faPassword('');
+                                setShowDisableEmail2faConfirm(true);
+                                return;
+                              }
+                              setEmail2faBusy(true);
+                              try {
+                                await api.updateEmailTwoFactor({enabled: true});
+                                await refreshUser();
+                                toast.success('Two-factor email OTP enabled.');
+                              } catch (err) {
+                                toast.error(
+                                  failMessage(err, 'Could not enable two-factor email OTP.'),
+                                );
+                              } finally {
+                                setEmail2faBusy(false);
                               }
                             }}
                           />
@@ -3295,6 +3389,75 @@ export const SettingsPage: React.FC = () => {
               disabled={face2faBusy || !disableFace2faPassword}
             >
               {face2faBusy ? 'Updating…' : 'Turn off 2FA'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={showDisableEmail2faConfirm}
+        onOpenChange={(open) => {
+          if (!open && !email2faBusy) setShowDisableEmail2faConfirm(false);
+        }}
+        maxWidthClassName="max-w-sm"
+      >
+        <DialogHeader onClose={() => !email2faBusy && setShowDisableEmail2faConfirm(false)}>
+          <DialogTitle>Turn off two-factor email OTP?</DialogTitle>
+          <DialogDescription>
+            Enter your current password to stop requiring a 6-digit email verification code during sign-in and department desk linking.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!disableEmail2faPassword) return;
+            setEmail2faBusy(true);
+            try {
+              await api.updateEmailTwoFactor({
+                enabled: false,
+                currentPassword: disableEmail2faPassword,
+              });
+              await refreshUser();
+              setShowDisableEmail2faConfirm(false);
+              setDisableEmail2faPassword('');
+              toast.success('Two-factor email OTP turned off.');
+            } catch (err) {
+              toast.error(failMessage(err, 'Could not turn off two-factor email OTP.'));
+            } finally {
+              setEmail2faBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <Field label="Current password">
+              {(p) => (
+                <PasswordInput
+                  {...p}
+                  required
+                  autoComplete="current-password"
+                  value={disableEmail2faPassword}
+                  onChange={(e) => setDisableEmail2faPassword(e.target.value)}
+                />
+              )}
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={email2faBusy}
+              onClick={() => setShowDisableEmail2faConfirm(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              variant="destructive"
+              disabled={email2faBusy || !disableEmail2faPassword}
+            >
+              {email2faBusy ? 'Updating…' : 'Turn off 2FA'}
             </Button>
           </DialogFooter>
         </form>

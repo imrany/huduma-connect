@@ -58,6 +58,7 @@ import {DeleteAccountPage} from './pages/DeleteAccountPage.tsx';
 import {DepartmentPublicPage} from './pages/DepartmentPublicPage.tsx';
 import {DepartmentsDirectoryPage} from './pages/DepartmentsDirectoryPage.tsx';
 import {DepartmentSettingsPage} from './pages/DepartmentSettingsPage.tsx';
+import {DirectMessagesPage} from './pages/DirectMessagesPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
@@ -140,14 +141,18 @@ function AnimatedRootShell() {
   }
   const {doodleBackdropEnabled} = useHuduma();
   const isChatWorkspace =
-    pathname.startsWith('/channels/') &&
-    !pathname.endsWith('/rules') &&
-    !pathname.endsWith('/members');
+    (pathname.startsWith('/channels/') &&
+      !pathname.endsWith('/rules') &&
+      !pathname.endsWith('/members')) ||
+    pathname === '/dm' ||
+    pathname.startsWith('/dm/');
   const topRouteKey = pathname.endsWith('/rules')
     ? pathname
     : pathname.startsWith('/channels/')
       ? '/channels'
-      : pathname;
+      : pathname === '/dm' || pathname.startsWith('/dm/')
+        ? '/dm'
+        : pathname;
 
   return (
     <>
@@ -308,6 +313,31 @@ const channelRoute = createRoute({
     return out;
   },
   component: ChatWorkspacePage,
+});
+
+const dmIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/dm',
+  component: DirectMessagesPage,
+});
+
+const dmConversationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/dm/$conversationId',
+  validateSearch: (search: Record<string, unknown>): {quoteMsgId?: number} => {
+    const rawQuote = search.quoteMsgId;
+    const parsedQuote =
+      typeof rawQuote === 'number'
+        ? rawQuote
+        : typeof rawQuote === 'string'
+          ? Number(rawQuote)
+          : NaN;
+    if (Number.isFinite(parsedQuote) && parsedQuote > 0) {
+      return {quoteMsgId: Math.trunc(parsedQuote)};
+    }
+    return {};
+  },
+  component: DirectMessagesPage,
 });
 
 const channelRulesRoute = createRoute({
@@ -622,6 +652,8 @@ const routeTree = rootRoute.addChildren([
   eventsRoute,
   eventDetailRoute,
   channelRoute,
+  dmIndexRoute,
+  dmConversationRoute,
   channelRulesRoute,
   chatroomMembersRoute,
   adminRoute,

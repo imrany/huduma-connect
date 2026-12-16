@@ -5,10 +5,12 @@ import {db} from '../src/db/index.ts';
 import {
   appConfig,
   departments,
+  emailOtpChallenges,
   recoveryCodes,
   userDevices,
   userSessions,
   users,
+  type EmailOtpPurpose,
   type LocationSource,
   type NationalIdKind,
   type NationalIdStatus,
@@ -136,6 +138,8 @@ export interface AuthUser {
   faceCapturedAt: string | null;
   hasFaceReference: boolean;
   face2faEnabled: boolean;
+  emailVerified: boolean;
+  email2faEnabled: boolean;
   emailNotifications: boolean;
   pushNotifications: boolean;
   isBlocked: boolean;
@@ -668,13 +672,14 @@ export async function verifyAccessToken(token: string): Promise<TokenPayload | n
 
 export function createDepartmentLinkToken(
   userId: number,
-  options?: {ttlSeconds?: number; face2faVerified?: boolean},
+  options?: {ttlSeconds?: number; face2faVerified?: boolean; email2faVerified?: boolean},
 ): string {
   const ttlSeconds = options?.ttlSeconds ?? 1800;
   const payload = {
     purpose: 'dept_link' as const,
     uid: userId,
     face2faVerified: Boolean(options?.face2faVerified),
+    email2faVerified: Boolean(options?.email2faVerified),
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -687,7 +692,7 @@ export function createDepartmentLinkToken(
 
 export function verifyDepartmentLinkToken(
   token: string,
-): {uid: number; face2faVerified: boolean} | null {
+): {uid: number; face2faVerified: boolean; email2faVerified: boolean} | null {
   if (!token || !token.startsWith('dlt_')) return null;
   const raw = token.slice('dlt_'.length);
   const parts = raw.split('.');
@@ -707,6 +712,7 @@ export function verifyDepartmentLinkToken(
       purpose?: string;
       uid?: number;
       face2faVerified?: boolean;
+      email2faVerified?: boolean;
       exp?: number;
     };
     if (
@@ -722,6 +728,7 @@ export function verifyDepartmentLinkToken(
     return {
       uid: parsed.uid,
       face2faVerified: Boolean(parsed.face2faVerified),
+      email2faVerified: Boolean(parsed.email2faVerified),
     };
   } catch {
     return null;
@@ -947,6 +954,287 @@ export function verifyDeviceChallengeToken(token: string): DeviceChallengePayloa
   } catch {
     return null;
   }
+}
+
+export interface EmailOtpChallengePayload {
+  purpose: EmailOtpPurpose;
+  uid: number;
+  authMethod?: 'password' | 'passcode';
+  deviceId?: string;
+  cid: string;
+  exp: number;
+}
+
+export function maskEmailAddress(email: string): string {
+  const clean = email.trim();
+  const atIndex = clean.indexOf('@');
+  if (atIndex <= 0) return clean;
+  const local = clean.slice(0, atIndex);
+  const domain = clean.slice(atIndex + 1);
+  if (local.length <= 2) {
+    return `${local[0] || '*'}***@${domain}`;
+  }
+  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
+
+function hashEmailOtpCode(cid: string, code: string): string {
+  return crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`email_otp_code:${cid}:${code.trim()}`)
+    .digest('hex');
+}
+
+export function verifySignedEmailOtpChallengeToken(
+  token: string,
+  expectedPurpose?: EmailOtpPurpose,
+): EmailOtpChallengePayload | null {
+  if (!token || !token.startsWith('eoc_')) return null;
+  const raw = token.slice('eoc_'.length);
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`email_otp_tok:${encoded}`)
+    .digest('base64url');
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8'),
+    ) as Partial<EmailOtpChallengePayload>;
+    const validPurpose =
+      parsed.purpose === 'signup_verify' ||
+      parsed.purpose === 'login_email_2fa' ||
+      parsed.purpose === 'dept_link_email_2fa';
+    if (
+      !validPurpose ||
+      (expectedPurpose && parsed.purpose !== expectedPurpose) ||
+      typeof parsed.uid !== 'number' ||
+      typeof parsed.cid !== 'string' ||
+      !parsed.cid ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.purpose === 'login_email_2fa') {
+      if (
+        (parsed.authMethod !== 'password' && parsed.authMethod !== 'passcode') ||
+        typeof parsed.deviceId !== 'string' ||
+        !parsed.deviceId
+      ) {
+        return null;
+      }
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return {
+      purpose: parsed.purpose!,
+      uid: parsed.uid,
+      authMethod: parsed.authMethod,
+      deviceId: parsed.deviceId,
+      cid: parsed.cid,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getEmailOtpResendCooldownRemaining(
+  userId: number,
+  purpose: EmailOtpPurpose,
+  cooldownSeconds = 45,
+): Promise<number> {
+  const [latest] = await db
+    .select({createdAt: emailOtpChallenges.createdAt})
+    .from(emailOtpChallenges)
+    .where(and(eq(emailOtpChallenges.userId, userId), eq(emailOtpChallenges.purpose, purpose)))
+    .orderBy(desc(emailOtpChallenges.id))
+    .limit(1);
+  if (!latest?.createdAt) return 0;
+  const elapsedSec = Math.floor((Date.now() - Date.parse(latest.createdAt)) / 1000);
+  if (!Number.isFinite(elapsedSec) || elapsedSec < 0) return 0;
+  return elapsedSec < cooldownSeconds ? cooldownSeconds - elapsedSec : 0;
+}
+
+export async function createEmailOtpChallenge(params: {
+  userId: number;
+  purpose: EmailOtpPurpose;
+  authMethod?: 'password' | 'passcode';
+  deviceId?: string;
+  ttlSeconds?: number;
+  maxAttempts?: number;
+}): Promise<{
+  challengeToken: string;
+  code: string;
+  expiresAt: string;
+  ttlSeconds: number;
+}> {
+  const ttlSeconds = params.ttlSeconds ?? (params.purpose === 'signup_verify' ? 900 : 600);
+  const maxAttempts = params.maxAttempts ?? 5;
+  const nowIso = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  const cid = crypto.randomBytes(16).toString('base64url');
+  const code = String(crypto.randomInt(100000, 1000000));
+
+  const payload: EmailOtpChallengePayload = {
+    purpose: params.purpose,
+    uid: params.userId,
+    ...(params.authMethod ? {authMethod: params.authMethod} : {}),
+    ...(params.deviceId ? {deviceId: params.deviceId} : {}),
+    cid,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecretSync())
+    .update(`email_otp_tok:${encoded}`)
+    .digest('base64url');
+  const challengeToken = `eoc_${encoded}.${sig}`;
+
+  // Invalidate any prior active challenges for this user + purpose so only the newest OTP works
+  await db
+    .update(emailOtpChallenges)
+    .set({usedAt: nowIso})
+    .where(
+      and(
+        eq(emailOtpChallenges.userId, params.userId),
+        eq(emailOtpChallenges.purpose, params.purpose),
+        isNull(emailOtpChallenges.usedAt),
+      ),
+    );
+
+  await db.insert(emailOtpChallenges).values({
+    userId: params.userId,
+    purpose: params.purpose,
+    challengeTokenHash: hashSessionToken(challengeToken),
+    codeHash: hashEmailOtpCode(cid, code),
+    attempts: 0,
+    maxAttempts,
+    expiresAt,
+    usedAt: null,
+    createdAt: nowIso,
+  });
+
+  return {challengeToken, code, expiresAt, ttlSeconds};
+}
+
+export async function verifyAndConsumeEmailOtpCode(params: {
+  challengeToken: string;
+  expectedPurpose: EmailOtpPurpose;
+  code: string;
+}): Promise<
+  | {ok: true; userId: number; payload: EmailOtpChallengePayload}
+  | {
+      ok: false;
+      reason: 'invalid_token' | 'expired' | 'used' | 'max_attempts' | 'invalid_code';
+      attemptsRemaining?: number;
+    }
+> {
+  const payload = verifySignedEmailOtpChallengeToken(
+    params.challengeToken,
+    params.expectedPurpose,
+  );
+  if (!payload) {
+    return {ok: false, reason: 'invalid_token'};
+  }
+
+  const tokenHash = hashSessionToken(params.challengeToken);
+  const [row] = await db
+    .select()
+    .from(emailOtpChallenges)
+    .where(eq(emailOtpChallenges.challengeTokenHash, tokenHash))
+    .limit(1);
+
+  if (!row || row.userId !== payload.uid || row.purpose !== params.expectedPurpose) {
+    return {ok: false, reason: 'invalid_token'};
+  }
+  if (row.usedAt) {
+    return {ok: false, reason: 'used'};
+  }
+  if (Date.parse(row.expiresAt) <= Date.now()) {
+    return {ok: false, reason: 'expired'};
+  }
+  if (row.attempts >= row.maxAttempts) {
+    return {ok: false, reason: 'max_attempts', attemptsRemaining: 0};
+  }
+
+  const normalizedCode = params.code.replace(/\s+/g, '').trim();
+  const isSixDigits = /^\d{6}$/.test(normalizedCode);
+  const candidateHash = isSixDigits ? hashEmailOtpCode(payload.cid, normalizedCode) : '';
+  const matches =
+    Boolean(candidateHash) &&
+    candidateHash.length === row.codeHash.length &&
+    crypto.timingSafeEqual(Buffer.from(candidateHash, 'utf8'), Buffer.from(row.codeHash, 'utf8'));
+
+  const nowIso = new Date().toISOString();
+  if (!matches) {
+    const nextAttempts = row.attempts + 1;
+    const exhausted = nextAttempts >= row.maxAttempts;
+    await db
+      .update(emailOtpChallenges)
+      .set({
+        attempts: nextAttempts,
+        ...(exhausted ? {usedAt: nowIso} : {}),
+      })
+      .where(and(eq(emailOtpChallenges.id, row.id), isNull(emailOtpChallenges.usedAt)));
+    return {
+      ok: false,
+      reason: exhausted ? 'max_attempts' : 'invalid_code',
+      attemptsRemaining: Math.max(0, row.maxAttempts - nextAttempts),
+    };
+  }
+
+  const consumed = await db
+    .update(emailOtpChallenges)
+    .set({usedAt: nowIso})
+    .where(and(eq(emailOtpChallenges.id, row.id), isNull(emailOtpChallenges.usedAt)))
+    .returning({id: emailOtpChallenges.id});
+
+  if (consumed.length === 0) {
+    return {ok: false, reason: 'used'};
+  }
+
+  return {ok: true, userId: row.userId, payload};
+}
+
+export async function consumeEmailOtpChallengeForRecovery(params: {
+  challengeToken: string;
+  expectedPurpose: EmailOtpPurpose;
+}): Promise<
+  | {ok: true; userId: number; payload: EmailOtpChallengePayload}
+  | {ok: false; reason: 'invalid_token' | 'expired' | 'used' | 'max_attempts'}
+> {
+  const payload = verifySignedEmailOtpChallengeToken(
+    params.challengeToken,
+    params.expectedPurpose,
+  );
+  if (!payload) return {ok: false, reason: 'invalid_token'};
+  const tokenHash = hashSessionToken(params.challengeToken);
+  const [row] = await db
+    .select()
+    .from(emailOtpChallenges)
+    .where(eq(emailOtpChallenges.challengeTokenHash, tokenHash))
+    .limit(1);
+  if (!row || row.userId !== payload.uid || row.purpose !== params.expectedPurpose) {
+    return {ok: false, reason: 'invalid_token'};
+  }
+  if (row.usedAt) return {ok: false, reason: 'used'};
+  if (Date.parse(row.expiresAt) <= Date.now()) return {ok: false, reason: 'expired'};
+  if (row.attempts >= row.maxAttempts) return {ok: false, reason: 'max_attempts'};
+
+  const consumed = await db
+    .update(emailOtpChallenges)
+    .set({usedAt: new Date().toISOString()})
+    .where(and(eq(emailOtpChallenges.id, row.id), isNull(emailOtpChallenges.usedAt)))
+    .returning({id: emailOtpChallenges.id});
+  if (consumed.length === 0) return {ok: false, reason: 'used'};
+  return {ok: true, userId: row.userId, payload};
 }
 
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -1225,6 +1513,8 @@ export async function loadUserById(userId: number): Promise<AuthUser | null> {
     faceCapturedAt: row.faceCapturedAt || null,
     hasFaceReference: Boolean(row.faceReferenceUrl),
     face2faEnabled: Boolean(row.face2faEnabled),
+    emailVerified: Boolean(row.emailVerified),
+    email2faEnabled: Boolean(row.email2faEnabled),
     emailNotifications: Boolean(row.emailNotifications),
     pushNotifications: Boolean(row.pushNotifications),
     isBlocked: Boolean(row.isBlocked),

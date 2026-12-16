@@ -33,11 +33,15 @@ import {
   AccountLockedError,
   api,
   DeviceVerificationChallengeError,
+  EmailTwoFactorChallengeError,
+  EmailVerificationRequiredError,
   FaceTwoFactorChallengeError,
   setAuthToken,
   type BootstrapStatus,
   type DeviceChallengeMethod,
   type DeviceChallengePayload,
+  type EmailTwoFactorChallengePayload,
+  type EmailVerificationChallengePayload,
   type FaceTwoFactorChallengePayload,
   type UserProfile,
 } from '../lib/api.ts';
@@ -221,7 +225,10 @@ export const LoginPage: React.FC = () => {
   const [quickPasscode, setQuickPasscode] = useState('');
   const quickPasscodeVis = usePasswordVisibility();
 
-  // Passcode login + password reset fields
+  // Passcode / password / face login + password reset fields
+  const [passwordIdentifier, setPasswordIdentifier] = usePersistedInput('', {
+    storageKey: 'login-passwordIdentifier',
+  });
   const [clientIdentifier, setClientIdentifier] = usePersistedInput('', {
     storageKey: 'login-clientIdentifier',
   });
@@ -236,11 +243,13 @@ export const LoginPage: React.FC = () => {
   const [confirmNewResetPassword, setConfirmNewResetPassword] = useState('');
   const confirmNewResetPasswordVis = usePasswordVisibility();
 
-  // Face auth, device linking challenge, & account lock states
+  // Face auth, Email OTP 2FA, unverified email check, device linking challenge, & account lock states
   const [loginDraft] = useState(() =>
     peekRouteDraft<{
       deviceChallenge: DeviceChallengePayload | null;
       face2faChallenge: FaceTwoFactorChallengePayload | null;
+      email2faChallenge?: EmailTwoFactorChallengePayload | null;
+      emailVerificationChallenge?: EmailVerificationChallengePayload | null;
       selectedChallengeMethod: DeviceChallengeMethod | null;
       lockedState: {
         identifier: string;
@@ -266,6 +275,36 @@ export const LoginPage: React.FC = () => {
   const [face2faChallenge, setFace2faChallenge] = useState<FaceTwoFactorChallengePayload | null>(
     loginDraft?.face2faChallenge ?? null,
   );
+  const [email2faChallenge, setEmail2faChallenge] = useState<EmailTwoFactorChallengePayload | null>(
+    loginDraft?.email2faChallenge ?? null,
+  );
+  const [email2faCode, setEmail2faCode] = useState('');
+  const [email2faRecoveryCode, setEmail2faRecoveryCode] = useState('');
+  const [email2faUseRecovery, setEmail2faUseRecovery] = useState(false);
+  const [email2faResendCooldown, setEmail2faResendCooldown] = useState(0);
+
+  const [emailVerificationChallenge, setEmailVerificationChallenge] =
+    useState<EmailVerificationChallengePayload | null>(
+      loginDraft?.emailVerificationChallenge ?? null,
+    );
+  const [emailVerificationCode, setEmailVerificationCode] = useState('');
+  const [emailVerifyResendCooldown, setEmailVerifyResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (email2faResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setEmail2faResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [email2faResendCooldown]);
+
+  useEffect(() => {
+    if (emailVerifyResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setEmailVerifyResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [emailVerifyResendCooldown]);
   const [selectedChallengeMethod, setSelectedChallengeMethod] =
     useState<DeviceChallengeMethod | null>(loginDraft?.selectedChallengeMethod ?? null);
   const [challengePassword, setChallengePassword] = useState(
@@ -361,7 +400,9 @@ export const LoginPage: React.FC = () => {
     : (Math.min(3, Math.max(2, highestSetupStep, effectiveSetupStep)) as SetupStep);
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
-    token: string;
+    token?: string;
+    pendingApproval?: boolean;
+    pendingDepartmentName?: string;
     user: UserProfile;
     targetChannel: string;
     codes: string[];
@@ -449,6 +490,7 @@ export const LoginPage: React.FC = () => {
       setRecoveryEmail,
       setPhone,
       setNationalId,
+      setPasswordIdentifier,
       setClientIdentifier,
       setEmailResetCode,
       setRecoveryEmailSentRaw,
@@ -687,6 +729,8 @@ export const LoginPage: React.FC = () => {
 
     setDeviceChallenge(null);
     setFace2faChallenge(null);
+    setEmail2faChallenge(null);
+    setEmailVerificationChallenge(null);
     setSelectedChallengeMethod(null);
     setLockedState(null);
     clearSavedInputs();
@@ -788,8 +832,34 @@ export const LoginPage: React.FC = () => {
   };
 
   const applyAuthFailure = (err: unknown, identifierHint: string, fallbackTitle: string) => {
+    if (err instanceof EmailVerificationRequiredError) {
+      setDeviceChallenge(null);
+      setFace2faChallenge(null);
+      setEmail2faChallenge(null);
+      setEmailVerificationChallenge(err.challenge);
+      setEmailVerificationCode('');
+      setEmailVerifyResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+      setError(null);
+      setNotice(err.message);
+      return;
+    }
+    if (err instanceof EmailTwoFactorChallengeError) {
+      setDeviceChallenge(null);
+      setFace2faChallenge(null);
+      setEmailVerificationChallenge(null);
+      setEmail2faChallenge(err.challenge);
+      setEmail2faCode('');
+      setEmail2faRecoveryCode('');
+      setEmail2faUseRecovery(false);
+      setEmail2faResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+      setError(null);
+      setNotice(err.message);
+      return;
+    }
     if (err instanceof FaceTwoFactorChallengeError) {
       setDeviceChallenge(null);
+      setEmail2faChallenge(null);
+      setEmailVerificationChallenge(null);
       setFace2faChallenge(err.challenge);
       setError(null);
       setNotice(err.message);
@@ -798,6 +868,8 @@ export const LoginPage: React.FC = () => {
     }
     if (err instanceof DeviceVerificationChallengeError) {
       setFace2faChallenge(null);
+      setEmail2faChallenge(null);
+      setEmailVerificationChallenge(null);
       setDeviceChallenge(err.challenge);
       setSelectedChallengeMethod(err.challenge.availableMethods[0] ?? 'recovery_code');
       setChallengePassword('');
@@ -812,6 +884,8 @@ export const LoginPage: React.FC = () => {
     if (err instanceof AccountLockedError) {
       const nextUnlockId = identifierHint.trim();
       setFace2faChallenge(null);
+      setEmail2faChallenge(null);
+      setEmailVerificationChallenge(null);
       setLockedState({
         identifier: nextUnlockId,
         canUnlockWithFace: err.canUnlockWithFace,
@@ -856,7 +930,7 @@ export const LoginPage: React.FC = () => {
         }
         applyAuthFailure(
           capture.error,
-          capture.identifierHint || clientIdentifier || email,
+          capture.identifierHint || clientIdentifier || passwordIdentifier || email,
           capture.purpose === 'login_device_challenge'
             ? 'Device verification failed'
             : 'Sign in blocked',
@@ -909,11 +983,163 @@ export const LoginPage: React.FC = () => {
               passcode: loginPasscodeInput,
               acceptedTerms: true,
             })
-          : await api.login({email, password, acceptedTerms: true});
+          : await api.login({
+              identifier: passwordIdentifier,
+              password,
+              acceptedTerms: true,
+            });
 
       await finishSignIn(res.token, res.user);
     } catch (err) {
-      applyAuthFailure(err, loginMethod === 'passcode' ? clientIdentifier : email, 'Sign in failed');
+      applyAuthFailure(
+        err,
+        loginMethod === 'passcode' ? clientIdentifier : passwordIdentifier,
+        'Sign in failed',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmail2faSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email2faChallenge) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.verifyEmail2faLogin({
+        challengeToken: email2faChallenge.challengeToken,
+        ...(email2faUseRecovery
+          ? {recoveryCode: email2faRecoveryCode}
+          : {code: email2faCode.trim()}),
+      });
+      await finishSignIn(res.token, res.user);
+    } catch (err) {
+      applyAuthFailure(
+        err,
+        loginMethod === 'passcode' || loginMethod === 'face'
+          ? clientIdentifier
+          : passwordIdentifier,
+        'Verification failed',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendEmail2fa = async () => {
+    if (!email2faChallenge || submitting || email2faResendCooldown > 0) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.resendEmail2faLogin(email2faChallenge.challengeToken);
+      setEmail2faChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              challengeToken: res.challengeToken,
+              emailMasked: res.emailMasked,
+              expiresAt: res.expiresAt,
+              resendCooldownSeconds: res.resendCooldownSeconds,
+            }
+          : prev,
+      );
+      setEmail2faResendCooldown(res.resendCooldownSeconds ?? 45);
+      setNotice(`A fresh 6-digit verification code was sent to ${res.emailMasked}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to resend verification code.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmailLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailVerificationChallenge) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.verifySignupEmail({
+        verificationToken: emailVerificationChallenge.verificationToken,
+        code: emailVerificationCode.trim(),
+      });
+      setEmailVerificationChallenge(null);
+      setEmailVerificationCode('');
+
+      if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        if (res.pendingApproval || !res.token) {
+          setPendingRecoveryGate({
+            pendingApproval: true,
+            pendingDepartmentName: res.department?.name || 'Your department desk',
+            user: res.user,
+            targetChannel: 'general',
+            codes: res.recoveryCodes,
+            title: 'Save your account recovery codes',
+          });
+          setSubmitting(false);
+          return;
+        }
+        setPendingRecoveryGate({
+          token: res.token,
+          user: res.user,
+          targetChannel: res.department?.slug || 'general',
+          codes: res.recoveryCodes,
+          title: 'Save your account recovery codes',
+        });
+        setSubmitting(false);
+        return;
+      }
+
+      if (res.pendingApproval || !res.token) {
+        setNotice(
+          res.message ||
+            'Email verified. Your department desk registration is awaiting Administrator or Manager approval.',
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      await finishSignIn(res.token, res.user);
+    } catch (err) {
+      applyAuthFailure(
+        err,
+        loginMethod === 'passcode' || loginMethod === 'face'
+          ? clientIdentifier
+          : passwordIdentifier,
+        'Email verification failed',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendEmailVerification = async () => {
+    if (!emailVerificationChallenge || submitting || emailVerifyResendCooldown > 0) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.resendSignupEmailVerification({
+        verificationToken: emailVerificationChallenge.verificationToken,
+      });
+      setEmailVerificationChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              verificationToken: res.verificationToken,
+              emailMasked: res.emailMasked,
+              expiresAt: res.expiresAt,
+              resendCooldownSeconds: res.resendCooldownSeconds,
+            }
+          : prev,
+      );
+      setEmailVerifyResendCooldown(res.resendCooldownSeconds ?? 45);
+      setNotice(`A fresh 6-digit confirmation code was sent to ${res.emailMasked}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to resend confirmation code.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -952,7 +1178,7 @@ export const LoginPage: React.FC = () => {
       }
       applyAuthFailure(
         err,
-        loginMethod === 'passcode' || loginMethod === 'face' ? clientIdentifier : email,
+        loginMethod === 'passcode' || loginMethod === 'face' ? clientIdentifier : passwordIdentifier,
         'Device verification failed',
       );
       if (!imageDataUrl) {
@@ -981,7 +1207,13 @@ export const LoginPage: React.FC = () => {
   };
 
   const openUnlockView = (identifierHint?: string, canUseFace?: boolean) => {
-    const cleanHint = (identifierHint ?? lockedState?.identifier ?? clientIdentifier ?? email).trim();
+    const cleanHint = (
+      identifierHint ??
+      lockedState?.identifier ??
+      clientIdentifier ??
+      passwordIdentifier ??
+      email
+    ).trim();
     if (cleanHint) setUnlockIdentifier(cleanHint);
     const allowFace = Boolean(faceAuthEnabled && (canUseFace ?? lockedState?.canUnlockWithFace ?? true));
     setUnlockMethod(allowFace ? 'face' : 'recovery_code');
@@ -1192,9 +1424,16 @@ export const LoginPage: React.FC = () => {
 
   const handleConfirmRecoveryGate = () => {
     if (!pendingRecoveryGate) return;
-    const {token, user: createdUser, targetChannel} = pendingRecoveryGate;
-    skipAutoRedirectRef.current = true;
+    const {token, pendingApproval, pendingDepartmentName, user: createdUser, targetChannel} =
+      pendingRecoveryGate;
     setPendingRecoveryGate(null);
+    if (pendingApproval || !token) {
+      setNotice(
+        `${pendingDepartmentName || 'Department desk'} registration is awaiting Administrator or Manager approval. Your email is verified and recovery codes are saved.`,
+      );
+      return;
+    }
+    skipAutoRedirectRef.current = true;
     signInWithSession(token, createdUser);
     void queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
     void queryClient.invalidateQueries({queryKey: ['channels']});
@@ -1202,10 +1441,13 @@ export const LoginPage: React.FC = () => {
   };
 
   const isCompactLoginView = !isFirstRunSetup && !pendingRecoveryGate;
+  const hasActiveAuthChallenge = Boolean(
+    deviceChallenge || face2faChallenge || email2faChallenge || emailVerificationChallenge,
+  );
   const isRecoveryView =
-    isCompactLoginView && loginMethod === 'forgot' && !deviceChallenge && !face2faChallenge;
+    isCompactLoginView && loginMethod === 'forgot' && !hasActiveAuthChallenge;
   const isUnlockView =
-    isCompactLoginView && loginMethod === 'unlock' && !deviceChallenge && !face2faChallenge;
+    isCompactLoginView && loginMethod === 'unlock' && !hasActiveAuthChallenge;
   const backCls =
     'mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white';
   const pageAnim = {
@@ -1269,12 +1511,14 @@ export const LoginPage: React.FC = () => {
           isCompactLoginView ? 'max-w-lg' : 'max-w-2xl'
         }`}
       >
-        {deviceChallenge || face2faChallenge ? (
+        {hasActiveAuthChallenge ? (
           <button
             type="button"
             onClick={() => {
               setDeviceChallenge(null);
               setFace2faChallenge(null);
+              setEmail2faChallenge(null);
+              setEmailVerificationChallenge(null);
               setSelectedChallengeMethod(null);
               resetFeedback();
             }}
@@ -1470,7 +1714,11 @@ export const LoginPage: React.FC = () => {
                   onClick={handleConfirmRecoveryGate}
                   className={`${primaryBtn} ml-auto`}
                 >
-                  <span>I’ve saved my codes. Enter workspace</span>
+                  <span>
+                    {pendingRecoveryGate.pendingApproval
+                      ? 'I’ve saved my codes. Back to sign in'
+                      : 'I’ve saved my codes. Enter workspace'}
+                  </span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -1679,6 +1927,186 @@ export const LoginPage: React.FC = () => {
                 )}
               </AnimatePresence>
             </motion.form>
+          ) : emailVerificationChallenge ? (
+            <motion.form
+              key="email-verification-challenge"
+              {...pageAnim}
+              onSubmit={(e) => void handleVerifyEmailLoginSubmit(e)}
+              className="space-y-5"
+            >
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>Email verification required</span>
+                </div>
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                  Verify your email to sign in
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Enter the 6-digit confirmation code sent to{' '}
+                  <span className="font-semibold text-neutral-900 dark:text-white">
+                    {emailVerificationChallenge.emailMasked || 'your account email'}
+                  </span>
+                  .
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                <Field
+                  label="6-digit verification code"
+                  labelAside={
+                    <button
+                      type="button"
+                      disabled={submitting || emailVerifyResendCooldown > 0 || !isOnline}
+                      onClick={() => void handleResendEmailVerification()}
+                      className="text-xs font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
+                    >
+                      {submitting
+                        ? 'Sending…'
+                        : emailVerifyResendCooldown > 0
+                          ? `Resend in ${emailVerifyResendCooldown}s`
+                          : 'Resend code'}
+                    </button>
+                  }
+                >
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      value={emailVerificationCode}
+                      onChange={(e) => setEmailVerificationCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 482910"
+                      className={`${inputCls} font-mono tracking-widest`}
+                    />
+                  )}
+                </Field>
+                <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  Verification codes expire in 10 minutes. Check your spam folder if needed.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || emailVerificationCode.trim().length !== 6 || !isOnline}
+                className={`${primaryBtn} w-full py-3`}
+              >
+                <span>{submitting ? 'Verifying…' : 'Verify email & sign in'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </motion.form>
+          ) : email2faChallenge ? (
+            <motion.form
+              key="email-2fa-challenge"
+              {...pageAnim}
+              onSubmit={(e) => void handleVerifyEmail2faSubmit(e)}
+              className="space-y-5"
+            >
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>Two-factor email verification</span>
+                </div>
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                  Enter verification code
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  {email2faChallenge.userName ? `${email2faChallenge.userName}, your` : 'Your'}{' '}
+                  {email2faChallenge.authMethod === 'passcode' ? 'passcode' : 'password'} matched.
+                  Enter the 6-digit code sent to{' '}
+                  <span className="font-semibold text-neutral-900 dark:text-white">
+                    {email2faChallenge.emailMasked || 'your email'}
+                  </span>
+                  .
+                </p>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                {email2faUseRecovery ? (
+                  <Field label="Single-use backup recovery code">
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="text"
+                        required
+                        autoComplete="off"
+                        value={email2faRecoveryCode}
+                        onChange={(e) => setEmail2faRecoveryCode(e.target.value.toUpperCase())}
+                        placeholder="HC-XXXX-XXXX"
+                        className={`${inputCls} font-mono tracking-wider`}
+                      />
+                    )}
+                  </Field>
+                ) : (
+                  <Field
+                    label="6-digit email verification code"
+                    labelAside={
+                      <button
+                        type="button"
+                        disabled={submitting || email2faResendCooldown > 0 || !isOnline}
+                        onClick={() => void handleResendEmail2fa()}
+                        className="text-xs font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
+                      >
+                        {submitting
+                          ? 'Sending…'
+                          : email2faResendCooldown > 0
+                            ? `Resend in ${email2faResendCooldown}s`
+                            : 'Resend code'}
+                      </button>
+                    }
+                  >
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        required
+                        maxLength={6}
+                        value={email2faCode}
+                        onChange={(e) => setEmail2faCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="e.g. 482910"
+                        className={`${inputCls} font-mono tracking-widest`}
+                      />
+                    )}
+                  </Field>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail2faUseRecovery((prev) => !prev);
+                      setError(null);
+                    }}
+                    className="font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                  >
+                    {email2faUseRecovery
+                      ? 'Use 6-digit email code instead'
+                      : 'Use a backup recovery code'}
+                  </button>
+                  <span className="text-neutral-500 dark:text-neutral-400">Expires in 10 min</span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  submitting ||
+                  !isOnline ||
+                  (email2faUseRecovery
+                    ? !email2faRecoveryCode.trim()
+                    : email2faCode.trim().length !== 6)
+                }
+                className={`${primaryBtn} w-full py-3`}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>{submitting ? 'Verifying…' : 'Verify & sign in'}</span>
+              </button>
+            </motion.form>
           ) : face2faChallenge ? (
             <motion.div key="face-2fa-challenge" {...pageAnim} className="space-y-5">
               <div>
@@ -1707,7 +2135,7 @@ export const LoginPage: React.FC = () => {
                 onClick={() =>
                   launchLoginFaceCapture(
                     'face_2fa',
-                    loginMethod === 'passcode' ? clientIdentifier : email,
+                    loginMethod === 'passcode' ? clientIdentifier : passwordIdentifier,
                   )
                 }
                 className={`${primaryBtn} w-full py-3`}
@@ -2333,8 +2761,22 @@ export const LoginPage: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <Field label="Email address">
-                        {(id) => <input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={inputCls} />}
+                      <Field
+                        label="Email, phone number, or National ID"
+                        hint="Use your registered email, Kenyan phone number, or National ID / Maisha Namba"
+                      >
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            autoComplete="username"
+                            value={passwordIdentifier}
+                            onChange={(e) => setPasswordIdentifier(e.target.value)}
+                            placeholder="you@example.com, 0712345678, or 12345678"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
                       <Field
                         label="Password"
@@ -2342,6 +2784,9 @@ export const LoginPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
+                              if (!email.trim() && /^\S+@\S+$/.test(passwordIdentifier.trim())) {
+                                setEmail(passwordIdentifier.trim());
+                              }
                               setLoginMethod('forgot');
                               resetFeedback();
                             }}

@@ -129,6 +129,78 @@ export interface ChatMessage {
   pendingOffline?: boolean;
 }
 
+export interface DirectPeerSummary {
+  id: number;
+  name: string;
+  role: string;
+  avatarColor: string;
+  avatarUrl?: string | null;
+  isOnline: boolean;
+  departmentId?: number | null;
+  departmentShortCode?: string | null;
+}
+
+export interface DirectConversation {
+  id: number;
+  peer: DirectPeerSummary;
+  lastMessageAt: string | null;
+  unreadCount: number;
+  lastMessage: {
+    id: number;
+    senderId: number;
+    content: string;
+    attachmentName: string | null;
+    attachmentType: string | null;
+    hasAttachment: boolean;
+    createdAt: string;
+  } | null;
+  createdAt: string;
+}
+
+export interface DirectReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  content: string;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentCount?: number;
+}
+
+export interface DirectQuotedRoomPreview {
+  roomMessageId: number;
+  roomSlug: string;
+  roomName: string;
+  senderName: string;
+  content: string;
+}
+
+export interface DirectMessage {
+  id: number;
+  conversationId: number;
+  senderId: number;
+  senderName: string;
+  senderRole: string;
+  senderAvatarColor: string;
+  senderAvatarUrl?: string | null;
+  senderDepartmentShortCode?: string | null;
+  recipientId: number;
+  replyToMessageId: number | null;
+  replyTo?: DirectReplyPreview | null;
+  quotedRoomMessage?: DirectQuotedRoomPreview | null;
+  content: string;
+  attachmentUrl: string | null;
+  attachmentName: string | null;
+  attachmentType: string | null;
+  attachmentSize: number | null;
+  attachments?: MessageAttachment[];
+  clientTempId: string | null;
+  createdAt: string;
+  editedAt?: string | null;
+  reactions: ChatReaction[];
+}
+
 export interface OutboxFileEntry {
   blob: Blob;
   name: string;

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {and, eq, inArray} from 'drizzle-orm';
 import nodemailer, {type Transporter} from 'nodemailer';
 import * as webpush from 'web-push';
@@ -58,9 +59,82 @@ async function getEmailSettings() {
   return {host, port, user, pass, from, secure, enabled};
 }
 
+export function computeSmtpConfigSignature(s: {
+  enabled: boolean;
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+  secure: boolean;
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        enabled: Boolean(s.enabled),
+        host: s.host.trim().toLowerCase(),
+        port: Number(s.port) || 587,
+        user: s.user.trim(),
+        pass: s.pass,
+        from: s.from.trim(),
+        secure: Boolean(s.secure),
+      }),
+    )
+    .digest('hex');
+}
+
 export async function isEmailConfigured(): Promise<boolean> {
   const s = await getEmailSettings();
   return Boolean(s.enabled && s.host && s.user && s.pass);
+}
+
+export async function getSmtpTestStatus(): Promise<{
+  smtpTested: boolean;
+  smtpTestedAt: string | null;
+  smtpTestedRecipient: string;
+}> {
+  const s = await getEmailSettings();
+  if (!(s.enabled && s.host && s.user && s.pass)) {
+    return {smtpTested: false, smtpTestedAt: null, smtpTestedRecipient: ''};
+  }
+  const cfg = await getAppConfigMap();
+  const activeSig = computeSmtpConfigSignature(s);
+  if (!cfg.smtp_tested_signature || cfg.smtp_tested_signature !== activeSig) {
+    return {smtpTested: false, smtpTestedAt: null, smtpTestedRecipient: ''};
+  }
+  return {
+    smtpTested: true,
+    smtpTestedAt: cfg.smtp_tested_at || null,
+    smtpTestedRecipient: cfg.smtp_tested_recipient || '',
+  };
+}
+
+export async function isSmtpTested(): Promise<boolean> {
+  const status = await getSmtpTestStatus();
+  return status.smtpTested;
+}
+
+export async function clearSmtpTested(): Promise<void> {
+  await setAppConfigValue('smtp_tested_signature', '');
+  await setAppConfigValue('smtp_tested_at', '');
+  await setAppConfigValue('smtp_tested_recipient', '');
+}
+
+export async function markSmtpTested(recipient: string): Promise<{
+  smtpTestedAt: string;
+  smtpTestedRecipient: string;
+}> {
+  const s = await getEmailSettings();
+  const activeSig = computeSmtpConfigSignature(s);
+  const now = new Date().toISOString();
+  await setAppConfigValue('smtp_tested_signature', activeSig);
+  await setAppConfigValue('smtp_tested_at', now);
+  await setAppConfigValue('smtp_tested_recipient', recipient.trim());
+  return {
+    smtpTestedAt: now,
+    smtpTestedRecipient: recipient.trim(),
+  };
 }
 
 function resolveDefaultVapidSubject(cfg: Record<string, string>): string {
@@ -222,7 +296,7 @@ async function getMailTransporter(): Promise<{transporter: Transporter; from: st
     return null;
   }
 
-  const signature = `${s.host}:${s.port}:${s.secure}:${s.user}:${s.pass.length}`;
+  const signature = computeSmtpConfigSignature(s);
   if (!cachedTransporter || cachedSmtpSignature !== signature) {
     cachedTransporter = nodemailer.createTransport({
       host: s.host,
@@ -237,6 +311,95 @@ async function getMailTransporter(): Promise<{transporter: Transporter; from: st
     transporter: cachedTransporter,
     from: s.from || `Huduma Hub <${s.user}>`,
   };
+}
+
+export async function sendSmtpTestEmail(params: {
+  to: string;
+  appName: string;
+  subject?: string;
+  text?: string;
+  html?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  smtpTestedAt?: string;
+  smtpTestedRecipient?: string;
+}> {
+  const s = await getEmailSettings();
+  if (!s.enabled) {
+    return {ok: false, error: 'Email notifications (SMTP) are currently disabled in settings.'};
+  }
+  if (!s.host || !s.user || !s.pass) {
+    return {
+      ok: false,
+      error: 'Complete the SMTP host, username, and password and save settings before testing.',
+    };
+  }
+
+  const recipient = params.to.trim();
+  const from = s.from || `Huduma Hub <${s.user}>`;
+  const subject = params.subject || `[${params.appName}] SMTP Configuration Test`;
+  const text =
+    params.text ||
+    `Your SMTP configuration for ${params.appName} is working. Sign-up email verification and Email OTP 2FA can now send verification codes through ${s.host}:${s.port}.`;
+  const html =
+    params.html ||
+    `<p>Your SMTP configuration for <strong>Huduma Hub</strong> is verified and working.</p><p>Sign-up email verification and Email OTP two-factor authentication can now send messages through this mail server.</p>`;
+
+  const transporter = nodemailer.createTransport({
+    host: s.host,
+    port: s.port,
+    secure: s.secure,
+    auth: {user: s.user, pass: s.pass},
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 12000,
+  });
+
+  const now = new Date().toISOString();
+  try {
+    await transporter.verify();
+    await transporter.sendMail({
+      from,
+      to: recipient,
+      subject,
+      text,
+      html,
+    });
+    cachedTransporter = transporter;
+    cachedSmtpSignature = computeSmtpConfigSignature(s);
+
+    await db.insert(emailLogs).values({
+      recipientEmail: recipient,
+      subject,
+      bodyPreview: text.slice(0, 220),
+      status: 'delivered',
+      previewUrl: null,
+      createdAt: now,
+    });
+
+    const tested = await markSmtpTested(recipient);
+    return {
+      ok: true,
+      smtpTestedAt: tested.smtpTestedAt,
+      smtpTestedRecipient: tested.smtpTestedRecipient,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'SMTP verification failed';
+    await clearSmtpTested();
+    await db.insert(emailLogs).values({
+      recipientEmail: recipient,
+      subject,
+      bodyPreview: `SMTP test failed: ${message}`.slice(0, 220),
+      status: 'failed',
+      previewUrl: null,
+      createdAt: now,
+    });
+    return {
+      ok: false,
+      error: message,
+    };
+  }
 }
 
 export async function sendEmailNotification(params: {

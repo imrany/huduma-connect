@@ -604,6 +604,8 @@ export async function resolveServerSeo(
 
   const isPrivateWorkspaceRoute =
     pathname === '/departments' ||
+    pathname === '/dm' ||
+    pathname.startsWith('/dm/') ||
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chatrooms/') ||
     pathname.startsWith('/admin') ||

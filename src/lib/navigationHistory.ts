@@ -50,6 +50,8 @@ export function isProtectedPathname(pathname: string): boolean {
     pathname === '/departments' ||
     pathname.startsWith('/chatrooms') ||
     pathname.startsWith('/channels') ||
+    pathname === '/dm' ||
+    pathname.startsWith('/dm/') ||
     pathname.startsWith('/poster')
   );
 }
@@ -159,6 +161,7 @@ export function describeRouteLabel(
   if (pathname === '/register') return 'Registration';
   if (pathname === '/privacy') return 'Privacy Policy';
   if (pathname === '/terms') return 'Terms of Service';
+  if (pathname === '/dm' || pathname.startsWith('/dm/')) return 'Private Chats';
 
   const rulesMatch = /^\/channels\/([^/]+)\/rules$/.exec(pathname);
   if (rulesMatch) {

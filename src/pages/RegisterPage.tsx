@@ -12,6 +12,7 @@ import {
   KeyRound,
   LocateFixed,
   Lock,
+  Mail,
   Plus,
   QrCode,
   RefreshCw,
@@ -40,8 +41,12 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
+  EmailTwoFactorChallengeError,
+  EmailVerificationRequiredError,
   FaceTwoFactorChallengeError,
   setAuthToken,
+  type EmailTwoFactorChallengePayload,
+  type EmailVerificationChallengePayload,
   type FaceTwoFactorChallengePayload,
   type LocationSource,
   type UserProfile,
@@ -136,7 +141,14 @@ function writeVerifiedDeptAccount(value: VerifiedDeptAccountState | null): void 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const searchParams = useSearch({strict: false}) as {mode?: string; join?: string};
-  const {user, isAuthLoading, isOnline, signInWithSession, logout} = useHuduma();
+  const {
+    user,
+    isAuthLoading,
+    isOnline,
+    signupEmailVerificationEnabled,
+    signInWithSession,
+    logout,
+  } = useHuduma();
   const toast = useToast();
 
   const {data: bootstrap} = useQuery({
@@ -299,6 +311,46 @@ export const RegisterPage: React.FC = () => {
   );
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
 
+  // Signup / unverified-account email OTP verification gate
+  const [emailVerificationChallenge, setEmailVerificationChallenge] = useState<
+    | (EmailVerificationChallengePayload & {
+        context: 'citizen' | 'department' | 'dept_link';
+        departmentName?: string;
+        departmentSlug?: string;
+        staySignedInReturnTo?: string;
+      })
+    | null
+  >(null);
+  const [emailVerificationCode, setEmailVerificationCode] = useState('');
+  const [emailVerifyResendCooldown, setEmailVerifyResendCooldown] = useState(0);
+  const [resendingEmailVerify, setResendingEmailVerify] = useState(false);
+
+  // Existing-account department linking Email OTP 2FA challenge
+  const [deptLinkEmail2faChallenge, setDeptLinkEmail2faChallenge] =
+    useState<EmailTwoFactorChallengePayload | null>(null);
+  const [deptLinkEmail2faCode, setDeptLinkEmail2faCode] = useState('');
+  const [deptLinkEmail2faRecoveryCode, setDeptLinkEmail2faRecoveryCode] = useState('');
+  const [deptLinkEmail2faUseRecovery, setDeptLinkEmail2faUseRecovery] = useState(false);
+  const [deptLinkEmail2faResendCooldown, setDeptLinkEmail2faResendCooldown] = useState(0);
+  const [verifyingDeptEmail2fa, setVerifyingDeptEmail2fa] = useState(false);
+  const [resendingDeptEmail2fa, setResendingDeptEmail2fa] = useState(false);
+
+  useEffect(() => {
+    if (emailVerifyResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setEmailVerifyResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [emailVerifyResendCooldown]);
+
+  useEffect(() => {
+    if (deptLinkEmail2faResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setDeptLinkEmail2faResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deptLinkEmail2faResendCooldown]);
+
   // Department details & officer assignment mode
   const [deptName, setDeptName] = usePersistedInput('', {storageKey: 'reg-deptName'});
   const [deptCode, setDeptCode] = usePersistedInput('', {storageKey: 'reg-deptCode'});
@@ -406,7 +458,15 @@ export const RegisterPage: React.FC = () => {
   }, [deptSignupDisabled, mode]);
 
   useEffect(() => {
-    if (!user || submitting || pendingRecoveryGate || pendingCitizenOnboarding) return;
+    if (
+      !user ||
+      submitting ||
+      pendingRecoveryGate ||
+      pendingCitizenOnboarding ||
+      emailVerificationChallenge
+    ) {
+      return;
+    }
     if (mode === 'department' || (searchParams?.mode === 'department' && !deptSignupDisabled)) {
       return;
     }
@@ -434,6 +494,7 @@ export const RegisterPage: React.FC = () => {
     submitting,
     pendingRecoveryGate,
     pendingCitizenOnboarding,
+    emailVerificationChallenge,
     searchParams?.mode,
     searchParams?.join,
     navigate,
@@ -625,7 +686,10 @@ export const RegisterPage: React.FC = () => {
   if (isFirstRunSetup) return <Navigate to="/login" />;
 
   const citizenTotalSteps = liveDepts.length > 0 ? 3 : 2;
-  const inGate = Boolean(pendingCitizenOnboarding) || Boolean(pendingRecoveryGate);
+  const inGate =
+    Boolean(pendingCitizenOnboarding) ||
+    Boolean(pendingRecoveryGate) ||
+    Boolean(emailVerificationChallenge);
 
   /** Wipe saved form values once registration succeeds (centres can share computers). */
   const clearSavedInputs = () => {
@@ -913,6 +977,33 @@ export const RegisterPage: React.FC = () => {
         faceCaptureDataUrl: faceCaptureDataUrl || undefined,
         idCardDataUrl: idCardDataUrl || undefined,
       });
+      if (res.requiresEmailVerification && res.verificationToken) {
+        clearSavedInputs();
+        setEmailVerificationChallenge({
+          requiresEmailVerification: true,
+          verificationToken: res.verificationToken,
+          email: res.email || email,
+          emailMasked: res.emailMasked,
+          expiresAt: res.expiresAt,
+          resendCooldownSeconds: res.resendCooldownSeconds,
+          user: res.user,
+          message: res.message,
+          context: 'citizen',
+        });
+        setEmailVerificationCode('');
+        setEmailVerifyResendCooldown(res.resendCooldownSeconds ?? 45);
+        setNotice(
+          res.message ||
+            `We sent a 6-digit verification code to ${res.emailMasked || res.email || email}.`,
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      if (!res.token || !res.user) {
+        throw new Error('Unexpected response while creating citizen account.');
+      }
+
       fireCelebrationConfetti();
       clearSavedInputs();
 
@@ -1123,6 +1214,7 @@ export const RegisterPage: React.FC = () => {
       });
       autoPulledUserIdRef.current = res.user.id;
       setVerifiedExistingAccount({user: res.user, linkToken: res.linkToken});
+      setDeptLinkEmail2faChallenge(null);
       setUseDifferentAccount(Boolean(user && res.user.id !== user.id));
       setDeptUserMode('existing');
       setExistingPassword('');
@@ -1138,11 +1230,217 @@ export const RegisterPage: React.FC = () => {
         launchDeptVerify2faCapture(err.challenge, ident);
         return;
       }
+      if (err instanceof EmailTwoFactorChallengeError) {
+        setError(null);
+        setNotice(err.message);
+        setDeptLinkEmail2faChallenge(err.challenge);
+        setDeptLinkEmail2faCode('');
+        setDeptLinkEmail2faRecoveryCode('');
+        setDeptLinkEmail2faUseRecovery(false);
+        setDeptLinkEmail2faResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+        return;
+      }
+      if (err instanceof EmailVerificationRequiredError) {
+        setError(null);
+        setNotice(err.message);
+        setEmailVerificationChallenge({
+          ...err.challenge,
+          context: 'dept_link',
+        });
+        setEmailVerificationCode('');
+        setEmailVerifyResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Account verification failed';
       setError(msg);
       toast.error(msg);
     } finally {
       setVerifyingAccount(false);
+    }
+  };
+
+  const handleSubmitDeptLinkEmail2fa = async () => {
+    if (!deptLinkEmail2faChallenge) return;
+    resetFeedback();
+    setVerifyingDeptEmail2fa(true);
+    try {
+      const res = await api.verifyDepartmentAccountEmail2fa({
+        challengeToken: deptLinkEmail2faChallenge.challengeToken,
+        ...(deptLinkEmail2faUseRecovery
+          ? {recoveryCode: deptLinkEmail2faRecoveryCode}
+          : {code: deptLinkEmail2faCode}),
+      });
+      autoPulledUserIdRef.current = res.user.id;
+      setVerifiedExistingAccount({user: res.user, linkToken: res.linkToken});
+      setDeptLinkEmail2faChallenge(null);
+      setDeptLinkEmail2faCode('');
+      setDeptLinkEmail2faRecoveryCode('');
+      setUseDifferentAccount(Boolean(user && res.user.id !== user.id));
+      setDeptUserMode('existing');
+      setExistingPassword('');
+      setExistingPasscode('');
+      pullContactFromAccount(res.user, false);
+      const msg = `Two-factor email verification passed for ${res.user.name}. Officer profile details pulled for setup.`;
+      setNotice(msg);
+      toast.success(`Details pulled from ${res.user.name}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Email OTP verification failed';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setVerifyingDeptEmail2fa(false);
+    }
+  };
+
+  const handleResendDeptLinkEmail2fa = async () => {
+    if (!deptLinkEmail2faChallenge || resendingDeptEmail2fa || deptLinkEmail2faResendCooldown > 0) {
+      return;
+    }
+    resetFeedback();
+    setResendingDeptEmail2fa(true);
+    try {
+      const res = await api.resendEmail2faLogin(deptLinkEmail2faChallenge.challengeToken);
+      setDeptLinkEmail2faChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              challengeToken: res.challengeToken,
+              emailMasked: res.emailMasked,
+              expiresAt: res.expiresAt,
+              resendCooldownSeconds: res.resendCooldownSeconds,
+            }
+          : prev,
+      );
+      setDeptLinkEmail2faResendCooldown(res.resendCooldownSeconds ?? 45);
+      setNotice(`A fresh 6-digit verification code was sent to ${res.emailMasked}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not resend verification code';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setResendingDeptEmail2fa(false);
+    }
+  };
+
+  const handleVerifySignupEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailVerificationChallenge) return;
+    resetFeedback();
+    setSubmitting(true);
+    try {
+      const res = await api.verifySignupEmail({
+        verificationToken: emailVerificationChallenge.verificationToken,
+        code: emailVerificationCode.trim(),
+      });
+      const currentContext = emailVerificationChallenge.context;
+      const pendingDeptName = emailVerificationChallenge.departmentName;
+      const pendingDeptSlug =
+        emailVerificationChallenge.departmentSlug || res.department?.slug || 'general';
+      const staySignedInTarget = emailVerificationChallenge.staySignedInReturnTo;
+
+      setEmailVerificationChallenge(null);
+      setEmailVerificationCode('');
+      setSubmitting(false);
+
+      if (currentContext === 'dept_link') {
+        const msg = 'Email verified. Click "Verify & pull account details" to continue.';
+        setNotice(msg);
+        toast.success(msg);
+        return;
+      }
+
+      fireCelebrationConfetti();
+
+      if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        const deptCodeLabel = res.department?.shortCode || 'DESK';
+        setPendingRecoveryGate({
+          token: res.token,
+          pendingApproval: Boolean(res.pendingApproval),
+          pendingDepartmentName: pendingDeptName || res.department?.name,
+          staySignedInReturnTo: staySignedInTarget,
+          openCitizenOnboarding: !res.pendingApproval && res.user.role === 'citizen' && liveDepts.length > 0,
+          user: res.user,
+          targetChannel: res.pendingApproval ? 'general' : pendingDeptSlug,
+          codes: res.recoveryCodes,
+          title:
+            currentContext === 'department'
+              ? `Save ${deptCodeLabel} officer recovery codes`
+              : 'Save your citizen recovery codes',
+        });
+        return;
+      }
+
+      if (res.pendingApproval || !res.token) {
+        if (staySignedInTarget) {
+          toast.success(
+            `${pendingDeptName || 'Department desk'} registration submitted for approval by the centre Administrator or Manager.`,
+          );
+          if (staySignedInTarget === '/admin') {
+            void navigate({to: '/admin'});
+          } else {
+            void navigate({to: '/channels/$channelId', params: {channelId: 'general'}});
+          }
+          return;
+        }
+        void navigate({
+          to: '/login',
+          search: {pendingDept: pendingDeptName || res.department?.name || 'Your department desk'},
+        });
+        return;
+      }
+
+      if (res.user.role === 'citizen' && liveDepts.length > 0) {
+        const preselected = searchParams?.join
+          ? liveDepts.filter((d) => d.slug === searchParams.join).map((d) => d.id)
+          : [];
+        setSelectedOnboardingDeptIds(preselected);
+        setDeptPickerSearch('');
+        setPendingCitizenOnboarding({token: res.token, user: res.user});
+        return;
+      }
+
+      signInWithSession(res.token, res.user);
+      void navigate({
+        to: '/channels/$channelId',
+        params: {channelId: pendingDeptSlug},
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Email verification failed';
+      setError(msg);
+      toast.error(msg);
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendSignupEmailVerification = async () => {
+    if (!emailVerificationChallenge || resendingEmailVerify || emailVerifyResendCooldown > 0) {
+      return;
+    }
+    resetFeedback();
+    setResendingEmailVerify(true);
+    try {
+      const res = await api.resendSignupEmailVerification({
+        verificationToken: emailVerificationChallenge.verificationToken,
+      });
+      setEmailVerificationChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              verificationToken: res.verificationToken,
+              emailMasked: res.emailMasked,
+              expiresAt: res.expiresAt,
+              resendCooldownSeconds: res.resendCooldownSeconds,
+            }
+          : prev,
+      );
+      setEmailVerifyResendCooldown(res.resendCooldownSeconds ?? 45);
+      setNotice(`A fresh 6-digit verification code was sent to ${res.emailMasked}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not resend verification code';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setResendingEmailVerify(false);
     }
   };
 
@@ -1327,6 +1625,46 @@ export const RegisterPage: React.FC = () => {
       const createdDeptSlug = createdDept?.slug || '';
       const linkedOfficer = res.user ?? activeDeptAccount ?? undefined;
 
+      if (res.requiresEmailVerification && res.verificationToken) {
+        const linkedOwnSignedInAccount = Boolean(
+          user && linkedOfficer && linkedOfficer.id === user.id,
+        );
+        const staySignedInTarget =
+          user && !linkedOwnSignedInAccount
+            ? user.role === 'admin' || user.role === 'manager'
+              ? '/admin'
+              : '/channels/general'
+            : undefined;
+        if (linkedOwnSignedInAccount) {
+          logout();
+        }
+        clearSavedInputs();
+        setSubmitting(false);
+        setEmailVerificationChallenge({
+          requiresEmailVerification: true,
+          verificationToken: res.verificationToken,
+          email: res.email || email,
+          emailMasked: res.emailMasked,
+          expiresAt: res.expiresAt,
+          resendCooldownSeconds: res.resendCooldownSeconds,
+          pendingApproval: Boolean(res.pendingApproval),
+          user: linkedOfficer,
+          department: createdDept,
+          message: res.message,
+          context: 'department',
+          departmentName: createdDeptName,
+          departmentSlug: createdDeptSlug || 'general',
+          staySignedInReturnTo: staySignedInTarget,
+        });
+        setEmailVerificationCode('');
+        setEmailVerifyResendCooldown(res.resendCooldownSeconds ?? 45);
+        setNotice(
+          res.message ||
+            `We sent a 6-digit verification code to ${res.emailMasked || res.email || email}.`,
+        );
+        return;
+      }
+
       fireCelebrationConfetti();
       clearSavedInputs();
       setSubmitting(false);
@@ -1392,6 +1730,29 @@ export const RegisterPage: React.FC = () => {
         setNotice(err.message);
         setSubmitting(false);
         launchDeptVerify2faCapture(err.challenge, existingIdentifier.trim());
+        return;
+      }
+      if (err instanceof EmailTwoFactorChallengeError) {
+        setError(null);
+        setNotice(err.message);
+        setDeptLinkEmail2faChallenge(err.challenge);
+        setDeptLinkEmail2faCode('');
+        setDeptLinkEmail2faRecoveryCode('');
+        setDeptLinkEmail2faUseRecovery(false);
+        setDeptLinkEmail2faResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+        setSubmitting(false);
+        return;
+      }
+      if (err instanceof EmailVerificationRequiredError) {
+        setError(null);
+        setNotice(err.message);
+        setEmailVerificationChallenge({
+          ...err.challenge,
+          context: 'dept_link',
+        });
+        setEmailVerificationCode('');
+        setEmailVerifyResendCooldown(err.challenge.resendCooldownSeconds ?? 45);
+        setSubmitting(false);
         return;
       }
       const msg = err instanceof Error ? err.message : 'Department registration failed';
@@ -1633,7 +1994,102 @@ export const RegisterPage: React.FC = () => {
         </AnimatePresence>
 
         <AnimatePresence mode="wait">
-          {pendingCitizenOnboarding ? (
+          {emailVerificationChallenge ? (
+            <motion.form
+              key="email-verification-gate"
+              {...pageAnim}
+              onSubmit={(e) => void handleVerifySignupEmail(e)}
+              className="space-y-6"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <Mail className="h-5 w-5" />
+                </div>
+                <div>
+                  <h1 className="font-display text-2xl font-bold text-neutral-900 dark:text-white">
+                    Verify your email address
+                  </h1>
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                    Enter the 6-digit verification code sent to{' '}
+                    <span className="font-semibold text-neutral-900 dark:text-white">
+                      {emailVerificationChallenge.emailMasked ||
+                        emailVerificationChallenge.email ||
+                        'your email'}
+                    </span>
+                    .
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
+                <Field
+                  label="6-digit verification code"
+                  labelAside={
+                    <button
+                      type="button"
+                      disabled={resendingEmailVerify || emailVerifyResendCooldown > 0 || !isOnline}
+                      onClick={() => void handleResendSignupEmailVerification()}
+                      className="text-xs font-semibold text-red-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
+                    >
+                      {resendingEmailVerify
+                        ? 'Sending…'
+                        : emailVerifyResendCooldown > 0
+                          ? `Resend in ${emailVerifyResendCooldown}s`
+                          : 'Resend code'}
+                    </button>
+                  }
+                >
+                  {(id) => (
+                    <input
+                      id={id}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      value={emailVerificationCode}
+                      onChange={(e) => setEmailVerificationCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 482910"
+                      className={`${inputCls} font-mono tracking-widest`}
+                    />
+                  )}
+                </Field>
+                <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  Codes expire after 10 minutes. Check your spam or promotions folder if it does not arrive right away.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                {emailVerificationChallenge.context === 'dept_link' ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setEmailVerificationChallenge(null);
+                      setEmailVerificationCode('');
+                      resetFeedback();
+                    }}
+                    className={outlineBtn}
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>Back to officer link</span>
+                  </button>
+                ) : (
+                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                    Verified accounts receive recovery codes next.
+                  </span>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting || emailVerificationCode.trim().length !== 6 || !isOnline}
+                  className={`${primaryBtn} ml-auto py-3`}
+                >
+                  <span>{submitting ? 'Verifying…' : 'Verify email & continue'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </motion.form>
+          ) : pendingCitizenOnboarding ? (
             <motion.div key="citizen-dept-onboarding" {...pageAnim} className="space-y-6">
               <StepProgressHeader progressLabel="Registration progress"
                 title={<NumberedTitle n="03">Choose your departments</NumberedTitle>}
@@ -2164,6 +2620,15 @@ export const RegisterPage: React.FC = () => {
                       total={citizenTotalSteps}
                       onGo={goToCitizenStep}
                     />
+
+                    {signupEmailVerificationEnabled && (
+                      <div className="flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
+                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                        <span>
+                          Email verification is enabled — we’ll send a 6-digit confirmation code to your email address right after you submit.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Email address" className="sm:col-span-2">
@@ -2954,10 +3419,137 @@ export const RegisterPage: React.FC = () => {
                               <span>{verifyingAccount ? 'Verifying…' : 'Verify & pull account details'}</span>
                             </button>
                           </div>
+
+                          {deptLinkEmail2faChallenge && (
+                            <div className="space-y-3 rounded-lg border border-red-200 bg-white p-3.5 dark:border-red-900/60 dark:bg-neutral-950">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900 dark:text-white">
+                                    <Mail className="h-3.5 w-3.5 text-red-600" />
+                                    <span>Two-factor email verification required</span>
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                                    Enter the 6-digit code sent to{' '}
+                                    <span className="font-semibold text-neutral-900 dark:text-white">
+                                      {deptLinkEmail2faChallenge.emailMasked || 'your account email'}
+                                    </span>
+                                    .
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeptLinkEmail2faChallenge(null);
+                                    setDeptLinkEmail2faCode('');
+                                    setDeptLinkEmail2faRecoveryCode('');
+                                  }}
+                                  className="text-[11px] font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+
+                              {deptLinkEmail2faUseRecovery ? (
+                                <Field label="Single-use backup recovery code">
+                                  {(id) => (
+                                    <input
+                                      id={id}
+                                      type="text"
+                                      autoComplete="off"
+                                      value={deptLinkEmail2faRecoveryCode}
+                                      onChange={(e) =>
+                                        setDeptLinkEmail2faRecoveryCode(e.target.value.toUpperCase())
+                                      }
+                                      placeholder="HC-XXXX-XXXX"
+                                      className={`${inputCls} font-mono tracking-wider`}
+                                    />
+                                  )}
+                                </Field>
+                              ) : (
+                                <Field
+                                  label="6-digit email OTP code"
+                                  labelAside={
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        resendingDeptEmail2fa ||
+                                        deptLinkEmail2faResendCooldown > 0 ||
+                                        !isOnline
+                                      }
+                                      onClick={() => void handleResendDeptLinkEmail2fa()}
+                                      className="text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                                    >
+                                      {resendingDeptEmail2fa
+                                        ? 'Sending…'
+                                        : deptLinkEmail2faResendCooldown > 0
+                                          ? `Resend in ${deptLinkEmail2faResendCooldown}s`
+                                          : 'Resend code'}
+                                    </button>
+                                  }
+                                >
+                                  {(id) => (
+                                    <input
+                                      id={id}
+                                      type="text"
+                                      inputMode="numeric"
+                                      autoComplete="one-time-code"
+                                      maxLength={6}
+                                      value={deptLinkEmail2faCode}
+                                      onChange={(e) =>
+                                        setDeptLinkEmail2faCode(e.target.value.replace(/\D/g, ''))
+                                      }
+                                      placeholder="e.g. 482910"
+                                      className={`${inputCls} font-mono tracking-widest`}
+                                    />
+                                  )}
+                                </Field>
+                              )}
+
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeptLinkEmail2faUseRecovery((prev) => !prev)
+                                  }
+                                  className="text-[11px] font-semibold text-neutral-600 hover:text-black hover:underline dark:text-neutral-400 dark:hover:text-white"
+                                >
+                                  {deptLinkEmail2faUseRecovery
+                                    ? 'Use 6-digit email code instead'
+                                    : 'Use backup recovery code'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    verifyingDeptEmail2fa ||
+                                    !isOnline ||
+                                    (deptLinkEmail2faUseRecovery
+                                      ? !deptLinkEmail2faRecoveryCode.trim()
+                                      : deptLinkEmail2faCode.trim().length !== 6)
+                                  }
+                                  onClick={() => void handleSubmitDeptLinkEmail2fa()}
+                                  className={primaryBtn}
+                                >
+                                  <span>
+                                    {verifyingDeptEmail2fa
+                                      ? 'Verifying…'
+                                      : 'Verify code & pull details'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2">
+                        {signupEmailVerificationEnabled && (
+                          <div className="sm:col-span-2 flex items-start gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
+                            <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                            <span>
+                              Email verification is enabled — we’ll send a 6-digit confirmation code to the officer email after you submit.
+                            </span>
+                          </div>
+                        )}
                         <Field label="Officer full name">
                           {(id) => <input id={id} type="text" required autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Officer full name" className={inputCls} />}
                         </Field>

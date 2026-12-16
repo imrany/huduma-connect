@@ -6,6 +6,11 @@ import type {
   ChatPoll,
   ChatPollOption,
   ChatReaction,
+  DirectConversation,
+  DirectMessage,
+  DirectPeerSummary,
+  DirectQuotedRoomPreview,
+  DirectReplyPreview,
   PollVoterSummary,
 } from './offlineDb.ts';
 import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
@@ -13,6 +18,11 @@ import type {ManagerPermissionKey, ManagerPermissions} from './permissions.ts';
 export type {
   ChatPoll,
   ChatPollOption,
+  DirectConversation,
+  DirectMessage,
+  DirectPeerSummary,
+  DirectQuotedRoomPreview,
+  DirectReplyPreview,
   ManagerPermissionKey,
   ManagerPermissions,
   PollVoterSummary,
@@ -53,6 +63,8 @@ export interface UserProfile {
   faceReferenceUrl?: string | null;
   faceCapturedAt?: string | null;
   face2faEnabled?: boolean;
+  emailVerified?: boolean;
+  email2faEnabled?: boolean;
   phone: string;
   nationalId: string;
   nationalIdStatus?: NationalIdVerificationStatus;
@@ -114,6 +126,8 @@ export interface BootstrapStatus {
   publicChatrooms?: CachedChannel[];
   capabilities?: {
     emailSupported: boolean;
+    smtpTested?: boolean;
+    signupEmailVerificationEnabled?: boolean;
     webpushSupported: boolean;
     maxMessageMediaMb?: number;
     faceVerificationMode?: FaceVerificationMode;
@@ -629,6 +643,56 @@ export class FaceTwoFactorChallengeError extends Error {
   }
 }
 
+export interface EmailTwoFactorChallengePayload {
+  requiresEmail2fa: true;
+  challengeToken: string;
+  context: 'login' | 'dept_link';
+  authMethod?: 'password' | 'passcode';
+  userName?: string;
+  emailMasked?: string;
+  expiresAt?: string;
+  resendCooldownSeconds?: number;
+}
+
+export class EmailTwoFactorChallengeError extends Error {
+  readonly challenge: EmailTwoFactorChallengePayload;
+
+  constructor(payload: EmailTwoFactorChallengePayload & {error?: string}) {
+    super(
+      payload.error ||
+        'Two-factor email verification is required. Enter the 6-digit code sent to your email.',
+    );
+    this.name = 'EmailTwoFactorChallengeError';
+    this.challenge = payload;
+  }
+}
+
+export interface EmailVerificationChallengePayload {
+  requiresEmailVerification: true;
+  verificationToken: string;
+  emailMasked?: string;
+  email?: string;
+  expiresAt?: string;
+  resendCooldownSeconds?: number;
+  pendingApproval?: boolean;
+  user?: UserProfile;
+  department?: CachedChannel;
+  message?: string;
+}
+
+export class EmailVerificationRequiredError extends Error {
+  readonly challenge: EmailVerificationChallengePayload;
+
+  constructor(payload: EmailVerificationChallengePayload & {error?: string}) {
+    super(
+      payload.error ||
+        'Please verify your email address before signing in.',
+    );
+    this.name = 'EmailVerificationRequiredError';
+    this.challenge = payload;
+  }
+}
+
 export class DeviceVerificationChallengeError extends Error {
   readonly challenge: DeviceChallengePayload;
 
@@ -824,6 +888,16 @@ async function apiFetch<T>(
         rawObj as unknown as FaceTwoFactorChallengePayload & {error?: string},
       );
     }
+    if (res.status === 409 && rawObj && rawObj.requiresEmail2fa) {
+      throw new EmailTwoFactorChallengeError(
+        rawObj as unknown as EmailTwoFactorChallengePayload & {error?: string},
+      );
+    }
+    if (res.status === 403 && rawObj && rawObj.requiresEmailVerification) {
+      throw new EmailVerificationRequiredError(
+        rawObj as unknown as EmailVerificationChallengePayload & {error?: string},
+      );
+    }
     if (res.status === 409 && rawObj && rawObj.requiresDeviceVerification) {
       throw new DeviceVerificationChallengeError(
         rawObj as unknown as DeviceChallengePayload & {error?: string},
@@ -884,6 +958,10 @@ export type AdminConfig = {
   faceAuthEnabled?: boolean;
   enforceSignupIdVerification?: boolean;
   emailSupported?: boolean;
+  smtpTested?: boolean;
+  smtpTestedAt?: string | null;
+  smtpTestedRecipient?: string;
+  signupEmailVerificationEnabled?: boolean;
   webpushSupported?: boolean;
   vapidKeysConfigured?: boolean;
   vapidKeySource?: 'env' | 'generated' | 'none';
@@ -1027,7 +1105,47 @@ export const api = {
     faceCaptureDataUrl?: string;
     idCardDataUrl?: string;
   }) =>
-    apiFetch<{token: string; user: UserProfile; recoveryCodes?: string[]}>('/api/auth/register', {
+    apiFetch<{
+      token?: string;
+      user?: UserProfile;
+      recoveryCodes?: string[];
+      requiresEmailVerification?: boolean;
+      verificationToken?: string;
+      email?: string;
+      emailMasked?: string;
+      expiresAt?: string;
+      resendCooldownSeconds?: number;
+      pendingApproval?: boolean;
+      message?: string;
+    }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  verifySignupEmail: (body: {verificationToken: string; code: string; deviceId?: string}) =>
+    apiFetch<{
+      ok: boolean;
+      verified: boolean;
+      pendingApproval?: boolean;
+      message?: string;
+      token?: string;
+      user: UserProfile;
+      department?: CachedChannel;
+      recoveryCodes?: string[];
+      currentDeviceId?: string;
+    }>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resendSignupEmailVerification: (body: {verificationToken?: string; identifier?: string}) =>
+    apiFetch<{
+      ok: boolean;
+      verificationToken: string;
+      emailMasked: string;
+      expiresAt: string;
+      resendCooldownSeconds: number;
+    }>('/api/auth/verify-email/resend', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -1078,10 +1196,29 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  verifyDepartmentAccountEmail2fa: (body: {
+    challengeToken: string;
+    code?: string;
+    recoveryCode?: string;
+  }) =>
+    apiFetch<{
+      user: UserProfile;
+      linkToken: string;
+    }>('/api/auth/verify-department-account/email-2fa', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   registerDepartment: (form: FormData) =>
     apiFetch<{
       token?: string;
       pendingApproval?: boolean;
+      requiresEmailVerification?: boolean;
+      verificationToken?: string;
+      email?: string;
+      emailMasked?: string;
+      expiresAt?: string;
+      resendCooldownSeconds?: number;
       message?: string;
       user?: UserProfile;
       department?: CachedChannel;
@@ -1091,7 +1228,13 @@ export const api = {
       body: form,
     }),
 
-  login: (body: {email: string; password: string; acceptedTerms: boolean; deviceId?: string}) =>
+  login: (body: {
+    identifier?: string;
+    email?: string;
+    password: string;
+    acceptedTerms: boolean;
+    deviceId?: string;
+  }) =>
     apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -1145,6 +1288,32 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+
+  verifyEmail2faLogin: (body: {
+    challengeToken: string;
+    code?: string;
+    recoveryCode?: string;
+    deviceId?: string;
+  }) =>
+    apiFetch<{token: string; user: UserProfile; currentDeviceId?: string}>(
+      '/api/auth/verify-email-2fa',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  resendEmail2faLogin: (challengeToken: string) =>
+    apiFetch<{
+      ok: boolean;
+      challengeToken: string;
+      emailMasked: string;
+      expiresAt: string;
+      resendCooldownSeconds: number;
+    }>('/api/auth/verify-email-2fa/resend', {
+      method: 'POST',
+      body: JSON.stringify({challengeToken}),
+    }),
 
   sendDeviceVerificationEmailCode: (challengeToken: string) =>
     apiFetch<{ok: boolean; message: string}>('/api/auth/verify-device/email-code', {
@@ -1337,6 +1506,7 @@ export const api = {
       remainingRecoveryCodes: number;
       hasPasscode: boolean;
       face2faEnabled?: boolean;
+      email2faEnabled?: boolean;
     }>('/api/auth/security'),
 
   updateRecoveryEmail: (body: {recoveryEmail: string; currentPassword: string}) =>
@@ -1368,6 +1538,12 @@ export const api = {
 
   updateFaceTwoFactor: (body: {enabled: boolean; currentPassword?: string}) =>
     apiFetch<{user: UserProfile; face2faEnabled: boolean}>('/api/auth/security/face-2fa', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  updateEmailTwoFactor: (body: {enabled: boolean; currentPassword?: string}) =>
+    apiFetch<{user: UserProfile; email2faEnabled: boolean}>('/api/auth/security/email-2fa', {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
@@ -1802,6 +1978,183 @@ export const api = {
       },
     ),
 
+  getDirectUsers: (query?: string) => {
+    const qs = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return apiFetch<{users: DirectPeerSummary[]}>(`/api/dm/users${qs}`);
+  },
+
+  getDirectConversations: () =>
+    apiFetch<{conversations: DirectConversation[]}>('/api/dm/conversations'),
+
+  openDirectConversation: (peerUserId: number) =>
+    apiFetch<{conversation: DirectConversation}>('/api/dm/conversations', {
+      method: 'POST',
+      body: JSON.stringify({peerUserId}),
+    }),
+
+  getDirectMessages: (
+    conversationId: number,
+    options?: {before?: number | null; limit?: number},
+  ) => {
+    const params = new URLSearchParams();
+    if (options?.before && options.before > 0) params.set('before', String(options.before));
+    if (options?.limit && options.limit > 0) params.set('limit', String(options.limit));
+    const qs = params.toString();
+    return apiFetch<{
+      conversation: DirectConversation;
+      messages: DirectMessage[];
+      pagination: {
+        hasMore: boolean;
+        nextBeforeId: number | null;
+        limit: number;
+      };
+    }>(`/api/dm/conversations/${conversationId}/messages${qs ? `?${qs}` : ''}`);
+  },
+
+  markDirectConversationRead: (conversationId: number) =>
+    apiFetch<{ok: boolean; lastReadMsgId: number | null}>(
+      `/api/dm/conversations/${conversationId}/read`,
+      {
+        method: 'POST',
+      },
+    ),
+
+  sendDirectMessage: (params: {
+    conversationId: number;
+    content: string;
+    replyToMessageId?: number | null;
+    quotedRoomMessageId?: number | null;
+    clientTempId?: string;
+    file?: Blob;
+    fileName?: string;
+    files?: Array<{blob: Blob; name?: string}>;
+    onUploadProgress?: (progress: {loaded: number; total: number; percent: number}) => void;
+  }) => {
+    const form = new FormData();
+    form.append('content', params.content);
+    if (params.replyToMessageId) {
+      form.append('replyToMessageId', String(params.replyToMessageId));
+    }
+    if (params.quotedRoomMessageId) {
+      form.append('quotedRoomMessageId', String(params.quotedRoomMessageId));
+    }
+    if (params.clientTempId) form.append('clientTempId', params.clientTempId);
+
+    const attachedList =
+      params.files && params.files.length > 0
+        ? params.files
+        : params.file
+          ? [{blob: params.file, name: params.fileName || 'attachment'}]
+          : [];
+
+    for (const entry of attachedList) {
+      form.append('attachments', entry.blob, entry.name || 'attachment');
+    }
+
+    if (params.onUploadProgress && typeof XMLHttpRequest !== 'undefined') {
+      return new Promise<{message: DirectMessage; deduplicated?: boolean}>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(
+          'POST',
+          resolveApiUrl(`/api/dm/conversations/${params.conversationId}/messages`),
+          true,
+        );
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('X-Device-Id', getClientDeviceId());
+        if (inMemoryToken) {
+          xhr.setRequestHeader('Authorization', `Bearer ${inMemoryToken}`);
+        }
+
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const percent = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+            params.onUploadProgress?.({
+              loaded: ev.loaded,
+              total: ev.total,
+              percent,
+            });
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed:
+            | ({error?: string} & {message: DirectMessage; deduplicated?: boolean})
+            | null = null;
+          if (xhr.responseText?.trim()) {
+            try {
+              parsed = rewriteApiAssetUrls(
+                JSON.parse(xhr.responseText) as {
+                  error?: string;
+                  message: DirectMessage;
+                  deduplicated?: boolean;
+                },
+              );
+            } catch {
+              parsed = null;
+            }
+          }
+          if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === 'object') {
+            params.onUploadProgress?.({loaded: 1, total: 1, percent: 100});
+            resolve(parsed);
+            return;
+          }
+          reject(new Error(parsed?.error || `Request failed (${xhr.status})`));
+        };
+
+        xhr.onerror = () => {
+          reject(new TypeError('Failed to fetch'));
+        };
+        xhr.ontimeout = () => {
+          reject(new TypeError('Request timed out'));
+        };
+        xhr.onabort = () => {
+          reject(new Error('Upload cancelled'));
+        };
+
+        xhr.send(form);
+      });
+    }
+
+    return apiFetch<{message: DirectMessage; deduplicated?: boolean}>(
+      `/api/dm/conversations/${params.conversationId}/messages`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  editDirectMessage: (messageId: number, content: string) =>
+    apiFetch<{message: DirectMessage}>(`/api/dm/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({content}),
+    }),
+
+  deleteDirectMessageMedia: (messageId: number, assetId?: number) => {
+    const query = typeof assetId === 'number' ? `?assetId=${assetId}` : '';
+    return apiFetch<{ok: boolean; deletedMessage: boolean; message?: DirectMessage}>(
+      `/api/dm/messages/${messageId}/media${query}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  deleteDirectMessage: (messageId: number) =>
+    apiFetch<{ok: boolean}>(`/api/dm/messages/${messageId}`, {
+      method: 'DELETE',
+    }),
+
+  toggleDirectReaction: (messageId: number, emoji: string) =>
+    apiFetch<{messageId: number; reactions: ChatReaction[]}>(
+      `/api/dm/messages/${messageId}/reactions`,
+      {
+        method: 'POST',
+        body: JSON.stringify({emoji}),
+      },
+    ),
+
   createChannelPoll: (
     slug: string,
     body: {
@@ -2222,6 +2575,19 @@ export const api = {
     apiFetch<AdminConfig>('/api/admin/config', {
       method: 'PATCH',
       body: JSON.stringify(body),
+    }),
+
+  testAdminSmtpEmail: (recipientEmail?: string) =>
+    apiFetch<{
+      ok: boolean;
+      smtpTested: boolean;
+      smtpTestedAt: string;
+      smtpTestedRecipient: string;
+      emailSupported: boolean;
+      signupEmailVerificationEnabled: boolean;
+    }>('/api/admin/config/test-email', {
+      method: 'POST',
+      body: JSON.stringify({recipientEmail}),
     }),
 
   updateMessageMediaLimit: (maxMessageMediaMb: number) =>
