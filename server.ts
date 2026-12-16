@@ -67,6 +67,7 @@ import {
   type ManagerPermissions,
 } from './src/lib/permissions.ts';
 import {
+  buildOtpVerificationEmailHtml,
   getSmtpTestStatus,
   getWebPushAdminStatus,
   initWebPush,
@@ -1884,7 +1885,19 @@ async function sendSignupVerificationChallenge(
     to: userRow.email,
     subject: `[${branding.appName}] Verify your email address`,
     text: `Hello ${userRow.name}, your email verification code for ${branding.appName} is ${challenge.code}. It expires in 15 minutes.`,
-    html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit verification code to confirm your email address on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 15 minutes.</p>`,
+    html: buildOtpVerificationEmailHtml({
+      branding,
+      badgeLabel: 'Email verification',
+      badgeTone: 'amber',
+      title: 'Verify your email address',
+      recipientName: userRow.name,
+      introText: `Enter this 6-digit verification code to confirm your email address and activate your account on ${branding.appName}.`,
+      code: challenge.code,
+      expiresInMinutes: 15,
+      detailRows: [{label: 'Account email', value: userRow.email}],
+      securityNote:
+        'If you did not create an account at this Huduma Centre workspace, you can safely ignore this message.',
+    }),
   });
 
   const masked = maskEmailAddress(userRow.email);
@@ -1940,7 +1953,21 @@ async function sendEmailTwoFactorChallenge(
     to: userRow.email,
     subject: `[${branding.appName}] Your two-factor sign-in code`,
     text: `Hello ${userRow.name}, your two-factor sign-in code for ${branding.appName} is ${challenge.code}. It expires in 10 minutes. If you did not try to sign in, change your password immediately.`,
-    html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit two-factor verification code to complete your ${context === 'login' ? 'sign-in' : 'account verification'} on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 10 minutes. If you did not attempt to sign in, secure your account immediately.</p>`,
+    html: buildOtpVerificationEmailHtml({
+      branding,
+      badgeLabel: 'Two-factor email OTP',
+      badgeTone: 'red',
+      title:
+        context === 'login'
+          ? 'Verify your sign-in code'
+          : 'Confirm your officer account link',
+      recipientName: userRow.name,
+      introText: `Your credentials matched. Enter the 6-digit verification code below to finish your ${context === 'login' ? 'sign-in' : 'department account verification'} on ${branding.appName}.`,
+      code: challenge.code,
+      expiresInMinutes: 10,
+      securityNote:
+        'If you did not attempt to sign in, someone may have your password. Change your password or lock your account immediately.',
+    }),
   });
 
   const masked = maskEmailAddress(userRow.email);
@@ -5504,7 +5531,19 @@ async function startServer() {
         to: userRow.email,
         subject: `[${branding.appName}] Your new email verification code`,
         text: `Hello ${userRow.name}, your new email verification code for ${branding.appName} is ${challenge.code}. It expires in 15 minutes.`,
-        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit verification code to confirm your email address on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 15 minutes.</p>`,
+        html: buildOtpVerificationEmailHtml({
+          branding,
+          badgeLabel: 'Email verification',
+          badgeTone: 'amber',
+          title: 'Your new verification code',
+          recipientName: userRow.name,
+          introText: `Use this fresh 6-digit verification code to confirm your email address on ${branding.appName}. Any earlier verification code has been replaced.`,
+          code: challenge.code,
+          expiresInMinutes: 15,
+          detailRows: [{label: 'Account email', value: userRow.email}],
+          securityNote:
+            'If you did not request a new verification code, you can safely ignore this email.',
+        }),
       });
 
       res.json({
@@ -5692,7 +5731,18 @@ async function startServer() {
         to: userRow.email,
         subject: `[${branding.appName}] Your two-factor sign-in code`,
         text: `Hello ${userRow.name}, your new two-factor verification code for ${branding.appName} is ${challenge.code}. It expires in 10 minutes.`,
-        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Enter this 6-digit two-factor verification code on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:24px;font-weight:700;letter-spacing:6px;margin:16px 0">${escapeHtml(challenge.code)}</p><p>This code expires in 10 minutes.</p>`,
+        html: buildOtpVerificationEmailHtml({
+          branding,
+          badgeLabel: 'Two-factor email OTP',
+          badgeTone: 'red',
+          title: 'Your new two-factor code',
+          recipientName: userRow.name,
+          introText: `Use this fresh 6-digit verification code to complete your ${parsed.purpose === 'dept_link_email_2fa' ? 'department account verification' : 'sign-in'} on ${branding.appName}.`,
+          code: challenge.code,
+          expiresInMinutes: 10,
+          securityNote:
+            'If you did not request a new sign-in code, secure your account and change your password immediately.',
+        }),
       });
 
       res.json({
@@ -5745,7 +5795,22 @@ async function startServer() {
         to: userRow.recoveryEmail || userRow.email,
         subject: `${branding.appName}: Verify New Device Sign-In`,
         text: `Hello ${userRow.name}, your 6-digit device verification code for ${device.deviceName} is ${verifyCode}. It expires in 10 minutes.`,
-        html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Use this 6-digit code to verify signing in on <strong>${escapeHtml(device.deviceName)}</strong>${device.ipAddress ? ` (${escapeHtml(device.ipAddress)})` : ''} and disconnect any previous active device:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${verifyCode}</p><p>Expires in 10 minutes.</p>`,
+        html: buildOtpVerificationEmailHtml({
+          branding,
+          badgeLabel: 'Single-device protection',
+          badgeTone: 'amber',
+          title: 'Verify & link this device',
+          recipientName: userRow.name,
+          introText: `Enter this 6-digit code to approve signing in on a new browser or device and disconnect any previous active session on ${branding.appName}.`,
+          code: verifyCode,
+          expiresInMinutes: 10,
+          detailRows: [
+            {label: 'Device', value: device.deviceName},
+            ...(device.ipAddress ? [{label: 'IP address', value: device.ipAddress}] : []),
+          ],
+          securityNote:
+            'If you did not try to link a new device, do not share this code and reset your password immediately.',
+        }),
       });
 
       res.json({
@@ -6417,7 +6482,19 @@ async function startServer() {
           to: targetEmail,
           subject: `${branding.appName}: Password Reset Code`,
           text: `Hello ${userRow.name}, your password reset code is ${resetCode}. It expires in 15 minutes.`,
-          html: `<p>Hello <strong>${escapeHtml(userRow.name)}</strong>,</p><p>Use the following 6-digit verification code to reset your ${escapeHtml(userRow.role)} password on <strong>${escapeHtml(branding.appName)}</strong>:</p><p style="font-size:22px;font-weight:bold;letter-spacing:4px;">${resetCode}</p><p>This code expires in 15 minutes. If you did not request this, secure your account using your recovery codes immediately.</p>`,
+          html: buildOtpVerificationEmailHtml({
+            branding,
+            badgeLabel: 'Account recovery',
+            badgeTone: 'red',
+            title: 'Reset your password',
+            recipientName: userRow.name,
+            introText: `Use the 6-digit verification code below to choose a new password for your ${userRow.role} account on ${branding.appName}.`,
+            code: resetCode,
+            expiresInMinutes: 15,
+            detailRows: [{label: 'Account role', value: userRow.role}],
+            securityNote:
+              'If you did not request a password reset, ignore this email or lock your account using your backup recovery codes.',
+          }),
         });
       }
 
@@ -17719,9 +17796,9 @@ async function startServer() {
       const result = await sendSmtpTestEmail({
         to: targetEmail,
         appName: branding.appName,
+        branding,
         subject: `[${branding.appName}] SMTP Configuration Test`,
         text: `Your SMTP configuration for ${branding.appName} is verified and working. Sign-up email verification and Email OTP 2FA can now deliver messages.`,
-        html: `<p>Your SMTP configuration for <strong>${escapeHtml(branding.appName)}</strong> is verified and working.</p><p>Sign-up email verification and Email OTP two-factor authentication are ready to deliver messages.</p>`,
       });
 
       broadcastConfigUpdated();

@@ -290,6 +290,233 @@ export async function initWebPush(): Promise<string | null> {
   return initWebPushPromise;
 }
 
+function escapeEmailHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export interface EmailBrandingContext {
+  appName?: string | null;
+  centerName?: string | null;
+  centerLocation?: string | null;
+  supportEmail?: string | null;
+  supportPhone?: string | null;
+}
+
+export function buildHudumaEmailShell(params: {
+  branding?: EmailBrandingContext;
+  preheader?: string;
+  badgeLabel: string;
+  badgeTone?: 'red' | 'amber' | 'emerald';
+  title: string;
+  greeting?: string;
+  introHtml: string;
+  bodyHtml: string;
+  securityNote?: string;
+}): string {
+  const centerName = (params.branding?.centerName || '').trim() || 'Huduma Centre';
+  const centerLocation = (params.branding?.centerLocation || '').trim();
+  const supportEmail = (params.branding?.supportEmail || '').trim();
+  const supportPhone = (params.branding?.supportPhone || '').trim();
+
+  const toneStyles =
+    params.badgeTone === 'amber'
+      ? {bg: '#fffbeb', text: '#92400e', border: '#fde68a', dot: '#d97706'}
+      : params.badgeTone === 'emerald'
+        ? {bg: '#ecfdf5', text: '#065f46', border: '#a7f3d0', dot: '#15803d'}
+        : {bg: '#fef2f2', text: '#b91c1c', border: '#fecaca', dot: '#dc2626'};
+
+  const supportParts: string[] = [];
+  if (supportEmail) {
+    supportParts.push(
+      `<a href="mailto:${escapeEmailHtml(supportEmail)}" style="color:#dc2626;text-decoration:none;font-weight:600;">${escapeEmailHtml(supportEmail)}</a>`,
+    );
+  }
+  if (supportPhone) {
+    supportParts.push(`<span style="color:#404040;">${escapeEmailHtml(supportPhone)}</span>`);
+  }
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeEmailHtml(params.title)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f5f5f4;font-family:'DM Sans','Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0a0a0a;-webkit-font-smoothing:antialiased;">
+  ${
+    params.preheader
+      ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${escapeEmailHtml(params.preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>`
+      : ''
+  }
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f5f5f4;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:540px;background-color:#ffffff;border:1px solid #e5e5e5;border-radius:14px;overflow:hidden;">
+          <!-- Kenyan Civic Tri-Color Accent Strip -->
+          <tr>
+            <td style="padding:0;font-size:0;line-height:0;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td width="34%" height="4" style="background-color:#171717;font-size:0;line-height:0;">&nbsp;</td>
+                  <td width="33%" height="4" style="background-color:#dc2626;font-size:0;line-height:0;">&nbsp;</td>
+                  <td width="33%" height="4" style="background-color:#15803d;font-size:0;line-height:0;">&nbsp;</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Header: Huduma Hub Wordmark + Active Centre -->
+          <tr>
+            <td style="padding:20px 26px 16px 26px;border-bottom:1px solid #f0f0ef;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td valign="middle" style="text-align:left;">
+                    <span style="display:inline-block;vertical-align:middle;font-family:'Plus Jakarta Sans','DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.025em;line-height:1;">
+                      <span style="color:#171717;">Huduma </span><span style="color:#15803d;">H</span><span style="color:#dc2626;">ub</span>
+                    </span>
+                  </td>
+                  <td valign="middle" style="text-align:right;font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#737373;">
+                    ${escapeEmailHtml(centerName)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding:26px 26px 24px 26px;">
+              <!-- Status Pill -->
+              <div style="margin:0 0 14px 0;">
+                <span style="display:inline-block;background-color:${toneStyles.bg};color:${toneStyles.text};border:1px solid ${toneStyles.border};border-radius:9999px;padding:4px 10px;font-size:11px;font-weight:700;letter-spacing:0.01em;line-height:1.2;">
+                  <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background-color:${toneStyles.dot};vertical-align:middle;margin-right:6px;"></span>${escapeEmailHtml(params.badgeLabel)}
+                </span>
+              </div>
+
+              <h1 style="margin:0 0 10px 0;font-family:'Plus Jakarta Sans','DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:22px;font-weight:700;line-height:1.25;letter-spacing:-0.02em;color:#0a0a0a;">
+                ${escapeEmailHtml(params.title)}
+              </h1>
+
+              ${
+                params.greeting
+                  ? `<p style="margin:0 0 8px 0;font-size:14px;line-height:1.6;color:#262626;">${params.greeting}</p>`
+                  : ''
+              }
+
+              <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#525252;">
+                ${params.introHtml}
+              </p>
+
+              ${params.bodyHtml}
+
+              ${
+                params.securityNote
+                  ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:20px;background-color:#fafafa;border:1px solid #e5e5e5;border-left:3px solid #dc2626;border-radius:8px;">
+                      <tr>
+                        <td style="padding:12px 14px;font-size:12px;line-height:1.55;color:#525252;">
+                          <strong style="color:#171717;">Security notice:</strong> ${escapeEmailHtml(params.securityNote)}
+                        </td>
+                      </tr>
+                    </table>`
+                  : ''
+              }
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:16px 26px;background-color:#fafafa;border-top:1px solid #e5e5e5;">
+              <p style="margin:0 0 4px 0;font-size:12px;font-weight:600;color:#262626;">
+                ${escapeEmailHtml(centerName)}${centerLocation ? ` <span style="font-weight:400;color:#737373;">&middot; ${escapeEmailHtml(centerLocation)}</span>` : ''}
+              </p>
+              ${
+                supportParts.length > 0
+                  ? `<p style="margin:0 0 6px 0;font-size:12px;line-height:1.5;color:#525252;">Support: ${supportParts.join(' &middot; ')}</p>`
+                  : ''
+              }
+              <p style="margin:0;font-size:11px;line-height:1.5;color:#737373;">
+                Automated security message from Huduma Hub. Huduma Centre staff will never ask you to read this code aloud.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export function buildOtpVerificationEmailHtml(params: {
+  branding?: EmailBrandingContext;
+  badgeLabel: string;
+  badgeTone?: 'red' | 'amber' | 'emerald';
+  title: string;
+  recipientName: string;
+  introText: string;
+  code: string;
+  expiresInMinutes: number;
+  detailRows?: Array<{label: string; value: string}>;
+  securityNote?: string;
+}): string {
+  const safeCode = escapeEmailHtml(params.code);
+  const detailRows = (params.detailRows || []).filter((r) => r.label && r.value);
+
+  const otpBoxHtml = `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#fafafa;border:1px solid #e5e5e5;border-radius:12px;">
+      <tr>
+        <td align="center" style="padding:20px 18px;">
+          <div style="margin:0 0 10px 0;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#525252;">
+            6-digit verification code
+          </div>
+          <div style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d4;border-bottom:3px solid #dc2626;border-radius:10px;padding:12px 24px;">
+            <span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;padding-left:0.28em;color:#0a0a0a;font-variant-numeric:tabular-nums;line-height:1.2;">${safeCode}</span>
+          </div>
+          <div style="margin:12px 0 0 0;font-size:12px;color:#525252;">
+            Expires in <strong style="color:#171717;">${params.expiresInMinutes} minutes</strong> &middot; Single-use code
+          </div>
+        </td>
+      </tr>
+      ${
+        detailRows.length > 0
+          ? `<tr>
+              <td style="padding:0 18px 16px 18px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-top:1px solid #e5e5e5;padding-top:10px;">
+                  ${detailRows
+                    .map(
+                      (row) => `
+                    <tr>
+                      <td style="padding:4px 0;font-size:12px;color:#737373;text-align:left;">${escapeEmailHtml(row.label)}</td>
+                      <td style="padding:4px 0;font-size:12px;font-weight:600;color:#171717;text-align:right;">${escapeEmailHtml(row.value)}</td>
+                    </tr>`,
+                    )
+                    .join('')}
+                </table>
+              </td>
+            </tr>`
+          : ''
+      }
+    </table>
+  `;
+
+  return buildHudumaEmailShell({
+    branding: params.branding,
+    preheader: `Your Huduma Hub verification code is ${params.code} (valid for ${params.expiresInMinutes} minutes).`,
+    badgeLabel: params.badgeLabel,
+    badgeTone: params.badgeTone ?? 'red',
+    title: params.title,
+    greeting: `Hello <strong>${escapeEmailHtml(params.recipientName)}</strong>,`,
+    introHtml: escapeEmailHtml(params.introText),
+    bodyHtml: otpBoxHtml,
+    securityNote: params.securityNote,
+  });
+}
+
 async function getMailTransporter(): Promise<{transporter: Transporter; from: string} | null> {
   const s = await getEmailSettings();
   if (!s.enabled || !s.host || !s.user || !s.pass) {
@@ -316,6 +543,7 @@ async function getMailTransporter(): Promise<{transporter: Transporter; from: st
 export async function sendSmtpTestEmail(params: {
   to: string;
   appName: string;
+  branding?: EmailBrandingContext;
   subject?: string;
   text?: string;
   html?: string;
@@ -344,7 +572,15 @@ export async function sendSmtpTestEmail(params: {
     `Your SMTP configuration for ${params.appName} is working. Sign-up email verification and Email OTP 2FA can now send verification codes through ${s.host}:${s.port}.`;
   const html =
     params.html ||
-    `<p>Your SMTP configuration for <strong>Huduma Hub</strong> is verified and working.</p><p>Sign-up email verification and Email OTP two-factor authentication can now send messages through this mail server.</p>`;
+    buildHudumaEmailShell({
+      branding: params.branding || {appName: params.appName},
+      preheader: `SMTP delivery is verified and ready for ${params.appName}.`,
+      badgeLabel: 'SMTP verified',
+      badgeTone: 'emerald',
+      title: 'Email delivery is ready',
+      introHtml: `Your SMTP mail server settings for <strong>${escapeEmailHtml(params.appName)}</strong> passed a live connection and delivery check.`,
+      bodyHtml: `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#fafafa;border:1px solid #e5e5e5;border-radius:12px;"><tr><td style="padding:16px 18px;font-size:13px;line-height:1.6;color:#262626;">Sign-up email verification and Email OTP two-factor authentication can now send codes securely through <strong>${escapeEmailHtml(s.host)}:${s.port}</strong>.</td></tr></table>`,
+    });
 
   const transporter = nodemailer.createTransport({
     host: s.host,
