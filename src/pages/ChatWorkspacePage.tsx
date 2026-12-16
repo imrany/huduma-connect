@@ -1050,13 +1050,14 @@ export const ChatWorkspacePage: React.FC = () => {
     staleTime: 20_000,
   });
 
-  const totalDmUnread = useMemo(
-    () =>
-      (dmConversationsData?.conversations || []).reduce(
-        (sum, c) => sum + (c.unreadCount || 0),
-        0,
-      ),
+  const dmConversations = useMemo(
+    () => dmConversationsData?.conversations || [],
     [dmConversationsData],
+  );
+
+  const totalDmUnread = useMemo(
+    () => dmConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
+    [dmConversations],
   );
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
@@ -4591,6 +4592,92 @@ export const ChatWorkspacePage: React.FC = () => {
                     </div>
                   )}
                 </>
+              )}
+
+              <CategoryHeader
+                label="Private chats"
+                count={dmConversations.length}
+                collapsible
+                collapsed={isSectionCollapsed('private-chats')}
+                onToggle={() => toggleSectionCollapsed('private-chats')}
+                controlsId="sidebar-private-chats-list"
+                action={
+                  !isReadOnlyManager ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        void navigate({to: '/dm'});
+                      }}
+                      aria-label="Start a private chat"
+                      title="Start a private chat"
+                      className={`rounded p-1 text-neutral-500 hover:bg-neutral-200/70 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white ${FOCUS_RING}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  ) : undefined
+                }
+              />
+              {!isSectionCollapsed('private-chats') && (
+                <div id="sidebar-private-chats-list" className="space-y-0.5">
+                  {dmConversations.length === 0 ? (
+                    <div className="px-2">
+                      <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                        No private chats yet.
+                      </p>
+                      {!isReadOnlyManager && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-2 w-full"
+                          onClick={() => {
+                            setMobileDrawerOpen(false);
+                            void navigate({to: '/dm'});
+                          }}
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>Start a private chat</span>
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    dmConversations.map((conv) =>
+                      channelRow(
+                        `dm-${conv.id}`,
+                        false,
+                        () => {
+                          setMobileDrawerOpen(false);
+                          setMobileRightDrawerOpen(false);
+                          void navigate({
+                            to: '/dm/$conversationId',
+                            params: {conversationId: String(conv.id)},
+                          });
+                        },
+                        <UserAvatar
+                          name={conv.peer.name}
+                          color={conv.peer.avatarColor}
+                          src={conv.peer.avatarUrl}
+                          size="2xs"
+                          online={onlineUserIds.includes(conv.peer.id) || conv.peer.isOnline}
+                        />,
+                        conv.peer.name,
+                        conv.unreadCount > 0 ? (
+                          <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                            {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
+                          </span>
+                        ) : conv.peer.departmentShortCode ? (
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-neutral-400 dark:text-neutral-500">
+                            {conv.peer.departmentShortCode}
+                          </span>
+                        ) : conv.peer.role === 'admin' || conv.peer.role === 'manager' ? (
+                          <span className="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
+                            {conv.peer.role === 'admin' ? 'Admin' : 'Manager'}
+                          </span>
+                        ) : null,
+                      ),
+                    )
+                  )}
+                </div>
               )}
 
               <CategoryHeader
