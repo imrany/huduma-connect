@@ -54,7 +54,9 @@ import {
 import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
+import {MarkdownComposer} from '../components/chat/MarkdownComposer.tsx';
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
+import {renderMarkdown} from '../lib/markdown.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
@@ -355,57 +357,69 @@ function readTrustedHosts(): string[] {
   }
 }
 
-function renderDmText(text: string, onOpenLink: (url: string) => void): React.ReactNode {
-  if (!text) return null;
-  const out: React.ReactNode[] = [];
-  let k = 0;
-  let last = 0;
+function renderDmText(
+  text: string,
+  onOpenLink: (url: string) => void,
+  trailing?: React.ReactNode,
+): React.ReactNode {
+  if (!text) return trailing ?? null;
   const allowHost = getCurrentAllowHost();
-  for (const m of text.matchAll(URL_PATTERN)) {
-    const start = m.index ?? 0;
-    if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
-    const shown = cleanUrlMatch(m[0]);
-    const href = normalizeUrl(shown);
-    if (!href) continue;
-    if (start > last) {
-      out.push(<React.Fragment key={`t${k++}`}>{text.slice(last, start)}</React.Fragment>);
-    }
+
+  const renderSafeLink = (label: React.ReactNode, href: string, key: string): React.ReactNode => {
     const linkSafety = checkUrlSafety(href, {allowHost});
     if (!linkSafety.allowed) {
-      out.push(
+      return (
         <span
-          key={`ub${k++}`}
+          key={key}
           title={linkSafety.reason || 'Blocked unsafe or inappropriate link'}
           className="inline-block rounded bg-neutral-200/80 px-1.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
         >
           [Blocked link]
-        </span>,
-      );
-    } else {
-      out.push(
-        <a
-          key={`u${k++}`}
-          href={href}
-          data-link-url={href}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            e.preventDefault();
-            onOpenLink(href);
-          }}
-          className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
-        >
-          {shown}
-        </a>,
+        </span>
       );
     }
-    last = start + shown.length;
-  }
-  if (last < text.length) {
-    out.push(<React.Fragment key={`t${k++}`}>{text.slice(last)}</React.Fragment>);
-  }
-  return out;
+    return (
+      <a
+        key={key}
+        href={href}
+        data-link-url={href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpenLink(href);
+        }}
+        className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
+      >
+        {label}
+      </a>
+    );
+  };
+
+  const renderPlain = (chunk: string, keyPrefix: string): React.ReactNode => {
+    const out: React.ReactNode[] = [];
+    let k = 0;
+    let last = 0;
+    for (const m of chunk.matchAll(URL_PATTERN)) {
+      const start = m.index ?? 0;
+      if (start > 0 && /[@A-Za-z0-9_]/.test(chunk[start - 1])) continue;
+      const shown = cleanUrlMatch(m[0]);
+      const href = normalizeUrl(shown);
+      if (!href) continue;
+      if (start > last) {
+        out.push(<React.Fragment key={`${keyPrefix}t${k++}`}>{chunk.slice(last, start)}</React.Fragment>);
+      }
+      out.push(renderSafeLink(shown, href, `${keyPrefix}u${k++}`));
+      last = start + shown.length;
+    }
+    if (last < chunk.length) {
+      out.push(<React.Fragment key={`${keyPrefix}t${k++}`}>{chunk.slice(last)}</React.Fragment>);
+    }
+    return out;
+  };
+
+  return renderMarkdown(text, {renderPlain, renderLink: renderSafeLink, trailing});
 }
 
 export const DirectMessagesPage: React.FC = () => {
@@ -3478,23 +3492,21 @@ export const DirectMessagesPage: React.FC = () => {
 
                                       {editingMsgId === msg.id ? (
                                         <div className="mt-1.5 space-y-2 rounded-lg border border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
-                                          <textarea
+                                          <MarkdownComposer
                                             ref={editTextareaRef}
                                             value={editingDraft}
                                             disabled={savingEdit}
                                             rows={1}
+                                            autoResizeMaxHeight={220}
                                             aria-label="Edit message text"
                                             placeholder={
                                               getDmAttachments(msg).length > 0
                                                 ? 'Add or edit caption text...'
                                                 : 'Edit message text...'
                                             }
-                                            onChange={(e) => {
-                                              setEditingDraft(e.target.value);
-                                              e.currentTarget.style.height = 'auto';
-                                              e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
-                                            }}
+                                            onValueChange={(val) => setEditingDraft(val)}
                                             onKeyDown={(e) => {
+                                              if (e.nativeEvent.isComposing) return;
                                               if (e.key === 'Escape') {
                                                 e.preventDefault();
                                                 handleCancelEdit();
@@ -3503,7 +3515,9 @@ export const DirectMessagesPage: React.FC = () => {
                                                 void handleSaveEdit(msg);
                                               }
                                             }}
-                                            className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder-neutral-500"
+                                            wrapperClassName="w-full rounded-md border border-neutral-300 bg-white focus-within:border-red-600 dark:border-neutral-700 dark:bg-neutral-950"
+                                            inputClassName="max-h-[220px] min-h-[36px] px-3 py-2 text-sm leading-5"
+                                            placeholderClassName="text-neutral-400 dark:text-neutral-500"
                                           />
                                           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
                                             <span>
@@ -3537,17 +3551,20 @@ export const DirectMessagesPage: React.FC = () => {
                                           </div>
                                         </div>
                                       ) : msg.content ? (
-                                        <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
-                                          {renderDmText(msg.content, handleOpenLink)}
-                                          {msg.editedAt && (
-                                            <span
-                                              title={`Edited ${formatTime(msg.editedAt)}`}
-                                              className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
-                                            >
-                                              (edited)
-                                            </span>
+                                        <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
+                                          {renderDmText(
+                                            msg.content,
+                                            handleOpenLink,
+                                            msg.editedAt ? (
+                                              <span
+                                                title={`Edited ${formatTime(msg.editedAt)}`}
+                                                className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                                              >
+                                                (edited)
+                                              </span>
+                                            ) : undefined,
                                           )}
-                                        </p>
+                                        </div>
                                       ) : msg.editedAt ? (
                                         <span
                                           title={`Edited ${formatTime(msg.editedAt)}`}
@@ -4136,10 +4153,11 @@ export const DirectMessagesPage: React.FC = () => {
                                       </button>
                                     </div>
                                   ) : (
-                                    <textarea
+                                    <MarkdownComposer
                                       ref={composerRef}
                                       rows={1}
                                       value={draft}
+                                      autoResizeMaxHeight={128}
                                       onPaste={(e) => {
                                         const pastedFiles: File[] = [];
                                         if (e.clipboardData?.files?.length) {
@@ -4157,8 +4175,7 @@ export const DirectMessagesPage: React.FC = () => {
                                           addPendingFiles(pastedFiles);
                                         }
                                       }}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
+                                      onValueChange={(val) => {
                                         setDraft(val);
                                         if (activeConversationId) {
                                           if (val.trim().length > 0) {
@@ -4177,7 +4194,8 @@ export const DirectMessagesPage: React.FC = () => {
                                       }}
                                       aria-label={`Message ${activeConversation.peer.name}`}
                                       placeholder={`Message ${activeConversation.peer.name}`}
-                                      className="max-h-32 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-black placeholder-neutral-500 focus:outline-none dark:text-neutral-100 dark:placeholder-neutral-400"
+                                      wrapperClassName="min-w-0 flex-1"
+                                      inputClassName="max-h-32 min-h-[36px] px-2 py-2 text-[15px] leading-[1.4]"
                                     />
                                   )}
 

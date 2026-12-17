@@ -72,6 +72,8 @@ import {createPortal} from 'react-dom';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
 import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
 import {DepartmentDeskWorkbench} from '../components/chat/DepartmentDeskWorkbench.tsx';
+import {MarkdownComposer} from '../components/chat/MarkdownComposer.tsx';
+import {renderMarkdown} from '../lib/markdown.tsx';
 import {
   DirectChatConfirmDialog,
   buildDirectChatMenuEntries,
@@ -417,15 +419,16 @@ function extractUrls(text: string): string[] {
   return out;
 }
 
-/** Renders message text with clickable links and distinct @department vs @personal mentions. */
+/** Renders message text with safe Markdown, clickable links, and @department / @personal mentions. */
 function renderMessageText(
   text: string,
   participantNames: string[],
   departmentMentions: DepartmentMentionTarget[],
   onOpenLink: (url: string) => void,
   onOpenDepartment?: (slug: string) => void,
+  trailing?: React.ReactNode,
 ): React.ReactNode {
-  if (!text) return null;
+  if (!text) return trailing ?? null;
 
   const deptByToken = new Map<string, DepartmentMentionTarget>();
   const deptTokens: string[] = [];
@@ -451,99 +454,107 @@ function renderMessageText(
       ? new RegExp(`(@(?:${allKnownTokens.join('|')}|[A-Za-z0-9_.-]+))`, 'gi')
       : /(@[A-Za-z0-9_.-]+)/g;
 
-  const out: React.ReactNode[] = [];
-  let k = 0;
-
-  // Mentions are only looked for outside links, so https://x.com/@user stays one link.
-  const pushPlain = (chunk: string) => {
-    const parts = chunk.split(pattern);
-    parts.forEach((part, idx) => {
-      // split() with a capture group puts matches at odd positions. A match that directly
-      // follows a letter or digit is part of something else, such as an email address.
-      if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
-        const rawToken = part.slice(1).trim().toLowerCase();
-        const deptMatch = deptByToken.get(rawToken);
-        if (deptMatch) {
-          const accent = /^#[0-9a-fA-F]{6}$/.test(deptMatch.accentColor)
-            ? deptMatch.accentColor
-            : '#059669';
-          out.push(
-            <button
-              key={`dm${k++}`}
-              type="button"
-              onClick={() => onOpenDepartment?.(deptMatch.slug)}
-              title={`${deptMatch.name} (${deptMatch.shortCode}) — Department account`}
-              style={{
-                backgroundColor: `${accent}18`,
-                color: accent,
-                borderColor: `${accent}40`,
-              }}
-              className="inline-flex items-center rounded border px-1 py-px font-semibold transition hover:opacity-85"
-            >
-              {part}
-            </button>,
-          );
-        } else {
-          out.push(
-            <span
-              key={`m${k++}`}
-              title="Personal account mention"
-              className="rounded bg-red-100 px-1 py-0.5 font-medium text-red-700 dark:bg-red-950/60 dark:text-red-300"
-            >
-              {part}
-            </span>,
-          );
-        }
-      } else if (part) {
-        out.push(<React.Fragment key={`t${k++}`}>{part}</React.Fragment>);
-      }
-    });
-  };
-
-  let last = 0;
   const allowHost = getCurrentAllowHost();
-  for (const m of text.matchAll(URL_PATTERN)) {
-    const start = m.index ?? 0;
-    if (start > 0 && /[@A-Za-z0-9_]/.test(text[start - 1])) continue;
-    const shown = cleanUrlMatch(m[0]);
-    const href = normalizeUrl(shown);
-    if (!href) continue;
-    if (start > last) pushPlain(text.slice(last, start));
+
+  const renderSafeLink = (label: React.ReactNode, href: string, key: string): React.ReactNode => {
     const linkSafety = checkUrlSafety(href, {allowHost});
     if (!linkSafety.allowed) {
-      out.push(
+      return (
         <span
-          key={`ub${k++}`}
+          key={key}
           title={linkSafety.reason || 'Blocked unsafe or inappropriate link'}
           className="inline-block rounded bg-neutral-200/80 px-1.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
         >
           [Blocked link]
-        </span>,
-      );
-    } else {
-      out.push(
-        <a
-          key={`u${k++}`}
-          href={href}
-          data-link-url={href}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          onClick={(e) => {
-            // Let modified clicks use the browser's own behaviour.
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            e.preventDefault();
-            onOpenLink(href);
-          }}
-          className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
-        >
-          {shown}
-        </a>,
+        </span>
       );
     }
-    last = start + shown.length;
-  }
-  if (last < text.length) pushPlain(text.slice(last));
-  return out;
+    return (
+      <a
+        key={key}
+        href={href}
+        data-link-url={href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        onClick={(e) => {
+          // Let modified clicks use the browser's own behaviour.
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpenLink(href);
+        }}
+        className="break-all text-sky-700 underline decoration-sky-700/30 underline-offset-2 hover:decoration-sky-700 dark:text-sky-400 dark:decoration-sky-400/40 dark:hover:decoration-sky-400"
+      >
+        {label}
+      </a>
+    );
+  };
+
+  const renderPlain = (chunk: string, keyPrefix: string): React.ReactNode => {
+    const out: React.ReactNode[] = [];
+    let k = 0;
+
+    // Mentions are only looked for outside links, so https://x.com/@user stays one link.
+    const pushMentions = (sub: string) => {
+      const parts = sub.split(pattern);
+      parts.forEach((part, idx) => {
+        // split() with a capture group puts matches at odd positions. A match that directly
+        // follows a letter or digit is part of something else, such as an email address.
+        if (idx % 2 === 1 && !/[A-Za-z0-9_]$/.test(parts[idx - 1] || '')) {
+          const rawToken = part.slice(1).trim().toLowerCase();
+          const deptMatch = deptByToken.get(rawToken);
+          if (deptMatch) {
+            const accent = /^#[0-9a-fA-F]{6}$/.test(deptMatch.accentColor)
+              ? deptMatch.accentColor
+              : '#059669';
+            out.push(
+              <button
+                key={`${keyPrefix}dm${k++}`}
+                type="button"
+                onClick={() => onOpenDepartment?.(deptMatch.slug)}
+                title={`${deptMatch.name} (${deptMatch.shortCode}) — Department account`}
+                style={{
+                  backgroundColor: `${accent}18`,
+                  color: accent,
+                  borderColor: `${accent}40`,
+                }}
+                className="inline-flex items-center rounded border px-1 py-px font-semibold transition hover:opacity-85"
+              >
+                {part}
+              </button>,
+            );
+          } else {
+            out.push(
+              <span
+                key={`${keyPrefix}m${k++}`}
+                title="Personal account mention"
+                className="rounded bg-red-100 px-1 py-0.5 font-medium text-red-700 dark:bg-red-950/60 dark:text-red-300"
+              >
+                {part}
+              </span>,
+            );
+          }
+        } else if (part) {
+          out.push(<React.Fragment key={`${keyPrefix}t${k++}`}>{part}</React.Fragment>);
+        }
+      });
+    };
+
+    let last = 0;
+    for (const m of chunk.matchAll(URL_PATTERN)) {
+      const start = m.index ?? 0;
+      if (start > 0 && /[@A-Za-z0-9_]/.test(chunk[start - 1])) continue;
+      const shown = cleanUrlMatch(m[0]);
+      const href = normalizeUrl(shown);
+      if (!href) continue;
+      if (start > last) pushMentions(chunk.slice(last, start));
+      out.push(renderSafeLink(shown, href, `${keyPrefix}u${k++}`));
+      last = start + shown.length;
+    }
+    if (last < chunk.length) pushMentions(chunk.slice(last));
+    return out;
+  };
+
+  return renderMarkdown(text, {renderPlain, renderLink: renderSafeLink, trailing});
 }
 
 const TRUSTED_HOSTS_KEY = 'huduma-trusted-link-hosts';
@@ -7919,23 +7930,21 @@ export const ChatWorkspacePage: React.FC = () => {
                                 <>
                                   {editingMsgId === msg.id ? (
                                     <div className="mt-1.5 space-y-2 rounded-lg border border-neutral-300 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
-                                      <textarea
+                                      <MarkdownComposer
                                         ref={editTextareaRef}
                                         value={editingDraft}
                                         disabled={savingEdit}
                                         rows={1}
+                                        autoResizeMaxHeight={220}
                                         aria-label="Edit message text"
                                         placeholder={
                                           getMessageAttachments(msg).length > 0
                                             ? 'Add or edit caption text...'
                                             : 'Edit message text...'
                                         }
-                                        onChange={(e) => {
-                                          setEditingDraft(e.target.value);
-                                          e.currentTarget.style.height = 'auto';
-                                          e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
-                                        }}
+                                        onValueChange={(val) => setEditingDraft(val)}
                                         onKeyDown={(e) => {
+                                          if (e.nativeEvent.isComposing) return;
                                           if (e.key === 'Escape') {
                                             e.preventDefault();
                                             handleCancelEdit();
@@ -7944,7 +7953,9 @@ export const ChatWorkspacePage: React.FC = () => {
                                             void handleSaveEdit(msg);
                                           }
                                         }}
-                                        className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-black placeholder-neutral-400 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder-neutral-500"
+                                        wrapperClassName="w-full rounded-md border border-neutral-300 bg-white focus-within:border-red-600 dark:border-neutral-700 dark:bg-neutral-950"
+                                        inputClassName="max-h-[220px] min-h-[36px] px-3 py-2 text-sm leading-5"
+                                        placeholderClassName="text-neutral-400 dark:text-neutral-500"
                                       />
                                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
                                         <span>
@@ -7978,7 +7989,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                       </div>
                                     </div>
                                   ) : visibleText ? (
-                                    <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
+                                    <div className="whitespace-pre-wrap break-words text-[15px] leading-[1.4] text-neutral-900 dark:text-neutral-100">
                                       {renderMessageText(
                                         visibleText,
                                         participantNames,
@@ -7989,21 +8000,25 @@ export const ChatWorkspacePage: React.FC = () => {
                                             to: '/departments/$slug',
                                             params: {slug},
                                           }),
+                                        msg.editedAt || (grouped && msg.pendingOffline) ? (
+                                          <>
+                                            {msg.editedAt && (
+                                              <span
+                                                title={`Edited ${formatTime(msg.editedAt)}`}
+                                                className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
+                                              >
+                                                (edited)
+                                              </span>
+                                            )}
+                                            {grouped && msg.pendingOffline && (
+                                              <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
+                                                Queued offline
+                                              </span>
+                                            )}
+                                          </>
+                                        ) : undefined,
                                       )}
-                                      {msg.editedAt && (
-                                        <span
-                                          title={`Edited ${formatTime(msg.editedAt)}`}
-                                          className="ml-1.5 select-none text-[11px] font-normal text-neutral-400 dark:text-neutral-500"
-                                        >
-                                          (edited)
-                                        </span>
-                                      )}
-                                      {grouped && msg.pendingOffline && (
-                                        <span className="ml-2 text-[11px] font-medium text-red-600 dark:text-red-400">
-                                          Queued offline
-                                        </span>
-                                      )}
-                                    </p>
+                                    </div>
                                   ) : !linkedEvent && !msg.poll && msg.editedAt ? (
                                     <span
                                       title={`Edited ${formatTime(msg.editedAt)}`}
@@ -8967,10 +8982,11 @@ export const ChatWorkspacePage: React.FC = () => {
                                 </button>
                               </div>
                             ) : (
-                              <textarea
+                              <MarkdownComposer
                                 ref={composerRef}
                                 rows={1}
                                 value={draft}
+                                autoResizeMaxHeight={128}
                                 onPaste={(e) => {
                                   const pastedFiles: File[] = [];
                                   if (e.clipboardData?.files?.length) {
@@ -8988,10 +9004,9 @@ export const ChatWorkspacePage: React.FC = () => {
                                     addPendingFiles(pastedFiles);
                                   }
                                 }}
-                                onChange={(e) => {
-                                  const val = e.target.value;
+                                onValueChange={(val, caret) => {
                                   setDraft(val);
-                                  detectMentionTrigger(val, e.target.selectionStart);
+                                  detectMentionTrigger(val, caret);
                                   if (activeChannel) {
                                     const isGroupRoom = Boolean(
                                       activeChannel.isGeneral || isCustomRoom,
@@ -9046,7 +9061,8 @@ export const ChatWorkspacePage: React.FC = () => {
                                 }}
                                 aria-label={composerPlaceholder}
                                 placeholder={composerPlaceholder}
-                                className="max-h-32 min-h-[36px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-black placeholder-neutral-500 focus:outline-none dark:text-neutral-100 dark:placeholder-neutral-400"
+                                wrapperClassName="min-w-0 flex-1"
+                                inputClassName="max-h-32 min-h-[36px] px-2 py-2 text-[15px] leading-[1.4]"
                               />
                             )}
 
