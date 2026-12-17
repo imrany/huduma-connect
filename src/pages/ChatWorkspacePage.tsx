@@ -8987,6 +8987,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 rows={1}
                                 value={draft}
                                 autoResizeMaxHeight={128}
+                                showFormatTips
                                 onPaste={(e) => {
                                   const pastedFiles: File[] = [];
                                   if (e.clipboardData?.files?.length) {

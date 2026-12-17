@@ -1,3 +1,4 @@
+import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {
   forwardRef,
   useCallback,
@@ -35,7 +36,92 @@ export interface MarkdownComposerProps {
   autoResizeMaxHeight?: number;
   /** Enables Ctrl/Cmd+B/I/E/Shift+X formatting shortcuts. Defaults to true. */
   enableShortcuts?: boolean;
+  /** Periodically rotates the empty placeholder through animated inline formatting tips. */
+  showFormatTips?: boolean;
 }
+
+const FORMAT_TIPS: ReadonlyArray<{id: string; content: React.ReactNode}> = [
+  {
+    id: 'bold',
+    content: (
+      <>
+        Try <span className="font-mono text-[0.9em] opacity-85">**hey**</span> for{' '}
+        <span className="font-semibold text-neutral-600/85 dark:text-neutral-300/80">hey</span>
+        <span className="hidden opacity-80 sm:inline"> · Tab to close</span>
+      </>
+    ),
+  },
+  {
+    id: 'italic',
+    content: (
+      <>
+        Try <span className="font-mono text-[0.9em] opacity-85">*hey*</span> for{' '}
+        <span className="italic text-neutral-600/85 dark:text-neutral-300/80">hey</span>
+        <span className="hidden opacity-80 sm:inline"> · Tab to close</span>
+      </>
+    ),
+  },
+  {
+    id: 'strike',
+    content: (
+      <>
+        Try <span className="font-mono text-[0.9em] opacity-85">~~hey~~</span> for{' '}
+        <span className="line-through text-neutral-600/85 dark:text-neutral-300/80">hey</span>
+      </>
+    ),
+  },
+  {
+    id: 'code',
+    content: (
+      <>
+        Try <span className="font-mono text-[0.9em] opacity-85">`code`</span> for{' '}
+        <span className="rounded bg-neutral-200/70 px-1 font-mono text-[0.85em] text-neutral-700/85 dark:bg-neutral-800/80 dark:text-neutral-300/80">
+          code
+        </span>
+      </>
+    ),
+  },
+  {
+    id: 'bold-italic',
+    content: (
+      <>
+        Try <span className="font-mono text-[0.9em] opacity-85">***hey***</span> for{' '}
+        <span className="font-semibold italic text-neutral-600/85 dark:text-neutral-300/80">
+          hey
+        </span>
+      </>
+    ),
+  },
+  {
+    id: 'quote',
+    content: (
+      <>
+        Start with <span className="font-mono text-[0.9em] opacity-85">&gt; </span> to quote a line
+      </>
+    ),
+  },
+  {
+    id: 'list',
+    content: (
+      <>
+        Start with <span className="font-mono text-[0.9em] opacity-85">- </span> for a bullet list
+      </>
+    ),
+  },
+  {
+    id: 'codeblock',
+    content: (
+      <>
+        Use <span className="font-mono text-[0.9em] opacity-85">```</span> for a code block
+      </>
+    ),
+  },
+];
+
+const INITIAL_IDLE_MS = 5500;
+const REST_IDLE_MS = 11000;
+const TIP_VISIBLE_MS = 3800;
+const TIPS_PER_BURST = 2;
 
 /**
  * Returns metric-preserving classes for inline editor segments so the transparent
@@ -139,14 +225,19 @@ export const MarkdownComposer = forwardRef<HTMLTextAreaElement, MarkdownComposer
       placeholderClassName = 'text-neutral-500 dark:text-neutral-400',
       autoResizeMaxHeight,
       enableShortcuts = true,
+      showFormatTips = false,
     },
     forwardedRef,
   ) {
+    const prefersReducedMotion = useReducedMotion();
     const innerRef = useRef<HTMLTextAreaElement | null>(null);
     const mirrorRef = useRef<HTMLDivElement | null>(null);
     const pendingSelectionRef = useRef<{start: number; end: number} | null>(null);
+    const nextTipIndexRef = useRef(0);
+    const hasShownBurstRef = useRef(false);
 
     const [focused, setFocused] = useState(false);
+    const [activeTipIndex, setActiveTipIndex] = useState<number | null>(null);
     const [selection, setSelection] = useState<{start: number; end: number}>({
       start: value.length,
       end: value.length,
@@ -213,6 +304,53 @@ export const MarkdownComposer = forwardRef<HTMLTextAreaElement, MarkdownComposer
 
       syncMirrorLayout();
     }, [value, autoResizeMaxHeight, syncMirrorLayout]);
+
+    const isEmpty = value.length === 0;
+
+    useEffect(() => {
+      if (!showFormatTips || !isEmpty || disabled || !placeholder) {
+        setActiveTipIndex(null);
+        return;
+      }
+
+      // Show the normal placeholder first (and after each burst), then rotate through a short
+      // burst of formatting tips before returning to the normal placeholder.
+      let cancelled = false;
+      let timer: number | undefined;
+      let burstRemaining = 0;
+
+      setActiveTipIndex(null);
+
+      const scheduleNext = (delayMs: number) => {
+        timer = window.setTimeout(() => {
+          if (cancelled) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            scheduleNext(TIP_VISIBLE_MS);
+            return;
+          }
+          if (burstRemaining > 0) {
+            const idx = nextTipIndexRef.current % FORMAT_TIPS.length;
+            nextTipIndexRef.current = (idx + 1) % FORMAT_TIPS.length;
+            burstRemaining -= 1;
+            setActiveTipIndex(idx);
+            scheduleNext(TIP_VISIBLE_MS);
+          } else {
+            hasShownBurstRef.current = true;
+            setActiveTipIndex(null);
+            burstRemaining = TIPS_PER_BURST;
+            scheduleNext(REST_IDLE_MS);
+          }
+        }, delayMs);
+      };
+
+      burstRemaining = TIPS_PER_BURST;
+      scheduleNext(hasShownBurstRef.current ? REST_IDLE_MS : INITIAL_IDLE_MS);
+
+      return () => {
+        cancelled = true;
+        if (timer !== undefined) window.clearTimeout(timer);
+      };
+    }, [showFormatTips, isEmpty, disabled, placeholder]);
 
     const readSelection = useCallback(() => {
       const el = innerRef.current;
@@ -332,7 +470,27 @@ export const MarkdownComposer = forwardRef<HTMLTextAreaElement, MarkdownComposer
         >
           {value.length === 0 ? (
             placeholder ? (
-              <span className={`block truncate ${placeholderClassName}`}>{placeholder}</span>
+              showFormatTips ? (
+                <span className="relative block overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={activeTipIndex === null ? `ph:${placeholder}` : `tip:${FORMAT_TIPS[activeTipIndex].id}`}
+                      initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 7}}
+                      animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
+                      exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -7}}
+                      transition={{
+                        duration: prefersReducedMotion ? 0.18 : 0.26,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      className={`block truncate ${placeholderClassName}`}
+                    >
+                      {activeTipIndex === null ? placeholder : FORMAT_TIPS[activeTipIndex].content}
+                    </motion.span>
+                  </AnimatePresence>
+                </span>
+              ) : (
+                <span className={`block truncate ${placeholderClassName}`}>{placeholder}</span>
+              )
             ) : null
           ) : (
             <>
