@@ -5,13 +5,76 @@ import {MediaImage} from './MediaPlaceholder.tsx';
 
 interface HudumaLogoMarkProps {
   className?: string;
+  variant?: 'default' | 'monochrome';
 }
 
 /**
  * 4-color chat-bubble adaptation of the Huduma Hub ascending favicon emblem:
  * Charcoal (#171717 / #262626), Civic Green (#15803D), Civic Red (#DC2626), and White (#FFFFFF).
+ * Use `variant="monochrome"` for a gray background with white stroke and fill only.
  */
-export const HudumaLogoMark: React.FC<HudumaLogoMarkProps> = ({className = 'h-7 w-7'}) => (
+export const HudumaLogoMark: React.FC<HudumaLogoMarkProps> = ({
+  className = 'h-7 w-7',
+  variant = 'default',
+}) => {
+  if (variant === 'monochrome') {
+    return (
+      <svg
+        viewBox="-44 -42 208 208"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className={className}
+        aria-hidden="true"
+      >
+        <rect
+          x="-44"
+          y="-42"
+          width="208"
+          height="208"
+          fill="#949494"
+          className="fill-[#949494] dark:fill-neutral-700"
+        />
+        <path
+          d="M24 12H96C104.837 12 112 19.1634 112 28V82C112 90.8366 104.837 98 96 98H42L20 112V98C13.3726 98 8 92.6274 8 86V28C8 19.1634 15.1634 12 24 12Z"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="7"
+          strokeLinejoin="round"
+        />
+        <g transform="translate(20, 19) scale(0.67)" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="0.5">
+          <circle cx="64" cy="11.5" r="7.5" fill="#FFFFFF" />
+          <path
+            d="M44 21.5C55 24 66 26.5 74.5 27.5C63.5 35 61 58 76.5 92.5C64 89 51 83.5 41 75.5C33.5 60 35 37.5 44 21.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="81.5" cy="30.5" r="6.2" fill="#FFFFFF" />
+          <path
+            d="M62.5 39C71.5 41 79.5 43.5 85.5 44.5C75 51.5 71 71 78.5 92.5C71.5 89.5 65 85.5 59.5 80.5C56 66 57.5 50.5 62.5 39Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="97" cy="48.5" r="5.5" fill="#FFFFFF" />
+          <path
+            d="M72.5 57.5C82.5 57 94.5 59 104 63.5C102.5 76 96.5 86.5 86 93.5C79.5 93 74.5 91.5 71.5 89C70 77.5 70.5 66.5 72.5 57.5Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M17.5 67.5C34 86.5 64 97.5 91 84.5C94.5 82.8 97.5 80.5 100 78C92.5 91 74 102.5 52 99.5C33.5 97 21 86 14 73.5L17.5 67.5Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M14 75C29.5 94 61 104.5 89.5 92C94 90 97.5 87 100.5 84C92 98 71.5 108.5 48.5 105C30 102 18 92 12 80.5L14 75Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M19.5 84.5C34.5 101 64 109.5 90.5 97C94.5 95 97.5 92.5 100 90C90.5 104.5 69.5 113.5 46.5 110C30 107.5 20 98.5 16 89.5L19.5 84.5Z"
+            fill="#FFFFFF"
+          />
+        </g>
+      </svg>
+    );
+  }
+
+  return (
   <svg
     viewBox="0 0 120 120"
     fill="none"
@@ -79,7 +142,8 @@ export const HudumaLogoMark: React.FC<HudumaLogoMarkProps> = ({className = 'h-7 
       />
     </g>
   </svg>
-);
+  );
+};
 
 export const HudumaWordmark: React.FC<{className?: string}> = ({className}) => (
   <span className={cn('font-display font-bold tracking-tight whitespace-nowrap', className)}>

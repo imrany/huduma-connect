@@ -82,7 +82,7 @@ import {RailButton} from '../components/chat/RailButton.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {CentreLogo} from '../components/HudumaLogo.tsx';
+import {CentreLogo, HudumaLogoMark} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
@@ -4279,14 +4279,14 @@ export const ChatWorkspacePage: React.FC = () => {
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
           <RailButton
             label="Private Chats"
-            accentColor="#059669"
+            accentColor="#525252"
             badge={totalDmUnread}
             onClick={() => {
               setMobileDrawerOpen(false);
               void navigate({to: '/dm'});
             }}
           >
-            <MessageCircle className="h-5 w-5" />
+            <HudumaLogoMark variant="monochrome" className="h-full w-full" />
           </RailButton>
 
           <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
