@@ -2046,32 +2046,8 @@ export const DirectMessagesPage: React.FC = () => {
         </button>
 
         <div className="flex-1 overflow-y-auto px-2 pb-3">
-          {/* Quick workspace links */}
+          {/* Events entry at top of server sidebar */}
           <div className="space-y-0.5 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileDrawerOpen(false);
-                void navigate({to: '/dm'});
-              }}
-              aria-current={!activeConversationId ? 'page' : undefined}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${FOCUS_RING} ${
-                !activeConversationId
-                  ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
-                  : 'text-neutral-700 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800/60 dark:hover:text-white'
-              }`}
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <MessageCircle className="h-4 w-4" />
-              </span>
-              <span className="min-w-0 flex-1 truncate font-medium">Private Chats</span>
-              {totalDmUnread > 0 && (
-                <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                  {totalDmUnread > 99 ? '99+' : totalDmUnread}
-                </span>
-              )}
-            </button>
-
             <button
               type="button"
               onClick={openEventsHub}
