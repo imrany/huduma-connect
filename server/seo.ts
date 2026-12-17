@@ -512,7 +512,7 @@ export async function resolveServerSeo(
   if (pathname === '/info') {
     const canonicalUrl = toAbsoluteUrl('/info', '/info', origin);
     const description =
-      'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, and private 1-to-1 government department desks with offline-first PWA access.';
+      'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, direct private 1-to-1 chats, and government department desks with offline-first PWA access.';
     return {
       title: `About Huduma Hub — ${centreName} Citizen Service & Department Hub`,
       description,
