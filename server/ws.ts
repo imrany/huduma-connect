@@ -2,7 +2,7 @@ import {eq} from 'drizzle-orm';
 import type {IncomingMessage, Server as HttpServer} from 'http';
 import type {Duplex} from 'stream';
 import {WebSocket, WebSocketServer} from 'ws';
-import {db} from '../src/db/index.ts';
+import {db, getAppConfigMap} from '../src/db/index.ts';
 import {departments, directConversations, roomMembers, type RoomType} from '../src/db/schema.ts';
 import {hasAdminRight} from '../src/lib/permissions.ts';
 import {
@@ -774,7 +774,21 @@ export function broadcastDepartmentUpdated(departmentId: number) {
   }
 }
 
+let citizenDmEnabledCache: {value: boolean; expiresAt: number} | null = null;
+
+async function isCitizenToCitizenDmEnabledWs(): Promise<boolean> {
+  const now = Date.now();
+  if (citizenDmEnabledCache && citizenDmEnabledCache.expiresAt > now) {
+    return citizenDmEnabledCache.value;
+  }
+  const cfg = await getAppConfigMap();
+  const value = cfg.citizen_to_citizen_dm_enabled === 'true';
+  citizenDmEnabledCache = {value, expiresAt: now + ROOM_CACHE_TTL_MS};
+  return value;
+}
+
 export function broadcastConfigUpdated() {
+  citizenDmEnabledCache = null;
   if (clients.size === 0) return;
   const payload = JSON.stringify({
     type: 'config:updated',
@@ -1183,11 +1197,22 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             ) {
               return;
             }
+            if (!(await isCitizenToCitizenDmEnabledWs())) {
+              return;
+            }
             const pair = await ensureDmPairCache(data.conversationId);
             if (!pair || (user.id !== pair.userOneId && user.id !== pair.userTwoId)) {
               return;
             }
             const peerId = pair.userOneId === user.id ? pair.userTwoId : pair.userOneId;
+            const peerSockets: ClientConnection[] = [];
+            for (const c of clients) {
+              if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+              if (c.user.id === peerId) {
+                peerSockets.push(c);
+              }
+            }
+            if (peerSockets.length === 0) return;
             const dmTypingPayload = JSON.stringify({
               type: data.type,
               conversationId: data.conversationId,
@@ -1195,11 +1220,8 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               userName: user.name,
               userRole: user.role,
             });
-            for (const c of clients) {
-              if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
-              if (c.user.id === peerId) {
-                safeWsSend(c.ws, dmTypingPayload);
-              }
+            for (const c of peerSockets) {
+              safeWsSend(c.ws, dmTypingPayload);
             }
             return;
           }

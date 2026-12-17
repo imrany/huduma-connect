@@ -1,6 +1,15 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
-import {ArrowRight, CreditCard, History, Save, Scale, ScanFace, ShieldCheck} from 'lucide-react';
+import {
+  ArrowRight,
+  CreditCard,
+  History,
+  MessageCircle,
+  Save,
+  Scale,
+  ScanFace,
+  ShieldCheck,
+} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -387,6 +396,28 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
                     </div>
                     <div className="text-neutral-500 dark:text-neutral-400">
                       Review National IDs, exports &amp; desk access
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-neutral-400" aria-hidden />
+              </Link>
+              <Link
+                to="/admin/settings"
+                hash="dm-policy"
+                className="flex items-center justify-between gap-3 px-3 py-3.5 text-xs transition hover:text-red-600 dark:hover:text-red-400"
+              >
+                <div className="flex items-center gap-3">
+                  <MessageCircle className="h-4 w-4 text-red-600" aria-hidden />
+                  <div>
+                    <div className="font-semibold text-black dark:text-white">
+                      Citizen-to-citizen direct messages
+                    </div>
+                    <div className="text-neutral-500 dark:text-neutral-400">
+                      Currently{' '}
+                      {cfg?.citizenToCitizenDmEnabled === true
+                        ? 'enabled'
+                        : 'disabled (default)'}{' '}
+                      · Manage in Centre &amp; appearance
                     </div>
                   </div>
                 </div>

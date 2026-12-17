@@ -636,6 +636,7 @@ export const ChatWorkspacePage: React.FC = () => {
     maxMessageMediaMb,
     maxMessageMediaBytes,
     faceVerificationMode,
+    citizenToCitizenDmEnabled,
     doodleBackdropEnabled,
     videoStreamChunkMb,
     refreshUser,
@@ -1072,19 +1073,22 @@ export const ChatWorkspacePage: React.FC = () => {
   const {data: dmConversationsData} = useQuery({
     queryKey: ['dm-conversations', user?.id ?? 'anon'],
     queryFn: api.getDirectConversations,
-    enabled: Boolean(user),
+    enabled: Boolean(user && citizenToCitizenDmEnabled),
     refetchInterval: wsConnected ? false : 15_000,
     staleTime: 20_000,
   });
 
   const dmConversations = useMemo(
-    () => dmConversationsData?.conversations || [],
-    [dmConversationsData],
+    () => (citizenToCitizenDmEnabled ? dmConversationsData?.conversations || [] : []),
+    [citizenToCitizenDmEnabled, dmConversationsData],
   );
 
   const totalDmUnread = useMemo(
-    () => dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0),
-    [dmConversations],
+    () =>
+      citizenToCitizenDmEnabled
+        ? dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0)
+        : 0,
+    [citizenToCitizenDmEnabled, dmConversations],
   );
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
@@ -2602,8 +2606,16 @@ export const ChatWorkspacePage: React.FC = () => {
     }, 0);
   };
 
+  const canMessagePeerRole = (_peerRole?: string | null) => Boolean(citizenToCitizenDmEnabled);
+
   const handleReplyPrivately = async (msg: ChatMessage) => {
     if (!user || isReadOnlyManager || msg.senderId === user.id || msg.senderId <= 0) return;
+    if (!canMessagePeerRole(msg.senderRole)) {
+      toast.warning(
+        'Private direct messages are currently disabled by the centre administrator.',
+      );
+      return;
+    }
     if (!isOnline) {
       toast.warning('Reconnect to the internet to reply privately.');
       return;
@@ -2647,8 +2659,14 @@ export const ChatWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleStartPrivateChat = async (peerUserId: number) => {
+  const handleStartPrivateChat = async (peerUserId: number, peerRole?: string | null) => {
     if (!user || isReadOnlyManager || peerUserId === user.id || peerUserId <= 0) return;
+    if (!canMessagePeerRole(peerRole)) {
+      toast.warning(
+        'Private direct messages are currently disabled by the centre administrator.',
+      );
+      return;
+    }
     if (!isOnline) {
       toast.warning('Reconnect to the internet to start a private chat.');
       return;
@@ -2837,7 +2855,12 @@ export const ChatWorkspacePage: React.FC = () => {
         {id: 'react', label: 'Add reaction', icon: <Smile />, onSelect: () => setReactionTargetMsgId(msg.id)},
         {id: 'reply', label: 'Reply', icon: <Reply />, onSelect: () => handleStartReply(msg)},
       );
-      if (!isOwn && msg.senderId > 0 && msg.senderRole !== 'system') {
+      if (
+        !isOwn &&
+        msg.senderId > 0 &&
+        msg.senderRole !== 'system' &&
+        canMessagePeerRole(msg.senderRole)
+      ) {
         items.push({
           id: 'reply-privately',
           label: 'Reply privately',
@@ -4481,19 +4504,23 @@ export const ChatWorkspacePage: React.FC = () => {
         className="flex w-[72px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
-          <RailButton
-            label="Private Chats"
-            accentColor="#525252"
-            badge={totalDmUnread}
-            onClick={() => {
-              setMobileDrawerOpen(false);
-              void navigate({to: '/dm'});
-            }}
-          >
-            <HudumaLogoMark variant="monochrome" className="h-full w-full" />
-          </RailButton>
+          {citizenToCitizenDmEnabled && (
+            <>
+              <RailButton
+                label="Private Chats"
+                accentColor="#525252"
+                badge={totalDmUnread}
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  void navigate({to: '/dm'});
+                }}
+              >
+                <HudumaLogoMark variant="monochrome" className="h-full w-full" />
+              </RailButton>
 
-          <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+              <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+            </>
+          )}
 
           <RailButton
             label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''} (right-click or hold for options)`}
@@ -4779,7 +4806,9 @@ export const ChatWorkspacePage: React.FC = () => {
                 </>
               )}
 
-              <CategoryHeader
+              {citizenToCitizenDmEnabled && (
+                <>
+                  <CategoryHeader
                 label="Private chats"
                 count={dmConversations.length}
                 collapsible
@@ -4857,6 +4886,8 @@ export const ChatWorkspacePage: React.FC = () => {
                     )
                   )}
                 </div>
+              )}
+                </>
               )}
 
               <CategoryHeader
@@ -6280,10 +6311,10 @@ export const ChatWorkspacePage: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                    {p.id !== user.id && !isReadOnlyManager && (
+                    {p.id !== user.id && !isReadOnlyManager && canMessagePeerRole(p.role) && (
                       <button
                         type="button"
-                        onClick={() => void handleStartPrivateChat(p.id)}
+                        onClick={() => void handleStartPrivateChat(p.id, p.role)}
                         aria-label={`Message ${p.name} privately`}
                         title={`Message ${p.name} privately`}
                         className={`shrink-0 rounded p-1 text-neutral-500 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
@@ -9500,7 +9531,7 @@ export const ChatWorkspacePage: React.FC = () => {
       })()}
 
       {/* Private chat context menu */}
-      {dmMenu && (() => {
+      {citizenToCitizenDmEnabled && dmMenu && (() => {
         const conv = dmConversations.find((c) => c.id === dmMenu.conv.id) || dmMenu.conv;
         return (
           <MessageContextMenu
@@ -9913,7 +9944,7 @@ export const ChatWorkspacePage: React.FC = () => {
       </Dialog>
 
       <DirectChatConfirmDialog
-        target={dmConfirm}
+        target={citizenToCitizenDmEnabled ? dmConfirm : null}
         busy={dmActionBusy}
         isOnline={isOnline}
         onClose={() => setDmConfirm(null)}

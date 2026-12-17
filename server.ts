@@ -1661,6 +1661,30 @@ async function getEnforceSignupIdVerification(): Promise<boolean> {
   return true;
 }
 
+const DIRECT_MESSAGING_DISABLED_ERROR =
+  'Private direct messages are currently disabled by the centre administrator.';
+
+async function getCitizenToCitizenDmEnabled(): Promise<boolean> {
+  const cfg = await getAppConfigMap();
+  return cfg.citizen_to_citizen_dm_enabled === 'true';
+}
+
+async function requireDirectMessagingEnabled(
+  _req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!(await getCitizenToCitizenDmEnabled())) {
+      res.status(403).json({error: DIRECT_MESSAGING_DISABLED_ERROR});
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 function stripBiometricPercentageText(text: string): string {
   return text
     .replace(/\s*\(\s*\d+(?:\.\d+)?%\s*(?:biometric\s+(?:match|similarity))?\s*\)/gi, '')
@@ -2723,6 +2747,7 @@ async function startServer() {
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         faceAuthEnabled: await getFaceAuthEnabled(),
         enforceSignupIdVerification: await getEnforceSignupIdVerification(),
+        citizenToCitizenDmEnabled: await getCitizenToCitizenDmEnabled(),
       },
       theme: await getThemePayload(),
       stats: {
@@ -17577,6 +17602,7 @@ async function startServer() {
     const faceVerificationMode = await getFaceVerificationMode();
     const faceAuthEnabled = await getFaceAuthEnabled();
     const enforceSignupIdVerification = await getEnforceSignupIdVerification();
+    const citizenToCitizenDmEnabled = await getCitizenToCitizenDmEnabled();
     const webpushStatus = await getWebPushAdminStatus();
     const emailSupported = await isEmailConfigured();
     const smtpTestStatus = await getSmtpTestStatus();
@@ -17595,6 +17621,7 @@ async function startServer() {
       faceVerificationMode,
       faceAuthEnabled,
       enforceSignupIdVerification,
+      citizenToCitizenDmEnabled,
       faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
       emailSupported,
       ...smtpTestStatus,
@@ -17629,6 +17656,7 @@ async function startServer() {
         faceVerificationMode?: string;
         faceAuthEnabled?: boolean;
         enforceSignupIdVerification?: boolean;
+        citizenToCitizenDmEnabled?: boolean;
         dpoName?: string;
         dpoEmail?: string;
         dpoPhone?: string;
@@ -17723,6 +17751,12 @@ async function startServer() {
           body.enforceSignupIdVerification ? 'true' : 'false',
         );
       }
+      if (typeof body.citizenToCitizenDmEnabled === 'boolean') {
+        await setAppConfigValue(
+          'citizen_to_citizen_dm_enabled',
+          body.citizenToCitizenDmEnabled ? 'true' : 'false',
+        );
+      }
       if (typeof body.dpoName === 'string') {
         await setAppConfigValue('dpo_name', body.dpoName.trim().slice(0, 120));
       }
@@ -17758,6 +17792,7 @@ async function startServer() {
       const faceVerificationMode = await getFaceVerificationMode();
       const faceAuthEnabled = await getFaceAuthEnabled();
       const enforceSignupIdVerification = await getEnforceSignupIdVerification();
+      const citizenToCitizenDmEnabled = await getCitizenToCitizenDmEnabled();
       const webpushStatus = await getWebPushAdminStatus();
       const emailSupported = await isEmailConfigured();
       const smtpTestStatus = await getSmtpTestStatus();
@@ -17776,6 +17811,7 @@ async function startServer() {
         faceVerificationMode,
         faceAuthEnabled,
         enforceSignupIdVerification,
+        citizenToCitizenDmEnabled,
         faceVerificationAutoSupported: isAutomatedFaceVerificationConfigured(),
         emailSupported,
         ...smtpTestStatus,
@@ -19577,6 +19613,9 @@ async function startServer() {
   // =========================================================================
   // Direct Messaging (1-on-1 Private Chats)
   // =========================================================================
+
+  // Block all 1-on-1 direct-message endpoints whenever private messaging is disabled
+  app.use('/api/dm', requireAuth, requireDirectMessagingEnabled);
 
   // List active users eligible to start a private conversation with (non-PII fields only)
   app.get(

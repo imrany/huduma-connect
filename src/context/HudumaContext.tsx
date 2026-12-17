@@ -56,6 +56,7 @@ export interface DmTypingUser {
 interface HudumaContextValue {
   user: UserProfile | null;
   isAuthLoading: boolean;
+  isBootstrapLoading: boolean;
   isOnline: boolean;
   wsConnected: boolean;
   onlineUserIds: number[];
@@ -72,6 +73,7 @@ interface HudumaContextValue {
   faceVerificationMode: FaceVerificationMode;
   faceVerificationAutoSupported: boolean;
   faceAuthEnabled: boolean;
+  citizenToCitizenDmEnabled: boolean;
   developerEmail: string;
   centerName: string | null;
   themeMode: ThemeMode;
@@ -202,7 +204,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     toastRef.current = toast;
   }, [toast]);
 
-  const {data: bootstrap} = useQuery({
+  const {data: bootstrap, isLoading: isBootstrapLoading} = useQuery({
     queryKey: ['bootstrap-status'],
     initialData: () => readCachedBootstrap(),
     initialDataUpdatedAt: 0,
@@ -233,6 +235,18 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     bootstrap?.capabilities?.faceVerificationAutoSupported,
   );
   const faceAuthEnabled = bootstrap?.capabilities?.faceAuthEnabled !== false;
+  const citizenToCitizenDmEnabled =
+    bootstrap?.capabilities?.citizenToCitizenDmEnabled === true;
+  const citizenToCitizenDmEnabledRef = useRef(citizenToCitizenDmEnabled);
+  useEffect(() => {
+    citizenToCitizenDmEnabledRef.current = citizenToCitizenDmEnabled;
+    if (!isBootstrapLoading && !citizenToCitizenDmEnabled) {
+      setDmTypingUsers([]);
+      queryClient.removeQueries({queryKey: ['dm-conversations']});
+      queryClient.removeQueries({queryKey: ['dm-messages']});
+      queryClient.removeQueries({queryKey: ['dm-users']});
+    }
+  }, [citizenToCitizenDmEnabled, isBootstrapLoading, queryClient]);
   const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
   const centerName = bootstrap?.branding?.centerName ?? null;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
@@ -919,7 +933,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'admin:attention') {
             void queryClient.invalidateQueries({queryKey: ['admin-attention']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
-          } else if (payload.type === 'dm:message:created' && payload.message) {
+          } else if (
+            citizenToCitizenDmEnabledRef.current &&
+            payload.type === 'dm:message:created' &&
+            payload.message
+          ) {
             const incoming = payload.message as DirectMessage;
             setDmTypingUsers((prev) =>
               prev.filter(
@@ -976,7 +994,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
               );
             }
             void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
-          } else if (payload.type === 'dm:message:updated' && payload.message) {
+          } else if (
+            citizenToCitizenDmEnabledRef.current &&
+            payload.type === 'dm:message:updated' &&
+            payload.message
+          ) {
             const updated = payload.message as DirectMessage;
             queryClient.setQueriesData<CachedDmMessagesPayload>(
               {queryKey: ['dm-messages', updated.conversationId]},
@@ -1002,6 +1024,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             );
             void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
           } else if (
+            citizenToCitizenDmEnabledRef.current &&
             payload.type === 'dm:message:deleted' &&
             typeof payload.conversationId === 'number' &&
             typeof payload.messageId === 'number'
@@ -1018,6 +1041,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             );
             void queryClient.invalidateQueries({queryKey: ['dm-conversations']});
           } else if (
+            citizenToCitizenDmEnabledRef.current &&
             payload.type === 'dm:reaction:updated' &&
             typeof payload.conversationId === 'number' &&
             typeof payload.messageId === 'number' &&
@@ -1036,6 +1060,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
               },
             );
           } else if (
+            citizenToCitizenDmEnabledRef.current &&
             payload.type === 'dm:typing:start' &&
             typeof payload.userId === 'number' &&
             typeof payload.conversationId === 'number'
@@ -1055,7 +1080,11 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
                 },
               ];
             });
-          } else if (payload.type === 'dm:typing:stop' && typeof payload.userId === 'number') {
+          } else if (
+            citizenToCitizenDmEnabledRef.current &&
+            payload.type === 'dm:typing:stop' &&
+            typeof payload.userId === 'number'
+          ) {
             setDmTypingUsers((prev) =>
               prev.filter(
                 (t) =>
@@ -1200,6 +1229,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
   );
 
   const sendDmTyping = useCallback((conversationId: number) => {
+    if (!citizenToCitizenDmEnabledRef.current) return;
     const now = Date.now();
     if (now - lastDmTypingSentRef.current < 1200) return;
     lastDmTypingSentRef.current = now;
@@ -1215,6 +1245,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
 
   const stopDmTyping = useCallback((conversationId: number) => {
     lastDmTypingSentRef.current = 0;
+    if (!citizenToCitizenDmEnabledRef.current) return;
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
@@ -1230,6 +1261,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       value={{
         user,
         isAuthLoading,
+        isBootstrapLoading,
         isOnline,
         wsConnected,
         onlineUserIds,
@@ -1246,6 +1278,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         faceVerificationMode,
         faceVerificationAutoSupported,
         faceAuthEnabled,
+        citizenToCitizenDmEnabled,
         developerEmail,
         centerName,
         themeMode,

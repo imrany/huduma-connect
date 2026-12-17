@@ -134,6 +134,7 @@ export interface BootstrapStatus {
     faceVerificationAutoSupported?: boolean;
     faceAuthEnabled?: boolean;
     enforceSignupIdVerification?: boolean;
+    citizenToCitizenDmEnabled?: boolean;
   };
   theme?: {
     mode: ThemeMode;
@@ -957,6 +958,7 @@ export type AdminConfig = {
   faceVerificationAutoSupported?: boolean;
   faceAuthEnabled?: boolean;
   enforceSignupIdVerification?: boolean;
+  citizenToCitizenDmEnabled?: boolean;
   emailSupported?: boolean;
   smtpTested?: boolean;
   smtpTestedAt?: string | null;

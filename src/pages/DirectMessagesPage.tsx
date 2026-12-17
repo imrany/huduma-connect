@@ -437,12 +437,14 @@ export const DirectMessagesPage: React.FC = () => {
   const {
     user,
     isAuthLoading,
+    isBootstrapLoading,
     isOnline,
     wsConnected,
     onlineUserIds,
     dmTypingUsers,
     maxMessageMediaMb,
     maxMessageMediaBytes,
+    citizenToCitizenDmEnabled,
     doodleBackdropEnabled,
     videoStreamChunkMb,
     logout,
@@ -632,7 +634,7 @@ export const DirectMessagesPage: React.FC = () => {
   const {data: dmConversationsData} = useQuery({
     queryKey: ['dm-conversations', user?.id ?? 'anon'],
     queryFn: api.getDirectConversations,
-    enabled: Boolean(user),
+    enabled: Boolean(user && citizenToCitizenDmEnabled),
     refetchInterval: wsConnected ? false : 15_000,
     staleTime: 20_000,
   });
@@ -644,14 +646,16 @@ export const DirectMessagesPage: React.FC = () => {
   } = useQuery({
     queryKey: ['dm-messages', activeConversationId],
     queryFn: () => api.getDirectMessages(activeConversationId!, {limit: 60}),
-    enabled: Boolean(user && activeConversationId),
+    enabled: Boolean(user && citizenToCitizenDmEnabled && activeConversationId),
     refetchInterval: wsConnected ? false : 12_000,
   });
 
   const {data: dmUsersData, isLoading: loadingDmUsers} = useQuery({
     queryKey: ['dm-users', debouncedUserSearch],
     queryFn: () => api.getDirectUsers(debouncedUserSearch),
-    enabled: Boolean(user && (!activeConversationId || newChatModalOpen)),
+    enabled: Boolean(
+      user && citizenToCitizenDmEnabled && (!activeConversationId || newChatModalOpen),
+    ),
     staleTime: 20_000,
   });
 
@@ -685,11 +689,15 @@ export const DirectMessagesPage: React.FC = () => {
   const canParticipateInChat = hasAdminRight(user, 'canParticipateInChat');
   const canManageChatrooms = hasAdminRight(user, 'canManageChatrooms');
   const canManageDepartments = hasAdminRight(user, 'canManageDepartments');
+  const canManageSettings = hasAdminRight(user, 'canManageSettings');
   const isReadOnlyManager = Boolean(user?.role === 'manager' && !canParticipateInChat);
 
-  const activeConversation: DirectConversation | undefined =
-    dmMessagesData?.conversation ||
-    dmConversations.find((c) => c.id === activeConversationId);
+  const activeConversation: DirectConversation | undefined = citizenToCitizenDmEnabled
+    ? dmMessagesData?.conversation ||
+      dmConversations.find((c) => c.id === activeConversationId)
+    : undefined;
+
+  const isComposerLocked = isReadOnlyManager || !citizenToCitizenDmEnabled;
 
   const isPeerOnline = Boolean(
     activeConversation &&
@@ -697,20 +705,27 @@ export const DirectMessagesPage: React.FC = () => {
   );
 
   useDocumentSeo(
-    activeConversation
+    !citizenToCitizenDmEnabled
       ? {
-          title: `${activeConversation.peer.name} — Private Chat — ${centreName} | Huduma Hub`,
-          description: `Private 1-on-1 conversation with ${activeConversation.peer.name} at ${centreName}.`,
-          path: `/dm/${activeConversation.id}`,
-          noindex: true,
-        }
-      : {
-          title: `Private Chats — ${centreName} | Huduma Hub`,
-          description: `Private 1-on-1 direct messaging workspace at ${centreName}.`,
+          title: `Private Chats Disabled — ${centreName} | Huduma Hub`,
+          description: `Private direct messages are currently disabled at ${centreName}.`,
           path: '/dm',
           noindex: true,
-        },
-    activeConversation ? `/dm/${activeConversation.id}` : '/dm',
+        }
+      : activeConversation
+        ? {
+            title: `${activeConversation.peer.name} — Private Chat — ${centreName} | Huduma Hub`,
+            description: `Private 1-on-1 conversation with ${activeConversation.peer.name} at ${centreName}.`,
+            path: `/dm/${activeConversation.id}`,
+            noindex: true,
+          }
+        : {
+            title: `Private Chats — ${centreName} | Huduma Hub`,
+            description: `Private 1-on-1 direct messaging workspace at ${centreName}.`,
+            path: '/dm',
+            noindex: true,
+          },
+    citizenToCitizenDmEnabled && activeConversation ? `/dm/${activeConversation.id}` : '/dm',
   );
 
   const messages = useMemo(
@@ -865,7 +880,7 @@ export const DirectMessagesPage: React.FC = () => {
   }, [activeConversationId, search.profile]);
 
   useEffect(() => {
-    if (!user || !activeConversationId || !isOnline) return;
+    if (!user || !citizenToCitizenDmEnabled || !activeConversationId || !isOnline) return;
     if (suppressAutoReadConvIdRef.current === activeConversationId) return;
     if (!dmMessagesData) return;
     const latestId = messages[messages.length - 1]?.id;
@@ -887,7 +902,7 @@ export const DirectMessagesPage: React.FC = () => {
         );
       })
       .catch(() => {});
-  }, [user, activeConversationId, isOnline, dmMessagesData, messages.length, activeConversation?.unreadCount, queryClient]);
+  }, [user, citizenToCitizenDmEnabled, activeConversationId, isOnline, dmMessagesData, messages.length, activeConversation?.unreadCount, queryClient]);
 
   useEffect(() => {
     const urls = extractUrls(draft);
@@ -985,7 +1000,52 @@ export const DirectMessagesPage: React.FC = () => {
     onSwipeRight: () => setMobileRightDrawerOpen(false),
   });
 
-  if (isAuthLoading || !user) return null;
+  if (isAuthLoading || !user || isBootstrapLoading) return null;
+
+  if (!citizenToCitizenDmEnabled) {
+    const fallbackChannelSlug =
+      generalChannel?.slug || customChatrooms[0]?.slug || channels[0]?.slug || 'general';
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-neutral-50 px-4 py-12 dark:bg-neutral-950">
+        <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-7 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
+            <Lock className="h-5 w-5" aria-hidden />
+          </div>
+          <h1 className="mt-4 font-display text-lg font-bold tracking-tight text-black dark:text-white">
+            Private chats are disabled
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Direct 1-to-1 private messages are currently turned off for {centreName}. You can still
+            use #chatrooms and private 1-to-1 department service desks.
+          </p>
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <Button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: '/channels/$channelId',
+                  params: {channelId: fallbackChannelSlug},
+                })
+              }
+            >
+              <Hash className="h-4 w-4" aria-hidden />
+              <span>Go to channels</span>
+            </Button>
+            {canManageSettings && (
+              <Link
+                to="/admin/settings"
+                hash="dm-policy"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 transition hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"
+              >
+                <Settings className="h-4 w-4" aria-hidden />
+                <span>Manage in Settings</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   const openChannel = (slug: string) => {
     setMobileDrawerOpen(false);
@@ -1018,6 +1078,12 @@ export const DirectMessagesPage: React.FC = () => {
     }
     if (isReadOnlyManager) {
       toast.warning('Read-only manager accounts cannot start private chats.');
+      return;
+    }
+    if (!citizenToCitizenDmEnabled) {
+      toast.warning(
+        'Private direct messages are currently disabled by the centre administrator.',
+      );
       return;
     }
     setOpeningPeerId(peer.id);
@@ -1311,7 +1377,7 @@ export const DirectMessagesPage: React.FC = () => {
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!activeConversationId || isReadOnlyManager || sending) return;
+    if (!activeConversationId || isComposerLocked || sending) return;
 
     const text = draft.trim();
     const filesToSend = attachedFiles;
@@ -1422,7 +1488,7 @@ export const DirectMessagesPage: React.FC = () => {
 
   const handleToggleReaction = async (messageId: number, emoji: string) => {
     setReactionTargetMsgId(null);
-    if (isReadOnlyManager || messageId <= 0 || !activeConversationId) return;
+    if (isComposerLocked || messageId <= 0 || !activeConversationId) return;
     if (!isOnline) {
       toast.info('Reconnect to add reactions.');
       return;
@@ -1448,7 +1514,7 @@ export const DirectMessagesPage: React.FC = () => {
   };
 
   const handleStartEdit = (msg: DirectMessage) => {
-    if (isReadOnlyManager || msg.senderId !== user.id || msg.id <= 0) return;
+    if (isComposerLocked || msg.senderId !== user.id || msg.id <= 0) return;
     setActionsMsgId(null);
     setReactionTargetMsgId(null);
     setContextMenu(null);
@@ -1581,7 +1647,7 @@ export const DirectMessagesPage: React.FC = () => {
     const {msg, linkUrl, selection} = cm;
     const isOwn = msg.senderId === user.id;
     const real = msg.id > 0;
-    const canInteract = !isReadOnlyManager && real;
+    const canInteract = !isComposerLocked && real;
     const items: MenuEntry[] = [];
 
     if (linkUrl) {
@@ -2820,19 +2886,19 @@ export const DirectMessagesPage: React.FC = () => {
         <main
           {...mainSwipe.handlers}
           onDragEnter={(e) => {
-            if (!activeConversationId || isReadOnlyManager) return;
+            if (!activeConversationId || isComposerLocked) return;
             if (!e.dataTransfer?.types?.includes('Files')) return;
             e.preventDefault();
             dragDepthRef.current += 1;
             setIsDraggingFiles(true);
           }}
           onDragOver={(e) => {
-            if (!activeConversationId || isReadOnlyManager) return;
+            if (!activeConversationId || isComposerLocked) return;
             if (!e.dataTransfer?.types?.includes('Files')) return;
             e.preventDefault();
           }}
           onDragLeave={(e) => {
-            if (!activeConversationId || isReadOnlyManager) return;
+            if (!activeConversationId || isComposerLocked) return;
             if (!e.dataTransfer?.types?.includes('Files')) return;
             dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
             if (dragDepthRef.current === 0) setIsDraggingFiles(false);
@@ -2840,7 +2906,7 @@ export const DirectMessagesPage: React.FC = () => {
           onDrop={(e) => {
             dragDepthRef.current = 0;
             setIsDraggingFiles(false);
-            if (!activeConversationId || isReadOnlyManager) return;
+            if (!activeConversationId || isComposerLocked) return;
             const dropped = Array.from(e.dataTransfer?.files || []);
             if (dropped.length > 0) {
               e.preventDefault();
@@ -3364,7 +3430,7 @@ export const DirectMessagesPage: React.FC = () => {
                               const isOwn = msg.senderId === user.id;
                               const isHighlighted = highlightedMsgId === msg.id;
                               const badge = roleBadge(msg.senderRole);
-                              const canAct = msg.id > 0 && !isReadOnlyManager;
+                              const canAct = msg.id > 0 && !isComposerLocked;
                               return (
                                 <React.Fragment key={msg.clientTempId || msg.id}>
                                   {newDay && (
@@ -3601,7 +3667,7 @@ export const DirectMessagesPage: React.FC = () => {
                                               <button
                                                 key={rx.emoji}
                                                 type="button"
-                                                disabled={isReadOnlyManager}
+                                                disabled={isComposerLocked}
                                                 onClick={() => void handleToggleReaction(msg.id, rx.emoji)}
                                                 className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition disabled:cursor-default ${
                                                   reacted
@@ -3807,10 +3873,14 @@ export const DirectMessagesPage: React.FC = () => {
                   {/* Composer matching ChatWorkspacePage */}
                   {activeConversation && (
                     <div className="relative z-10 shrink-0 px-4 pb-1 pt-1">
-                      {isReadOnlyManager ? (
+                      {isComposerLocked ? (
                         <div className="flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
                           <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
-                          <span>You’re in read-only mode and cannot send private messages.</span>
+                          <span>
+                            {isReadOnlyManager
+                              ? 'You’re in read-only mode and cannot send private messages.'
+                              : 'Private direct messages are currently disabled by the centre administrator.'}
+                          </span>
                         </div>
                       ) : (
                         <>
