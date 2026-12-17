@@ -955,7 +955,14 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             const activeDmPath =
               typeof window !== 'undefined' &&
               window.location.pathname === `/dm/${incoming.conversationId}`;
-            if (incoming.senderId !== wsUserId && !activeDmPath) {
+            const cachedDmList = queryClient.getQueryData<{conversations: DirectConversation[]}>([
+              'dm-conversations',
+              wsUserId,
+            ]);
+            const isMutedConv = Boolean(
+              cachedDmList?.conversations.find((c) => c.id === incoming.conversationId)?.isMuted,
+            );
+            if (incoming.senderId !== wsUserId && !activeDmPath && !isMutedConv) {
               const preview =
                 incoming.content?.trim() ||
                 (incoming.attachments && incoming.attachments.length > 1

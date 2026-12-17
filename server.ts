@@ -1458,8 +1458,10 @@ async function serializeDirectConversations(
   const latestMsgByConv = new Map(latestMessages.map((m) => [m.conversationId, m]));
 
   const minReadId = convRows.reduce((minVal, c) => {
-    const readId = (c.userOneId === viewerUserId ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId) || 0;
-    return Math.min(minVal, readId);
+    const isUserOne = c.userOneId === viewerUserId;
+    const readId = (isUserOne ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId) || 0;
+    const clearedId = (isUserOne ? c.userOneClearedBeforeMsgId : c.userTwoClearedBeforeMsgId) || 0;
+    return Math.min(minVal, Math.max(readId, clearedId));
   }, Number.MAX_SAFE_INTEGER);
 
   const unreadCandidates = await db
@@ -1481,8 +1483,10 @@ async function serializeDirectConversations(
 
   const readCutoffByConv = new Map<number, number>();
   for (const c of convRows) {
-    const readId = c.userOneId === viewerUserId ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId;
-    readCutoffByConv.set(c.id, readId || 0);
+    const isUserOne = c.userOneId === viewerUserId;
+    const readId = (isUserOne ? c.userOneLastReadMsgId : c.userTwoLastReadMsgId) || 0;
+    const clearedId = (isUserOne ? c.userOneClearedBeforeMsgId : c.userTwoClearedBeforeMsgId) || 0;
+    readCutoffByConv.set(c.id, Math.max(readId, clearedId));
   }
   const unreadCountByConv = new Map<number, number>();
   for (const candidate of unreadCandidates) {
@@ -1497,10 +1501,14 @@ async function serializeDirectConversations(
 
   return convRows
     .map((c) => {
-      const peerId = c.userOneId === viewerUserId ? c.userTwoId : c.userOneId;
+      const isUserOne = c.userOneId === viewerUserId;
+      const peerId = isUserOne ? c.userTwoId : c.userOneId;
       const peer = peerMap.get(peerId);
       if (!peer) return null;
-      const lastMsg = latestMsgByConv.get(c.id) || null;
+      const clearedId =
+        (isUserOne ? c.userOneClearedBeforeMsgId : c.userTwoClearedBeforeMsgId) || 0;
+      const rawLastMsg = latestMsgByConv.get(c.id) || null;
+      const lastMsg = rawLastMsg && rawLastMsg.id > clearedId ? rawLastMsg : null;
       return {
         id: c.id,
         peer: {
@@ -1516,7 +1524,7 @@ async function serializeDirectConversations(
               ? deptShortCodeMap.get(peer.departmentId) || null
               : null,
         },
-        lastMessageAt: c.lastMessageAt ?? null,
+        lastMessageAt: lastMsg ? lastMsg.createdAt : null,
         unreadCount: unreadCountByConv.get(c.id) || 0,
         lastMessage: lastMsg
           ? {
@@ -1529,10 +1537,13 @@ async function serializeDirectConversations(
               createdAt: lastMsg.createdAt,
             }
           : null,
+        isMuted: Boolean(isUserOne ? c.userOneMuted : c.userTwoMuted),
+        isPinned: Boolean(isUserOne ? c.userOnePinned : c.userTwoPinned),
         createdAt: c.createdAt,
       };
     })
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .sort((a, b) => (a.isPinned === b.isPinned ? 0 : a.isPinned ? -1 : 1));
 }
 
 type DepartmentSignupMode = 'open' | 'restricted' | 'disabled';
@@ -19655,8 +19666,14 @@ async function startServer() {
         .from(directConversations)
         .where(
           or(
-            eq(directConversations.userOneId, user.id),
-            eq(directConversations.userTwoId, user.id),
+            and(
+              eq(directConversations.userOneId, user.id),
+              isNull(directConversations.userOneHiddenAt),
+            ),
+            and(
+              eq(directConversations.userTwoId, user.id),
+              isNull(directConversations.userTwoHiddenAt),
+            ),
           ),
         )
         .orderBy(
@@ -19752,8 +19769,19 @@ async function startServer() {
         return;
       }
 
-      invalidateWsDmCache(conv.id);
-      const [serialized] = await serializeDirectConversations([conv], user.id);
+      let activeConv = conv;
+      const isUserOne = conv.userOneId === user.id;
+      if ((isUserOne && conv.userOneHiddenAt) || (!isUserOne && conv.userTwoHiddenAt)) {
+        const unhidePatch = isUserOne ? {userOneHiddenAt: null} : {userTwoHiddenAt: null};
+        await db
+          .update(directConversations)
+          .set(unhidePatch)
+          .where(eq(directConversations.id, conv.id));
+        activeConv = {...conv, ...unhidePatch};
+      }
+
+      invalidateWsDmCache(activeConv.id);
+      const [serialized] = await serializeDirectConversations([activeConv], user.id);
       res.json({conversation: serialized});
     },
   );
@@ -19790,14 +19818,18 @@ async function startServer() {
       const rawBefore = Number(req.query.before);
       const beforeId = Number.isFinite(rawBefore) && rawBefore > 0 ? Math.trunc(rawBefore) : null;
 
+      const clearedId =
+        (conv.userOneId === user.id
+          ? conv.userOneClearedBeforeMsgId
+          : conv.userTwoClearedBeforeMsgId) || 0;
+      const msgConditions = [eq(directMessages.conversationId, conv.id)];
+      if (beforeId) msgConditions.push(lt(directMessages.id, beforeId));
+      if (clearedId > 0) msgConditions.push(gt(directMessages.id, clearedId));
+
       const rowsDesc = await db
         .select()
         .from(directMessages)
-        .where(
-          beforeId
-            ? and(eq(directMessages.conversationId, conv.id), lt(directMessages.id, beforeId))
-            : eq(directMessages.conversationId, conv.id),
-        )
+        .where(and(...msgConditions))
         .orderBy(desc(directMessages.id))
         .limit(limit + 1);
 
@@ -19875,6 +19907,218 @@ async function startServer() {
       }
 
       res.json({ok: true, lastReadMsgId: latestId});
+    },
+  );
+
+  const loadParticipantDirectConversation = async (
+    req: AuthenticatedRequest,
+    res: Response,
+  ) => {
+    const user = req.user!;
+    const convId = Number(req.params.id);
+    if (!Number.isSafeInteger(convId) || convId <= 0) {
+      res.status(400).json({error: 'Invalid conversation ID.'});
+      return null;
+    }
+    const conv = (
+      await db
+        .select()
+        .from(directConversations)
+        .where(eq(directConversations.id, convId))
+    )[0];
+    if (!conv) {
+      res.status(404).json({error: 'Conversation not found.'});
+      return null;
+    }
+    if (conv.userOneId !== user.id && conv.userTwoId !== user.id) {
+      res.status(403).json({error: 'You do not have access to this private conversation.'});
+      return null;
+    }
+    return conv;
+  };
+
+  // Mark a direct conversation as unread from the latest visible incoming message (caller-only)
+  app.post(
+    '/api/dm/conversations/:id/unread',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const conv = await loadParticipantDirectConversation(req, res);
+      if (!conv) return;
+
+      const isUserOne = conv.userOneId === user.id;
+      const clearedId =
+        (isUserOne ? conv.userOneClearedBeforeMsgId : conv.userTwoClearedBeforeMsgId) || 0;
+
+      const latestIncoming = (
+        await db
+          .select({id: directMessages.id})
+          .from(directMessages)
+          .where(
+            and(
+              eq(directMessages.conversationId, conv.id),
+              ne(directMessages.senderId, user.id),
+              clearedId > 0 ? gt(directMessages.id, clearedId) : sql`1 = 1`,
+            ),
+          )
+          .orderBy(desc(directMessages.id))
+          .limit(1)
+      )[0];
+
+      if (!latestIncoming) {
+        res.status(400).json({error: 'There are no received messages to mark as unread.'});
+        return;
+      }
+
+      const nextReadId = Math.max(clearedId, latestIncoming.id - 1);
+      await db
+        .update(directConversations)
+        .set(isUserOne ? {userOneLastReadMsgId: nextReadId} : {userTwoLastReadMsgId: nextReadId})
+        .where(eq(directConversations.id, conv.id));
+
+      res.json({ok: true, unreadCount: 1, lastReadMsgId: nextReadId});
+    },
+  );
+
+  // Update per-participant direct conversation preferences (mute / pin)
+  app.patch(
+    '/api/dm/conversations/:id/preferences',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const conv = await loadParticipantDirectConversation(req, res);
+      if (!conv) return;
+
+      const body = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({error: 'Invalid preferences payload.'});
+        return;
+      }
+
+      const hasMuted = Object.prototype.hasOwnProperty.call(body, 'muted');
+      const hasPinned = Object.prototype.hasOwnProperty.call(body, 'pinned');
+      if (!hasMuted && !hasPinned) {
+        res.status(400).json({error: 'Provide muted or pinned preference to update.'});
+        return;
+      }
+      if (hasMuted && typeof body.muted !== 'boolean') {
+        res.status(400).json({error: 'Muted must be a boolean.'});
+        return;
+      }
+      if (hasPinned && typeof body.pinned !== 'boolean') {
+        res.status(400).json({error: 'Pinned must be a boolean.'});
+        return;
+      }
+
+      const isUserOne = conv.userOneId === user.id;
+      const patch: Partial<typeof directConversations.$inferInsert> = {};
+      if (hasMuted) {
+        if (isUserOne) patch.userOneMuted = body.muted;
+        else patch.userTwoMuted = body.muted;
+      }
+      if (hasPinned) {
+        if (isUserOne) patch.userOnePinned = body.pinned;
+        else patch.userTwoPinned = body.pinned;
+      }
+
+      await db
+        .update(directConversations)
+        .set(patch)
+        .where(eq(directConversations.id, conv.id));
+
+      const updatedConv = {...conv, ...patch};
+      const [serialized] = await serializeDirectConversations([updatedConv], user.id);
+      res.json({ok: true, conversation: serialized});
+    },
+  );
+
+  // Clear direct conversation message history for the caller only
+  app.delete(
+    '/api/dm/conversations/:id/messages',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const conv = await loadParticipantDirectConversation(req, res);
+      if (!conv) return;
+
+      const latestRow = (
+        await db
+          .select({id: directMessages.id})
+          .from(directMessages)
+          .where(eq(directMessages.conversationId, conv.id))
+          .orderBy(desc(directMessages.id))
+          .limit(1)
+      )[0];
+      const latestId = latestRow?.id ?? 0;
+
+      const isUserOne = conv.userOneId === user.id;
+      const prevClearedId =
+        (isUserOne ? conv.userOneClearedBeforeMsgId : conv.userTwoClearedBeforeMsgId) || 0;
+      const prevReadId = (isUserOne ? conv.userOneLastReadMsgId : conv.userTwoLastReadMsgId) || 0;
+      const nextClearedId = Math.max(prevClearedId, latestId);
+      const nextReadId = Math.max(prevReadId, nextClearedId);
+
+      await db
+        .update(directConversations)
+        .set(
+          isUserOne
+            ? {userOneClearedBeforeMsgId: nextClearedId, userOneLastReadMsgId: nextReadId}
+            : {userTwoClearedBeforeMsgId: nextClearedId, userTwoLastReadMsgId: nextReadId},
+        )
+        .where(eq(directConversations.id, conv.id));
+
+      res.json({ok: true, clearedBeforeMsgId: nextClearedId});
+    },
+  );
+
+  // Remove direct conversation from caller's list and clear caller's visible history
+  app.delete(
+    '/api/dm/conversations/:id',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.user!;
+      const conv = await loadParticipantDirectConversation(req, res);
+      if (!conv) return;
+
+      const latestRow = (
+        await db
+          .select({id: directMessages.id})
+          .from(directMessages)
+          .where(eq(directMessages.conversationId, conv.id))
+          .orderBy(desc(directMessages.id))
+          .limit(1)
+      )[0];
+      const latestId = latestRow?.id ?? 0;
+
+      const isUserOne = conv.userOneId === user.id;
+      const prevClearedId =
+        (isUserOne ? conv.userOneClearedBeforeMsgId : conv.userTwoClearedBeforeMsgId) || 0;
+      const prevReadId = (isUserOne ? conv.userOneLastReadMsgId : conv.userTwoLastReadMsgId) || 0;
+      const nextClearedId = Math.max(prevClearedId, latestId);
+      const nextReadId = Math.max(prevReadId, nextClearedId);
+      const now = new Date().toISOString();
+
+      await db
+        .update(directConversations)
+        .set(
+          isUserOne
+            ? {
+                userOneHiddenAt: now,
+                userOneClearedBeforeMsgId: nextClearedId,
+                userOneLastReadMsgId: nextReadId,
+                userOnePinned: false,
+              }
+            : {
+                userTwoHiddenAt: now,
+                userTwoClearedBeforeMsgId: nextClearedId,
+                userTwoLastReadMsgId: nextReadId,
+                userTwoPinned: false,
+              },
+        )
+        .where(eq(directConversations.id, conv.id));
+
+      invalidateWsDmCache(conv.id);
+      res.json({ok: true});
     },
   );
 
@@ -20174,6 +20418,8 @@ async function startServer() {
           .update(directConversations)
           .set({
             lastMessageAt: now,
+            userOneHiddenAt: null,
+            userTwoHiddenAt: null,
             ...(conv.userOneId === user.id
               ? {userOneLastReadMsgId: inserted.id}
               : {userTwoLastReadMsgId: inserted.id}),
@@ -20184,19 +20430,24 @@ async function startServer() {
         invalidateWsDmCache(conv.id);
         await broadcastDirectMessageCreated(conv.userOneId, conv.userTwoId, hydrated);
 
-        void (async () => {
-          const previewText =
-            content ||
-            (uploadedFiles.length > 1
-              ? `Sent ${uploadedFiles.length} attachments`
-              : `Sent attachment: ${attachmentName || 'file'}`);
-          await sendPushToUsers([peerId], {
-            title: user.name,
-            body: previewText.slice(0, 140),
-            url: `/dm/${conv.id}`,
-            tag: `dm-${conv.id}`,
-          });
-        })();
+        const peerMuted = Boolean(
+          conv.userOneId === peerId ? conv.userOneMuted : conv.userTwoMuted,
+        );
+        if (!peerMuted) {
+          void (async () => {
+            const previewText =
+              content ||
+              (uploadedFiles.length > 1
+                ? `Sent ${uploadedFiles.length} attachments`
+                : `Sent attachment: ${attachmentName || 'file'}`);
+            await sendPushToUsers([peerId], {
+              title: user.name,
+              body: previewText.slice(0, 140),
+              url: `/dm/${conv.id}`,
+              tag: `dm-${conv.id}`,
+            });
+          })();
+        }
 
         res.status(201).json({message: hydrated});
       } catch (err) {

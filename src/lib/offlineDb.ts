@@ -154,6 +154,8 @@ export interface DirectConversation {
     hasAttachment: boolean;
     createdAt: string;
   } | null;
+  isMuted?: boolean;
+  isPinned?: boolean;
   createdAt: string;
 }
 

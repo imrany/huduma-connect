@@ -2019,6 +2019,39 @@ export const api = {
       },
     ),
 
+  markDirectConversationUnread: (conversationId: number) =>
+    apiFetch<{ok: boolean; unreadCount: number; lastReadMsgId: number}>(
+      `/api/dm/conversations/${conversationId}/unread`,
+      {
+        method: 'POST',
+      },
+    ),
+
+  updateDirectConversationPreferences: (
+    conversationId: number,
+    body: {muted?: boolean; pinned?: boolean},
+  ) =>
+    apiFetch<{ok: boolean; conversation: DirectConversation}>(
+      `/api/dm/conversations/${conversationId}/preferences`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  clearDirectConversationMessages: (conversationId: number) =>
+    apiFetch<{ok: boolean; clearedBeforeMsgId: number}>(
+      `/api/dm/conversations/${conversationId}/messages`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  deleteDirectConversation: (conversationId: number) =>
+    apiFetch<{ok: boolean}>(`/api/dm/conversations/${conversationId}`, {
+      method: 'DELETE',
+    }),
+
   sendDirectMessage: (params: {
     conversationId: number;
     content: string;

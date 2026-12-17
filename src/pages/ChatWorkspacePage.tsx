@@ -72,6 +72,13 @@ import {createPortal} from 'react-dom';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
 import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
 import {DepartmentDeskWorkbench} from '../components/chat/DepartmentDeskWorkbench.tsx';
+import {
+  DirectChatConfirmDialog,
+  buildDirectChatMenuEntries,
+  renderDirectChatRowTrailing,
+  sortDirectConversations,
+  type DirectChatConfirmState,
+} from '../components/chat/DirectChatMenu.tsx';
 import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
@@ -150,6 +157,7 @@ import {
   getOutboxMessages,
   type CachedChannel,
   type ChatMessage,
+  type DirectConversation,
   type MessageAttachment,
 } from '../lib/offlineDb.ts';
 import {formatManagerRightsSummary, hasAdminRight} from '../lib/permissions.ts';
@@ -751,6 +759,13 @@ export const ChatWorkspacePage: React.FC = () => {
     y: number;
     dept: CachedChannel;
   } | null>(null);
+  const [dmMenu, setDmMenu] = useState<{
+    x: number;
+    y: number;
+    conv: DirectConversation;
+  } | null>(null);
+  const [dmConfirm, setDmConfirm] = useState<DirectChatConfirmState | null>(null);
+  const [dmActionBusy, setDmActionBusy] = useState(false);
   const [workspaceContextMenu, setWorkspaceContextMenu] = useState<{
     x: number;
     y: number;
@@ -964,6 +979,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setActionsMsgId(null);
     setContextMenu(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
     setQueueFilterMenu(null);
@@ -1056,7 +1072,7 @@ export const ChatWorkspacePage: React.FC = () => {
   );
 
   const totalDmUnread = useMemo(
-    () => dmConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
+    () => dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0),
     [dmConversations],
   );
 
@@ -2184,15 +2200,26 @@ export const ChatWorkspacePage: React.FC = () => {
   const roomLongPress = useTouchLongPress<CachedChannel>(({x, y, item}) => {
     setContextMenu(null);
     setWorkspaceContextMenu(null);
+    setDmMenu(null);
     setInquiryMenu(null);
     setQueueFilterMenu(null);
     setDeptMenu({x, y, dept: item});
+  });
+
+  const dmLongPress = useTouchLongPress<DirectConversation>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setDeptMenu(null);
+    setInquiryMenu(null);
+    setQueueFilterMenu(null);
+    setDmMenu({x, y, conv: item});
   });
 
   const inquiryLongPress = useTouchLongPress<InquirySummary>(({x, y, item}) => {
     setContextMenu(null);
     setWorkspaceContextMenu(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setQueueFilterMenu(null);
     setInquiryMenu({x, y, inquiry: item});
   });
@@ -2205,6 +2232,7 @@ export const ChatWorkspacePage: React.FC = () => {
       !lightboxImage &&
       !contextMenu &&
       !deptMenu &&
+      !dmMenu &&
       !workspaceContextMenu &&
       !inquiryMenu,
     allowRight: true,
@@ -2638,11 +2666,13 @@ export const ChatWorkspacePage: React.FC = () => {
     }, 1800);
   };
 
-  const copyToClipboard = async (text: string, _done?: string) => {
+  const copyToClipboard = async (text: string, _done?: string): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(text);
+      return true;
     } catch {
       toast.error('Could not copy to the clipboard.');
+      return false;
     }
   };
 
@@ -2743,6 +2773,7 @@ export const ChatWorkspacePage: React.FC = () => {
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setWorkspaceContextMenu(null);
     setQueueFilterMenu(null);
     setContextMenu({
@@ -3649,6 +3680,7 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setWorkspaceContextMenu(null);
+    setDmMenu(null);
     setInquiryMenu(null);
     setQueueFilterMenu(null);
     if (anchorToElement) {
@@ -3663,6 +3695,157 @@ export const ChatWorkspacePage: React.FC = () => {
     setDeptMenu({x: e.clientX, y: e.clientY, dept: room});
   };
 
+  const openDmMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    conv: DirectConversation,
+    anchorToElement = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setDeptMenu(null);
+    setWorkspaceContextMenu(null);
+    setInquiryMenu(null);
+    setQueueFilterMenu(null);
+    if (anchorToElement) {
+      if (dmMenu?.conv.id === conv.id) {
+        setDmMenu(null);
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      setDmMenu({x: rect.left, y: rect.bottom + 4, conv});
+      return;
+    }
+    setDmMenu({x: e.clientX, y: e.clientY, conv});
+  };
+
+  const handleToggleDmPreference = async (
+    conv: DirectConversation,
+    patch: {muted?: boolean; pinned?: boolean},
+  ) => {
+    if (!user || !isOnline) {
+      toast.error('You need to be online to update chat settings.');
+      return;
+    }
+    try {
+      const res = await api.updateDirectConversationPreferences(conv.id, patch);
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: sortDirectConversations(
+                  old.conversations.map((c) => (c.id === conv.id ? res.conversation : c)),
+                ),
+              }
+            : old,
+      );
+      if (typeof patch.muted === 'boolean') {
+        toast.success(
+          patch.muted
+            ? `Muted notifications for ${conv.peer.name}.`
+            : `Unmuted notifications for ${conv.peer.name}.`,
+        );
+      } else if (typeof patch.pinned === 'boolean') {
+        toast.success(
+          patch.pinned ? `Pinned chat with ${conv.peer.name}.` : `Unpinned chat with ${conv.peer.name}.`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update chat settings.');
+    }
+  };
+
+  const handleMarkDmRead = async (conv: DirectConversation) => {
+    if (!user || !isOnline) return;
+    try {
+      await api.markDirectConversationRead(conv.id);
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: old.conversations.map((c) =>
+                  c.id === conv.id ? {...c, unreadCount: 0} : c,
+                ),
+              }
+            : old,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to mark chat as read.');
+    }
+  };
+
+  const handleMarkDmUnread = async (conv: DirectConversation) => {
+    if (!user || !isOnline) return;
+    try {
+      const res = await api.markDirectConversationUnread(conv.id);
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: old.conversations.map((c) =>
+                  c.id === conv.id ? {...c, unreadCount: res.unreadCount} : c,
+                ),
+              }
+            : old,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to mark chat as unread.');
+    }
+  };
+
+  const handleConfirmDmAction = async () => {
+    if (!user || !dmConfirm || dmActionBusy || !isOnline) return;
+    const {conv, mode} = dmConfirm;
+    setDmActionBusy(true);
+    try {
+      if (mode === 'clear') {
+        await api.clearDirectConversationMessages(conv.id);
+        queryClient.setQueryData<{conversations: DirectConversation[]}>(
+          ['dm-conversations', user.id],
+          (old) =>
+            old
+              ? {
+                  conversations: sortDirectConversations(
+                    old.conversations.map((c) =>
+                      c.id === conv.id
+                        ? {...c, lastMessage: null, lastMessageAt: null, unreadCount: 0}
+                        : c,
+                    ),
+                  ),
+                }
+              : old,
+        );
+        void queryClient.invalidateQueries({queryKey: ['dm-messages', conv.id]});
+        toast.success(`Cleared messages with ${conv.peer.name}.`);
+      } else {
+        await api.deleteDirectConversation(conv.id);
+        queryClient.setQueryData<{conversations: DirectConversation[]}>(
+          ['dm-conversations', user.id],
+          (old) =>
+            old
+              ? {conversations: old.conversations.filter((c) => c.id !== conv.id)}
+              : old,
+        );
+        queryClient.removeQueries({queryKey: ['dm-messages', conv.id]});
+        toast.success(`Deleted chat with ${conv.peer.name}.`);
+      }
+      setDmConfirm(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : mode === 'clear'
+            ? 'Failed to clear messages.'
+            : 'Failed to delete chat.',
+      );
+    } finally {
+      setDmActionBusy(false);
+    }
+  };
+
   const openWorkspaceMenu = (
     e: React.MouseEvent<HTMLElement>,
     anchorToHeader = false,
@@ -3671,6 +3854,7 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setInquiryMenu(null);
     setQueueFilterMenu(null);
     if (anchorToHeader) {
@@ -3695,6 +3879,7 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setWorkspaceContextMenu(null);
     setQueueFilterMenu(null);
     if (anchorToElement) {
@@ -3717,6 +3902,7 @@ export const ChatWorkspacePage: React.FC = () => {
     e.stopPropagation();
     setContextMenu(null);
     setDeptMenu(null);
+    setDmMenu(null);
     setWorkspaceContextMenu(null);
     setInquiryMenu(null);
     if (anchorToElement) {
@@ -3906,14 +4092,21 @@ export const ChatWorkspacePage: React.FC = () => {
     onChevronClick?: (e: React.MouseEvent<HTMLButtonElement>) => void,
     menuOpen?: boolean,
     roomForTouch?: CachedChannel,
+    dmForTouch?: DirectConversation,
   ) => {
-    const touchProps = roomForTouch ? roomLongPress.getHandlers(roomForTouch) : undefined;
+    const touchProps = roomForTouch
+      ? roomLongPress.getHandlers(roomForTouch)
+      : dmForTouch
+        ? dmLongPress.getHandlers(dmForTouch)
+        : undefined;
     return (
       <div key={key} className="group/row relative flex w-full items-center">
         <button
           type="button"
           onClick={() => {
-            if (roomLongPress.consumeRecentLongPress()) return;
+            if (roomLongPress.consumeRecentLongPress() || dmLongPress.consumeRecentLongPress()) {
+              return;
+            }
             onClick();
           }}
           onContextMenu={onContextMenu}
@@ -4642,19 +4835,13 @@ export const ChatWorkspacePage: React.FC = () => {
                           online={onlineUserIds.includes(conv.peer.id) || conv.peer.isOnline}
                         />,
                         conv.peer.name,
-                        conv.unreadCount > 0 ? (
-                          <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                            {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
-                          </span>
-                        ) : conv.peer.departmentShortCode ? (
-                          <span className="shrink-0 font-mono text-[10px] font-semibold text-neutral-400 dark:text-neutral-500">
-                            {conv.peer.departmentShortCode}
-                          </span>
-                        ) : conv.peer.role === 'admin' || conv.peer.role === 'manager' ? (
-                          <span className="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
-                            {conv.peer.role === 'admin' ? 'Admin' : 'Manager'}
-                          </span>
-                        ) : null,
+                        renderDirectChatRowTrailing(conv),
+                        (e) => openDmMenu(e, conv),
+                        undefined,
+                        (e) => openDmMenu(e, conv, true),
+                        dmMenu?.conv.id === conv.id,
+                        undefined,
+                        conv,
                       ),
                     )
                   )}
@@ -9295,6 +9482,55 @@ export const ChatWorkspacePage: React.FC = () => {
         );
       })()}
 
+      {/* Private chat context menu */}
+      {dmMenu && (() => {
+        const conv = dmConversations.find((c) => c.id === dmMenu.conv.id) || dmMenu.conv;
+        return (
+          <MessageContextMenu
+            x={dmMenu.x}
+            y={dmMenu.y}
+            ariaLabel={`${conv.peer.name} private chat options`}
+            ignoreOutsideSelector="[data-room-menu-toggle],[data-dm-menu-toggle]"
+            items={buildDirectChatMenuEntries({
+              conv,
+              currentUserId: user.id,
+              isActive: false,
+              isOnline,
+              onOpen: () => {
+                setMobileDrawerOpen(false);
+                setMobileRightDrawerOpen(false);
+                void navigate({
+                  to: '/dm/$conversationId',
+                  params: {conversationId: String(conv.id)},
+                });
+              },
+              onViewProfile: () => {
+                setMobileDrawerOpen(false);
+                setMobileRightDrawerOpen(false);
+                void navigate({
+                  to: '/dm/$conversationId',
+                  params: {conversationId: String(conv.id)},
+                  search: {profile: true},
+                });
+              },
+              onMarkRead: () => void handleMarkDmRead(conv),
+              onMarkUnread: () => void handleMarkDmUnread(conv),
+              onTogglePin: () => void handleToggleDmPreference(conv, {pinned: !conv.isPinned}),
+              onToggleMute: () => void handleToggleDmPreference(conv, {muted: !conv.isMuted}),
+              onCopyLink: () => {
+                const url = `${window.location.origin}/dm/${conv.id}`;
+                void copyToClipboard(url).then((ok) => {
+                  if (ok) toast.success('Chat link copied.');
+                });
+              },
+              onClearMessages: () => setDmConfirm({conv, mode: 'clear'}),
+              onDeleteChat: () => setDmConfirm({conv, mode: 'delete'}),
+            })}
+            onClose={() => setDmMenu(null)}
+          />
+        );
+      })()}
+
       {/* Client inquiry triage & queue context menu */}
       {inquiryMenu && (() => {
         const inq = inquiryMenu.inquiry;
@@ -9658,6 +9894,14 @@ export const ChatWorkspacePage: React.FC = () => {
           </>
         )}
       </Dialog>
+
+      <DirectChatConfirmDialog
+        target={dmConfirm}
+        busy={dmActionBusy}
+        isOnline={isOnline}
+        onClose={() => setDmConfirm(null)}
+        onConfirm={() => void handleConfirmDmAction()}
+      />
 
       {/* Sign out confirmation dialog */}
       <Dialog

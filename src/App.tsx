@@ -324,7 +324,8 @@ const dmIndexRoute = createRoute({
 const dmConversationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/dm/$conversationId',
-  validateSearch: (search: Record<string, unknown>): {quoteMsgId?: number} => {
+  validateSearch: (search: Record<string, unknown>): {quoteMsgId?: number; profile?: boolean} => {
+    const out: {quoteMsgId?: number; profile?: boolean} = {};
     const rawQuote = search.quoteMsgId;
     const parsedQuote =
       typeof rawQuote === 'number'
@@ -333,9 +334,12 @@ const dmConversationRoute = createRoute({
           ? Number(rawQuote)
           : NaN;
     if (Number.isFinite(parsedQuote) && parsedQuote > 0) {
-      return {quoteMsgId: Math.trunc(parsedQuote)};
+      out.quoteMsgId = Math.trunc(parsedQuote);
     }
-    return {};
+    if (search.profile === true || search.profile === '1' || search.profile === 'true') {
+      out.profile = true;
+    }
+    return out;
   },
   component: DirectMessagesPage,
 });

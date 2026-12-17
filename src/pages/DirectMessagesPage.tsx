@@ -2,6 +2,7 @@ import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useParams, useSearch} from '@tanstack/react-router';
 import {
   ArrowDown,
+  BellOff,
   Building2,
   CalendarDays,
   ChevronDown,
@@ -25,6 +26,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Pencil,
+  Pin,
   Plus,
   QrCode,
   Reply,
@@ -36,13 +38,19 @@ import {
   Square,
   Trash2,
   Upload,
-  Users,
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {CategoryHeader} from '../components/chat/CategoryHeader.tsx';
 import {ChatDoodleBackdrop} from '../components/chat/ChatDoodleBackdrop.tsx';
+import {
+  DirectChatConfirmDialog,
+  buildDirectChatMenuEntries,
+  renderDirectChatRowTrailing,
+  sortDirectConversations,
+  type DirectChatConfirmState,
+} from '../components/chat/DirectChatMenu.tsx';
 import {IconButton} from '../components/chat/IconButton.tsx';
 import {LightboxStageImage} from '../components/chat/LightboxStageImage.tsx';
 import {ComposerLinkPreviewCard, LinkPreviewCard} from '../components/chat/LinkPreviewCards.tsx';
@@ -96,7 +104,7 @@ import {
   writeCachedEventsPayload,
 } from '../lib/pwaCache.ts';
 import {useDocumentSeo} from '../lib/seo.ts';
-import {useHorizontalSwipe} from '../lib/touchGestures.ts';
+import {useHorizontalSwipe, useTouchLongPress} from '../lib/touchGestures.ts';
 import {useAdminAttention} from '../lib/useAdminAttention.ts';
 import {usePersistedInput} from '../lib/usePersistedInput.ts';
 
@@ -404,7 +412,7 @@ export const DirectMessagesPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const params = useParams({strict: false}) as {conversationId?: string};
-  const search = useSearch({strict: false}) as {quoteMsgId?: number};
+  const search = useSearch({strict: false}) as {quoteMsgId?: number; profile?: boolean};
 
   const parsedConvId = params.conversationId ? Number(params.conversationId) : NaN;
   const activeConversationId =
@@ -511,6 +519,14 @@ export const DirectMessagesPage: React.FC = () => {
     x: number;
     y: number;
   } | null>(null);
+  const [dmMenu, setDmMenu] = useState<{
+    x: number;
+    y: number;
+    conv: DirectConversation;
+  } | null>(null);
+  const [dmConfirm, setDmConfirm] = useState<DirectChatConfirmState | null>(null);
+  const [dmActionBusy, setDmActionBusy] = useState(false);
+  const suppressAutoReadConvIdRef = useRef<number | null>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [trustHost, setTrustHost] = useState(false);
@@ -633,7 +649,7 @@ export const DirectMessagesPage: React.FC = () => {
     [dmConversationsData],
   );
   const totalDmUnread = useMemo(
-    () => dmConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
+    () => dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0),
     [dmConversations],
   );
   const allEvents = (eventsData?.events || []) as CentreEvent[];
@@ -796,6 +812,7 @@ export const DirectMessagesPage: React.FC = () => {
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setContextMenu(null);
+    setDmMenu(null);
     setEditingMsgId(null);
     setEditingDraft('');
     setDismissedComposerUrls(new Set());
@@ -825,7 +842,17 @@ export const DirectMessagesPage: React.FC = () => {
   }, [activeConversationId]);
 
   useEffect(() => {
+    if (!activeConversationId || !search.profile) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches) {
+      setSidePanelOpen(true);
+    } else {
+      setMobileRightDrawerOpen(true);
+    }
+  }, [activeConversationId, search.profile]);
+
+  useEffect(() => {
     if (!user || !activeConversationId || !isOnline) return;
+    if (suppressAutoReadConvIdRef.current === activeConversationId) return;
     if (!dmMessagesData) return;
     const latestId = messages[messages.length - 1]?.id;
     const convUnread = activeConversation?.unreadCount ?? 0;
@@ -910,12 +937,19 @@ export const DirectMessagesPage: React.FC = () => {
     setUnreadWhileScrolled(0);
   };
 
+  const dmLongPress = useTouchLongPress<DirectConversation>(({x, y, item}) => {
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    setDmMenu({x, y, conv: item});
+  });
+
   const mainSwipe = useHorizontalSwipe({
     enabled:
       !mobileDrawerOpen &&
       !mobileRightDrawerOpen &&
       !lightboxImage &&
       !contextMenu &&
+      !dmMenu &&
       !workspaceContextMenu,
     allowRight: true,
     allowLeft: Boolean(activeConversation),
@@ -946,6 +980,9 @@ export const DirectMessagesPage: React.FC = () => {
   };
 
   const openConversation = (conversationId: number) => {
+    if (suppressAutoReadConvIdRef.current === conversationId) {
+      suppressAutoReadConvIdRef.current = null;
+    }
     setMobileDrawerOpen(false);
     setMobileRightDrawerOpen(false);
     setNewChatModalOpen(false);
@@ -1121,11 +1158,13 @@ export const DirectMessagesPage: React.FC = () => {
     });
   };
 
-  const copyToClipboard = async (text: string) => {
+  const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(text);
+      return true;
     } catch {
       toast.error('Could not copy to the clipboard.');
+      return false;
     }
   };
 
@@ -1495,6 +1534,7 @@ export const DirectMessagesPage: React.FC = () => {
     setReactionTargetMsgId(null);
     setActionsMsgId(null);
     setWorkspaceContextMenu(null);
+    setDmMenu(null);
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -1610,6 +1650,7 @@ export const DirectMessagesPage: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     setContextMenu(null);
+    setDmMenu(null);
     if (anchorToTrigger && workspaceContextMenu) {
       setWorkspaceContextMenu(null);
       return;
@@ -1620,6 +1661,200 @@ export const DirectMessagesPage: React.FC = () => {
       return;
     }
     setWorkspaceContextMenu({x: e.clientX, y: e.clientY});
+  };
+
+  const openDmMenu = (
+    e: React.MouseEvent<HTMLElement>,
+    conv: DirectConversation,
+    anchorToElement = false,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu(null);
+    setWorkspaceContextMenu(null);
+    if (anchorToElement) {
+      if (dmMenu?.conv.id === conv.id) {
+        setDmMenu(null);
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      setDmMenu({x: rect.left, y: rect.bottom + 4, conv});
+      return;
+    }
+    setDmMenu({x: e.clientX, y: e.clientY, conv});
+  };
+
+  const handleToggleDmPreference = async (
+    conv: DirectConversation,
+    patch: {muted?: boolean; pinned?: boolean},
+  ) => {
+    if (!isOnline) {
+      toast.error('You need to be online to update chat settings.');
+      return;
+    }
+    try {
+      const res = await api.updateDirectConversationPreferences(conv.id, patch);
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: sortDirectConversations(
+                  old.conversations.map((c) => (c.id === conv.id ? res.conversation : c)),
+                ),
+              }
+            : old,
+      );
+      queryClient.setQueryData<{
+        conversation: DirectConversation;
+        messages: DirectMessage[];
+        pagination: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+      }>(['dm-messages', conv.id], (old) =>
+        old ? {...old, conversation: res.conversation} : old,
+      );
+      if (typeof patch.muted === 'boolean') {
+        toast.success(
+          patch.muted
+            ? `Muted notifications for ${conv.peer.name}.`
+            : `Unmuted notifications for ${conv.peer.name}.`,
+        );
+      } else if (typeof patch.pinned === 'boolean') {
+        toast.success(
+          patch.pinned ? `Pinned chat with ${conv.peer.name}.` : `Unpinned chat with ${conv.peer.name}.`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update chat settings.');
+    }
+  };
+
+  const handleMarkDmRead = async (conv: DirectConversation) => {
+    if (!isOnline) return;
+    try {
+      await api.markDirectConversationRead(conv.id);
+      if (suppressAutoReadConvIdRef.current === conv.id) {
+        suppressAutoReadConvIdRef.current = null;
+      }
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: old.conversations.map((c) =>
+                  c.id === conv.id ? {...c, unreadCount: 0} : c,
+                ),
+              }
+            : old,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to mark chat as read.');
+    }
+  };
+
+  const handleMarkDmUnread = async (conv: DirectConversation) => {
+    if (!isOnline) return;
+    try {
+      suppressAutoReadConvIdRef.current = conv.id;
+      const res = await api.markDirectConversationUnread(conv.id);
+      queryClient.setQueryData<{conversations: DirectConversation[]}>(
+        ['dm-conversations', user.id],
+        (old) =>
+          old
+            ? {
+                conversations: old.conversations.map((c) =>
+                  c.id === conv.id ? {...c, unreadCount: res.unreadCount} : c,
+                ),
+              }
+            : old,
+      );
+      if (activeConversationId === conv.id) {
+        setSidePanelOpen(false);
+        setMobileRightDrawerOpen(false);
+        void navigate({to: '/dm'});
+      }
+    } catch (err) {
+      suppressAutoReadConvIdRef.current = null;
+      toast.error(err instanceof Error ? err.message : 'Failed to mark chat as unread.');
+    }
+  };
+
+  const handleConfirmDmAction = async () => {
+    if (!dmConfirm || dmActionBusy || !isOnline) return;
+    const {conv, mode} = dmConfirm;
+    setDmActionBusy(true);
+    try {
+      if (mode === 'clear') {
+        await api.clearDirectConversationMessages(conv.id);
+        queryClient.setQueryData<{conversations: DirectConversation[]}>(
+          ['dm-conversations', user.id],
+          (old) =>
+            old
+              ? {
+                  conversations: sortDirectConversations(
+                    old.conversations.map((c) =>
+                      c.id === conv.id
+                        ? {...c, lastMessage: null, lastMessageAt: null, unreadCount: 0}
+                        : c,
+                    ),
+                  ),
+                }
+              : old,
+        );
+        queryClient.setQueryData<{
+          conversation: DirectConversation;
+          messages: DirectMessage[];
+          pagination: {hasMore: boolean; nextBeforeId: number | null; limit: number};
+        }>(['dm-messages', conv.id], (old) =>
+          old
+            ? {
+                ...old,
+                conversation: {
+                  ...old.conversation,
+                  lastMessage: null,
+                  lastMessageAt: null,
+                  unreadCount: 0,
+                },
+                messages: [],
+                pagination: {...old.pagination, hasMore: false, nextBeforeId: null},
+              }
+            : old,
+        );
+        void queryClient.invalidateQueries({queryKey: ['dm-messages', conv.id]});
+        if (activeConversationId === conv.id) {
+          setReplyToMessage(null);
+          setEditingMsgId(null);
+          setEditingDraft('');
+        }
+        toast.success(`Cleared messages with ${conv.peer.name}.`);
+      } else {
+        await api.deleteDirectConversation(conv.id);
+        queryClient.setQueryData<{conversations: DirectConversation[]}>(
+          ['dm-conversations', user.id],
+          (old) =>
+            old
+              ? {conversations: old.conversations.filter((c) => c.id !== conv.id)}
+              : old,
+        );
+        queryClient.removeQueries({queryKey: ['dm-messages', conv.id]});
+        if (activeConversationId === conv.id) {
+          setSidePanelOpen(false);
+          setMobileRightDrawerOpen(false);
+          void navigate({to: '/dm'});
+        }
+        toast.success(`Deleted chat with ${conv.peer.name}.`);
+      }
+      setDmConfirm(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : mode === 'clear'
+            ? 'Failed to clear messages.'
+            : 'Failed to delete chat.',
+      );
+    } finally {
+      setDmActionBusy(false);
+    }
   };
 
   const buildWorkspaceContextMenuItems = (): MenuEntry[] => {
@@ -1684,27 +1919,66 @@ export const DirectMessagesPage: React.FC = () => {
     label: string,
     trailing?: React.ReactNode,
     accentColor?: string,
-  ) => (
-    <div key={key} className="group/row relative flex w-full items-center">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-current={active ? 'page' : undefined}
-        style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
-        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${FOCUS_RING} ${
-          active
-            ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
-            : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
-        }`}
-      >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {trailing}
-      </button>
-    </div>
-  );
+    onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void,
+    onChevronClick?: (e: React.MouseEvent<HTMLButtonElement>) => void,
+    menuOpen?: boolean,
+    dmForTouch?: DirectConversation,
+  ) => {
+    const touchProps = dmForTouch ? dmLongPress.getHandlers(dmForTouch) : undefined;
+    return (
+      <div key={key} className="group/row relative flex w-full items-center">
+        <button
+          type="button"
+          onClick={() => {
+            if (dmLongPress.consumeRecentLongPress()) return;
+            onClick();
+          }}
+          onContextMenu={onContextMenu}
+          {...touchProps}
+          aria-current={active ? 'page' : undefined}
+          style={active && accentColor ? {borderLeftColor: accentColor, borderLeftWidth: '3px'} : undefined}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition [@media(pointer:coarse)]:py-2 ${FOCUS_RING} ${
+            onChevronClick ? 'pr-8' : ''
+          } ${
+            active
+              ? 'bg-neutral-200/80 font-semibold text-black dark:bg-neutral-800 dark:text-white'
+              : 'text-neutral-600 hover:bg-neutral-200/50 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800/60 dark:hover:text-white'
+          }`}
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {trailing}
+        </button>
+        {onChevronClick && (
+          <button
+            type="button"
+            data-dm-menu-toggle="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChevronClick(e);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menuOpen)}
+            aria-label={`${label} options`}
+            title={`${label} options`}
+            className={`absolute right-1 flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-300/70 hover:text-black focus:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(pointer:coarse)]:opacity-100 ${
+              menuOpen
+                ? 'bg-neutral-200/80 text-black opacity-100 dark:bg-neutral-800 dark:text-white'
+                : 'opacity-45'
+            } ${FOCUS_RING}`}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                menuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const mediaDelete = (
     msg: DirectMessage,
@@ -2218,19 +2492,12 @@ export const DirectMessagesPage: React.FC = () => {
                       online={onlineUserIds.includes(conv.peer.id) || conv.peer.isOnline}
                     />,
                     conv.peer.name,
-                    conv.unreadCount > 0 ? (
-                      <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                        {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
-                      </span>
-                    ) : conv.peer.departmentShortCode ? (
-                      <span className="shrink-0 font-mono text-[10px] font-semibold text-neutral-400 dark:text-neutral-500">
-                        {conv.peer.departmentShortCode}
-                      </span>
-                    ) : conv.peer.role === 'admin' || conv.peer.role === 'manager' ? (
-                      <span className="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">
-                        {conv.peer.role === 'admin' ? 'Admin' : 'Manager'}
-                      </span>
-                    ) : null,
+                    renderDirectChatRowTrailing(conv),
+                    undefined,
+                    (e) => openDmMenu(e, conv),
+                    (e) => openDmMenu(e, conv, true),
+                    dmMenu?.conv.id === conv.id,
+                    conv,
                   ),
                 )
               )}
@@ -2603,26 +2870,77 @@ export const DirectMessagesPage: React.FC = () => {
               </button>
 
               {activeConversation ? (
-                <div className="flex min-w-0 items-center gap-2">
-                  <UserAvatar
-                    name={activeConversation.peer.name}
-                    color={activeConversation.peer.avatarColor}
-                    src={activeConversation.peer.avatarUrl}
-                    size="xs"
-                    online={isPeerOnline}
-                  />
-                  <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
-                    {activeConversation.peer.name}
-                  </h1>
-                  {activeConversation.peer.departmentShortCode ? (
-                    <span className="hidden shrink-0 font-mono text-[11px] font-bold text-emerald-700 sm:inline dark:text-emerald-400">
-                      {activeConversation.peer.departmentShortCode}
-                    </span>
-                  ) : roleBadge(activeConversation.peer.role) ? (
-                    <span className="hidden shrink-0 text-[11px] font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
-                      {roleBadge(activeConversation.peer.role)}
-                    </span>
-                  ) : null}
+                <div
+                  onContextMenu={(e) => openDmMenu(e, activeConversation)}
+                  className="flex min-w-0 items-center gap-0.5 sm:gap-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        typeof window !== 'undefined' &&
+                        window.matchMedia('(min-width: 1280px)').matches
+                      ) {
+                        setSidePanelOpen((v) => !v);
+                      } else {
+                        setMobileRightDrawerOpen(true);
+                      }
+                    }}
+                    aria-label={
+                      sidePanelOpen
+                        ? `Hide ${activeConversation.peer.name}'s profile`
+                        : `View ${activeConversation.peer.name}'s profile`
+                    }
+                    aria-expanded={sidePanelOpen || mobileRightDrawerOpen}
+                    className={`flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-neutral-100 dark:hover:bg-neutral-900 ${FOCUS_RING}`}
+                  >
+                    <UserAvatar
+                      name={activeConversation.peer.name}
+                      color={activeConversation.peer.avatarColor}
+                      src={activeConversation.peer.avatarUrl}
+                      size="xs"
+                      online={isPeerOnline}
+                    />
+                    <h1 className="truncate font-display text-[15px] font-bold text-black dark:text-white">
+                      {activeConversation.peer.name}
+                    </h1>
+                    {activeConversation.isMuted && (
+                      <BellOff
+                        className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
+                        aria-label="Notifications muted"
+                      />
+                    )}
+                    {activeConversation.peer.departmentShortCode ? (
+                      <span className="hidden shrink-0 font-mono text-[11px] font-bold text-emerald-700 sm:inline dark:text-emerald-400">
+                        {activeConversation.peer.departmentShortCode}
+                      </span>
+                    ) : roleBadge(activeConversation.peer.role) ? (
+                      <span className="hidden shrink-0 text-[11px] font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
+                        {roleBadge(activeConversation.peer.role)}
+                      </span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    data-dm-menu-toggle="true"
+                    onClick={(e) => openDmMenu(e, activeConversation, true)}
+                    aria-haspopup="menu"
+                    aria-expanded={dmMenu?.conv.id === activeConversation.id}
+                    aria-label={`${activeConversation.peer.name} options`}
+                    title={`${activeConversation.peer.name} options`}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 ${
+                      dmMenu?.conv.id === activeConversation.id
+                        ? 'bg-neutral-100 text-black dark:bg-neutral-900 dark:text-white'
+                        : ''
+                    } ${FOCUS_RING}`}
+                  >
+                    <ChevronDown
+                      aria-hidden
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        dmMenu?.conv.id === activeConversation.id ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
                   <span className="mx-1 hidden h-4 w-px shrink-0 bg-neutral-200 dark:bg-neutral-800 md:block" />
                   <p className="hidden min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400 md:block">
                     {isPeerOnline ? 'Online' : 'Offline'} · Private 1-on-1 chat
@@ -2681,20 +2999,6 @@ export const DirectMessagesPage: React.FC = () => {
                 </>
               )}
 
-              {!isReadOnlyManager && activeConversation && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserSearch('');
-                    setNewChatModalOpen(true);
-                  }}
-                  className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span className="hidden lg:inline">New chat</span>
-                </button>
-              )}
-
               {isAdminOrManager && (
                 <button
                   type="button"
@@ -2716,55 +3020,6 @@ export const DirectMessagesPage: React.FC = () => {
                 </button>
               )}
 
-              <button
-                type="button"
-                aria-label="Centre events"
-                onClick={openEventsHub}
-                className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-black sm:inline-flex dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white ${FOCUS_RING}`}
-              >
-                <CalendarDays
-                  className={`h-4 w-4 ${hasTodayEvent ? 'text-red-600 dark:text-red-400' : ''}`}
-                />
-                <span className="hidden lg:inline">Events</span>
-                {upcomingEvents.length > 0 && (
-                  <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                    {upcomingEvents.length}
-                  </span>
-                )}
-              </button>
-
-              {activeConversation && (
-                <>
-                  <button
-                    type="button"
-                    aria-label={sidePanelOpen ? 'Hide contact details' : 'Show contact details'}
-                    aria-pressed={sidePanelOpen}
-                    onClick={() => setSidePanelOpen((v) => !v)}
-                    className={`hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:flex ${
-                      sidePanelOpen
-                        ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                        : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-white'
-                    } ${FOCUS_RING}`}
-                  >
-                    <Users className="h-4 w-4" />
-                    <span>Profile</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Open contact details"
-                    aria-expanded={mobileRightDrawerOpen}
-                    onClick={() => setMobileRightDrawerOpen(true)}
-                    className={`flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition xl:hidden ${
-                      mobileRightDrawerOpen
-                        ? 'bg-neutral-200/80 text-black dark:bg-neutral-800 dark:text-white'
-                        : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white'
-                    } ${FOCUS_RING}`}
-                  >
-                    <Users className="h-4 w-4" />
-                    <span>Profile</span>
-                  </button>
-                </>
-              )}
             </div>
           </header>
 
@@ -2838,11 +3093,16 @@ export const DirectMessagesPage: React.FC = () => {
                                   : 'Message')
                               : 'No messages yet';
                             return (
-                              <li key={conv.id}>
+                              <li key={conv.id} className="group/dm relative flex items-center">
                                 <button
                                   type="button"
-                                  onClick={() => openConversation(conv.id)}
-                                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800/60 ${FOCUS_RING}`}
+                                  onClick={() => {
+                                    if (dmLongPress.consumeRecentLongPress()) return;
+                                    openConversation(conv.id);
+                                  }}
+                                  onContextMenu={(e) => openDmMenu(e, conv)}
+                                  {...dmLongPress.getHandlers(conv)}
+                                  className={`flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-11 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800/60 ${FOCUS_RING}`}
                                 >
                                   <UserAvatar
                                     name={conv.peer.name}
@@ -2853,11 +3113,25 @@ export const DirectMessagesPage: React.FC = () => {
                                   />
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="truncate text-sm font-semibold text-black dark:text-white">
-                                        {conv.peer.name}
-                                        {conv.peer.departmentShortCode
-                                          ? ` (${conv.peer.departmentShortCode})`
-                                          : ''}
+                                      <span className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold text-black dark:text-white">
+                                        <span className="truncate">
+                                          {conv.peer.name}
+                                          {conv.peer.departmentShortCode
+                                            ? ` (${conv.peer.departmentShortCode})`
+                                            : ''}
+                                        </span>
+                                        {conv.isPinned && (
+                                          <Pin
+                                            className="h-3 w-3 shrink-0 text-neutral-400 dark:text-neutral-500"
+                                            aria-label="Pinned chat"
+                                          />
+                                        )}
+                                        {conv.isMuted && (
+                                          <BellOff
+                                            className="h-3 w-3 shrink-0 text-neutral-400 dark:text-neutral-500"
+                                            aria-label="Muted chat"
+                                          />
+                                        )}
                                       </span>
                                       {conv.lastMessageAt && (
                                         <span className="shrink-0 font-mono text-[11px] text-neutral-400 tabular-nums dark:text-neutral-500">
@@ -2870,12 +3144,39 @@ export const DirectMessagesPage: React.FC = () => {
                                         {lastLabel}
                                       </span>
                                       {conv.unreadCount > 0 && (
-                                        <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                                        <span
+                                          className={`inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold text-white tabular-nums ${
+                                            conv.isMuted
+                                              ? 'bg-neutral-400 dark:bg-neutral-600'
+                                              : 'bg-emerald-600'
+                                          }`}
+                                        >
                                           {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                                         </span>
                                       )}
                                     </div>
                                   </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-dm-menu-toggle="true"
+                                  onClick={(e) => openDmMenu(e, conv, true)}
+                                  aria-haspopup="menu"
+                                  aria-expanded={dmMenu?.conv.id === conv.id}
+                                  aria-label={`${conv.peer.name} options`}
+                                  title={`${conv.peer.name} options`}
+                                  className={`absolute right-2 flex h-8 w-8 items-center justify-center rounded-md text-neutral-500 transition hover:bg-neutral-200/70 hover:text-black focus:opacity-100 group-hover/dm:opacity-100 group-focus-within/dm:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700/70 dark:hover:text-white [@media(pointer:coarse)]:opacity-100 ${
+                                    dmMenu?.conv.id === conv.id
+                                      ? 'bg-neutral-200/80 text-black opacity-100 dark:bg-neutral-800 dark:text-white'
+                                      : 'opacity-50'
+                                  } ${FOCUS_RING}`}
+                                >
+                                  <ChevronDown
+                                    aria-hidden
+                                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                                      dmMenu?.conv.id === conv.id ? 'rotate-180' : ''
+                                    }`}
+                                  />
                                 </button>
                               </li>
                             );
@@ -4255,6 +4556,72 @@ export const DirectMessagesPage: React.FC = () => {
           onClose={() => setWorkspaceContextMenu(null)}
         />
       )}
+
+      {dmMenu && (() => {
+        const conv =
+          dmConversations.find((c) => c.id === dmMenu.conv.id) ||
+          (activeConversation?.id === dmMenu.conv.id ? activeConversation : dmMenu.conv);
+        const isActive = activeConversationId === conv.id;
+        return (
+          <MessageContextMenu
+            x={dmMenu.x}
+            y={dmMenu.y}
+            ariaLabel={`${conv.peer.name} private chat options`}
+            ignoreOutsideSelector="[data-dm-menu-toggle]"
+            items={buildDirectChatMenuEntries({
+              conv,
+              currentUserId: user.id,
+              isActive,
+              isProfileOpen: isActive && (sidePanelOpen || mobileRightDrawerOpen),
+              isOnline,
+              onOpen: () => openConversation(conv.id),
+              onViewProfile: () => {
+                setMobileDrawerOpen(false);
+                if (isActive) {
+                  if (
+                    typeof window !== 'undefined' &&
+                    window.matchMedia('(min-width: 1280px)').matches
+                  ) {
+                    setSidePanelOpen((v) => !v);
+                  } else {
+                    setMobileRightDrawerOpen((v) => !v);
+                  }
+                } else {
+                  if (suppressAutoReadConvIdRef.current === conv.id) {
+                    suppressAutoReadConvIdRef.current = null;
+                  }
+                  void navigate({
+                    to: '/dm/$conversationId',
+                    params: {conversationId: String(conv.id)},
+                    search: {profile: true},
+                  });
+                }
+              },
+              onMarkRead: () => void handleMarkDmRead(conv),
+              onMarkUnread: () => void handleMarkDmUnread(conv),
+              onTogglePin: () => void handleToggleDmPreference(conv, {pinned: !conv.isPinned}),
+              onToggleMute: () => void handleToggleDmPreference(conv, {muted: !conv.isMuted}),
+              onCopyLink: () => {
+                const url = `${window.location.origin}/dm/${conv.id}`;
+                void copyToClipboard(url).then((ok) => {
+                  if (ok) toast.success('Chat link copied.');
+                });
+              },
+              onClearMessages: () => setDmConfirm({conv, mode: 'clear'}),
+              onDeleteChat: () => setDmConfirm({conv, mode: 'delete'}),
+            })}
+            onClose={() => setDmMenu(null)}
+          />
+        );
+      })()}
+
+      <DirectChatConfirmDialog
+        target={dmConfirm}
+        busy={dmActionBusy}
+        isOnline={isOnline}
+        onClose={() => setDmConfirm(null)}
+        onConfirm={() => void handleConfirmDmAction()}
+      />
 
       {/* Delete confirmation */}
       <Dialog
