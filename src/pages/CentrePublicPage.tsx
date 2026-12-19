@@ -331,11 +331,14 @@ export const CentrePublicPage: React.FC = () => {
     if (rsvpBusyId === ev.id) return;
     setRsvpBusyId(ev.id);
     try {
-      await api.toggleEventRsvp(ev.id);
+      const res = await api.toggleEventRsvp(ev.id);
       await Promise.all([
         queryClient.invalidateQueries({queryKey: ['events']}),
         queryClient.invalidateQueries({queryKey: ['admin-events']}),
       ]);
+      if (res.isRsvped) {
+        toast.success('RSVP confirmed. You’ll receive a push reminder 3 hours before it starts.');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update your RSVP right now.');
     } finally {
@@ -1434,7 +1437,7 @@ export const CentrePublicPage: React.FC = () => {
                               </div>
                             }
                             onError={() => setFailedDeptLogos((prev) => ({...prev, [dept.id]: true}))}
-                            className="h-full w-full object-cover"
+                            className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
                           />
                         ) : (
                           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-800 dark:bg-neutral-800 dark:text-white">

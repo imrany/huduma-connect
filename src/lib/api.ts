@@ -319,6 +319,11 @@ export interface InquirySummary {
   ticketStatus?: TicketStatus;
   assignedOfficerId?: number | null;
   assignedOfficerName?: string | null;
+  assignedAt?: string | null;
+  accessState?: 'oversight' | 'own' | 'unassigned' | 'assigned_other';
+  canOpen?: boolean;
+  canClaim?: boolean;
+  canRelease?: boolean;
   internalNotes?: string;
   escalatedToChannelId?: number | null;
   escalationNote?: string;
@@ -929,7 +934,20 @@ async function apiFetch<T>(
         }),
       );
     }
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    const apiErr = new Error(data?.error || `Request failed (${res.status})`) as Error & {
+      status?: number;
+      code?: string;
+      assignedOfficerId?: number | null;
+    };
+    apiErr.status = res.status;
+    if (rawObj && typeof rawObj.code === 'string') {
+      apiErr.code = rawObj.code;
+    }
+    if (rawObj && ('assignedOfficerId' in rawObj)) {
+      apiErr.assignedOfficerId =
+        typeof rawObj.assignedOfficerId === 'number' ? rawObj.assignedOfficerId : null;
+    }
+    throw apiErr;
   }
   if (data === null && options.allowNull) {
     return null as T;
@@ -1736,6 +1754,7 @@ export const api = {
     body: {
       assignedOfficerId?: number | null;
       claimForSelf?: boolean;
+      handoffNote?: string;
       priority?: InquiryPriority;
       moveDirection?: 'up' | 'down';
       queueLane?: InquiryQueueLane;
@@ -2471,6 +2490,103 @@ export const api = {
       method: 'POST',
       body: form,
     }),
+
+  getDepartmentDetailsHint: (query: string, signal?: AbortSignal) =>
+    apiFetch<{
+      found: boolean;
+      name?: string;
+      shortCode?: string;
+      description?: string;
+      companyEmail?: string;
+      companyPhone?: string;
+      serviceHours?: string;
+      servicesOffered?: string;
+      accentColor?: string;
+      logoUrl?: string;
+      websiteUrl?: string;
+    }>('/api/departments/details-hint', {
+      method: 'POST',
+      body: JSON.stringify({query}),
+      signal,
+    }),
+
+  fetchDepartmentAssetFile: async (
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<File | null> => {
+    try {
+      const token = getAuthToken();
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(
+        resolveApiUrl(`/api/departments/details-asset?url=${encodeURIComponent(url)}`),
+        {headers, credentials: 'include', signal},
+      );
+      if (!res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const extMap: Record<string, string> = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/webp': 'webp',
+        'image/gif': 'gif',
+        'image/x-icon': 'ico',
+      };
+      const mime = Object.keys(extMap).find((k) => ct.startsWith(k));
+      if (!mime) return null;
+      const blob = await res.blob();
+      if (blob.size < 32 || blob.size > 2 * 1024 * 1024) return null;
+      return new File([blob], `logo.${extMap[mime]}`, {type: mime});
+    } catch {
+      return null;
+    }
+  },
+
+  getSetupDetailsHint: (query: string, signal?: AbortSignal) =>
+    apiFetch<{
+      found: boolean;
+      name?: string;
+      shortCode?: string;
+      description?: string;
+      companyEmail?: string;
+      companyPhone?: string;
+      serviceHours?: string;
+      servicesOffered?: string;
+      accentColor?: string;
+      logoUrl?: string;
+      websiteUrl?: string;
+    }>('/api/auth/setup-hint', {
+      method: 'POST',
+      body: JSON.stringify({query}),
+      signal,
+    }),
+
+  fetchSetupAssetFile: async (
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<File | null> => {
+    try {
+      const res = await fetch(
+        resolveApiUrl(`/api/auth/setup-asset?url=${encodeURIComponent(url)}`),
+        {credentials: 'include', signal},
+      );
+      if (!res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const extMap: Record<string, string> = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/webp': 'webp',
+        'image/gif': 'gif',
+        'image/x-icon': 'ico',
+      };
+      const mime = Object.keys(extMap).find((k) => ct.startsWith(k));
+      if (!mime) return null;
+      const blob = await res.blob();
+      if (blob.size < 32 || blob.size > 2 * 1024 * 1024) return null;
+      return new File([blob], `logo.${extMap[mime]}`, {type: mime});
+    } catch {
+      return null;
+    }
+  },
 
   updateDepartmentBlock: (deptId: number, isBlocked: boolean) =>
     apiFetch<{department: CachedChannel}>(`/api/admin/departments/${deptId}`, {

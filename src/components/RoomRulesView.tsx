@@ -122,7 +122,7 @@ export const RoomRulesContent: React.FC<{
               wrapperClassName="h-full w-full"
               placeholderContent={<DepartmentIcon name={channel.iconName} className="h-5 w-5 opacity-50" />}
               fallback={<DepartmentIcon name={channel.iconName} className="h-5 w-5" />}
-              className="h-full w-full object-cover"
+              className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
             />
           ) : (
             <DepartmentIcon name={channel.iconName} className="h-5 w-5" />

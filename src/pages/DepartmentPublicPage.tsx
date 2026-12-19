@@ -255,7 +255,7 @@ export const DepartmentPublicPage: React.FC = () => {
                           {dept.shortCode || <Building2 className="h-8 w-8" />}
                         </div>
                       }
-                      className="h-full w-full object-cover"
+                      className="h-full w-full bg-white object-contain p-1.5 dark:bg-neutral-950"
                     />
                   ) : (
                     <div
@@ -757,7 +757,7 @@ export const DepartmentPublicPage: React.FC = () => {
                               <Building2 className="h-4 w-4" />
                             </div>
                           }
-                          className="h-full w-full object-cover"
+                          className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
                         />
                       ) : (
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white">

@@ -162,7 +162,7 @@ export const AdminEntityBadge: React.FC<{
       wrapperClassName="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 dark:border-neutral-800"
       placeholderContent={<span className="text-[10px] font-bold">{entity.shortCode}</span>}
       fallback={badgeFallback}
-      className="h-full w-full object-cover"
+      className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
     />
   ) : (
     badgeFallback

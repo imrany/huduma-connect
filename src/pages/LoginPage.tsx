@@ -207,6 +207,21 @@ export const LoginPage: React.FC = () => {
   const [supportPhone, setSupportPhone] = usePersistedInput('', {storageKey: 'login-supportPhone'});
   const [appLogoFile, setAppLogoFile] = useState<File | null>(null);
   const [appLogoPreview, setAppLogoPreview] = useState<string | null>(null);
+  const appLogoFileRef = useRef<File | null>(null);
+  const appLogoPreviewUrlRef = useRef<string | null>(null);
+  const supportEmailRef = useRef(supportEmail);
+  const supportPhoneRef = useRef(supportPhone);
+  const supportEmailTouchedRef = useRef(false);
+  const supportPhoneTouchedRef = useRef(false);
+  const logoTouchedRef = useRef(false);
+  const logoAutoFilledRef = useRef(false);
+  const autoFilledSetupRef = useRef<{email?: string; phone?: string}>({});
+  const lastSetupLookupRef = useRef('');
+  const setupLookupSeqRef = useRef(0);
+  const setupLookupAbortRef = useRef<AbortController | null>(null);
+  appLogoFileRef.current = appLogoFile;
+  supportEmailRef.current = supportEmail;
+  supportPhoneRef.current = supportPhone;
   const skipAutoRedirectRef = useRef(false);
   const [highestSetupStep, setHighestSetupStep] = useState<SetupStep>(setupStep);
   const [adminPasscode, setAdminPasscode] = useState('');
@@ -429,6 +444,118 @@ export const LoginPage: React.FC = () => {
   }, [searchParams?.pendingDept]);
 
   useEffect(() => {
+    return () => {
+      setupLookupAbortRef.current?.abort();
+      if (appLogoPreviewUrlRef.current) {
+        URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+        appLogoPreviewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearAutoFilledSetupFields = () => {
+    setupLookupAbortRef.current?.abort();
+    setupLookupSeqRef.current += 1;
+    lastSetupLookupRef.current = '';
+
+    const prev = autoFilledSetupRef.current;
+    if (prev.email && !supportEmailTouchedRef.current && supportEmailRef.current === prev.email) {
+      setSupportEmail('');
+    }
+    if (prev.phone && !supportPhoneTouchedRef.current && supportPhoneRef.current === prev.phone) {
+      setSupportPhone('');
+    }
+    if (logoAutoFilledRef.current && !logoTouchedRef.current) {
+      if (appLogoPreviewUrlRef.current) {
+        URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+        appLogoPreviewUrlRef.current = null;
+      }
+      logoAutoFilledRef.current = false;
+      setAppLogoFile(null);
+      setAppLogoPreview(null);
+    }
+    autoFilledSetupRef.current = {};
+  };
+
+  useEffect(() => {
+    if (!isFirstRunSetup || !isOnline || pendingRecoveryGate) return;
+    const query = appName.trim();
+    if (query.length < 3 || query.toLowerCase() === lastSetupLookupRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setupLookupAbortRef.current?.abort();
+      const controller = new AbortController();
+      setupLookupAbortRef.current = controller;
+      const seq = ++setupLookupSeqRef.current;
+      lastSetupLookupRef.current = query.toLowerCase();
+
+      void (async () => {
+        try {
+          const hint = await api.getSetupDetailsHint(query, controller.signal);
+          if (controller.signal.aborted || seq !== setupLookupSeqRef.current || !hint.found) {
+            return;
+          }
+
+          const canFillEmail =
+            Boolean(hint.companyEmail) &&
+            !supportEmailTouchedRef.current &&
+            (!supportEmailRef.current.trim() ||
+              supportEmailRef.current === autoFilledSetupRef.current.email);
+          if (canFillEmail && hint.companyEmail) {
+            autoFilledSetupRef.current.email = hint.companyEmail;
+            setSupportEmail(hint.companyEmail);
+          }
+
+          const validHintPhone =
+            hint.companyPhone && validateKenyanSupportPhone(hint.companyPhone).valid
+              ? hint.companyPhone
+              : undefined;
+          const canFillPhone =
+            Boolean(validHintPhone) &&
+            !supportPhoneTouchedRef.current &&
+            (!supportPhoneRef.current.trim() ||
+              supportPhoneRef.current === autoFilledSetupRef.current.phone);
+          if (canFillPhone && validHintPhone) {
+            autoFilledSetupRef.current.phone = validHintPhone;
+            setSupportPhone(validHintPhone);
+          }
+
+          if (
+            hint.logoUrl &&
+            !logoTouchedRef.current &&
+            (!appLogoFileRef.current || logoAutoFilledRef.current)
+          ) {
+            const file = await api.fetchSetupAssetFile(hint.logoUrl, controller.signal);
+            if (
+              !file ||
+              controller.signal.aborted ||
+              seq !== setupLookupSeqRef.current ||
+              logoTouchedRef.current ||
+              (appLogoFileRef.current && !logoAutoFilledRef.current)
+            ) {
+              return;
+            }
+            if (appLogoPreviewUrlRef.current) {
+              URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+            }
+            const objectUrl = URL.createObjectURL(file);
+            appLogoPreviewUrlRef.current = objectUrl;
+            logoAutoFilledRef.current = true;
+            setAppLogoFile(file);
+            setAppLogoPreview(objectUrl);
+          }
+        } catch {
+          // Stop silently if lookup fails
+        }
+      })();
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [isFirstRunSetup, isOnline, pendingRecoveryGate, appName, setSupportEmail, setSupportPhone]);
+
+  useEffect(() => {
     if (!user || submitting || pendingRecoveryGate || skipAutoRedirectRef.current) return;
     if (searchParams?.returnTo === 'share-target') {
       void navigate({to: '/share-target', replace: true});
@@ -502,6 +629,16 @@ export const LoginPage: React.FC = () => {
     setUnlockRecoveryCode('');
     setFaceRecoveryIdentifier('');
     setFaceRecoveryToken('');
+    if (appLogoPreviewUrlRef.current) {
+      URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+      appLogoPreviewUrlRef.current = null;
+    }
+    logoTouchedRef.current = false;
+    logoAutoFilledRef.current = false;
+    supportEmailTouchedRef.current = false;
+    supportPhoneTouchedRef.current = false;
+    autoFilledSetupRef.current = {};
+    lastSetupLookupRef.current = '';
     clearRouteDraft('login');
   };
 
@@ -528,6 +665,12 @@ export const LoginPage: React.FC = () => {
       return;
     }
     setError(null);
+    logoTouchedRef.current = true;
+    logoAutoFilledRef.current = false;
+    if (appLogoPreviewUrlRef.current) {
+      URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+      appLogoPreviewUrlRef.current = null;
+    }
     setAppLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
@@ -537,6 +680,12 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleRemoveLogo = () => {
+    logoTouchedRef.current = true;
+    logoAutoFilledRef.current = false;
+    if (appLogoPreviewUrlRef.current) {
+      URL.revokeObjectURL(appLogoPreviewUrlRef.current);
+      appLogoPreviewUrlRef.current = null;
+    }
     setAppLogoFile(null);
     setAppLogoPreview(null);
   };
@@ -560,6 +709,9 @@ export const LoginPage: React.FC = () => {
       !appNameEditedRef.current ||
       KENYA_HUDUMA_CENTRES.some((c) => c.name === appName.trim());
     if (isAutoMatch) {
+      if (derivedName.trim().toLowerCase() !== appName.trim().toLowerCase()) {
+        clearAutoFilledSetupFields();
+      }
       setAppName(derivedName);
       appNameEditedRef.current = false;
     }
@@ -1766,8 +1918,12 @@ export const LoginPage: React.FC = () => {
                             required
                             value={appName}
                             onChange={(e) => {
-                              appNameEditedRef.current = Boolean(e.target.value.trim());
-                              setAppName(e.target.value);
+                              const nextName = e.target.value;
+                              if (nextName.trim().toLowerCase() !== appName.trim().toLowerCase()) {
+                                clearAutoFilledSetupFields();
+                              }
+                              appNameEditedRef.current = Boolean(nextName.trim());
+                              setAppName(nextName);
                             }}
                             placeholder={centerLocation ? `Huduma Centre — ${centerLocation}` : 'Pick a location above first'}
                             className={inputCls}
@@ -1775,10 +1931,38 @@ export const LoginPage: React.FC = () => {
                         )}
                       </Field>
                       <Field label="Official support email">
-                        {(id) => <input id={id} type="email" required value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="support@hudumacentre.go.ke" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="email"
+                            required
+                            value={supportEmail}
+                            onChange={(e) => {
+                              supportEmailTouchedRef.current = true;
+                              delete autoFilledSetupRef.current.email;
+                              setSupportEmail(e.target.value);
+                            }}
+                            placeholder="support@hudumacentre.go.ke"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
                       <Field label="Support phone number (Kenyan or 4-digit)">
-                        {(id) => <input id={id} type="tel" required value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+254 712 345 678 or 1919" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="tel"
+                            required
+                            value={supportPhone}
+                            onChange={(e) => {
+                              supportPhoneTouchedRef.current = true;
+                              delete autoFilledSetupRef.current.phone;
+                              setSupportPhone(e.target.value);
+                            }}
+                            placeholder="+254 712 345 678 or 1919"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
                     </div>
 

@@ -63,6 +63,7 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  UserMinus,
   Users,
   X,
 } from 'lucide-react';
@@ -1262,9 +1263,20 @@ export const ChatWorkspacePage: React.FC = () => {
       ? user.id
       : null;
 
+  const inquiries = inquiriesData?.inquiries || [];
+  const faceTargetInquiry =
+    canManageInquiries && faceCitizenTargetId
+      ? inquiries.find((i) => i.citizenId === faceCitizenTargetId)
+      : undefined;
   const {data: inquiryFaceData, isLoading: loadingInquiryFaceData} = useQuery({
     queryKey: ['face-verifications', activeChannel?.slug, faceCitizenTargetId],
-    enabled: Boolean(activeChannel && isDepartmentRoom && isOnline && faceCitizenTargetId),
+    enabled: Boolean(
+      activeChannel &&
+        isDepartmentRoom &&
+        isOnline &&
+        faceCitizenTargetId &&
+        faceTargetInquiry?.canOpen !== false,
+    ),
     queryFn: async () => {
       if (!activeChannel || !faceCitizenTargetId) {
         return {
@@ -1305,7 +1317,6 @@ export const ChatWorkspacePage: React.FC = () => {
       !citizenHasManualSubmissionForDept,
   );
 
-  const inquiries = inquiriesData?.inquiries || [];
   const deskOfficers = officersData?.officers || [];
 
   const filteredInquiries = useMemo(() => {
@@ -1487,7 +1498,20 @@ export const ChatWorkspacePage: React.FC = () => {
           pinnedMessages: pinnedMessagesFromServer,
           pagination: paginationMeta,
         });
-      } catch {
+      } catch (err) {
+        const apiCode = (err as {code?: string} | null)?.code;
+        if (
+          apiCode === 'INQUIRY_UNASSIGNED' ||
+          apiCode === 'INQUIRY_ASSIGNED_OTHER' ||
+          apiCode === 'INQUIRY_REQUIRED'
+        ) {
+          return {
+            channel: activeChannel,
+            messages: [] as ChatMessage[],
+            pinnedMessages: [] as ChatMessage[],
+            pagination: {hasMore: false, nextBeforeId: null as number | null, limit: 60},
+          };
+        }
         const snap = await getCachedChannelMessageSnapshot(
           user.id,
           activeChannel.slug,
@@ -2358,11 +2382,14 @@ export const ChatWorkspacePage: React.FC = () => {
     if (!isOnline || rsvpBusyId === ev.id) return;
     setRsvpBusyId(ev.id);
     try {
-      await api.toggleEventRsvp(ev.id);
+      const res = await api.toggleEventRsvp(ev.id);
       await Promise.all([
         queryClient.invalidateQueries({queryKey: ['events']}),
         queryClient.invalidateQueries({queryKey: ['admin-events']}),
       ]);
+      if (res.isRsvped) {
+        toast.success('RSVP confirmed. You’ll receive a push reminder 3 hours before it starts.');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update your RSVP right now.');
     } finally {
@@ -3178,6 +3205,14 @@ export const ChatWorkspacePage: React.FC = () => {
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeChannel || isReadOnlyManager || isDeptBlocked || sending) return;
+    if (
+      canManageInquiries &&
+      selectedCitizenId !== null &&
+      inquiries.find((i) => i.citizenId === selectedCitizenId)?.canOpen === false
+    ) {
+      toast.error('Claim this inquiry before sending a reply.');
+      return;
+    }
 
     const text = draft.trim();
     const filesToSend = attachedFiles;
@@ -3502,6 +3537,13 @@ export const ChatWorkspacePage: React.FC = () => {
       ]);
       if (successToast) toast.success(successToast);
     } catch (err) {
+      const apiErr = err as Error & {status?: number; code?: string};
+      if (apiErr.status === 409 || apiErr.status === 403) {
+        await Promise.all([
+          queryClient.invalidateQueries({queryKey: ['inquiries']}),
+          queryClient.invalidateQueries({queryKey: ['messages']}),
+        ]);
+      }
       toast.error(err instanceof Error ? err.message : 'Unable to update inquiry triage');
     } finally {
       setTriageBusy(false);
@@ -4280,7 +4322,7 @@ export const ChatWorkspacePage: React.FC = () => {
             {(
               [
                 {id: 'all', label: 'All', status: 'all', assign: 'all'},
-                {id: 'open', label: 'Open', status: 'open', assign: 'all'},
+                {id: 'unassigned', label: 'Free', status: 'open', assign: 'unassigned'},
                 {id: 'mine', label: 'Mine', status: 'open', assign: 'mine'},
                 {id: 'priority', label: 'Urgent', status: 'open', assign: 'priority'},
               ] as const
@@ -4350,6 +4392,8 @@ export const ChatWorkspacePage: React.FC = () => {
               const isAssignedToMe = Boolean(
                 inq.assignedOfficerId && inq.assignedOfficerId === user.id,
               );
+              const isLockedForCaller = inq.canOpen === false;
+              const isLockedByOther = isLockedForCaller && inq.accessState === 'assigned_other';
               const officerDisplayName = isAssignedToMe
                 ? 'You'
                 : inq.assignedOfficerName || 'Officer';
@@ -4409,7 +4453,16 @@ export const ChatWorkspacePage: React.FC = () => {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        {typing ? (
+                        {isLockedForCaller ? (
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate text-xs italic text-neutral-500 dark:text-neutral-400">
+                            <Lock className="h-3 w-3 shrink-0" aria-hidden />
+                            <span className="truncate">
+                              {isLockedByOther
+                                ? `Locked · ${officerDisplayName}`
+                                : 'Claim to view messages'}
+                            </span>
+                          </span>
+                        ) : typing ? (
                           <span
                             className="truncate text-xs font-medium"
                             style={{color: rowAccent}}
@@ -4579,7 +4632,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     </span>
                   }
                   fallback={<span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                 />
               ) : (
                 <span style={{color: ch.accentColor || undefined}}>{ch.shortCode}</span>
@@ -4964,7 +5017,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                 <DepartmentIcon name={ch.iconName} className="h-4 w-4" />
                               </span>
                             }
-                            className="h-full w-full object-cover"
+                            className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                           />
                         ) : (
                           <span style={{color: ch.accentColor || undefined}}>
@@ -5289,11 +5342,47 @@ export const ChatWorkspacePage: React.FC = () => {
     );
   };
 
-  const hasOpenThreadControls = Boolean(canManageInquiries && selectedInquiry);
+  const isSelectedInquiryLocked = Boolean(
+    canManageInquiries && selectedInquiry && selectedInquiry.canOpen === false,
+  );
+  const hasOpenThreadControls = Boolean(
+    canManageInquiries && selectedInquiry && !isSelectedInquiryLocked,
+  );
 
   /* ---------- Right panel ---------- */
 
   const sidePanelBody = selectedInquiry ? (
+    isSelectedInquiryLocked ? (
+      <div className="space-y-4 p-4 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-neutral-200 bg-neutral-100 text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+          <Lock className="h-5 w-5" aria-hidden />
+        </div>
+        <div>
+          <h2 className="font-display text-base font-bold text-black dark:text-white">
+            {selectedInquiry.citizenName}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {selectedInquiry.assignedOfficerId
+              ? `Assigned to ${selectedInquiry.assignedOfficerName || 'another officer'}. Profile details and messages are restricted to the assigned officer or centre managers.`
+              : 'This inquiry is unassigned. Claim it first to inspect citizen details and respond.'}
+          </p>
+        </div>
+        {!selectedInquiry.assignedOfficerId && !isReadOnlyManager && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={triageBusy || !isOnline}
+            onClick={() =>
+              void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
+            }
+            className="w-full"
+          >
+            <UserCheck className="h-3.5 w-3.5" aria-hidden />
+            <span>Claim inquiry</span>
+          </Button>
+        )}
+      </div>
+    ) : (
     <div className="space-y-3 p-4">
       <div className="flex flex-col items-center text-center">
         <UserAvatar
@@ -5336,19 +5425,35 @@ export const ChatWorkspacePage: React.FC = () => {
             />
             <span className="truncate">Queue &amp; Routing</span>
           </button>
-          {!isReadOnlyManager && selectedInquiry.assignedOfficerId !== user.id && (
-            <button
-              type="button"
-              disabled={triageBusy || !isOnline}
-              onClick={() =>
-                void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
-              }
-              className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
-            >
-              <UserCheck className="h-3 w-3" />
-              <span>Claim</span>
-            </button>
-          )}
+          {!isReadOnlyManager &&
+            (selectedInquiry.assignedOfficerId === user.id ? (
+              <button
+                type="button"
+                disabled={triageBusy || !isOnline}
+                onClick={() =>
+                  void handleTriageInquiry(
+                    {assignedOfficerId: null},
+                    'Inquiry released back to the unassigned queue.',
+                  )
+                }
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-neutral-600 hover:text-black hover:underline disabled:opacity-50 dark:text-neutral-400 dark:hover:text-white"
+              >
+                <UserMinus className="h-3 w-3" />
+                <span>Release</span>
+              </button>
+            ) : selectedInquiry.canClaim !== false ? (
+              <button
+                type="button"
+                disabled={triageBusy || !isOnline}
+                onClick={() =>
+                  void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.')
+                }
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+              >
+                <UserCheck className="h-3 w-3" />
+                <span>{selectedInquiry.assignedOfficerId ? 'Take over' : 'Claim'}</span>
+              </button>
+            ) : null)}
         </div>
 
         {!isSectionCollapsed('profile-queue') && (
@@ -6108,6 +6213,7 @@ export const ChatWorkspacePage: React.FC = () => {
             </Button>
           )}
         </div>
+    )
   ) : inDept && canManageInquiries && activeChannel ? (
     <div className="space-y-4 p-3.5">
       <div>
@@ -6238,7 +6344,7 @@ export const ChatWorkspacePage: React.FC = () => {
                             {dept.shortCode}
                           </div>
                         }
-                        className="h-full w-full object-cover"
+                        className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                       />
                     ) : (
                       <div
@@ -6618,7 +6724,7 @@ export const ChatWorkspacePage: React.FC = () => {
                               <DepartmentIcon name={activeChannel.iconName} className="h-5 w-5" />
                             </span>
                           }
-                          className="h-full w-full object-cover"
+                          className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                         />
                       ) : (
                         <span
@@ -7386,6 +7492,13 @@ export const ChatWorkspacePage: React.FC = () => {
                     onClaimInquiry={(cid) =>
                       void handleTriageInquiry({claimForSelf: true}, 'Inquiry assigned to you.', cid)
                     }
+                    onReleaseInquiry={(cid) =>
+                      void handleTriageInquiry(
+                        {assignedOfficerId: null},
+                        'Inquiry released back to the unassigned queue.',
+                        cid,
+                      )
+                    }
                     onUpdateStatus={(cid, st) => void handleUpdateInquiryStatus(st, cid)}
                     onSetQuickFilter={(status, assign) => {
                       setClientStatusFilter(status);
@@ -7414,6 +7527,56 @@ export const ChatWorkspacePage: React.FC = () => {
                       }
                     }}
                   />
+                ) : isSelectedInquiryLocked && selectedInquiry ? (
+                  <div className="flex flex-1 items-center justify-center px-6 py-16">
+                    <div className="max-w-md rounded-xl border border-neutral-200 bg-white p-6 text-center shadow-xs dark:border-neutral-800 dark:bg-neutral-900">
+                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-neutral-200 bg-neutral-100 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+                        {selectedInquiry.assignedOfficerId ? (
+                          <Lock className="h-5 w-5" aria-hidden />
+                        ) : (
+                          <UserCheck className="h-5 w-5" aria-hidden />
+                        )}
+                      </div>
+                      <h2 className="mt-4 font-display text-lg font-semibold text-neutral-950 dark:text-white">
+                        {selectedInquiry.assignedOfficerId
+                          ? `Assigned to ${selectedInquiry.assignedOfficerName || 'another officer'}`
+                          : 'Claim this inquiry to view messages'}
+                      </h2>
+                      <p className="mt-1.5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        {selectedInquiry.assignedOfficerId
+                          ? `Only ${selectedInquiry.assignedOfficerName || 'the assigned officer'} or a centre manager can open, reply to, or manage ${selectedInquiry.citizenName}’s thread.`
+                          : `${selectedInquiry.citizenName}’s inquiry (${selectedInquiry.messageCount} ${selectedInquiry.messageCount === 1 ? 'message' : 'messages'}) is waiting in the unassigned queue. Claim it to unlock the thread exclusively for you.`}
+                      </p>
+                      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                        {!selectedInquiry.assignedOfficerId && !isReadOnlyManager && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={triageBusy || !isOnline}
+                            onClick={() =>
+                              void handleTriageInquiry(
+                                {claimForSelf: true},
+                                'Inquiry assigned to you.',
+                                selectedInquiry.citizenId,
+                              )
+                            }
+                          >
+                            <UserCheck className="h-3.5 w-3.5" aria-hidden />
+                            <span>Claim &amp; open thread</span>
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => selectCitizen(null)}
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                          <span>Back to desk queue</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
                 ) : loadingMessages ? (
                   <div className="space-y-5 px-4 py-6">
                     {[1, 2, 3].map((n) => (
@@ -7509,7 +7672,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           wrapperClassName="h-full w-full"
                           placeholderContent={<DepartmentIcon name={activeChannel.iconName} className="h-6 w-6 opacity-50" />}
                           fallback={<DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full bg-white object-contain p-1.5 dark:bg-neutral-950"
                         />
                       ) : (
                         <DepartmentIcon name={activeChannel.iconName} className="h-8 w-8" />
@@ -7664,7 +7827,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                       {officerShortCode || 'DEPT'}
                                     </div>
                                   }
-                                  className="h-full w-full object-cover"
+                                  className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                                 />
                               ) : (
                                 <div
@@ -8327,7 +8490,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                   {uploadingMessage.senderDepartmentShortCode || 'DEPT'}
                                 </div>
                               }
-                              className="h-full w-full object-cover"
+                              className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                             />
                           ) : (
                             <div
@@ -8437,6 +8600,34 @@ export const ChatWorkspacePage: React.FC = () => {
                       <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
                       <span>You’re monitoring this room in read-only mode and can’t send messages.</span>
                     </div>
+                  ) : isSelectedInquiryLocked && selectedInquiry ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-100 px-4 py-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+                      <span className="inline-flex items-center gap-2">
+                        <Lock className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
+                        <span>
+                          {selectedInquiry.assignedOfficerId
+                            ? `This inquiry is locked and assigned to ${selectedInquiry.assignedOfficerName || 'another officer'}.`
+                            : 'Claim this inquiry to view messages and send a reply.'}
+                        </span>
+                      </span>
+                      {!selectedInquiry.assignedOfficerId && !isReadOnlyManager && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={triageBusy || !isOnline}
+                          onClick={() =>
+                            void handleTriageInquiry(
+                              {claimForSelf: true},
+                              'Inquiry assigned to you.',
+                              selectedInquiry.citizenId,
+                            )
+                          }
+                        >
+                          <UserCheck className="h-3.5 w-3.5" aria-hidden />
+                          <span>Claim inquiry</span>
+                        </Button>
+                      )}
+                    </div>
                   ) : isDeptBlocked ? (
                     <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
                       <Lock className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
@@ -8544,7 +8735,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     {myManagedDepartment.shortCode.slice(0, 2)}
                                   </span>
                                 }
-                                className="h-full w-full object-cover"
+                                className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
                               />
                             ) : (
                               <span
@@ -9584,20 +9775,31 @@ export const ChatWorkspacePage: React.FC = () => {
         const inq = inquiryMenu.inquiry;
         const isResolved = inq.status === 'resolved';
         const isMine = inq.assignedOfficerId === user.id;
+        const isLockedRow = inq.canOpen === false;
+        const isLockedByOther = isLockedRow && inq.accessState === 'assigned_other';
         const currentPriority = (inq.priority || 'normal') as InquiryPriority;
         const items: MenuEntry[] = [
           {id: 'inq-heading', heading: inq.citizenName},
           {
             id: 'inq-open',
-            label: selectedCitizenId === inq.citizenId ? 'Viewing conversation' : 'Open conversation',
-            icon: <MessageSquare />,
-            disabled: selectedCitizenId === inq.citizenId,
+            label: isLockedByOther
+              ? `Assigned to ${inq.assignedOfficerName || 'another officer'}`
+              : isLockedRow
+                ? 'View claim prompt'
+                : selectedCitizenId === inq.citizenId
+                  ? 'Viewing conversation'
+                  : 'Open conversation',
+            icon: isLockedByOther ? <Lock /> : <MessageSquare />,
+            disabled: isLockedByOther || selectedCitizenId === inq.citizenId,
             onSelect: () => {
               selectCitizen(inq.citizenId);
               setMobileDrawerOpen(false);
             },
           },
-          {
+        ];
+
+        if (!isLockedRow) {
+          items.push({
             id: 'inq-profile',
             label: 'Client profile & verification',
             icon: <Users />,
@@ -9610,83 +9812,94 @@ export const ChatWorkspacePage: React.FC = () => {
                 setMobileRightDrawerOpen(true);
               }
             },
-          },
-        ];
+          });
+        }
 
         if (!isReadOnlyManager) {
-          items.push(
-            {id: 'inq-sep-1', separator: true},
-            {
-              id: 'inq-claim',
-              label: isMine ? 'Unassign inquiry' : 'Claim for me',
-              icon: <UserCheck />,
-              disabled: !isOnline,
-              onSelect: () =>
-                void handleTriageInquiry(
-                  isMine ? {assignedOfficerId: null} : {claimForSelf: true},
-                  isMine ? 'Inquiry unassigned.' : 'Inquiry assigned to you.',
-                  inq.citizenId,
-                ),
-            },
-            {
-              id: 'inq-status',
-              label: isResolved ? 'Reopen inquiry' : 'Mark resolved',
-              icon: isResolved ? <RotateCcw /> : <CheckCircle2 />,
-              onSelect: () =>
-                void handleUpdateInquiryStatus(isResolved ? 'open' : 'resolved', inq.citizenId),
-            },
-            {id: 'inq-sep-priority', heading: 'Priority'},
-            ...((['urgent', 'high', 'normal', 'low'] as InquiryPriority[]).map((priorityLevel) => ({
-              id: `inq-prio-${priorityLevel}`,
-              label: PRIORITY_LABELS[priorityLevel],
-              icon: currentPriority === priorityLevel ? <Check /> : undefined,
-              active: currentPriority === priorityLevel,
-              disabled: !isOnline || currentPriority === priorityLevel,
-              onSelect: () =>
-                void handleTriageInquiry(
-                  {priority: priorityLevel},
-                  `Priority set to ${PRIORITY_LABELS[priorityLevel]}.`,
-                  inq.citizenId,
-                ),
-            })) as MenuEntry[]),
-            {id: 'inq-sep-queue', heading: 'Queue order'},
-            {
-              id: 'inq-up',
-              label: 'Move higher in queue',
-              icon: <ArrowUp />,
-              disabled: !isOnline,
-              onSelect: () =>
-                void handleTriageInquiry({moveDirection: 'up'}, 'Moved up in queue.', inq.citizenId),
-            },
-            {
-              id: 'inq-down',
-              label: 'Move lower in queue',
-              icon: <ArrowDown />,
-              disabled: !isOnline,
-              onSelect: () =>
-                void handleTriageInquiry(
-                  {moveDirection: 'down'},
-                  'Moved down in queue.',
-                  inq.citizenId,
-                ),
-            },
-          );
-          if (transferDestinations.length > 0) {
+          if (isMine || (!isLockedByOther && inq.canClaim !== false)) {
             items.push(
-              {id: 'inq-sep-transfer', separator: true},
+              {id: 'inq-sep-1', separator: true},
               {
-                id: 'inq-transfer',
-                label: 'Transfer to another desk…',
-                icon: <ArrowRightLeft />,
+                id: 'inq-claim',
+                label: isMine
+                  ? 'Release to queue'
+                  : inq.assignedOfficerId
+                    ? 'Take over inquiry'
+                    : 'Claim for me',
+                icon: isMine ? <UserMinus /> : <UserCheck />,
                 disabled: !isOnline,
-                onSelect: () => {
-                  selectCitizen(inq.citizenId);
-                  setMobileDrawerOpen(false);
-                  setTransferTargetSlug(transferDestinations[0]?.slug || '');
-                  setTransferModalOpen(true);
-                },
+                onSelect: () =>
+                  void handleTriageInquiry(
+                    isMine ? {assignedOfficerId: null} : {claimForSelf: true},
+                    isMine ? 'Inquiry released back to the unassigned queue.' : 'Inquiry assigned to you.',
+                    inq.citizenId,
+                  ),
               },
             );
+          }
+
+          if (!isLockedRow) {
+            items.push(
+              {
+                id: 'inq-status',
+                label: isResolved ? 'Reopen inquiry' : 'Mark resolved',
+                icon: isResolved ? <RotateCcw /> : <CheckCircle2 />,
+                onSelect: () =>
+                  void handleUpdateInquiryStatus(isResolved ? 'open' : 'resolved', inq.citizenId),
+              },
+              {id: 'inq-sep-priority', heading: 'Priority'},
+              ...((['urgent', 'high', 'normal', 'low'] as InquiryPriority[]).map((priorityLevel) => ({
+                id: `inq-prio-${priorityLevel}`,
+                label: PRIORITY_LABELS[priorityLevel],
+                icon: currentPriority === priorityLevel ? <Check /> : undefined,
+                active: currentPriority === priorityLevel,
+                disabled: !isOnline || currentPriority === priorityLevel,
+                onSelect: () =>
+                  void handleTriageInquiry(
+                    {priority: priorityLevel},
+                    `Priority set to ${PRIORITY_LABELS[priorityLevel]}.`,
+                    inq.citizenId,
+                  ),
+              })) as MenuEntry[]),
+              {id: 'inq-sep-queue', heading: 'Queue order'},
+              {
+                id: 'inq-up',
+                label: 'Move higher in queue',
+                icon: <ArrowUp />,
+                disabled: !isOnline,
+                onSelect: () =>
+                  void handleTriageInquiry({moveDirection: 'up'}, 'Moved up in queue.', inq.citizenId),
+              },
+              {
+                id: 'inq-down',
+                label: 'Move lower in queue',
+                icon: <ArrowDown />,
+                disabled: !isOnline,
+                onSelect: () =>
+                  void handleTriageInquiry(
+                    {moveDirection: 'down'},
+                    'Moved down in queue.',
+                    inq.citizenId,
+                  ),
+              },
+            );
+            if (transferDestinations.length > 0) {
+              items.push(
+                {id: 'inq-sep-transfer', separator: true},
+                {
+                  id: 'inq-transfer',
+                  label: 'Transfer to another desk…',
+                  icon: <ArrowRightLeft />,
+                  disabled: !isOnline,
+                  onSelect: () => {
+                    selectCitizen(inq.citizenId);
+                    setMobileDrawerOpen(false);
+                    setTransferTargetSlug(transferDestinations[0]?.slug || '');
+                    setTransferModalOpen(true);
+                  },
+                },
+              );
+            }
           }
         }
 

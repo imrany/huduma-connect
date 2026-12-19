@@ -255,7 +255,7 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                           />
                         </div>
                       }
-                      className="h-full w-full object-cover"
+                      className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
                     />
                   ) : (
                     <div

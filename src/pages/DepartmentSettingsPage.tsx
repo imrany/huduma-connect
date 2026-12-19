@@ -21,7 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -168,8 +168,29 @@ export const DepartmentSettingsPage: React.FC = () => {
   const [managerToRemove, setManagerToRemove] = useState<DepartmentManagerItem | null>(null);
   const [removingManager, setRemovingManager] = useState(false);
 
+  const [nameEditedByUser, setNameEditedByUser] = useState(false);
+  const logoTouchedRef = useRef(false);
+  const logoAutoFilledRef = useRef(false);
+  const autoFilledFieldsRef = useRef<{
+    description?: string;
+    servicesOffered?: string;
+    companyEmail?: string;
+    companyPhone?: string;
+    serviceHours?: string;
+  }>({});
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const lookupSeqRef = useRef(0);
+  const lastLookupQueryRef = useRef('');
+
   useEffect(() => {
     if (!dept) return;
+    lookupAbortRef.current?.abort();
+    lookupSeqRef.current += 1;
+    lastLookupQueryRef.current = '';
+    logoTouchedRef.current = false;
+    logoAutoFilledRef.current = false;
+    autoFilledFieldsRef.current = {};
+    setNameEditedByUser(false);
     setName(dept.name || '');
     setShortCode(dept.shortCode || '');
     setDescription(dept.description || '');
@@ -187,6 +208,115 @@ export const DepartmentSettingsPage: React.FC = () => {
   }, [dept, centerLocation]);
 
   useEffect(() => {
+    return () => {
+      lookupAbortRef.current?.abort();
+    };
+  }, []);
+
+  const clearAutoFilledFields = () => {
+    lookupAbortRef.current?.abort();
+    lookupSeqRef.current += 1;
+    lastLookupQueryRef.current = '';
+    const prev = autoFilledFieldsRef.current;
+    if (prev.description) setDescription((cur) => (cur === prev.description ? '' : cur));
+    if (prev.servicesOffered) setServicesOffered((cur) => (cur === prev.servicesOffered ? '' : cur));
+    if (prev.companyEmail) setCompanyEmail((cur) => (cur === prev.companyEmail ? '' : cur));
+    if (prev.companyPhone) setCompanyPhone((cur) => (cur === prev.companyPhone ? '' : cur));
+    if (prev.serviceHours) setServiceHours((cur) => (cur === prev.serviceHours ? '' : cur));
+    if (logoAutoFilledRef.current && !logoTouchedRef.current) {
+      logoAutoFilledRef.current = false;
+      setLogoFile(null);
+      setLogoPreview(dept?.logoUrl || null);
+    }
+    autoFilledFieldsRef.current = {};
+  };
+
+  useEffect(() => {
+    if (!nameEditedByUser || !isOnline || !selectedSlug) return;
+    const query = name.trim();
+    if (query.length < 3 || query.toLowerCase() === lastLookupQueryRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lookupAbortRef.current?.abort();
+      const controller = new AbortController();
+      lookupAbortRef.current = controller;
+      const seq = ++lookupSeqRef.current;
+      lastLookupQueryRef.current = query.toLowerCase();
+
+      void (async () => {
+        try {
+          const hint = await api.getDepartmentDetailsHint(query, controller.signal);
+          if (controller.signal.aborted || seq !== lookupSeqRef.current || !hint.found) return;
+          if (hint.description) {
+            setDescription((prev) => {
+              if (!prev.trim() || prev === autoFilledFieldsRef.current.description) {
+                autoFilledFieldsRef.current.description = hint.description;
+                return hint.description!;
+              }
+              return prev;
+            });
+          }
+          if (hint.servicesOffered) {
+            setServicesOffered((prev) => {
+              if (!prev.trim() || prev === autoFilledFieldsRef.current.servicesOffered) {
+                autoFilledFieldsRef.current.servicesOffered = hint.servicesOffered;
+                return hint.servicesOffered!;
+              }
+              return prev;
+            });
+          }
+          if (hint.companyEmail) {
+            setCompanyEmail((prev) => {
+              if (!prev.trim() || prev === autoFilledFieldsRef.current.companyEmail) {
+                autoFilledFieldsRef.current.companyEmail = hint.companyEmail;
+                return hint.companyEmail!;
+              }
+              return prev;
+            });
+          }
+          if (hint.companyPhone && validateKenyanSupportPhone(hint.companyPhone).valid) {
+            const norm = validateKenyanSupportPhone(hint.companyPhone).normalized;
+            setCompanyPhone((prev) => {
+              if (!prev.trim() || prev === autoFilledFieldsRef.current.companyPhone) {
+                autoFilledFieldsRef.current.companyPhone = norm;
+                return norm;
+              }
+              return prev;
+            });
+          }
+          if (hint.serviceHours) {
+            setServiceHours((prev) => {
+              if (!prev.trim() || prev === autoFilledFieldsRef.current.serviceHours) {
+                autoFilledFieldsRef.current.serviceHours = hint.serviceHours;
+                return hint.serviceHours!;
+              }
+              return prev;
+            });
+          }
+          if (hint.logoUrl && !logoTouchedRef.current && (!dept?.logoUrl || logoAutoFilledRef.current)) {
+            const file = await api.fetchDepartmentAssetFile(hint.logoUrl, controller.signal);
+            if (file && !controller.signal.aborted && seq === lookupSeqRef.current && !logoTouchedRef.current) {
+              logoAutoFilledRef.current = true;
+              setLogoFile(file);
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string' && seq === lookupSeqRef.current) {
+                  setLogoPreview(reader.result);
+                }
+              };
+              reader.readAsDataURL(file);
+            }
+          }
+        } catch {
+          // stop silently
+        }
+      })();
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [nameEditedByUser, isOnline, selectedSlug, name, dept?.logoUrl]);
+
+  useEffect(() => {
     setLookupResult(null);
     setRevealedManagerIds(new Set());
   }, [selectedSlug]);
@@ -197,6 +327,8 @@ export const DepartmentSettingsPage: React.FC = () => {
 
   const handleLogoChange = (file: File | undefined) => {
     if (!file) return;
+    logoTouchedRef.current = true;
+    logoAutoFilledRef.current = false;
     setLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
@@ -536,7 +668,7 @@ export const DepartmentSettingsPage: React.FC = () => {
                           {shortCode || 'DEPT'}
                         </div>
                       }
-                      className="h-full w-full object-cover"
+                      className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
                     />
                   ) : (
                     <div
@@ -700,10 +832,14 @@ export const DepartmentSettingsPage: React.FC = () => {
                       value={name}
                       onChange={(e) => {
                         const nextName = e.target.value;
+                        if (nextName.trim().toLowerCase() !== name.trim().toLowerCase()) {
+                          clearAutoFilledFields();
+                        }
                         const prevDerived = deriveDepartmentShortCode(name);
                         if (!shortCode.trim() || shortCode === prevDerived) {
                           setShortCode(deriveDepartmentShortCode(nextName));
                         }
+                        setNameEditedByUser(true);
                         setName(nextName);
                       }}
                     />
@@ -806,10 +942,12 @@ export const DepartmentSettingsPage: React.FC = () => {
                     canRemove={Boolean(logoFile)}
                     removeLabel="Revert"
                     onSelectFile={(picked) => {
+                      logoTouchedRef.current = true;
                       setErrorMsg(null);
                       handleLogoChange(picked);
                     }}
                     onRemove={() => {
+                      logoTouchedRef.current = true;
                       setLogoFile(null);
                       setLogoPreview(dept?.logoUrl || null);
                     }}

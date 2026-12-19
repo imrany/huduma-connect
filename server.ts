@@ -83,6 +83,11 @@ import {
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
+import {fetchSafeLogoAsset, lookupDepartmentProfile} from './server/web-intel.ts';
+import {
+  startEventReminderScheduler,
+  stopEventReminderScheduler,
+} from './server/event-reminders.ts';
 import {
   buildDynamicManifest,
   buildSitemapXml,
@@ -2757,6 +2762,82 @@ async function startServer() {
         messageCount: messageRow?.count || 0,
       },
     });
+  });
+
+  const hasAnyAdmin = async (): Promise<boolean> => {
+    const row = (await db
+      .select({count: sql<number>`cast(count(*) as integer)`})
+      .from(users)
+      .where(eq(users.role, 'admin')))[0];
+    return (row?.count || 0) > 0;
+  };
+
+  const setupHintLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 10,
+    keyPrefix: 'setup-hint',
+    keyGenerator: (req) => getClientIp(req),
+  });
+
+  const setupAssetLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 20,
+    keyPrefix: 'setup-asset',
+    keyGenerator: (req) => getClientIp(req),
+  });
+
+  app.post('/api/auth/setup-hint', setupHintLimiter, async (req: Request, res: Response) => {
+    try {
+      if (await hasAnyAdmin()) {
+        res.status(403).json({found: false});
+        return;
+      }
+    } catch {
+      res.status(403).json({found: false});
+      return;
+    }
+    const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    if (rawQuery.length < 2 || rawQuery.length > 140) {
+      res.json({found: false});
+      return;
+    }
+    try {
+      const result = await lookupDepartmentProfile(rawQuery);
+      res.json(result);
+    } catch {
+      res.json({found: false});
+    }
+  });
+
+  app.get('/api/auth/setup-asset', setupAssetLimiter, async (req: Request, res: Response) => {
+    try {
+      if (await hasAnyAdmin()) {
+        res.status(403).end();
+        return;
+      }
+    } catch {
+      res.status(403).end();
+      return;
+    }
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 600) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const asset = await fetchSafeLogoAsset(rawUrl);
+      if (!asset) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Content-Type', asset.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('Content-Length', String(asset.bytes.length));
+      res.end(asset.bytes);
+    } catch {
+      res.status(404).end();
+    }
   });
 
   // First-run initial setup: configure app branding + #general + administrator account
@@ -9506,6 +9587,85 @@ async function startServer() {
   );
 
   // Inquiries summary inside a department channel (includes citizen phone & national ID for verification)
+  type InquiryAccessState = 'oversight' | 'own' | 'unassigned' | 'assigned_other';
+  type InquiryAccessDecision =
+    | {
+        allowed: true;
+        state: 'oversight' | 'own';
+        assignedOfficerId: number | null;
+        ticket: typeof inquiryTickets.$inferSelect | null;
+      }
+    | {
+        allowed: false;
+        status: 403;
+        code:
+          | 'INQUIRY_DIFFERENT_DEPARTMENT'
+          | 'INQUIRY_UNASSIGNED'
+          | 'INQUIRY_ASSIGNED_OTHER';
+        error: string;
+        assignedOfficerId: number | null;
+        ticket: typeof inquiryTickets.$inferSelect | null;
+      };
+
+  async function checkDepartmentInquiryAccess(
+    user: NonNullable<AuthenticatedRequest['user']>,
+    dept: typeof departments.$inferSelect,
+    citizenId: number,
+    preloadedTicket?: typeof inquiryTickets.$inferSelect | null,
+  ): Promise<InquiryAccessDecision> {
+    const ticket =
+      preloadedTicket !== undefined
+        ? preloadedTicket
+        : ((
+            await db
+              .select()
+              .from(inquiryTickets)
+              .where(
+                and(
+                  eq(inquiryTickets.channelId, dept.id),
+                  eq(inquiryTickets.citizenId, citizenId),
+                ),
+              )
+              .limit(1)
+          )[0] ?? null);
+    const assignedOfficerId = ticket?.assignedOfficerId ?? null;
+
+    if (user.role === 'admin' || user.role === 'manager') {
+      return {allowed: true, state: 'oversight', assignedOfficerId, ticket};
+    }
+    if (user.role === 'department' && user.departmentId !== dept.id) {
+      return {
+        allowed: false,
+        status: 403,
+        code: 'INQUIRY_DIFFERENT_DEPARTMENT',
+        error: 'You can only access inquiries in your assigned department.',
+        assignedOfficerId,
+        ticket,
+      };
+    }
+    if (!assignedOfficerId) {
+      return {
+        allowed: false,
+        status: 403,
+        code: 'INQUIRY_UNASSIGNED',
+        error: 'Claim this unassigned inquiry before opening or managing it.',
+        assignedOfficerId: null,
+        ticket,
+      };
+    }
+    if (assignedOfficerId === user.id) {
+      return {allowed: true, state: 'own', assignedOfficerId: user.id, ticket};
+    }
+    return {
+      allowed: false,
+      status: 403,
+      code: 'INQUIRY_ASSIGNED_OTHER',
+      error: 'This inquiry is assigned to another officer.',
+      assignedOfficerId,
+      ticket,
+    };
+  }
+
   app.get(
     '/api/channels/:slug/inquiries',
     requireAuth,
@@ -9720,9 +9880,33 @@ async function startServer() {
         const ticket = ticketMap.get(item.citizenId);
         const latestFv = latestFaceMap.get(item.citizenId);
         const grantEntry = activeAccessMap.get(item.citizenId);
-        const hasNationalIdAccess = callerHasFullAccess || Boolean(grantEntry?.hasNationalIdAccess);
-        const hasFaceAccess = callerHasFullAccess || Boolean(grantEntry?.hasFaceAccess);
-        const hasContactAccess = callerHasFullAccess || Boolean(grantEntry?.hasContactAccess);
+        const assignedOfficerId = ticket?.assignedOfficerId ?? null;
+        const accessState: InquiryAccessState =
+          user.role === 'admin' || user.role === 'manager'
+            ? 'oversight'
+            : !assignedOfficerId
+              ? 'unassigned'
+              : assignedOfficerId === user.id
+                ? 'own'
+                : 'assigned_other';
+        const canOpen = accessState === 'oversight' || accessState === 'own';
+        const canClaim =
+          accessState === 'unassigned' ||
+          (accessState === 'oversight' && assignedOfficerId !== user.id);
+        const canRelease =
+          assignedOfficerId !== null &&
+          (accessState === 'own' || accessState === 'oversight');
+        const redactThreadDetails = user.role === 'department' && !canOpen;
+
+        const hasNationalIdAccess =
+          !redactThreadDetails &&
+          (callerHasFullAccess || Boolean(grantEntry?.hasNationalIdAccess));
+        const hasFaceAccess =
+          !redactThreadDetails &&
+          (callerHasFullAccess || Boolean(grantEntry?.hasFaceAccess));
+        const hasContactAccess =
+          !redactThreadDetails &&
+          (callerHasFullAccess || Boolean(grantEntry?.hasContactAccess));
         const effectiveStatus: 'open' | 'resolved' =
           ticket?.status === 'resolved' || item.status === 'resolved' ? 'resolved' : 'open';
         const priority: InquiryPriority = ticket?.priority ?? 'normal';
@@ -9732,60 +9916,88 @@ async function startServer() {
 
         return {
           ...item,
+          lastMessage: redactThreadDetails ? '' : item.lastMessage,
           status: effectiveStatus,
           citizenName: profile?.name || 'Citizen',
           citizenEmail: hasContactAccess ? profile?.email || '' : '',
           citizenPhone: hasContactAccess ? profile?.phone || '' : '',
           citizenNationalId: hasNationalIdAccess ? profile?.nationalId || '' : '',
-          citizenEmailMasked: profile?.email ? maskPiiValue(profile.email, 'email') : '',
-          citizenPhoneMasked: profile?.phone ? maskPiiValue(profile.phone, 'phone') : '',
-          citizenNationalIdMasked: profile?.nationalId ? maskPiiValue(profile.nationalId, 'id') : '',
-          citizenHasNationalId: Boolean(profile?.nationalId),
-          citizenHasNationalIdCard: Boolean(profile?.nationalIdCardUrl),
-          citizenNationalIdStatus: (profile?.nationalIdStatus || 'unverified') as NationalIdStatus,
-          citizenNationalIdKind: (profile?.nationalIdKind || '') as NationalIdKind | '',
+          citizenEmailMasked:
+            !redactThreadDetails && profile?.email ? maskPiiValue(profile.email, 'email') : '',
+          citizenPhoneMasked:
+            !redactThreadDetails && profile?.phone ? maskPiiValue(profile.phone, 'phone') : '',
+          citizenNationalIdMasked:
+            !redactThreadDetails && profile?.nationalId
+              ? maskPiiValue(profile.nationalId, 'id')
+              : '',
+          citizenHasNationalId: !redactThreadDetails && Boolean(profile?.nationalId),
+          citizenHasNationalIdCard: !redactThreadDetails && Boolean(profile?.nationalIdCardUrl),
+          citizenNationalIdStatus: redactThreadDetails
+            ? ('unverified' as NationalIdStatus)
+            : ((profile?.nationalIdStatus || 'unverified') as NationalIdStatus),
+          citizenNationalIdKind: redactThreadDetails
+            ? ('' as NationalIdKind | '')
+            : ((profile?.nationalIdKind || '') as NationalIdKind | ''),
           citizenNationalIdCardUrl: hasNationalIdAccess ? profile?.nationalIdCardUrl || null : null,
           citizenLocation: hasContactAccess ? profile?.location || '' : '',
           avatarColor: profile?.avatarColor || '#0284C7',
           avatarUrl: profile?.avatarUrl || null,
-          citizenHasFaceReference: Boolean(profile?.faceReferenceUrl),
+          citizenHasFaceReference: !redactThreadDetails && Boolean(profile?.faceReferenceUrl),
           citizenFaceReferenceUrl: hasFaceAccess ? profile?.faceReferenceUrl || null : null,
-          citizenFaceCapturedAt: profile?.faceCapturedAt || null,
-          citizenHasVerifiedFaceCheck: verifiedAccountMap.has(item.citizenId),
-          citizenLatestVerifiedFaceAt: verifiedAccountMap.get(item.citizenId) || null,
-          citizenDataAccess: {
-            mode: callerHasFullAccess ? ('admin_full' as const) : ('request_required' as const),
-            hasNationalIdAccess,
-            hasFaceAccess,
-            hasContactAccess,
-            grantedScopes: grantEntry?.grantedScopes || [],
-            activeGrants: grantEntry?.activeGrants || [],
-          },
+          citizenFaceCapturedAt: redactThreadDetails ? null : profile?.faceCapturedAt || null,
+          citizenHasVerifiedFaceCheck:
+            !redactThreadDetails && verifiedAccountMap.has(item.citizenId),
+          citizenLatestVerifiedFaceAt: redactThreadDetails
+            ? null
+            : verifiedAccountMap.get(item.citizenId) || null,
+          citizenDataAccess: redactThreadDetails
+            ? {
+                mode: 'request_required' as const,
+                hasNationalIdAccess: false,
+                hasFaceAccess: false,
+                hasContactAccess: false,
+                grantedScopes: [],
+                activeGrants: [],
+              }
+            : {
+                mode: callerHasFullAccess ? ('admin_full' as const) : ('request_required' as const),
+                hasNationalIdAccess,
+                hasFaceAccess,
+                hasContactAccess,
+                grantedScopes: grantEntry?.grantedScopes || [],
+                activeGrants: grantEntry?.activeGrants || [],
+              },
           citizenBlocked: Boolean(profile?.isBlocked),
           priority,
           priorityOrder: ticket?.priorityOrder ?? 0,
           queueLane,
           ticketStatus,
-          assignedOfficerId: ticket?.assignedOfficerId ?? null,
-          assignedOfficerName: ticket?.assignedOfficerId
-            ? staffNameMap.get(ticket.assignedOfficerId) || null
+          assignedOfficerId,
+          assignedOfficerName: assignedOfficerId
+            ? staffNameMap.get(assignedOfficerId) || null
             : null,
-          internalNotes: ticket?.internalNotes || '',
+          assignedAt: ticket?.assignedAt || null,
+          accessState,
+          canOpen,
+          canClaim,
+          canRelease,
+          internalNotes: redactThreadDetails ? '' : ticket?.internalNotes || '',
           escalatedToChannelId: ticket?.escalatedToChannelId ?? null,
-          escalationNote: ticket?.escalationNote || '',
+          escalationNote: redactThreadDetails ? '' : ticket?.escalationNote || '',
           ticketUpdatedAt: ticket?.updatedAt || null,
-          latestFaceVerification: latestFv
-            ? {
-                ...latestFv,
-                snapshotUrl: hasFaceAccess ? latestFv.snapshotUrl : null,
-                requestedByName: latestFv.requestedById
-                  ? staffNameMap.get(latestFv.requestedById) || null
-                  : null,
-                reviewedByName: latestFv.reviewedById
-                  ? staffNameMap.get(latestFv.reviewedById) || null
-                  : null,
-              }
-            : null,
+          latestFaceVerification:
+            !redactThreadDetails && latestFv
+              ? {
+                  ...latestFv,
+                  snapshotUrl: hasFaceAccess ? latestFv.snapshotUrl : null,
+                  requestedByName: latestFv.requestedById
+                    ? staffNameMap.get(latestFv.requestedById) || null
+                    : null,
+                  reviewedByName: latestFv.reviewedById
+                    ? staffNameMap.get(latestFv.reviewedById) || null
+                    : null,
+                }
+              : null,
         };
       });
 
@@ -9905,7 +10117,29 @@ async function startServer() {
         if (user.role === 'citizen') {
           citizenIdsToInclude = [user.id];
         } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
+          if (user.role === 'department') {
+            const access = await checkDepartmentInquiryAccess(user, dept, requestedCitizenId);
+            if (!access.allowed) {
+              res.status(access.status).json({
+                error: access.error,
+                code: access.code,
+                assignedOfficerId: access.assignedOfficerId,
+              });
+              return;
+            }
+          }
           citizenIdsToInclude = [requestedCitizenId];
+        } else if (user.role === 'department') {
+          const assignedTickets = await db
+            .select({citizenId: inquiryTickets.citizenId})
+            .from(inquiryTickets)
+            .where(
+              and(
+                eq(inquiryTickets.channelId, dept.id),
+                eq(inquiryTickets.assignedOfficerId, user.id),
+              ),
+            );
+          citizenIdsToInclude = assignedTickets.map((r) => r.citizenId);
         } else {
           const joined = (await db
             .select({userId: userDepartments.userId})
@@ -10050,6 +10284,27 @@ async function startServer() {
         scopeFilter = eq(messages.channelId, dept.id);
       } else if (user.role === 'citizen') {
         scopeFilter = and(eq(messages.channelId, dept.id), eq(messages.citizenId, user.id));
+      } else if (user.role === 'department') {
+        if (!requestedCitizenId || !Number.isFinite(requestedCitizenId) || requestedCitizenId <= 0) {
+          res.status(403).json({
+            error: 'Select an inquiry assigned to you to view messages.',
+            code: 'INQUIRY_REQUIRED',
+          });
+          return;
+        }
+        const access = await checkDepartmentInquiryAccess(user, dept, requestedCitizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+        scopeFilter = and(
+          eq(messages.channelId, dept.id),
+          eq(messages.citizenId, requestedCitizenId),
+        );
       } else if (requestedCitizenId && Number.isFinite(requestedCitizenId)) {
         scopeFilter = and(
           eq(messages.channelId, dept.id),
@@ -10392,6 +10647,18 @@ async function startServer() {
               cleanupUploadedFiles();
               res.status(404).json({error: 'Selected citizen was not found.'});
               return;
+            }
+            if (user.role === 'department') {
+              const access = await checkDepartmentInquiryAccess(user, dept, targetCitizen.id);
+              if (!access.allowed) {
+                cleanupUploadedFiles();
+                res.status(access.status).json({
+                  error: access.error,
+                  code: access.code,
+                  assignedOfficerId: access.assignedOfficerId,
+                });
+                return;
+              }
             }
             targetCitizenId = targetCitizen.id;
           }
@@ -12549,6 +12816,18 @@ async function startServer() {
         return;
       }
 
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+      }
+
       (await db.update(messages)
         .set({status})
         .where(and(eq(messages.channelId, dept.id), eq(messages.citizenId, citizenId))));
@@ -12687,6 +12966,7 @@ async function startServer() {
       const body = (req.body || {}) as {
         assignedOfficerId?: number | null;
         claimForSelf?: boolean;
+        handoffNote?: string;
         priority?: InquiryPriority;
         moveDirection?: 'up' | 'down';
         queueLane?: InquiryQueueLane;
@@ -12713,41 +12993,121 @@ async function startServer() {
       ];
 
       const now = new Date().toISOString();
+      await db
+        .insert(inquiryTickets)
+        .values({
+          channelId: dept.id,
+          citizenId,
+          priority: 'normal',
+          priorityOrder: 0,
+          queueLane: 'intake',
+          status: 'open',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+
       let ticket = (await db
         .select()
         .from(inquiryTickets)
         .where(and(eq(inquiryTickets.channelId, dept.id), eq(inquiryTickets.citizenId, citizenId))))[0];
 
       if (!ticket) {
-        ticket = (await db
-          .insert(inquiryTickets)
-          .values({
-            channelId: dept.id,
-            citizenId,
-            priority: 'normal',
-            priorityOrder: 0,
-            queueLane: 'intake',
-            status: 'open',
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning())[0];
+        res.status(500).json({error: 'Unable to load inquiry ticket.'});
+        return;
       }
 
+      let claimedAtomically = false;
       const updates: Partial<typeof inquiryTickets.$inferInsert> = {
         updatedAt: now,
       };
 
       if (body.claimForSelf) {
-        updates.assignedOfficerId = user.id;
-        updates.assignedAt = now;
-        if (ticket.status === 'open') {
-          updates.status = 'in_progress';
+        if (user.role === 'department') {
+          const claimedRows = await db
+            .update(inquiryTickets)
+            .set({
+              assignedOfficerId: user.id,
+              assignedById: user.id,
+              assignedAt: now,
+              ...(ticket.status === 'open' ? {status: 'in_progress' as TicketStatus} : {}),
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(inquiryTickets.channelId, dept.id),
+                eq(inquiryTickets.citizenId, citizenId),
+                isNull(inquiryTickets.assignedOfficerId),
+              ),
+            )
+            .returning();
+
+          if (claimedRows.length > 0) {
+            ticket = claimedRows[0];
+            claimedAtomically = true;
+          } else {
+            const latestTicket = (
+              await db
+                .select()
+                .from(inquiryTickets)
+                .where(
+                  and(
+                    eq(inquiryTickets.channelId, dept.id),
+                    eq(inquiryTickets.citizenId, citizenId),
+                  ),
+                )
+            )[0];
+            if (!latestTicket || latestTicket.assignedOfficerId !== user.id) {
+              res.status(409).json({
+                error: 'This inquiry was already claimed by another officer.',
+                code: 'INQUIRY_ALREADY_CLAIMED',
+                assignedOfficerId: latestTicket?.assignedOfficerId ?? null,
+              });
+              return;
+            }
+            ticket = latestTicket;
+          }
+        } else {
+          updates.assignedOfficerId = user.id;
+          updates.assignedById = user.id;
+          updates.assignedAt = now;
+          if (ticket.status === 'open') {
+            updates.status = 'in_progress';
+          }
         }
-      } else if (body.assignedOfficerId !== undefined) {
+      } else if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId, ticket);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+      }
+
+      if (!body.claimForSelf && body.assignedOfficerId !== undefined) {
         if (body.assignedOfficerId === null) {
           updates.assignedOfficerId = null;
+          updates.assignedById = user.id;
           updates.assignedAt = null;
+          if (ticket.status === 'in_progress') {
+            updates.status = 'open';
+          }
+          if (typeof body.handoffNote === 'string' && body.handoffNote.trim()) {
+            const cleanHandoff = body.handoffNote.trim().slice(0, 300);
+            const noteCheck = checkTextAppropriateness(cleanHandoff, {fieldLabel: 'Handoff note'});
+            if (!noteCheck.allowed) {
+              res.status(400).json({error: noteCheck.reason});
+              return;
+            }
+            const stamp = `[Released to queue by ${user.name}] ${cleanHandoff}`;
+            updates.internalNotes = [ticket.internalNotes?.trim(), stamp]
+              .filter(Boolean)
+              .join('\n')
+              .slice(-2000);
+          }
         } else {
           const targetOfficerId = Number(body.assignedOfficerId);
           const officer = (await db.select().from(users).where(eq(users.id, targetOfficerId)))[0];
@@ -12762,9 +13122,23 @@ async function startServer() {
             return;
           }
           updates.assignedOfficerId = officer.id;
+          updates.assignedById = user.id;
           updates.assignedAt = now;
           if (ticket.status === 'open') {
             updates.status = 'in_progress';
+          }
+          if (typeof body.handoffNote === 'string' && body.handoffNote.trim()) {
+            const cleanHandoff = body.handoffNote.trim().slice(0, 300);
+            const noteCheck = checkTextAppropriateness(cleanHandoff, {fieldLabel: 'Handoff note'});
+            if (!noteCheck.allowed) {
+              res.status(400).json({error: noteCheck.reason});
+              return;
+            }
+            const stamp = `[Handed off by ${user.name} to ${officer.name}] ${cleanHandoff}`;
+            updates.internalNotes = [ticket.internalNotes?.trim(), stamp]
+              .filter(Boolean)
+              .join('\n')
+              .slice(-2000);
           }
         }
       }
@@ -12934,11 +13308,37 @@ async function startServer() {
         transferredToDepartment = targetDept;
       }
 
-      const updatedTicket = (await db
-        .update(inquiryTickets)
-        .set(updates)
-        .where(eq(inquiryTickets.id, ticket.id))
-        .returning())[0];
+      const updatedTicket =
+        Object.keys(updates).length > 1
+          ? (
+              await db
+                .update(inquiryTickets)
+                .set(updates)
+                .where(eq(inquiryTickets.id, ticket.id))
+                .returning()
+            )[0]
+          : ticket;
+
+      if (claimedAtomically || updates.assignedOfficerId !== undefined) {
+        const assignmentAction = claimedAtomically
+          ? 'inquiry_claimed'
+          : updates.assignedOfficerId === null
+            ? 'inquiry_released'
+            : 'inquiry_assigned';
+        void recordComplianceAudit({
+          req,
+          actorUserId: user.id,
+          targetUserId: citizenId,
+          category: 'governance',
+          action: assignmentAction,
+          summary:
+            assignmentAction === 'inquiry_claimed'
+              ? `${user.name} claimed inquiry #${citizenId} in ${dept.name}.`
+              : assignmentAction === 'inquiry_released'
+                ? `${user.name} released inquiry #${citizenId} back to the unassigned queue in ${dept.name}.`
+                : `${user.name} assigned inquiry #${citizenId} in ${dept.name} to officer #${updates.assignedOfficerId}.`,
+        });
+      }
 
       await broadcastInquiryTriage({
         channelId: dept.id,
@@ -13054,6 +13454,17 @@ async function startServer() {
         res.status(403).json({error: 'Access denied'});
         return;
       }
+      if (!isSelfCitizen && user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+      }
 
       const rows = (await db
         .select()
@@ -13156,6 +13567,17 @@ async function startServer() {
           error: 'Only assigned department officers can submit citizen data access requests for this desk.',
         });
         return;
+      }
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
       }
 
       const body = (req.body || {}) as {
@@ -13320,6 +13742,17 @@ async function startServer() {
         res.status(403).json({error: 'You do not have permission to revoke this access grant.'});
         return;
       }
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
+      }
 
       const existing = (await db
         .select()
@@ -13390,6 +13823,17 @@ async function startServer() {
       if (!canRequest) {
         res.status(403).json({error: 'Only desk officers or authorized centre managers can request face verification.'});
         return;
+      }
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
       }
 
       const citizen = (await db.select().from(users).where(eq(users.id, citizenId)))[0];
@@ -13767,6 +14211,17 @@ async function startServer() {
       if (!canReview) {
         res.status(403).json({error: 'Only desk officers or authorized centre managers can review face verifications.'});
         return;
+      }
+      if (user.role === 'department') {
+        const access = await checkDepartmentInquiryAccess(user, dept, citizenId);
+        if (!access.allowed) {
+          res.status(access.status).json({
+            error: access.error,
+            code: access.code,
+            assignedOfficerId: access.assignedOfficerId,
+          });
+          return;
+        }
       }
 
       const row = (await db
@@ -15433,6 +15888,95 @@ async function startServer() {
       },
     });
   });
+
+  const departmentHintLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 20,
+    keyPrefix: 'dept-hint',
+    keyGenerator: (req) => String((req as AuthenticatedRequest).user?.id || getClientIp(req)),
+  });
+
+  const departmentAssetLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 30,
+    keyPrefix: 'dept-asset',
+    keyGenerator: (req) => String((req as AuthenticatedRequest).user?.id || getClientIp(req)),
+  });
+
+  const requireDepartmentLookupAccess: RequestHandler = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const viewer = await readOptionalAuthUser(req);
+      if (viewer) {
+        req.user = viewer;
+        if (hasAdminRight(viewer, 'canManageDepartments') || viewer.role === 'department') {
+          next();
+          return;
+        }
+      }
+      const signupPolicy = await getDepartmentSignupPolicy();
+      if (signupPolicy.mode === 'disabled') {
+        res.status(403).json({error: 'Access denied'});
+        return;
+      }
+      if (signupPolicy.mode === 'restricted' && !viewer) {
+        res.status(403).json({error: 'Access denied'});
+        return;
+      }
+      next();
+    } catch {
+      res.status(403).json({error: 'Access denied'});
+    }
+  };
+
+  app.post(
+    '/api/departments/details-hint',
+    requireDepartmentLookupAccess,
+    departmentHintLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+      if (rawQuery.length < 2 || rawQuery.length > 140) {
+        res.json({found: false});
+        return;
+      }
+      try {
+        const result = await lookupDepartmentProfile(rawQuery);
+        res.json(result);
+      } catch {
+        res.json({found: false});
+      }
+    },
+  );
+
+  app.get(
+    '/api/departments/details-asset',
+    requireDepartmentLookupAccess,
+    departmentAssetLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+      if (!rawUrl || rawUrl.length > 600) {
+        res.status(404).end();
+        return;
+      }
+      try {
+        const asset = await fetchSafeLogoAsset(rawUrl);
+        if (!asset) {
+          res.status(404).end();
+          return;
+        }
+        res.setHeader('Content-Type', asset.contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('Content-Length', String(asset.bytes.length));
+        res.end(asset.bytes);
+      } catch {
+        res.status(404).end();
+      }
+    },
+  );
 
   // Admin & authorized Manager: Create department channel (with optional logo upload & attached officer)
   app.post(
@@ -19185,6 +19729,17 @@ async function startServer() {
         .where(eq(centreEvents.id, existing.id))
         .returning())[0];
 
+      const scheduleChanged =
+        updated.eventDate !== existing.eventDate ||
+        updated.startTime !== existing.startTime ||
+        updated.isAllDay !== existing.isAllDay;
+      if (scheduleChanged) {
+        await db
+          .update(eventRsvps)
+          .set({reminder3hSentAt: null, reminder3hForStart: null})
+          .where(eq(eventRsvps.eventId, existing.id));
+      }
+
       broadcastEventUpdated(updated.id);
       const [serialized] = await serializeEventsList([updated], req.user!);
       res.json({event: serialized});
@@ -21056,6 +21611,7 @@ async function startServer() {
   const shutdown = async (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    stopEventReminderScheduler();
     console.log(`Received ${signal}, closing Huduma Hub server gracefully...`);
     try {
       await closeWebSocketServer();
@@ -21080,6 +21636,7 @@ async function startServer() {
     console.log(
       `Huduma Hub server running on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'}, storage=${activeStorageDriver})`,
     );
+    startEventReminderScheduler();
     void warmBiometricEngine().catch((err) => {
       console.warn('Biometric warmup skipped:', err instanceof Error ? err.message : err);
     });

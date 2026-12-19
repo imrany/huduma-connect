@@ -8,11 +8,13 @@ import {
   Copy,
   Hash,
   Inbox,
+  Lock,
   MapPin,
   Palette,
   RotateCcw,
   Settings,
   UserCheck,
+  UserMinus,
   Users,
 } from 'lucide-react';
 import React, {useMemo} from 'react';
@@ -24,6 +26,7 @@ import type {
 import type {CachedChannel} from '../../lib/offlineDb.ts';
 import {Button} from '../ui/button.tsx';
 import {UserAvatar} from '../ui/avatar.tsx';
+import {MediaImage} from '../MediaPlaceholder.tsx';
 
 export interface DepartmentDeskWorkbenchProps {
   channel: CachedChannel;
@@ -44,6 +47,7 @@ export interface DepartmentDeskWorkbenchProps {
   activeLaneFilter: 'all' | InquiryQueueLane;
   onSelectCitizen: (citizenId: number) => void;
   onClaimInquiry: (citizenId: number) => void;
+  onReleaseInquiry: (citizenId: number) => void;
   onUpdateStatus: (citizenId: number, status: 'open' | 'resolved') => void;
   onSetQuickFilter: (
     status: 'all' | 'open' | 'resolved',
@@ -95,6 +99,7 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
   activeLaneFilter,
   onSelectCitizen,
   onClaimInquiry,
+  onReleaseInquiry,
   onUpdateStatus,
   onSetQuickFilter,
   onResetFilters,
@@ -109,17 +114,25 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
     let resolved = 0;
     let unassigned = 0;
     let mine = 0;
+    let others = 0;
     let urgent = 0;
     for (const inq of inquiries) {
       if (inq.status === 'resolved') resolved += 1;
       else open += 1;
       if (!inq.assignedOfficerId && inq.status !== 'resolved') unassigned += 1;
       if (inq.assignedOfficerId === currentUserId && inq.status !== 'resolved') mine += 1;
+      if (
+        inq.assignedOfficerId &&
+        inq.assignedOfficerId !== currentUserId &&
+        inq.status !== 'resolved'
+      ) {
+        others += 1;
+      }
       if ((inq.priority === 'urgent' || inq.priority === 'high') && inq.status !== 'resolved') {
         urgent += 1;
       }
     }
-    return {open, resolved, unassigned, mine, urgent, total: inquiries.length};
+    return {open, resolved, unassigned, mine, others, urgent, total: inquiries.length};
   }, [inquiries, currentUserId]);
 
   const onlineOfficerCount = useMemo(() => {
@@ -139,10 +152,25 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3.5">
             <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"
-              style={channel.accentColor ? {color: channel.accentColor} : undefined}
+              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"
+              style={
+                !channel.logoUrl && channel.accentColor
+                  ? {color: channel.accentColor}
+                  : undefined
+              }
             >
-              <Building2 className="h-5 w-5" aria-hidden />
+              {channel.logoUrl ? (
+                <MediaImage
+                  src={channel.logoUrl}
+                  alt={`${channel.name} logo`}
+                  wrapperClassName="h-full w-full"
+                  placeholderContent={<Building2 className="h-5 w-5 opacity-50" aria-hidden />}
+                  fallback={<Building2 className="h-5 w-5" aria-hidden />}
+                  className="h-full w-full bg-white object-contain p-1 dark:bg-neutral-950"
+                />
+              ) : (
+                <Building2 className="h-5 w-5" aria-hidden />
+              )}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -250,7 +278,9 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
             {stats.open}
           </p>
           <p className="mt-0.5 text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
-            {stats.total} total threads
+            {stats.others > 0
+              ? `${stats.others} with other officers`
+              : `${stats.total} total threads`}
           </p>
         </button>
 
@@ -365,15 +395,40 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
               const isResolved = inq.status === 'resolved';
               const isUnassigned = !inq.assignedOfficerId;
               const isAssignedToMe = inq.assignedOfficerId === currentUserId;
+              const isLockedForCaller = inq.canOpen === false;
+              const isLockedByOther = isLockedForCaller && inq.accessState === 'assigned_other';
+              const isLockedUnassigned = isLockedForCaller && isUnassigned;
+              const canClaimRow = !isReadOnlyManager && (inq.canClaim ?? (isUnassigned && !isResolved));
+              const canReleaseRow =
+                !isReadOnlyManager &&
+                !isLockedForCaller &&
+                Boolean(inq.assignedOfficerId) &&
+                (inq.canRelease ?? isAssignedToMe);
+              const previewText = isLockedUnassigned
+                ? 'Claim this inquiry to view messages and respond.'
+                : isLockedByOther
+                  ? `Locked · Currently handled by ${inq.assignedOfficerName || 'another officer'}.`
+                  : inq.lastMessage || 'No messages yet';
+
               return (
                 <div
                   key={inq.citizenId}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40"
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition ${
+                    isLockedByOther
+                      ? 'bg-neutral-50/60 dark:bg-neutral-900/50'
+                      : 'hover:bg-neutral-50/90 dark:hover:bg-neutral-800/40'
+                  }`}
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectCitizen(inq.citizenId)}
-                    className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                    disabled={isLockedByOther}
+                    onClick={() => {
+                      if (isLockedForCaller) return;
+                      onSelectCitizen(inq.citizenId);
+                    }}
+                    className={`flex min-w-0 flex-1 items-start gap-3 text-left ${
+                      isLockedForCaller ? 'cursor-default' : 'cursor-pointer'
+                    }`}
                   >
                     <UserAvatar
                       name={inq.citizenName}
@@ -396,6 +451,12 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                         >
                           {isResolved ? 'Resolved' : 'Open'}
                         </span>
+                        {isLockedByOther && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                            <Lock className="h-3 w-3" aria-hidden />
+                            <span>Locked</span>
+                          </span>
+                        )}
                         {inq.priority && inq.priority !== 'normal' && inq.priority !== 'low' && (
                           <span
                             className={`inline-flex items-center gap-0.5 text-[11px] font-semibold uppercase ${priorityTone(inq.priority)}`}
@@ -408,8 +469,14 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                           {formatRelativeTime(inq.lastMessageAt)}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-neutral-600 dark:text-neutral-400">
-                        {inq.lastMessage || 'No messages yet'}
+                      <p
+                        className={`mt-0.5 truncate text-xs ${
+                          isLockedForCaller
+                            ? 'italic text-neutral-500 dark:text-neutral-400'
+                            : 'text-neutral-600 dark:text-neutral-400'
+                        }`}
+                      >
+                        {previewText}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
                         <span className="tabular-nums">
@@ -418,28 +485,40 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                         <span>
                           {inq.assignedOfficerName
                             ? isAssignedToMe
-                              ? 'Assigned to you'
-                              : `Officer: ${inq.assignedOfficerName}`
-                            : 'Unassigned'}
+                              ? `Assigned to you${inq.assignedAt ? ` · ${formatRelativeTime(inq.assignedAt)}` : ''}`
+                              : `Officer: ${inq.assignedOfficerName}${inq.assignedAt ? ` · ${formatRelativeTime(inq.assignedAt)}` : ''}`
+                            : 'Unassigned · Claim required'}
                         </span>
                       </div>
                     </div>
                   </button>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {!isReadOnlyManager && isUnassigned && !isResolved && (
+                    {canClaimRow && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={triageBusy || !isOnline}
+                        onClick={() => onClaimInquiry(inq.citizenId)}
+                      >
+                        <UserCheck className="h-3.5 w-3.5" aria-hidden />
+                        <span>{isUnassigned ? 'Claim inquiry' : 'Take over'}</span>
+                      </Button>
+                    )}
+                    {canReleaseRow && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={triageBusy || !isOnline}
-                        onClick={() => onClaimInquiry(inq.citizenId)}
+                        onClick={() => onReleaseInquiry(inq.citizenId)}
+                        title="Return inquiry to the unassigned queue"
                       >
-                        <UserCheck className="h-3.5 w-3.5" aria-hidden />
-                        <span>Claim</span>
+                        <UserMinus className="h-3.5 w-3.5" aria-hidden />
+                        <span>Release</span>
                       </Button>
                     )}
-                    {!isReadOnlyManager && (
+                    {!isReadOnlyManager && !isLockedForCaller && (
                       <Button
                         type="button"
                         size="sm"
@@ -462,14 +541,24 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                         )}
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onSelectCitizen(inq.citizenId)}
-                    >
-                      <ClipboardCheck className="h-3.5 w-3.5" aria-hidden />
-                      <span>Open thread</span>
-                    </Button>
+                    {isLockedForCaller ? (
+                      isLockedByOther ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                          <Lock className="h-3.5 w-3.5" aria-hidden />
+                          <span>Assigned</span>
+                        </span>
+                      ) : null
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={canClaimRow ? 'outline' : 'default'}
+                        onClick={() => onSelectCitizen(inq.citizenId)}
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" aria-hidden />
+                        <span>Open thread</span>
+                      </Button>
+                    )}
                   </div>
                 </div>
               );

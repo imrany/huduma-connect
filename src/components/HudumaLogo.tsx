@@ -219,7 +219,7 @@ export const HudumaLogo: React.FC<HudumaLogoProps> = ({
         )}
         placeholderContent={<HudumaLogoMark className="h-3/4 w-3/4 opacity-50" />}
         fallback={markFallback}
-        className="h-full w-full object-cover"
+        className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
       />
     );
   }
@@ -273,7 +273,7 @@ export const CentreLogo: React.FC<CentreLogoProps> = ({
         )}
         placeholderContent={<Building2 className={cn(CENTRE_ICON_SIZES[size], 'opacity-45')} />}
         fallback={crestFallback}
-        className="h-full w-full object-cover"
+        className="h-full w-full bg-white object-contain p-0.5 dark:bg-neutral-950"
       />
     );
   }

@@ -114,6 +114,14 @@ export const AdminDepartmentCreatePage: React.FC = () => {
   });
   const deptCodeTouchedRef = useRef(false);
   const deptNameInputRef = useRef<HTMLInputElement | null>(null);
+  const touchedFieldsRef = useRef<Set<string>>(new Set());
+  const autoFilledFieldsRef = useRef<Set<string>>(new Set());
+  const logoTouchedRef = useRef(false);
+  const logoAutoFilledRef = useRef(false);
+  const lastLookupQueryRef = useRef('');
+  const lookupSeqRef = useRef(0);
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const deptLogoRef = useRef<File | null>(null);
 
   const adminDeptStep1Ready = Boolean(
     deptForm.name.trim() &&
@@ -245,6 +253,113 @@ export const AdminDepartmentCreatePage: React.FC = () => {
   }, [data?.branding?.centerLocation, deptForm.name, deptForm.shortCode]);
 
   useEffect(() => {
+    deptLogoRef.current = deptLogo;
+  }, [deptLogo]);
+
+  useEffect(() => {
+    return () => {
+      lookupAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !isOnline) return;
+    const query = deptForm.name.trim();
+    if (query.length < 3 || query.toLowerCase() === lastLookupQueryRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      lookupAbortRef.current?.abort();
+      const controller = new AbortController();
+      lookupAbortRef.current = controller;
+      const seq = ++lookupSeqRef.current;
+      lastLookupQueryRef.current = query.toLowerCase();
+
+      void (async () => {
+        try {
+          const hint = await api.getDepartmentDetailsHint(query, controller.signal);
+          if (controller.signal.aborted || seq !== lookupSeqRef.current || !hint.found) {
+            return;
+          }
+
+          setDeptForm((prev) => {
+            if (prev.name.trim().toLowerCase() !== query.toLowerCase()) return prev;
+            const next = {...prev};
+            const canFill = (key: keyof typeof EMPTY_DEPT) => {
+              if (touchedFieldsRef.current.has(key)) return false;
+              const current = prev[key];
+              if (typeof current === 'string' && !current.trim()) return true;
+              return autoFilledFieldsRef.current.has(key);
+            };
+
+            if (hint.shortCode && !deptCodeTouchedRef.current && hint.shortCode !== 'GEN') {
+              next.shortCode = hint.shortCode.slice(0, 6);
+              autoFilledFieldsRef.current.add('shortCode');
+            }
+            if (hint.description && canFill('description')) {
+              next.description = hint.description;
+              autoFilledFieldsRef.current.add('description');
+            }
+            if (hint.companyEmail && canFill('companyEmail')) {
+              next.companyEmail = hint.companyEmail;
+              autoFilledFieldsRef.current.add('companyEmail');
+            }
+            if (
+              hint.companyPhone &&
+              validateKenyanSupportPhone(hint.companyPhone).valid &&
+              canFill('companyPhone')
+            ) {
+              next.companyPhone = validateKenyanSupportPhone(hint.companyPhone).normalized;
+              autoFilledFieldsRef.current.add('companyPhone');
+            }
+            if (hint.serviceHours && canFill('serviceHours')) {
+              next.serviceHours = hint.serviceHours;
+              autoFilledFieldsRef.current.add('serviceHours');
+            }
+            if (hint.servicesOffered && canFill('servicesOffered')) {
+              next.servicesOffered = hint.servicesOffered;
+              autoFilledFieldsRef.current.add('servicesOffered');
+            }
+            if (
+              hint.accentColor &&
+              /^#[0-9a-fA-F]{6}$/.test(hint.accentColor) &&
+              !touchedFieldsRef.current.has('accentColor') &&
+              (prev.accentColor === EMPTY_DEPT.accentColor ||
+                autoFilledFieldsRef.current.has('accentColor'))
+            ) {
+              next.accentColor = hint.accentColor;
+              autoFilledFieldsRef.current.add('accentColor');
+            }
+            return next;
+          });
+
+          if (
+            hint.logoUrl &&
+            !logoTouchedRef.current &&
+            (!deptLogoRef.current || logoAutoFilledRef.current)
+          ) {
+            const file = await api.fetchDepartmentAssetFile(hint.logoUrl, controller.signal);
+            if (
+              file &&
+              !controller.signal.aborted &&
+              seq === lookupSeqRef.current &&
+              !logoTouchedRef.current
+            ) {
+              logoAutoFilledRef.current = true;
+              setDeptLogo(file);
+            }
+          }
+        } catch {
+          // stop quietly when unavailable or unmatched
+        }
+      })();
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [ready, isOnline, deptForm.name]);
+
+  useEffect(() => {
     if (ready) {
       deptNameInputRef.current?.focus({preventScroll: true});
     }
@@ -257,8 +372,43 @@ export const AdminDepartmentCreatePage: React.FC = () => {
     setDeptFormError(null);
   };
 
+  const clearAutoFilledDeptFields = () => {
+    lookupAbortRef.current?.abort();
+    lookupSeqRef.current += 1;
+    lastLookupQueryRef.current = '';
+
+    const keys = Array.from(autoFilledFieldsRef.current);
+    if (keys.length > 0) {
+      setDeptForm((prev) => {
+        const next = {...prev};
+        for (const key of keys) {
+          if (key === 'name' || key === 'shortCode') continue;
+          if (touchedFieldsRef.current.has(key)) continue;
+          if (key === 'accentColor') {
+            next.accentColor = EMPTY_DEPT.accentColor;
+          } else if (key in EMPTY_DEPT) {
+            (next as Record<string, unknown>)[key] = '';
+          }
+        }
+        return next;
+      });
+      autoFilledFieldsRef.current.clear();
+    }
+
+    if (logoAutoFilledRef.current && !logoTouchedRef.current) {
+      logoAutoFilledRef.current = false;
+      setDeptLogo(null);
+    }
+  };
+
   const editDept = (patch: Partial<typeof EMPTY_DEPT>) => {
     setDeptFormError(null);
+    for (const k of Object.keys(patch)) {
+      if (k !== 'name' && k !== 'shortCode') {
+        touchedFieldsRef.current.add(k);
+        autoFilledFieldsRef.current.delete(k);
+      }
+    }
     setDeptForm((prev) => ({...prev, ...patch}));
   };
 
@@ -291,7 +441,14 @@ export const AdminDepartmentCreatePage: React.FC = () => {
   };
 
   const resetDeptFormDraft = () => {
+    lookupAbortRef.current?.abort();
+    lookupSeqRef.current += 1;
+    lastLookupQueryRef.current = '';
     deptCodeTouchedRef.current = false;
+    touchedFieldsRef.current.clear();
+    autoFilledFieldsRef.current.clear();
+    logoTouchedRef.current = false;
+    logoAutoFilledRef.current = false;
     setDeptForm(EMPTY_DEPT);
     setDeptCreateStepRaw('1');
     setDeptLogo(null);
@@ -618,6 +775,9 @@ export const AdminDepartmentCreatePage: React.FC = () => {
                     value={deptForm.name}
                     onChange={(e) => {
                       const nextName = e.target.value;
+                      if (nextName.trim().toLowerCase() !== deptForm.name.trim().toLowerCase()) {
+                        clearAutoFilledDeptFields();
+                      }
                       const patch: Partial<typeof EMPTY_DEPT> = {name: nextName};
                       if (!deptCodeTouchedRef.current || !deptForm.shortCode.trim()) {
                         patch.shortCode = deriveDepartmentShortCode(nextName);
@@ -686,10 +846,16 @@ export const AdminDepartmentCreatePage: React.FC = () => {
                   emptyDescription="Drag & drop an image, paste, or click to browse (PNG, JPG, WEBP, SVG, ICO under 5 MB)."
                   filledDescription="Click, paste, or drag & drop a new image to replace."
                   onSelectFile={(file) => {
+                    logoTouchedRef.current = true;
+                    logoAutoFilledRef.current = false;
                     setDeptFormError(null);
                     setDeptLogo(file);
                   }}
-                  onRemove={() => setDeptLogo(null)}
+                  onRemove={() => {
+                    logoTouchedRef.current = true;
+                    logoAutoFilledRef.current = false;
+                    setDeptLogo(null);
+                  }}
                   onError={(msg) => {
                     setDeptFormError(msg);
                     toast.warning(msg);

@@ -398,6 +398,33 @@ export const RegisterPage: React.FC = () => {
   const prevSignedInUserIdRef = useRef<number | null>(user?.id ?? null);
   const [deptLogoFile, setDeptLogoFile] = useState<File | null>(null);
   const [deptLogoPreview, setDeptLogoPreview] = useState<string | null>(null);
+  const deptLogoFileRef = useRef<File | null>(null);
+  const deptLogoPreviewUrlRef = useRef<string | null>(null);
+  const deptDescRef = useRef(deptDesc);
+  const companyEmailRef = useRef(companyEmail);
+  const companyPhoneRef = useRef(companyPhone);
+  const accentColorRef = useRef(accentColor);
+  const deptDescTouchedRef = useRef(false);
+  const companyEmailTouchedRef = useRef(false);
+  const companyPhoneTouchedRef = useRef(false);
+  const accentColorTouchedRef = useRef(false);
+  const deptLogoTouchedRef = useRef(false);
+  const deptLogoAutoFilledRef = useRef(false);
+  const autoFilledDeptRef = useRef<{
+    shortCode?: string;
+    description?: string;
+    email?: string;
+    phone?: string;
+    accentColor?: string;
+  }>({});
+  const lastDeptLookupRef = useRef('');
+  const deptLookupSeqRef = useRef(0);
+  const deptLookupAbortRef = useRef<AbortController | null>(null);
+  deptLogoFileRef.current = deptLogoFile;
+  deptDescRef.current = deptDesc;
+  companyEmailRef.current = companyEmail;
+  companyPhoneRef.current = companyPhone;
+  accentColorRef.current = accentColor;
 
   const deptSignupMode = bootstrap?.departmentSignupMode || 'open';
   const deptSignupDisabled = deptSignupMode === 'disabled';
@@ -518,6 +545,153 @@ export const RegisterPage: React.FC = () => {
     const derived = deriveDepartmentShortCode(deptName);
     if (derived) setDeptCode(derived);
   }, [deptName, deptCode]);
+
+  useEffect(() => {
+    return () => {
+      deptLookupAbortRef.current?.abort();
+      if (deptLogoPreviewUrlRef.current) {
+        URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+        deptLogoPreviewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearAutoFilledDeptFields = () => {
+    deptLookupAbortRef.current?.abort();
+    deptLookupSeqRef.current += 1;
+    lastDeptLookupRef.current = '';
+
+    const prev = autoFilledDeptRef.current;
+    if (prev.description && !deptDescTouchedRef.current && deptDescRef.current === prev.description) {
+      setDeptDesc('');
+    }
+    if (prev.email && !companyEmailTouchedRef.current && companyEmailRef.current === prev.email) {
+      setCompanyEmail('');
+    }
+    if (prev.phone && !companyPhoneTouchedRef.current && companyPhoneRef.current === prev.phone) {
+      setCompanyPhone('');
+    }
+    if (
+      prev.accentColor &&
+      !accentColorTouchedRef.current &&
+      accentColorRef.current === prev.accentColor
+    ) {
+      setAccentColor('#DC2626');
+    }
+    if (deptLogoAutoFilledRef.current && !deptLogoTouchedRef.current) {
+      if (deptLogoPreviewUrlRef.current) {
+        URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+        deptLogoPreviewUrlRef.current = null;
+      }
+      deptLogoAutoFilledRef.current = false;
+      setDeptLogoFile(null);
+      setDeptLogoPreview(null);
+    }
+    autoFilledDeptRef.current = {};
+  };
+
+  useEffect(() => {
+    if (mode !== 'department' || deptSignupDisabled || isFirstRunSetup || !isOnline) return;
+    const query = deptName.trim();
+    if (query.length < 3 || query.toLowerCase() === lastDeptLookupRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      deptLookupAbortRef.current?.abort();
+      const controller = new AbortController();
+      deptLookupAbortRef.current = controller;
+      const seq = ++deptLookupSeqRef.current;
+      lastDeptLookupRef.current = query.toLowerCase();
+
+      void (async () => {
+        try {
+          const hint = await api.getDepartmentDetailsHint(query, controller.signal);
+          if (controller.signal.aborted || seq !== deptLookupSeqRef.current || !hint.found) return;
+
+          if (hint.shortCode && hint.shortCode !== 'GEN' && !deptCodeTouchedRef.current) {
+            const cleanCode = hint.shortCode.slice(0, 6);
+            autoFilledDeptRef.current.shortCode = cleanCode;
+            setDeptCode(cleanCode);
+          }
+
+          if (
+            hint.description &&
+            !deptDescTouchedRef.current &&
+            (!deptDescRef.current.trim() ||
+              deptDescRef.current === autoFilledDeptRef.current.description)
+          ) {
+            autoFilledDeptRef.current.description = hint.description;
+            setDeptDesc(hint.description);
+          }
+
+          if (
+            hint.companyEmail &&
+            !companyEmailTouchedRef.current &&
+            (!companyEmailRef.current.trim() ||
+              companyEmailRef.current === autoFilledDeptRef.current.email ||
+              companyEmailRef.current.trim() === lastPulledContactRef.current.email)
+          ) {
+            autoFilledDeptRef.current.email = hint.companyEmail;
+            setCompanyEmail(hint.companyEmail);
+          }
+
+          const phoneCheck = hint.companyPhone
+            ? validateKenyanSupportPhone(hint.companyPhone)
+            : null;
+          if (
+            phoneCheck?.valid &&
+            phoneCheck.normalized &&
+            !companyPhoneTouchedRef.current &&
+            (!companyPhoneRef.current.trim() ||
+              companyPhoneRef.current === autoFilledDeptRef.current.phone ||
+              companyPhoneRef.current.trim() === lastPulledContactRef.current.phone)
+          ) {
+            autoFilledDeptRef.current.phone = phoneCheck.normalized;
+            setCompanyPhone(phoneCheck.normalized);
+          }
+
+          if (
+            hint.accentColor &&
+            /^#[0-9a-fA-F]{6}$/.test(hint.accentColor) &&
+            !accentColorTouchedRef.current &&
+            (accentColorRef.current === '#DC2626' ||
+              accentColorRef.current === autoFilledDeptRef.current.accentColor)
+          ) {
+            autoFilledDeptRef.current.accentColor = hint.accentColor;
+            setAccentColor(hint.accentColor);
+          }
+
+          if (
+            hint.logoUrl &&
+            !deptLogoTouchedRef.current &&
+            (!deptLogoFileRef.current || deptLogoAutoFilledRef.current)
+          ) {
+            const file = await api.fetchDepartmentAssetFile(hint.logoUrl, controller.signal);
+            if (
+              !file ||
+              controller.signal.aborted ||
+              seq !== deptLookupSeqRef.current ||
+              deptLogoTouchedRef.current ||
+              (deptLogoFileRef.current && !deptLogoAutoFilledRef.current)
+            ) {
+              return;
+            }
+            if (deptLogoPreviewUrlRef.current) {
+              URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+            }
+            const objectUrl = URL.createObjectURL(file);
+            deptLogoPreviewUrlRef.current = objectUrl;
+            deptLogoAutoFilledRef.current = true;
+            setDeptLogoFile(file);
+            setDeptLogoPreview(objectUrl);
+          }
+        } catch {
+          // Stop silently if lookup fails
+        }
+      })();
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [mode, deptSignupDisabled, isFirstRunSetup, isOnline, deptName]);
 
   // When a user signs in or switches accounts after auth hydration settles, activate their signed-in account automatically
   useEffect(() => {
@@ -718,6 +892,20 @@ export const RegisterPage: React.FC = () => {
     setExistingPassword('');
     setExistingPasscode('');
     setVerifiedExistingAccount(null);
+    deptLookupAbortRef.current?.abort();
+    deptLookupSeqRef.current += 1;
+    lastDeptLookupRef.current = '';
+    deptDescTouchedRef.current = false;
+    companyEmailTouchedRef.current = false;
+    companyPhoneTouchedRef.current = false;
+    accentColorTouchedRef.current = false;
+    deptLogoTouchedRef.current = false;
+    deptLogoAutoFilledRef.current = false;
+    autoFilledDeptRef.current = {};
+    if (deptLogoPreviewUrlRef.current) {
+      URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+      deptLogoPreviewUrlRef.current = null;
+    }
     setDeptLogoFile(null);
     setDeptLogoPreview(null);
     setFaceCaptureDataUrl(null);
@@ -843,6 +1031,12 @@ export const RegisterPage: React.FC = () => {
 
   const handleFilePreview = (file: File | undefined) => {
     if (!file) return;
+    deptLogoTouchedRef.current = true;
+    deptLogoAutoFilledRef.current = false;
+    if (deptLogoPreviewUrlRef.current) {
+      URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+      deptLogoPreviewUrlRef.current = null;
+    }
     setDeptLogoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
@@ -3006,6 +3200,9 @@ export const RegisterPage: React.FC = () => {
                             value={deptName}
                             onChange={(e) => {
                               const nextName = e.target.value;
+                              if (nextName.trim().toLowerCase() !== deptName.trim().toLowerCase()) {
+                                clearAutoFilledDeptFields();
+                              }
                               setDeptName(nextName);
                               if (!deptCodeTouchedRef.current || !deptCode.trim()) {
                                 setDeptCode(deriveDepartmentShortCode(nextName));
@@ -3052,12 +3249,38 @@ export const RegisterPage: React.FC = () => {
                           )}
                         </Field>
                         <Field label="Accent">
-                          {(id) => <input id={id} type="color" value={accentColor} onChange={(e) => setAccentColor(e.target.value)} className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900" />}
+                          {(id) => (
+                            <input
+                              id={id}
+                              type="color"
+                              value={accentColor}
+                              onChange={(e) => {
+                                accentColorTouchedRef.current = true;
+                                delete autoFilledDeptRef.current.accentColor;
+                                setAccentColor(e.target.value);
+                              }}
+                              className="h-[42px] w-full cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                            />
+                          )}
                         </Field>
                       </div>
 
                       <Field label="Services description" className="sm:col-span-2">
-                        {(id) => <input id={id} type="text" required value={deptDesc} onChange={(e) => setDeptDesc(e.target.value)} placeholder="Describe the citizen services handled in this room" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="text"
+                            required
+                            value={deptDesc}
+                            onChange={(e) => {
+                              deptDescTouchedRef.current = true;
+                              delete autoFilledDeptRef.current.description;
+                              setDeptDesc(e.target.value);
+                            }}
+                            placeholder="Describe the citizen services handled in this room"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
 
                       <ImagePickerDropzone
@@ -3071,6 +3294,12 @@ export const RegisterPage: React.FC = () => {
                         filledDescription="Click, paste, or drag & drop a new image to replace."
                         onSelectFile={handleFilePreview}
                         onRemove={() => {
+                          deptLogoTouchedRef.current = true;
+                          deptLogoAutoFilledRef.current = false;
+                          if (deptLogoPreviewUrlRef.current) {
+                            URL.revokeObjectURL(deptLogoPreviewUrlRef.current);
+                            deptLogoPreviewUrlRef.current = null;
+                          }
                           setDeptLogoFile(null);
                           setDeptLogoPreview(null);
                         }}
@@ -3134,10 +3363,38 @@ export const RegisterPage: React.FC = () => {
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Official department email">
-                        {(id) => <input id={id} type="email" required value={companyEmail} onChange={(e) => setCompanyEmail(e.target.value)} placeholder="desk@agency.go.ke" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="email"
+                            required
+                            value={companyEmail}
+                            onChange={(e) => {
+                              companyEmailTouchedRef.current = true;
+                              delete autoFilledDeptRef.current.email;
+                              setCompanyEmail(e.target.value);
+                            }}
+                            placeholder="desk@agency.go.ke"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
                       <Field label="Department phone line (Kenyan or 4-digit)">
-                        {(id) => <input id={id} type="tel" required value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="+254 712 345 678 or 1919" className={inputCls} />}
+                        {(id) => (
+                          <input
+                            id={id}
+                            type="tel"
+                            required
+                            value={companyPhone}
+                            onChange={(e) => {
+                              companyPhoneTouchedRef.current = true;
+                              delete autoFilledDeptRef.current.phone;
+                              setCompanyPhone(e.target.value);
+                            }}
+                            placeholder="+254 712 345 678 or 1919"
+                            className={inputCls}
+                          />
+                        )}
                       </Field>
                       <div className="sm:col-span-2">
                         <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-300">

@@ -448,6 +448,8 @@ export const eventRsvps = sqliteTable(
       .notNull()
       .references(() => users.id, {onDelete: 'cascade'}),
     createdAt: text('created_at').notNull(),
+    reminder3hSentAt: text('reminder_3h_sent_at'),
+    reminder3hForStart: text('reminder_3h_for_start'),
   },
   (table) => [
     uniqueIndex('event_rsvps_unique_idx').on(table.eventId, table.userId),

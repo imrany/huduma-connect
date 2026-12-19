@@ -1,9 +1,15 @@
-import {eq} from 'drizzle-orm';
+import {and, eq} from 'drizzle-orm';
 import type {IncomingMessage, Server as HttpServer} from 'http';
 import type {Duplex} from 'stream';
 import {WebSocket, WebSocketServer} from 'ws';
 import {db, getAppConfigMap} from '../src/db/index.ts';
-import {departments, directConversations, roomMembers, type RoomType} from '../src/db/schema.ts';
+import {
+  departments,
+  directConversations,
+  inquiryTickets,
+  roomMembers,
+  type RoomType,
+} from '../src/db/schema.ts';
 import {hasAdminRight} from '../src/lib/permissions.ts';
 import {
   hashSessionToken,
@@ -419,6 +425,43 @@ function canUserReceiveFromCachedRoom(
   return false;
 }
 
+async function getAssignedOfficerIdForThread(
+  meta: CachedRoomMeta,
+  channelId: number,
+  citizenId: number | null,
+): Promise<number | null> {
+  if (meta.roomType !== 'department' || typeof citizenId !== 'number' || !Number.isFinite(citizenId)) {
+    return null;
+  }
+  const [ticket] = await db
+    .select({assignedOfficerId: inquiryTickets.assignedOfficerId})
+    .from(inquiryTickets)
+    .where(and(eq(inquiryTickets.channelId, channelId), eq(inquiryTickets.citizenId, citizenId)))
+    .limit(1);
+  return ticket?.assignedOfficerId ?? null;
+}
+
+function canUserReceiveThreadContent(
+  user: AuthUser,
+  meta: CachedRoomMeta,
+  members: Set<number>,
+  channelId: number,
+  citizenId: number | null,
+  assignedOfficerId: number | null,
+): boolean {
+  if (!canUserReceiveFromCachedRoom(user, meta, members, channelId, citizenId)) {
+    return false;
+  }
+  if (meta.roomType === 'department' && user.role === 'department') {
+    return (
+      typeof citizenId === 'number' &&
+      assignedOfficerId !== null &&
+      assignedOfficerId === user.id
+    );
+  }
+  return true;
+}
+
 export async function isUserCustomRoomMember(
   channelId: number,
   userId: number,
@@ -438,7 +481,17 @@ export async function canUserReceiveChannelMessage(
     return false;
   }
   const {meta, members} = await ensureRoomCache(channelId, channelIsGeneral, roomTypeHint);
-  return canUserReceiveFromCachedRoom(user, meta, members, channelId, citizenId);
+  if (!canUserReceiveFromCachedRoom(user, meta, members, channelId, citizenId)) {
+    return false;
+  }
+  if (meta.roomType === 'department' && user.role === 'department') {
+    if (typeof citizenId !== 'number' || !Number.isFinite(citizenId)) {
+      return false;
+    }
+    const assignedOfficerId = await getAssignedOfficerIdForThread(meta, channelId, citizenId);
+    return assignedOfficerId !== null && assignedOfficerId === user.id;
+  }
+  return true;
 }
 
 function canUserEmitTypingFromCachedRoom(
@@ -480,10 +533,24 @@ export async function broadcastNewMessage(
 ) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(message.channelId, channelIsGeneral);
+  const assignedOfficerId = await getAssignedOfficerIdForThread(
+    meta,
+    message.channelId,
+    message.citizenId,
+  );
   const payload = JSON.stringify({type: 'message:created', message});
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+    if (
+      canUserReceiveThreadContent(
+        c.user,
+        meta,
+        members,
+        message.channelId,
+        message.citizenId,
+        assignedOfficerId,
+      )
+    ) {
       safeWsSend(c.ws, payload);
     }
   }
@@ -498,6 +565,11 @@ export async function broadcastReactionUpdate(params: {
 }) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
+  const assignedOfficerId = await getAssignedOfficerIdForThread(
+    meta,
+    params.channelId,
+    params.citizenId,
+  );
   const payload = JSON.stringify({
     type: 'reaction:updated',
     messageId: params.messageId,
@@ -507,7 +579,16 @@ export async function broadcastReactionUpdate(params: {
 
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+    if (
+      canUserReceiveThreadContent(
+        c.user,
+        meta,
+        members,
+        params.channelId,
+        params.citizenId,
+        assignedOfficerId,
+      )
+    ) {
       safeWsSend(c.ws, payload);
     }
   }
@@ -523,6 +604,11 @@ export async function broadcastPollUpdated(params: {
 }) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
+  const assignedOfficerId = await getAssignedOfficerIdForThread(
+    meta,
+    params.channelId,
+    params.citizenId,
+  );
   const sharedPoll: ChatPoll = {
     ...params.poll,
     myOptionIds: [],
@@ -536,7 +622,16 @@ export async function broadcastPollUpdated(params: {
 
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (!canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+    if (
+      !canUserReceiveThreadContent(
+        c.user,
+        meta,
+        members,
+        params.channelId,
+        params.citizenId,
+        assignedOfficerId,
+      )
+    ) {
       continue;
     }
     if (!sharedPoll.isAnonymous) {
@@ -604,11 +699,25 @@ export async function broadcastMessageUpdated(
 ) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(message.channelId, channelIsGeneral);
+  const assignedOfficerId = await getAssignedOfficerIdForThread(
+    meta,
+    message.channelId,
+    message.citizenId,
+  );
   if (!message.poll) {
     const payload = JSON.stringify({type: 'message:updated', message});
     for (const c of clients) {
       if (c.ws.readyState !== WebSocket.OPEN) continue;
-      if (canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+      if (
+        canUserReceiveThreadContent(
+          c.user,
+          meta,
+          members,
+          message.channelId,
+          message.citizenId,
+          assignedOfficerId,
+        )
+      ) {
         safeWsSend(c.ws, payload);
       }
     }
@@ -627,7 +736,16 @@ export async function broadcastMessageUpdated(
 
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (!canUserReceiveFromCachedRoom(c.user, meta, members, message.channelId, message.citizenId)) {
+    if (
+      !canUserReceiveThreadContent(
+        c.user,
+        meta,
+        members,
+        message.channelId,
+        message.citizenId,
+        assignedOfficerId,
+      )
+    ) {
       continue;
     }
     if (!poll.isAnonymous) {
@@ -669,6 +787,11 @@ export async function broadcastMessageDeleted(params: {
 }) {
   if (clients.size === 0) return;
   const {meta, members} = await ensureRoomCache(params.channelId, params.channelIsGeneral);
+  const assignedOfficerId = await getAssignedOfficerIdForThread(
+    meta,
+    params.channelId,
+    params.citizenId,
+  );
   const payload = JSON.stringify({
     type: 'message:deleted',
     messageId: params.messageId,
@@ -676,7 +799,16 @@ export async function broadcastMessageDeleted(params: {
   });
   for (const c of clients) {
     if (c.ws.readyState !== WebSocket.OPEN) continue;
-    if (canUserReceiveFromCachedRoom(c.user, meta, members, params.channelId, params.citizenId)) {
+    if (
+      canUserReceiveThreadContent(
+        c.user,
+        meta,
+        members,
+        params.channelId,
+        params.citizenId,
+        assignedOfficerId,
+      )
+    ) {
       safeWsSend(c.ws, payload);
     }
   }
@@ -1241,6 +1373,18 @@ export function attachWebSocketServer(httpServer: HttpServer) {
                 : user.role === 'citizen'
                   ? user.id
                   : data.citizenId ?? null;
+            const assignedOfficerId = await getAssignedOfficerIdForThread(
+              meta,
+              data.channelId,
+              targetCitizenId,
+            );
+            if (
+              meta.roomType === 'department' &&
+              user.role === 'department' &&
+              (typeof targetCitizenId !== 'number' || assignedOfficerId !== user.id)
+            ) {
+              return;
+            }
 
             const typingPayload = JSON.stringify({
               type: data.type,
@@ -1253,12 +1397,13 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             for (const c of clients) {
               if (c.ws.readyState !== WebSocket.OPEN || c.user.id === user.id) continue;
               if (
-                canUserReceiveFromCachedRoom(
+                canUserReceiveThreadContent(
                   c.user,
                   meta,
                   members,
                   data.channelId,
                   targetCitizenId,
+                  assignedOfficerId,
                 )
               ) {
                 safeWsSend(c.ws, typingPayload);

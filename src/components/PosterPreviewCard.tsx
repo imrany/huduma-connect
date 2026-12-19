@@ -53,7 +53,7 @@ export const PosterPreviewCard: React.FC<PosterPreviewCardProps> = ({
                     </div>
                   )
                 }
-                className="h-full w-full object-cover"
+                className="h-full w-full bg-white object-contain p-1.5 dark:bg-neutral-950"
               />
             ) : data.mode === 'centre' ? (
               <CentreLogo centerName={data.title} alt={data.title} size="xl" framed />

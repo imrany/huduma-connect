@@ -130,11 +130,14 @@ export const CentreEventDetailPage: React.FC = () => {
     if (!isOnline || rsvpBusy) return;
     setRsvpBusy(true);
     try {
-      await api.toggleEventRsvp(target.id);
+      const res = await api.toggleEventRsvp(target.id);
       await Promise.all([
         queryClient.invalidateQueries({queryKey: ['events']}),
         queryClient.invalidateQueries({queryKey: ['admin-events']}),
       ]);
+      if (res.isRsvped) {
+        toast.success('RSVP confirmed. You’ll receive a push reminder 3 hours before it starts.');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update your RSVP right now.');
     } finally {
