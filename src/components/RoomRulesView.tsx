@@ -1,6 +1,8 @@
 import {Link} from '@tanstack/react-router';
 import {
   BookOpen,
+  Briefcase,
+  CheckCircle2,
   Clock,
   ExternalLink,
   EyeOff,
@@ -22,6 +24,7 @@ import type {CachedChannel} from '../lib/offlineDb.ts';
 import {hasAdminRight} from '../lib/permissions.ts';
 import {useHorizontalSwipe} from '../lib/touchGestures.ts';
 import {DepartmentIcon} from './DepartmentIcon.tsx';
+import {parseServicesList} from './DepartmentServicesEditor.tsx';
 import {CentreLogo} from './HudumaLogo.tsx';
 import {MediaImage} from './MediaPlaceholder.tsx';
 import {Button} from './ui/button.tsx';
@@ -77,6 +80,7 @@ export const RoomRulesContent: React.FC<{
     | 'floorWing'
     | 'officeLocation'
     | 'serviceHours'
+    | 'servicesOffered'
   >;
   branding?: AppBranding | null;
 }> = ({channel, branding}) => {
@@ -85,6 +89,7 @@ export const RoomRulesContent: React.FC<{
   const accent = isDept && channel.accentColor ? channel.accentColor : '#DC2626';
   const centreName = branding?.centerName || 'Huduma Hub';
   const rulesList = parseRoomRules(channel.rules);
+  const servicesList = isDept ? parseServicesList(channel.servicesOffered) : [];
   const deskLocation = [
     channel.counterNumber ? `Counter ${channel.counterNumber.replace(/^counter\s+/i, '')}` : '',
     channel.floorWing || '',
@@ -207,6 +212,32 @@ export const RoomRulesContent: React.FC<{
           )}
         </div>
       </section>
+
+      {isDept && servicesList.length > 0 && (
+        <section aria-labelledby="room-services-heading">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <Briefcase className="h-3.5 w-3.5" aria-hidden />
+              <h4 id="room-services-heading">Services Available at This Desk</h4>
+            </div>
+            <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+              {servicesList.length}
+            </span>
+          </div>
+          <ul className="space-y-1.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3.5 text-xs text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200">
+            {servicesList.map((service, idx) => (
+              <li key={`${idx}-${service.slice(0, 16)}`} className="flex items-start gap-2">
+                <CheckCircle2
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  style={{color: accent}}
+                  aria-hidden
+                />
+                <span className="leading-snug">{service}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="room-access-heading">
         <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Building2,
   Check,
+  CheckCircle2,
   Clock,
   EyeOff,
   Globe,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useState} from 'react';
+import {parseServicesList} from '../components/DepartmentServicesEditor.tsx';
 import {canEditRoomRules, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {hasAdminRight} from '../lib/permissions.ts';
@@ -529,9 +531,30 @@ export const DepartmentPublicPage: React.FC = () => {
                 <h2 className="mt-3 font-display text-lg font-bold text-black dark:text-white">
                   Services Offered
                 </h2>
-                <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  {dept.servicesOffered || dept.description}
-                </p>
+                {(() => {
+                  const serviceItems = parseServicesList(dept.servicesOffered);
+                  if (serviceItems.length === 0) {
+                    return (
+                      <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                        {dept.description}
+                      </p>
+                    );
+                  }
+                  return (
+                    <ul className="mt-3 space-y-2 text-sm text-neutral-800 dark:text-neutral-200">
+                      {serviceItems.map((service, idx) => (
+                        <li key={`${idx}-${service.slice(0, 16)}`} className="flex items-start gap-2">
+                          <CheckCircle2
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            style={{color: deptAccent}}
+                            aria-hidden
+                          />
+                          <span className="leading-snug">{service}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
               </motion.div>
 
               <motion.div

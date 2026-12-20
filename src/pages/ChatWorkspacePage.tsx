@@ -6355,6 +6355,26 @@ export const ChatWorkspacePage: React.FC = () => {
               {activeChannel.requiresFaceVerification ? 'Required' : 'Optional'}
             </dd>
           </div>
+          {activeChannel.servicesOffered && activeChannel.servicesOffered.trim() && (
+            <div className="border-t border-neutral-100 pt-2 dark:border-neutral-800">
+              <dt className="text-neutral-500 dark:text-neutral-400">Services offered</dt>
+              <dd className="mt-1 flex flex-wrap gap-1">
+                {activeChannel.servicesOffered
+                  .split(/[\r\n,;]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .slice(0, 8)
+                  .map((service, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200"
+                    >
+                      {service}
+                    </span>
+                  ))}
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
     </div>

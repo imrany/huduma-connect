@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
+import {DepartmentServicesEditor} from '../components/DepartmentServicesEditor.tsx';
 import {IdCardCaptureModal} from '../components/IdCardCaptureModal.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -355,6 +356,9 @@ export const RegisterPage: React.FC = () => {
   const [deptName, setDeptName] = usePersistedInput('', {storageKey: 'reg-deptName'});
   const [deptCode, setDeptCode] = usePersistedInput('', {storageKey: 'reg-deptCode'});
   const [deptDesc, setDeptDesc] = usePersistedInput('', {storageKey: 'reg-deptDesc'});
+  const [servicesOffered, setServicesOffered] = usePersistedInput('', {
+    storageKey: 'reg-servicesOffered',
+  });
   const [companyEmail, setCompanyEmail] = usePersistedInput('', {storageKey: 'reg-companyEmail'});
   const [companyPhone, setCompanyPhone] = usePersistedInput('', {storageKey: 'reg-companyPhone'});
   const [officeLocation, setOfficeLocation] = usePersistedInput('', {storageKey: 'reg-officeLocation'});
@@ -401,10 +405,12 @@ export const RegisterPage: React.FC = () => {
   const deptLogoFileRef = useRef<File | null>(null);
   const deptLogoPreviewUrlRef = useRef<string | null>(null);
   const deptDescRef = useRef(deptDesc);
+  const servicesOfferedRef = useRef(servicesOffered);
   const companyEmailRef = useRef(companyEmail);
   const companyPhoneRef = useRef(companyPhone);
   const accentColorRef = useRef(accentColor);
   const deptDescTouchedRef = useRef(false);
+  const servicesOfferedTouchedRef = useRef(false);
   const companyEmailTouchedRef = useRef(false);
   const companyPhoneTouchedRef = useRef(false);
   const accentColorTouchedRef = useRef(false);
@@ -413,6 +419,7 @@ export const RegisterPage: React.FC = () => {
   const autoFilledDeptRef = useRef<{
     shortCode?: string;
     description?: string;
+    servicesOffered?: string;
     email?: string;
     phone?: string;
     accentColor?: string;
@@ -422,6 +429,7 @@ export const RegisterPage: React.FC = () => {
   const deptLookupAbortRef = useRef<AbortController | null>(null);
   deptLogoFileRef.current = deptLogoFile;
   deptDescRef.current = deptDesc;
+  servicesOfferedRef.current = servicesOffered;
   companyEmailRef.current = companyEmail;
   companyPhoneRef.current = companyPhone;
   accentColorRef.current = accentColor;
@@ -565,6 +573,13 @@ export const RegisterPage: React.FC = () => {
     if (prev.description && !deptDescTouchedRef.current && deptDescRef.current === prev.description) {
       setDeptDesc('');
     }
+    if (
+      prev.servicesOffered &&
+      !servicesOfferedTouchedRef.current &&
+      servicesOfferedRef.current === prev.servicesOffered
+    ) {
+      setServicesOffered('');
+    }
     if (prev.email && !companyEmailTouchedRef.current && companyEmailRef.current === prev.email) {
       setCompanyEmail('');
     }
@@ -621,6 +636,16 @@ export const RegisterPage: React.FC = () => {
           ) {
             autoFilledDeptRef.current.description = hint.description;
             setDeptDesc(hint.description);
+          }
+
+          if (
+            hint.servicesOffered &&
+            !servicesOfferedTouchedRef.current &&
+            (!servicesOfferedRef.current.trim() ||
+              servicesOfferedRef.current === autoFilledDeptRef.current.servicesOffered)
+          ) {
+            autoFilledDeptRef.current.servicesOffered = hint.servicesOffered;
+            setServicesOffered(hint.servicesOffered);
           }
 
           if (
@@ -1772,6 +1797,9 @@ export const RegisterPage: React.FC = () => {
       form.append('departmentName', deptName.trim());
       form.append('shortCode', deptCode.trim());
       form.append('description', deptDesc.trim());
+      if (servicesOffered.trim()) {
+        form.append('servicesOffered', servicesOffered.trim());
+      }
       form.append('companyEmail', companyEmail.trim());
       form.append('companyPhone', companyPhoneCheck.normalized);
       form.append('officeLocation', lockedLocation);
@@ -3335,8 +3363,8 @@ export const RegisterPage: React.FC = () => {
                 {deptStep === 2 && (
                   <motion.div key="dept-step-2" {...stepAnim} className="space-y-5">
                     <StepProgressHeader progressLabel="Registration progress"
-                      title={<NumberedTitle n="02">Contact &amp; counter</NumberedTitle>}
-                      description={`How citizens and the centre reach ${deptName || 'your desk'}, and where to find it in the building.`}
+                      title={<NumberedTitle n="02">Contact, counter &amp; services</NumberedTitle>}
+                      description={`How citizens and the centre reach ${deptName || 'your desk'}, where to find it, and the services you will offer here.`}
                       step={2}
                       total={3}
                       onGo={goToDeptStep}
@@ -3421,6 +3449,27 @@ export const RegisterPage: React.FC = () => {
                       <Field label="Floor / wing (optional)">
                         {(id) => <input id={id} type="text" value={floorWing} onChange={(e) => setFloorWing(e.target.value)} placeholder="e.g. Ground floor, East wing" className={inputCls} />}
                       </Field>
+
+                      <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800 sm:col-span-2">
+                        <DepartmentServicesEditor
+                          value={servicesOffered}
+                          onChange={(next) => {
+                            setServicesOffered(next);
+                          }}
+                          onUserInteract={() => {
+                            servicesOfferedTouchedRef.current = true;
+                            delete autoFilledDeptRef.current.servicesOffered;
+                          }}
+                          accentColor={accentColor}
+                          autoFilled={Boolean(
+                            autoFilledDeptRef.current.servicesOffered &&
+                              servicesOffered === autoFilledDeptRef.current.servicesOffered,
+                          )}
+                          label="Services offered at this Huduma Centre"
+                          description="Add each service your office will avail to citizens at this desk. Press Enter after each item, or paste a list."
+                          placeholder="e.g. PIN registration, Tax compliance, ID renewal"
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-2">

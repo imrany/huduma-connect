@@ -20,6 +20,7 @@ import {
   AdminField,
   adminErrorText,
 } from '../components/AdminUiPrimitives.tsx';
+import {DepartmentServicesEditor} from '../components/DepartmentServicesEditor.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
 import {NumberedTitle, StepProgressHeader} from '../components/StepProgressHeader.tsx';
@@ -977,14 +978,16 @@ export const AdminDepartmentCreatePage: React.FC = () => {
                     className={ADMIN_FIELD}
                   />
                 </AdminField>
-                <AdminField label="Services offered (optional)">
-                  <Input
-                    placeholder="e.g. PIN registration, Tax compliance, Returns"
-                    value={deptForm.servicesOffered}
-                    onChange={(e) => editDept({servicesOffered: e.target.value})}
-                    className={ADMIN_FIELD}
-                  />
-                </AdminField>
+                <DepartmentServicesEditor
+                  className="sm:col-span-2 border-t border-neutral-200 pt-4 dark:border-neutral-800"
+                  value={deptForm.servicesOffered}
+                  onChange={(next) => editDept({servicesOffered: next})}
+                  accentColor={deptForm.accentColor}
+                  autoFilled={autoFilledFieldsRef.current.has('servicesOffered')}
+                  label="Services offered at this Huduma Centre (optional)"
+                  description="List each service citizens can access at this desk. Press Enter after each item, or paste a comma-separated list."
+                  placeholder="e.g. PIN registration, Tax compliance, Returns"
+                />
                 <AdminField label="Room rules (optional)" className="sm:col-span-2">
                   <Textarea
                     rows={2}

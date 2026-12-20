@@ -4325,7 +4325,7 @@ async function startServer() {
         const counterNumber = (body.counterNumber || '').trim();
         const floorWing = (body.floorWing || '').trim();
         const serviceHours = (body.serviceHours || '').trim();
-        const servicesOffered = (body.servicesOffered || '').trim();
+        const servicesOffered = (body.servicesOffered || '').trim().slice(0, 1200);
         const accentColor =
           body.accentColor && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)
             ? body.accentColor
@@ -9584,7 +9584,7 @@ async function startServer() {
         updates.serviceHours = body.serviceHours.trim().slice(0, 100);
       }
       if (typeof body.servicesOffered === 'string') {
-        updates.servicesOffered = body.servicesOffered.trim().slice(0, 400);
+        updates.servicesOffered = body.servicesOffered.trim().slice(0, 1200);
       }
       if (typeof body.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.accentColor)) {
         updates.accentColor = body.accentColor;
@@ -16447,7 +16447,7 @@ async function startServer() {
               counterNumber: (body.counterNumber || '').trim().slice(0, 80),
               floorWing: (body.floorWing || '').trim().slice(0, 80),
               serviceHours: resolvedServiceHours,
-              servicesOffered: (body.servicesOffered || '').trim().slice(0, 1000),
+              servicesOffered: (body.servicesOffered || '').trim().slice(0, 1200),
               logoUrl,
               iconName: 'building',
               accentColor,

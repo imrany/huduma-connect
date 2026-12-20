@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {DepartmentServicesEditor} from '../components/DepartmentServicesEditor.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {PasswordStrengthHints} from '../components/PasswordStrengthHints.tsx';
@@ -890,17 +891,22 @@ export const DepartmentSettingsPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      Services Offered at This Counter
-                    </label>
-                    <Textarea
-                      rows={2}
-                      value={servicesOffered}
-                      onChange={(e) => setServicesOffered(e.target.value)}
-                      placeholder="List citizen services processed at this desk (e.g. PIN registration, renewals, clearances)"
-                    />
-                  </div>
+                  <DepartmentServicesEditor
+                    className="sm:col-span-2"
+                    value={servicesOffered}
+                    onChange={setServicesOffered}
+                    onUserInteract={() => {
+                      delete autoFilledFieldsRef.current.servicesOffered;
+                    }}
+                    accentColor={accentColor}
+                    autoFilled={Boolean(
+                      autoFilledFieldsRef.current.servicesOffered &&
+                        servicesOffered === autoFilledFieldsRef.current.servicesOffered,
+                    )}
+                    label="Services offered at this Huduma Centre"
+                    description="List each service citizens can process at this counter. Press Enter after each item, or paste a comma-separated list."
+                    placeholder="e.g. PIN registration, renewals, clearances"
+                  />
 
                   <div>
                     <label className="mb-1.5 block text-xs font-medium text-neutral-700 dark:text-neutral-300">
