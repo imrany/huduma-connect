@@ -14275,6 +14275,32 @@ async function startServer() {
         requestId: approvedRow.id,
       });
 
+      const scopeLabel =
+        requestedScope === 'national_id'
+          ? 'National ID verification details'
+          : requestedScope === 'face'
+            ? 'Face ID verification'
+            : requestedScope === 'contact'
+              ? 'contact details'
+              : 'identity and contact profile';
+      void sendPushToUsers(
+        [citizenId],
+        {
+          title:
+            requestedScope === 'national_id' || requestedPurpose === 'verify_identity'
+              ? `${dept.name}: ID Verification Requested`
+              : `${dept.name}: Identity Access Notice`,
+          body: `${dept.name} (${dept.shortCode}) requested temporary access to your ${scopeLabel}: ${cleanReason}`.slice(
+            0,
+            160,
+          ),
+          url: `/channels/${dept.slug}`,
+          channelSlug: dept.slug,
+          tag: `dept-id-access-${dept.id}-${citizenId}`,
+        },
+        {skipIfActive: false, alwaysShow: true},
+      );
+
       res.status(201).json({
         ok: true,
         request: {
@@ -14463,12 +14489,17 @@ async function startServer() {
       });
 
       if (!citizen.isBlocked) {
-        void sendPushToUsers([citizen.id], {
-          title: `${dept.name}: Identity Face Check Requested`,
-          body: cleanNote,
-          url: `/channels/${dept.slug}`,
-          channelSlug: dept.slug,
-        });
+        void sendPushToUsers(
+          [citizen.id],
+          {
+            title: `${dept.name}: Identity Face Check Requested`,
+            body: cleanNote,
+            url: `/channels/${dept.slug}`,
+            channelSlug: dept.slug,
+            tag: `face-verify-req-${dept.id}-${citizen.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
       }
 
       res.status(201).json({
@@ -14868,6 +14899,34 @@ async function startServer() {
         channelId: dept.id,
         verificationId: updated.id,
       });
+
+      if (nextStatus === 'verified' || nextStatus === 'mismatch' || nextStatus === 'declined') {
+        void sendPushToUsers(
+          [citizenId],
+          {
+            title:
+              nextStatus === 'verified'
+                ? `${dept.name}: Identity Check Confirmed`
+                : `${dept.name}: Identity Check Needs Retake`,
+            body:
+              nextStatus === 'verified'
+                ? `${user.name} confirmed your live face verification for ${dept.name}.`
+                : nextStatus === 'mismatch'
+                  ? `Your live face check was flagged as a mismatch by ${dept.name}${reviewNote ? `: ${reviewNote}` : '. Please retake in clearer light.'}`.slice(
+                      0,
+                      160,
+                    )
+                  : `Your identity verification was declined by ${dept.name}${reviewNote ? `: ${reviewNote}` : '.'}`.slice(
+                      0,
+                      160,
+                    ),
+            url: `/channels/${dept.slug}`,
+            channelSlug: dept.slug,
+            tag: `face-verify-review-${dept.id}-${updated.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
+      }
 
       res.json({
         verification: {
@@ -15991,6 +16050,16 @@ async function startServer() {
       });
 
       const branding = await getBrandingPayload();
+      void sendPushToUsers(
+        [targetUser.id],
+        {
+          title: `${branding.appName}: Phone Number Approved`,
+          body: `Your phone number change request to ${existing.newPhone} has been approved.`,
+          url: '/settings',
+          tag: `phone-change-${targetUser.id}`,
+        },
+        {skipIfActive: false, alwaysShow: true},
+      );
       if (targetUser.emailNotifications) {
         const escape = (s: string) =>
           s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -16054,6 +16123,22 @@ async function startServer() {
         action: 'phone_change_denied',
         summary: `Denied phone update request #${requestId} for account #${existing.userId}.`,
       });
+      void getBrandingPayload()
+        .then((branding) =>
+          sendPushToUsers(
+            [existing.userId],
+            {
+              title: `${branding.appName}: Phone Change Declined`,
+              body: cleanNote
+                ? `Your phone number change request was declined: ${cleanNote}`
+                : 'Your phone number change request was declined by centre administration.',
+              url: '/settings',
+              tag: `phone-change-${existing.userId}`,
+            },
+            {skipIfActive: false, alwaysShow: true},
+          ),
+        )
+        .catch(() => {});
       res.json({ok: true, request: updatedRequest});
     },
   );
@@ -16139,6 +16224,16 @@ async function startServer() {
       });
 
       const branding = await getBrandingPayload();
+      void sendPushToUsers(
+        [targetUser.id],
+        {
+          title: `${branding.appName}: ${formatKenyanNationalIdKind(existing.idKind)} Approved`,
+          body: `Your ${formatKenyanNationalIdKind(existing.idKind)} verification was approved by centre administration.`,
+          url: '/settings',
+          tag: `national-id-${targetUser.id}`,
+        },
+        {skipIfActive: false, alwaysShow: true},
+      );
       if (targetUser.emailNotifications) {
         void sendEmailNotification({
           to: targetUser.email,
@@ -16218,6 +16313,20 @@ async function startServer() {
       });
 
       const branding = await getBrandingPayload();
+      if (targetUser) {
+        void sendPushToUsers(
+          [targetUser.id],
+          {
+            title: `${branding.appName}: Identity Verification Update`,
+            body: cleanNote
+              ? `Your ${formatKenyanNationalIdKind(existing.idKind)} submission was declined: ${cleanNote}`
+              : `Your ${formatKenyanNationalIdKind(existing.idKind)} submission could not be approved. Please retake clearer photos in Settings.`,
+            url: '/settings',
+            tag: `national-id-${targetUser.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
+      }
       if (targetUser?.emailNotifications) {
         void sendEmailNotification({
           to: targetUser.email,
@@ -16288,11 +16397,16 @@ async function startServer() {
       });
 
       const branding = await getBrandingPayload();
-      void sendPushToUsers([targetUser.id], {
-        title: `${branding.appName}: Data Download Approved`,
-        body: 'Your request to download your personal data has been approved for a single download in Settings.',
-        url: '/settings#privacy',
-      });
+      void sendPushToUsers(
+        [targetUser.id],
+        {
+          title: `${branding.appName}: Data Download Approved`,
+          body: 'Your request to download your personal data has been approved for a single download in Settings.',
+          url: '/settings#privacy',
+          tag: `data-export-${targetUser.id}`,
+        },
+        {skipIfActive: false, alwaysShow: true},
+      );
       if (targetUser.emailNotifications) {
         void sendEmailNotification({
           to: targetUser.email,
@@ -16359,13 +16473,18 @@ async function startServer() {
 
       const branding = await getBrandingPayload();
       if (targetUser) {
-        void sendPushToUsers([targetUser.id], {
-          title: `${branding.appName}: Data Download Request Update`,
-          body: cleanNote
-            ? `Your data download request was declined: ${cleanNote}`
-            : 'Your personal data download request was declined by centre administration.',
-          url: '/settings#privacy',
-        });
+        void sendPushToUsers(
+          [targetUser.id],
+          {
+            title: `${branding.appName}: Data Download Request Update`,
+            body: cleanNote
+              ? `Your data download request was declined: ${cleanNote}`
+              : 'Your personal data download request was declined by centre administration.',
+            url: '/settings#privacy',
+            tag: `data-export-${targetUser.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
         if (targetUser.emailNotifications) {
           void sendEmailNotification({
             to: targetUser.email,
@@ -16430,6 +16549,17 @@ async function startServer() {
         citizenId: existing.citizenId,
         requestId,
       });
+
+      void sendPushToUsers(
+        [existing.citizenId],
+        {
+          title: 'Department Data Access Revoked',
+          body: `An administrator ended a department desk's temporary ${existing.scope.replace(/_/g, ' ')} access on your account.`,
+          url: '/settings#privacy',
+          tag: `dept-data-revoke-${existing.id}`,
+        },
+        {skipIfActive: false, alwaysShow: true},
+      );
 
       res.json({ok: true, request: updated});
     },
@@ -17002,7 +17132,9 @@ async function startServer() {
             body: `${dept.name} was approved by ${req.user!.name} and is now live.`,
             url: `/channels/${dept.slug}`,
             channelSlug: dept.slug,
+            tag: `dept-approve-${dept.id}`,
           },
+          {skipIfActive: false, alwaysShow: true},
         );
       }
       broadcastDepartmentUpdated(deptId);
@@ -17053,6 +17185,16 @@ async function startServer() {
             .where(eq(users.id, officer.id)));
           invalidateAuthUserCache(officer.id);
           disconnectUserSockets(officer.id, 'Pending department registration declined');
+          void sendPushToUsers(
+            [officer.id],
+            {
+              title: `Department Desk Declined: ${dept.shortCode}`,
+              body: `Your registration for ${dept.name} was declined. Your previous ${officer.pendingRestoreRole} account remains active.`,
+              url: '/channels/general',
+              tag: `dept-deny-${dept.id}-${officer.id}`,
+            },
+            {skipIfActive: false, alwaysShow: true},
+          );
           void sendEmailNotification({
             to: officer.email,
             subject: `[${branding.appName}] Department Desk Registration Declined: ${dept.name}`,
@@ -17126,16 +17268,21 @@ async function startServer() {
         void getDepartmentOfficerIds(deptId, req.user!.id)
           .then((officerIds) => {
             if (officerIds.length === 0) return;
-            return sendPushToUsers(officerIds, {
-              title: updated.isBlocked
-                ? `Desk Paused: ${dept.shortCode}`
-                : `Desk Restored: ${dept.shortCode}`,
-              body: updated.isBlocked
-                ? `${dept.name} was paused by ${req.user!.name}.`
-                : `${dept.name} is active again for citizen inquiries.`,
-              url: `/channels/${dept.slug}`,
-              channelSlug: dept.slug,
-            });
+            return sendPushToUsers(
+              officerIds,
+              {
+                title: updated.isBlocked
+                  ? `Desk Paused: ${dept.shortCode}`
+                  : `Desk Restored: ${dept.shortCode}`,
+                body: updated.isBlocked
+                  ? `${dept.name} was paused by ${req.user!.name}.`
+                  : `${dept.name} is active again for citizen inquiries.`,
+                url: `/channels/${dept.slug}`,
+                channelSlug: dept.slug,
+                tag: `dept-status-${dept.id}`,
+              },
+              {skipIfActive: false, alwaysShow: true},
+            );
           })
           .catch(() => {});
       }
@@ -17252,7 +17399,9 @@ async function startServer() {
               title: `${dept.name} removed`,
               body: 'The department was deleted. Your account has been converted to a citizen account.',
               url: '/channels/general',
+              tag: `dept-delete-${dept.id}`,
             },
+            {skipIfActive: false, alwaysShow: true},
           );
           for (const officer of demotedOfficers) {
             if (officer.emailNotifications && officer.email) {
@@ -17752,14 +17901,31 @@ async function startServer() {
 
         const changedSummaryParts: string[] = [];
         if (nextRole !== target.role) changedSummaryParts.push(`role ${target.role} -> ${nextRole}`);
+        if (resolvedDeptId !== target.departmentId && nextRole === 'department') {
+          changedSummaryParts.push('department assigned');
+        }
         if (permissions !== undefined) changedSummaryParts.push('rights updated');
         if (typeof isBlocked === 'boolean' && isBlocked !== Boolean(target.isBlocked)) {
           changedSummaryParts.push(isBlocked ? 'account blocked' : 'account unblocked');
         }
         if (unlockAccount === true) changedSummaryParts.push('account unlocked');
-        if (nationalIdChanged) changedSummaryParts.push('National ID reset');
-        if (revokeSessions) changedSummaryParts.push('sessions revoked');
-        if (changedSummaryParts.length === 0) changedSummaryParts.push('profile details updated');
+        if (nationalIdChanged) changedSummaryParts.push('National ID updated');
+        if (updates.passwordHash) changedSummaryParts.push('password reset');
+        if (clearPasscode === true) {
+          changedSummaryParts.push('quick-login passcode removed');
+        } else if (updates.passcodeHash) {
+          changedSummaryParts.push('quick-login passcode updated');
+        }
+        if (revokeSessions) changedSummaryParts.push('sessions signed out');
+        const profileDetailsChanged =
+          (updates.name !== undefined && updates.name !== target.name) ||
+          (updates.email !== undefined && updates.email !== target.email) ||
+          (updates.phone !== undefined && updates.phone !== target.phone) ||
+          (updates.location !== undefined && updates.location !== target.location);
+        if (profileDetailsChanged) {
+          changedSummaryParts.push('profile details updated');
+        }
+        if (changedSummaryParts.length === 0) changedSummaryParts.push('account settings updated');
         void recordComplianceAudit({
           req,
           actorUserId: actor.id,
@@ -17769,25 +17935,40 @@ async function startServer() {
           summary: `Updated account #${targetId} (${changedSummaryParts.join(', ')}).`,
         });
 
-        if (
-          targetId !== actor.id &&
-          !nextBlocked &&
-          (nextRole !== target.role ||
-            resolvedDeptId !== target.departmentId ||
-            permissions !== undefined ||
-            unlockAccount === true)
-        ) {
-          void sendPushToUsers([targetId], {
-            title: 'Account Access Updated',
-            body: `An administrator updated your account access (${changedSummaryParts.join(', ')}).`,
-            url:
-              nextRole === 'admin' || nextRole === 'manager'
-                ? '/admin'
-                : nextRole === 'department'
-                  ? '/department-settings'
-                  : '/settings',
-            tag: `account-access-${targetId}`,
-          });
+        if (targetId !== actor.id) {
+          const blockedNow = typeof isBlocked === 'boolean' && isBlocked && !target.isBlocked;
+          const unblockedNow = typeof isBlocked === 'boolean' && !isBlocked && Boolean(target.isBlocked);
+          const pushTitle = blockedNow
+            ? 'Account Suspended'
+            : unblockedNow
+              ? 'Account Reinstated'
+              : updates.passwordHash || revokeSessions
+                ? 'Account Security Updated'
+                : 'Account Updated by Administrator';
+          const pushUrl = blockedNow
+            ? '/login'
+            : nextRole === 'admin' || nextRole === 'manager'
+              ? '/admin'
+              : nextRole === 'department'
+                ? '/department-settings'
+                : '/settings';
+          void sendPushToUsers(
+            [targetId],
+            {
+              title: pushTitle,
+              body: `An administrator updated your account (${changedSummaryParts.join(', ')}).`.slice(
+                0,
+                160,
+              ),
+              url: pushUrl,
+              tag: `account-admin-update-${targetId}`,
+            },
+            {
+              skipIfActive: false,
+              alwaysShow: true,
+              allowBlocked: nextBlocked,
+            },
+          );
         }
 
         res.json({ok: true, user: await serializeUser(updated)});
@@ -17835,6 +18016,19 @@ async function startServer() {
         return;
       }
 
+      await Promise.race([
+        sendPushToUsers(
+          [targetId],
+          {
+            title: 'Account Removed',
+            body: 'Your account has been removed by a centre administrator.',
+            url: '/',
+            tag: `account-deleted-${targetId}`,
+          },
+          {skipIfActive: false, alwaysShow: true, allowBlocked: true},
+        ).catch(() => 0),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
       await revokeAllUserSessions(targetId);
       disconnectUserSockets(targetId, 'Account removed by administrator');
       deleteOldAvatarFile(target.avatarUrl);
@@ -19867,6 +20061,21 @@ async function startServer() {
 
       broadcastDepartmentUpdated(room.id);
 
+      const addedNotifyIds = validUsers.map((u) => u.id).filter((id) => id !== req.user!.id);
+      if (addedNotifyIds.length > 0) {
+        void sendPushToUsers(
+          addedNotifyIds,
+          {
+            title: `Added to #${room.slug}`,
+            body: `An administrator added your account to ${room.name}.`,
+            url: `/channels/${room.slug}`,
+            channelSlug: room.slug,
+            tag: `chatroom-add-${room.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
+      }
+
       const updatedMembers = (await db
         .select({
           userId: roomMembers.userId,
@@ -19915,10 +20124,24 @@ async function startServer() {
         return;
       }
 
-      (await db.delete(roomMembers)
-        .where(and(eq(roomMembers.channelId, room.id), eq(roomMembers.userId, targetUserId))));
+      const deletedMemberRows = await db
+        .delete(roomMembers)
+        .where(and(eq(roomMembers.channelId, room.id), eq(roomMembers.userId, targetUserId)))
+        .returning({userId: roomMembers.userId});
 
       broadcastDepartmentUpdated(room.id);
+      if (deletedMemberRows.length > 0 && targetUserId !== req.user!.id) {
+        void sendPushToUsers(
+          [targetUserId],
+          {
+            title: `Removed from #${room.slug}`,
+            body: `An administrator removed your account from ${room.name}.`,
+            url: '/channels/general',
+            tag: `chatroom-remove-${room.id}`,
+          },
+          {skipIfActive: false, alwaysShow: true},
+        );
+      }
 
       const updatedMembers = (await db
         .select({

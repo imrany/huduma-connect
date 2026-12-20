@@ -702,6 +702,7 @@ export interface PushNotificationPayload {
 export interface PushDispatchOptions {
   skipIfActive?: boolean;
   alwaysShow?: boolean;
+  allowBlocked?: boolean;
 }
 
 export async function sendPushToUsersWithReport(
@@ -742,7 +743,11 @@ export async function sendPushToUsersWithReport(
       isBlocked: users.isBlocked,
     })
     .from(users)
-    .where(and(inArray(users.id, targetUserIds), eq(users.isBlocked, false)));
+    .where(
+      options?.allowBlocked
+        ? inArray(users.id, targetUserIds)
+        : and(inArray(users.id, targetUserIds), eq(users.isBlocked, false)),
+    );
 
   const eligibleUsers = eligibleRows
     .filter((u) => u.pushNotifications)
