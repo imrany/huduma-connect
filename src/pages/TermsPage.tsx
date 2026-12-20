@@ -40,9 +40,15 @@ export const TermsPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
-      <SiteHeader branding={branding} activeTab="none" isFirstRunSetup={isFirstRunSetup} />
+      <SiteHeader
+        branding={branding}
+        activeTab="none"
+        isFirstRunSetup={isFirstRunSetup}
+        floating
+        hideExplore
+      />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-12">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-6 pt-20 pb-12 lg:pt-24">
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-4">
             <button
