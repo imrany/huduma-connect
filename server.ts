@@ -152,6 +152,7 @@ import {
   disconnectDepartmentSockets,
   disconnectUserSockets,
   getOnlineUserIds,
+  getVisibleActiveVoiceCallsForUser,
   invalidateWsDmCache,
   isUserCustomRoomMember,
   type ChatPoll,
@@ -2225,19 +2226,14 @@ async function startServer() {
     const startedNs = process.hrtime.bigint();
     const target = sanitizeApiLogTarget(req.originalUrl || req.url);
     const method = req.method;
-    const ip = getClientIp(req);
     let logged = false;
 
     const writeLog = (aborted: boolean) => {
       if (logged) return;
       logged = true;
       const durationMs = Number(process.hrtime.bigint() - startedNs) / 1_000_000;
-      const authReq = req as AuthenticatedRequest;
-      const userTag = authReq.user
-        ? `user=${authReq.user.id}(${authReq.user.role})`
-        : 'user=anon';
       const statusLabel = aborted && !res.writableEnded ? 'ABORT' : String(res.statusCode);
-      const line = `[API] ${new Date().toISOString()} ${method} ${target} -> ${statusLabel} (${durationMs.toFixed(1)}ms) ${userTag} ip=${ip}`;
+      const line = `[API] ${new Date().toISOString()} ${method} ${target} -> ${statusLabel} (${durationMs.toFixed(1)}ms)`;
       if (aborted || res.statusCode >= 500) {
         console.error(line);
       } else if (res.statusCode >= 400) {
@@ -2255,8 +2251,13 @@ async function startServer() {
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    res.setHeader('Content-Security-Policy-Report-Only', "base-uri 'self'; object-src 'none'");
     if (
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/admin') ||
@@ -2364,13 +2365,18 @@ async function startServer() {
   app.get('/api/health', async (_req, res) => {
     try {
       await pingDatabase();
-      res.json({
-        ok: true,
-        service: 'huduma-hub',
-        storage: activeStorageDriver,
-      });
+      res.json({ok: true});
     } catch {
-      res.status(503).json({ok: false, service: 'huduma-hub'});
+      res.status(503).json({ok: false});
+    }
+  });
+
+  app.get('/api/calls/active', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const calls = await getVisibleActiveVoiceCallsForUser(req.user!);
+      res.json({calls});
+    } catch {
+      res.status(500).json({error: 'Unable to load active voice calls.'});
     }
   });
 
@@ -2522,9 +2528,20 @@ async function startServer() {
 
     let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
-      if (matchedUser?.departmentId === viewer.departmentId) {
-        allowed = true;
-      } else {
+      const assignedTicket = (
+        await db
+          .select({id: inquiryTickets.id})
+          .from(inquiryTickets)
+          .where(
+            and(
+              eq(inquiryTickets.channelId, viewer.departmentId),
+              eq(inquiryTickets.citizenId, ownerId),
+              eq(inquiryTickets.assignedOfficerId, viewer.id),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (assignedTicket) {
         const activeGrant = await findActiveDepartmentDataAccessGrant(
           viewer.departmentId,
           ownerId,
@@ -2616,14 +2633,29 @@ async function startServer() {
 
     let matchedDeptGrantId: number | null = null;
     if (!allowed && viewer.role === 'department' && viewer.departmentId) {
-      const activeGrant = await findActiveDepartmentDataAccessGrant(
-        viewer.departmentId,
-        ownerId,
-        'national_id',
-      );
-      if (activeGrant) {
-        allowed = true;
-        matchedDeptGrantId = activeGrant.id;
+      const assignedTicket = (
+        await db
+          .select({id: inquiryTickets.id})
+          .from(inquiryTickets)
+          .where(
+            and(
+              eq(inquiryTickets.channelId, viewer.departmentId),
+              eq(inquiryTickets.citizenId, ownerId),
+              eq(inquiryTickets.assignedOfficerId, viewer.id),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (assignedTicket) {
+        const activeGrant = await findActiveDepartmentDataAccessGrant(
+          viewer.departmentId,
+          ownerId,
+          'national_id',
+        );
+        if (activeGrant) {
+          allowed = true;
+          matchedDeptGrantId = activeGrant.id;
+        }
       }
     }
 
@@ -2713,9 +2745,22 @@ async function startServer() {
     const publicMemberCountMap = new Map(publicMemberCounts.map((r) => [r.channelId, r.count]));
 
     const publicChatrooms = publicRooms.map((room) => ({
-      ...room,
+      id: room.id,
+      slug: room.slug,
+      name: room.name,
+      shortCode: room.shortCode,
+      description: room.description,
+      rules: room.rules,
+      logoUrl: room.logoUrl,
+      iconName: room.iconName,
+      accentColor: room.accentColor,
+      isGeneral: Boolean(room.isGeneral),
       roomType: getDeptRoomType(room),
       isPublic: true,
+      isApproved: Boolean(room.isApproved),
+      isBlocked: Boolean(room.isBlocked),
+      requiresFaceVerification: Boolean(room.requiresFaceVerification),
+      createdAt: room.createdAt,
       messageCount: publicMsgCountMap.get(room.id) || 0,
       openInquiries: 0,
       memberCount: publicMemberCountMap.get(room.id) || 0,
@@ -2731,15 +2776,35 @@ async function startServer() {
     const signupPolicy = await getDepartmentSignupPolicy();
 
     res.json({
-      developerEmail: 'imranmat254@gmail.com',
       hasAdmin: (adminRow?.count || 0) > 0,
       adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
       departmentSignupMode: signupPolicy.mode,
       departmentSignupRestricted: signupPolicy.mode === 'restricted',
       branding: await getBrandingPayload(),
       departments: deptRows.map((d) => ({
-        ...d,
+        id: d.id,
+        slug: d.slug,
+        name: d.name,
+        shortCode: d.shortCode,
+        description: d.description,
+        rules: d.rules,
+        companyEmail: d.companyEmail,
+        companyPhone: d.companyPhone,
+        officeLocation: d.officeLocation,
+        counterNumber: d.counterNumber,
+        floorWing: d.floorWing,
+        serviceHours: d.serviceHours,
+        servicesOffered: d.servicesOffered,
+        logoUrl: d.logoUrl,
+        iconName: d.iconName,
+        accentColor: d.accentColor,
+        roomType: getDeptRoomType(d),
+        isGeneral: Boolean(d.isGeneral),
+        isPublic: Boolean(d.isPublic),
+        isApproved: Boolean(d.isApproved),
+        isBlocked: Boolean(d.isBlocked),
         requiresFaceVerification: Boolean(d.requiresFaceVerification),
+        createdAt: d.createdAt,
       })),
       publicChatrooms,
       capabilities: {
@@ -3081,8 +3146,22 @@ async function startServer() {
     },
   );
 
+  const ocrExtractLimiter = createRateLimiter({
+    windowMs: 10 * 60_000,
+    max: 12,
+    keyPrefix: 'ocr-extract',
+    message: 'Too many ID scan attempts. Please wait a few minutes and try again.',
+  });
+
+  const reverseGeocodeLimiter = createRateLimiter({
+    windowMs: 5 * 60_000,
+    max: 20,
+    keyPrefix: 'rev-geo',
+    message: 'Too many location lookups. Please wait a moment and try again.',
+  });
+
   // Public registration helper: extract National ID / Maisha Namba from front ID card photo
-  app.post('/api/auth/register/national-id/extract', async (req: Request, res: Response) => {
+  app.post('/api/auth/register/national-id/extract', ocrExtractLimiter, async (req: Request, res: Response) => {
     const {idCardDataUrl} = (req.body || {}) as {idCardDataUrl?: unknown};
     try {
       const extracted = await extractFrontIdDetails({idCardDataUrl});
@@ -3099,7 +3178,7 @@ async function startServer() {
   });
 
   // Public registration helper: reverse-geocode GPS coordinates to a concise county/town string
-  app.get('/api/auth/reverse-geocode', async (req: Request, res: Response) => {
+  app.get('/api/auth/reverse-geocode', reverseGeocodeLimiter, async (req: Request, res: Response) => {
     const lat = Number(req.query.lat);
     const lon = Number(req.query.lon);
     if (
@@ -4963,7 +5042,6 @@ async function startServer() {
           challengeToken,
           context: 'login',
           authMethod: 'password',
-          userName: userRow.name,
         });
         return;
       }
@@ -5084,7 +5162,6 @@ async function startServer() {
           challengeToken,
           context: 'login',
           authMethod: 'passcode',
-          userName: userRow.name,
         });
         return;
       }
@@ -11064,9 +11141,9 @@ async function startServer() {
                 if (staff.emailNotifications) {
                   await sendEmailNotification({
                     to: staff.email,
-                    subject: `[${dept.shortCode}] New Citizen Inquiry from ${user.name}`,
-                    text: `Hello ${staff.name},\n\n${user.name} (${user.phone} · ID ${user.nationalId}) submitted an inquiry in ${dept.name}:\n"${previewText}"`,
-                    html: `<p>Hello <strong>${escapeHtml(staff.name)}</strong>,</p><p><strong>${escapeHtml(user.name)}</strong> (Phone: ${escapeHtml(user.phone)}, ID: ${escapeHtml(user.nationalId)}) submitted a private inquiry in <strong>${escapeHtml(dept.name)}</strong>:</p><blockquote>${escapeHtml(previewText)}</blockquote>`,
+                    subject: `[${dept.shortCode}] New Citizen Inquiry Waiting`,
+                    text: `Hello ${staff.name},\n\nA new private citizen inquiry has arrived in ${dept.name}. Sign in to the desk workspace to claim and review it securely.`,
+                    html: `<p>Hello <strong>${escapeHtml(staff.name)}</strong>,</p><p>A new private citizen inquiry has arrived in <strong>${escapeHtml(dept.name)}</strong>. Please sign in to the desk workspace to claim and review it securely.</p>`,
                   });
                 }
               }
@@ -21404,17 +21481,23 @@ async function startServer() {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof multer.MulterError) {
-      res.status(400).json({error: err.message});
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Uploaded file exceeds the maximum allowed size.'
+          : err.code === 'LIMIT_FILE_COUNT'
+            ? 'Too many files uploaded at once.'
+            : err.code === 'LIMIT_UNEXPECTED_FILE'
+              ? 'Unexpected upload field.'
+              : 'File upload could not be accepted.';
+      res.status(400).json({error: msg});
       return;
     }
-    console.error('Unhandled request error:', err);
+    console.error('Unhandled request error:', err instanceof Error ? err.message : 'unknown');
     res.status(400).json({error: 'Request could not be processed.'});
   });
 
   const httpServer = http.createServer(app);
   attachWebSocketServer(httpServer);
-
-  app.use('/docs', express.static(path.resolve(process.cwd(), 'docs')));
 
   app.get('/manifest.json', async (_req: Request, res: Response) => {
     try {
@@ -21503,6 +21586,10 @@ async function startServer() {
         ws: {server: httpServer, path: '/__vite_hmr'},
       },
       appType: 'spa',
+    });
+
+    app.use('/docs', (_req: Request, res: Response) => {
+      res.status(404).json({error: 'Not found'});
     });
 
     app.use(async (req: Request, res: Response, next: NextFunction) => {

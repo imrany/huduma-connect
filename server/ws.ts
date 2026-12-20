@@ -20,6 +20,21 @@ import {
   verifyAccessToken,
   type AuthUser,
 } from './auth.ts';
+import {
+  canUserSeeCall,
+  clearAllVoiceCalls,
+  declineVoiceCall,
+  endVoiceCall,
+  getAllActiveCalls,
+  getCallById,
+  joinVoiceCall,
+  leaveVoiceCall,
+  startVoiceCall,
+  toCallSnapshot,
+  updateCallParticipantState,
+  validateRtcSignal,
+  type VoiceCallSnapshot,
+} from './voiceCalls.ts';
 
 export interface MessageAttachment {
   id?: number;
@@ -204,6 +219,10 @@ interface CachedDmPair {
 const roomAccessCache = new Map<number, CachedRoomMeta>();
 const roomMembersCache = new Map<number, CachedRoomMembers>();
 const dmPairCache = new Map<number, CachedDmPair>();
+const userTypingTargets = new Map<
+  number,
+  {channels: Map<number, {isGeneral: boolean; citizenId: number | null}>; dms: Set<number>}
+>();
 let activeWss: WebSocketServer | null = null;
 let activeHttpServer: HttpServer | null = null;
 let activeUpgradeHandler:
@@ -1086,6 +1105,66 @@ export function broadcastFaceVerificationUpdated(params: {
   }
 }
 
+function sendToUserSockets(userId: number, payload: string, exceptWs?: WebSocket): void {
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (c.user.id !== userId) continue;
+    if (exceptWs && c.ws === exceptWs) continue;
+    safeWsSend(c.ws, payload);
+  }
+}
+
+async function broadcastVoiceCallToAuthorized(
+  snapshot: VoiceCallSnapshot,
+  eventPayload: Record<string, unknown>,
+  explicitUserIds?: number[] | null,
+): Promise<void> {
+  if (clients.size === 0) return;
+  const serialized = JSON.stringify(eventPayload);
+  if (snapshot.scope !== 'channel') {
+    const allowed = new Set<number>(explicitUserIds || []);
+    if (snapshot.startedByUserId) allowed.add(snapshot.startedByUserId);
+    if (snapshot.targetUserId) allowed.add(snapshot.targetUserId);
+    for (const p of snapshot.participants) allowed.add(p.userId);
+    for (const c of clients) {
+      if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+      if (allowed.has(c.user.id)) {
+        safeWsSend(c.ws, serialized);
+      }
+    }
+    return;
+  }
+  if (typeof snapshot.channelId !== 'number') return;
+  const {meta, members} = await ensureRoomCache(snapshot.channelId, snapshot.channelSlug === 'general');
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+    if (canUserReceiveFromCachedRoom(c.user, meta, members, snapshot.channelId, null)) {
+      safeWsSend(c.ws, serialized);
+    }
+  }
+}
+
+export async function getVisibleActiveVoiceCallsForUser(user: AuthUser): Promise<VoiceCallSnapshot[]> {
+  if (user.isBlocked) return [];
+  const calls = getAllActiveCalls();
+  if (calls.length === 0) return [];
+  const visible: VoiceCallSnapshot[] = [];
+  for (const call of calls) {
+    if (call.scope !== 'channel') {
+      if (canUserSeeCall(call, user.id, () => false)) {
+        visible.push(toCallSnapshot(call));
+      }
+      continue;
+    }
+    if (typeof call.channelId !== 'number') continue;
+    const {meta, members} = await ensureRoomCache(call.channelId, call.channelSlug === 'general');
+    if (canUserReceiveFromCachedRoom(user, meta, members, call.channelId, null)) {
+      visible.push(toCallSnapshot(call));
+    }
+  }
+  return visible;
+}
+
 export function disconnectUserSockets(
   userId: number,
   reason = 'Account blocked',
@@ -1209,25 +1288,89 @@ export function attachWebSocketServer(httpServer: HttpServer) {
     ws.on('close', () => {
       socketClosed = true;
       if (registeredClient) {
-        const userId = registeredClient.user.id;
-        const userRole = registeredClient.user.role;
+        const closedUser = registeredClient.user;
+        const userId = closedUser.id;
         const remainingSockets = unregisterClientSocket(registeredClient);
         registeredClient = null;
-        console.log(
-          `[WS] ${new Date().toISOString()} DISCONNECT user=${userId}(${userRole}) remaining=${remainingSockets}`,
-        );
-        if (remainingSockets === 0 && clients.size > 0) {
-          const stopPayload = JSON.stringify({
-            type: 'typing:stop',
-            userId,
-          });
-          const dmStopPayload = JSON.stringify({
-            type: 'dm:typing:stop',
-            userId,
-          });
-          for (const c of clients) {
-            safeWsSend(c.ws, stopPayload);
-            safeWsSend(c.ws, dmStopPayload);
+        if (remainingSockets === 0) {
+          // Auto-leave any active voice call when the user's last socket drops.
+          const leftCall = leaveVoiceCall(userId);
+          if (leftCall) {
+            if (leftCall.ended) {
+              void broadcastVoiceCallToAuthorized(
+                leftCall.call,
+                {
+                  type: 'call:ended',
+                  callId: leftCall.call.callId,
+                  call: leftCall.call,
+                  reason: leftCall.reason,
+                },
+                leftCall.allowedUserIds,
+              );
+            } else {
+              void broadcastVoiceCallToAuthorized(
+                leftCall.call,
+                {
+                  type: 'call:participant:left',
+                  callId: leftCall.call.callId,
+                  userId,
+                  call: leftCall.call,
+                },
+                leftCall.allowedUserIds,
+              );
+            }
+          }
+
+          // Scope disconnect typing-stop notices strictly to targets this user recently typed in.
+          const targets = userTypingTargets.get(userId);
+          userTypingTargets.delete(userId);
+          if (targets && clients.size > 0) {
+            if (targets.dms.size > 0) {
+              for (const convId of targets.dms) {
+                void (async () => {
+                  const pair = await ensureDmPairCache(convId);
+                  if (!pair) return;
+                  const peerId = pair.userOneId === userId ? pair.userTwoId : pair.userOneId;
+                  sendToUserSockets(
+                    peerId,
+                    JSON.stringify({type: 'dm:typing:stop', conversationId: convId, userId}),
+                  );
+                })();
+              }
+            }
+            if (targets.channels.size > 0) {
+              for (const [chId, info] of targets.channels.entries()) {
+                void (async () => {
+                  const {meta, members} = await ensureRoomCache(chId, info.isGeneral);
+                  const assignedOfficerId = await getAssignedOfficerIdForThread(
+                    meta,
+                    chId,
+                    info.citizenId,
+                  );
+                  const stopPayload = JSON.stringify({
+                    type: 'typing:stop',
+                    channelId: chId,
+                    userId,
+                    citizenId: info.citizenId,
+                  });
+                  for (const c of clients) {
+                    if (c.ws.readyState !== WebSocket.OPEN || c.user.id === userId) continue;
+                    if (
+                      canUserReceiveThreadContent(
+                        c.user,
+                        meta,
+                        members,
+                        chId,
+                        info.citizenId,
+                        assignedOfficerId,
+                      )
+                    ) {
+                      safeWsSend(c.ws, stopPayload);
+                    }
+                  }
+                })();
+              }
+            }
           }
         }
       }
@@ -1285,9 +1428,6 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       };
       registeredClient = clientConn;
       registerClientSocket(clientConn);
-      console.log(
-        `[WS] ${new Date().toISOString()} CONNECT user=${user.id}(${user.role}) sockets=${clients.size}`,
-      );
       safeWsSend(
         ws,
         JSON.stringify({
@@ -1295,6 +1435,10 @@ export function attachWebSocketServer(httpServer: HttpServer) {
           onlineUserIds: getOnlineUserIds(),
         }),
       );
+      void (async () => {
+        const activeCalls = await getVisibleActiveVoiceCallsForUser(user);
+        safeWsSend(ws, JSON.stringify({type: 'call:state', calls: activeCalls}));
+      })();
 
       ws.on('pong', () => {
         clientConn.isAlive = true;
@@ -1310,10 +1454,390 @@ export function attachWebSocketServer(httpServer: HttpServer) {
             channelIsGeneral?: boolean;
             citizenId?: number | null;
             conversationId?: number;
+            scope?: 'channel' | 'dm' | 'inquiry';
+            callId?: string;
+            toUserId?: number;
+            muted?: boolean;
+            speaking?: boolean;
+            signal?: unknown;
           };
 
           if (data.type === 'presence:state' && typeof data.active === 'boolean') {
             clientConn.isForegroundActive = data.active;
+            return;
+          }
+
+          // ---------- Full-Duplex WebRTC Voice Call Signaling ----------
+          if (data.type === 'call:start') {
+            const sendCallErr = (error: string) =>
+              safeWsSend(ws, JSON.stringify({type: 'call:error', error}));
+            if (user.isBlocked || user.isLocked) {
+              sendCallErr('Your account cannot start voice calls.');
+              return;
+            }
+            const onlineSet = new Set(getOnlineUserIds());
+            const scope = data.scope;
+
+            if (scope === 'dm') {
+              if (typeof data.conversationId !== 'number' || data.conversationId <= 0) {
+                sendCallErr('Invalid direct conversation.');
+                return;
+              }
+              if (!(await isCitizenToCitizenDmEnabledWs())) {
+                sendCallErr('Direct calling is currently disabled by centre policy.');
+                return;
+              }
+              const pair = await ensureDmPairCache(data.conversationId);
+              if (!pair || (user.id !== pair.userOneId && user.id !== pair.userTwoId)) {
+                sendCallErr('You are not a participant in this conversation.');
+                return;
+              }
+              const peerId = pair.userOneId === user.id ? pair.userTwoId : pair.userOneId;
+              if (!onlineSet.has(peerId)) {
+                sendCallErr('Voice calls require both users to be online.');
+                return;
+              }
+              const started = startVoiceCall({
+                scope: 'dm',
+                caller: user,
+                conversationId: data.conversationId,
+                targetUserId: peerId,
+                allowedUserIds: [user.id, peerId],
+                onRingTimeout: (snap, notifyIds) => {
+                  void broadcastVoiceCallToAuthorized(
+                    snap,
+                    {type: 'call:ended', callId: snap.callId, call: snap, reason: 'missed'},
+                    notifyIds,
+                  );
+                },
+              });
+              if (!started.ok) {
+                sendCallErr(started.error);
+                return;
+              }
+              if (started.joinedExisting) {
+                await broadcastVoiceCallToAuthorized(
+                  started.call,
+                  {
+                    type: 'call:participant:joined',
+                    callId: started.call.callId,
+                    userId: user.id,
+                    call: started.call,
+                  },
+                  [user.id, peerId],
+                );
+              } else {
+                await broadcastVoiceCallToAuthorized(
+                  started.call,
+                  {type: 'call:started', call: started.call},
+                  [user.id, peerId],
+                );
+                sendToUserSockets(
+                  peerId,
+                  JSON.stringify({type: 'call:incoming', call: started.call}),
+                );
+              }
+              return;
+            }
+
+            if (scope === 'inquiry') {
+              if (
+                typeof data.channelId !== 'number' ||
+                data.channelId <= 0 ||
+                typeof data.citizenId !== 'number' ||
+                data.citizenId <= 0
+              ) {
+                sendCallErr('Invalid inquiry thread.');
+                return;
+              }
+              const [deptRow] = await db
+                .select({
+                  id: departments.id,
+                  slug: departments.slug,
+                  name: departments.name,
+                  isGeneral: departments.isGeneral,
+                  roomType: departments.roomType,
+                  isBlocked: departments.isBlocked,
+                })
+                .from(departments)
+                .where(eq(departments.id, data.channelId))
+                .limit(1);
+              if (!deptRow || deptRow.isBlocked) {
+                sendCallErr('This department desk is unavailable.');
+                return;
+              }
+              const assignedOfficerId = await getAssignedOfficerIdForThread(
+                {roomType: 'department', isPublic: false, isBlocked: false, expiresAt: 0},
+                data.channelId,
+                data.citizenId,
+              );
+              let peerId: number | null = null;
+              if (user.role === 'citizen') {
+                if (user.id !== data.citizenId) {
+                  sendCallErr('You can only call from your own inquiry.');
+                  return;
+                }
+                if (!assignedOfficerId) {
+                  sendCallErr('An officer must claim your inquiry before you can start a voice call.');
+                  return;
+                }
+                peerId = assignedOfficerId;
+              } else if (user.role === 'department') {
+                if (user.departmentId !== data.channelId || assignedOfficerId !== user.id) {
+                  sendCallErr('Claim this inquiry before starting a voice call.');
+                  return;
+                }
+                peerId = data.citizenId;
+              } else if (user.role === 'admin' || user.role === 'manager') {
+                peerId = data.citizenId;
+              }
+              if (!peerId) {
+                sendCallErr('Voice calling is not available for this thread.');
+                return;
+              }
+              if (!onlineSet.has(peerId)) {
+                sendCallErr('Both you and the other party must be online to start a call.');
+                return;
+              }
+              const started = startVoiceCall({
+                scope: 'inquiry',
+                caller: user,
+                channelId: deptRow.id,
+                channelSlug: deptRow.slug,
+                channelName: deptRow.name,
+                citizenId: data.citizenId,
+                targetUserId: peerId,
+                allowedUserIds: [user.id, peerId],
+                onRingTimeout: (snap, notifyIds) => {
+                  void broadcastVoiceCallToAuthorized(
+                    snap,
+                    {type: 'call:ended', callId: snap.callId, call: snap, reason: 'missed'},
+                    notifyIds,
+                  );
+                },
+              });
+              if (!started.ok) {
+                sendCallErr(started.error);
+                return;
+              }
+              if (started.joinedExisting) {
+                await broadcastVoiceCallToAuthorized(
+                  started.call,
+                  {
+                    type: 'call:participant:joined',
+                    callId: started.call.callId,
+                    userId: user.id,
+                    call: started.call,
+                  },
+                  [user.id, peerId],
+                );
+              } else {
+                await broadcastVoiceCallToAuthorized(
+                  started.call,
+                  {type: 'call:started', call: started.call},
+                  [user.id, peerId],
+                );
+                sendToUserSockets(
+                  peerId,
+                  JSON.stringify({type: 'call:incoming', call: started.call}),
+                );
+              }
+              return;
+            }
+
+            if (scope === 'channel') {
+              if (typeof data.channelId !== 'number' || data.channelId <= 0) {
+                sendCallErr('Invalid chatroom.');
+                return;
+              }
+              const [roomRow] = await db
+                .select({
+                  id: departments.id,
+                  slug: departments.slug,
+                  name: departments.name,
+                  isGeneral: departments.isGeneral,
+                  roomType: departments.roomType,
+                  isPublic: departments.isPublic,
+                  isBlocked: departments.isBlocked,
+                })
+                .from(departments)
+                .where(eq(departments.id, data.channelId))
+                .limit(1);
+              if (!roomRow || roomRow.isBlocked) {
+                sendCallErr('This chatroom is currently unavailable.');
+                return;
+              }
+              const rt: RoomType =
+                roomRow.isGeneral || roomRow.roomType === 'general'
+                  ? 'general'
+                  : roomRow.roomType === 'custom'
+                    ? 'custom'
+                    : 'department';
+              if (rt === 'department') {
+                sendCallErr('Department desks use private 1:1 inquiry calls.');
+                return;
+              }
+              const {meta, members} = await ensureRoomCache(roomRow.id, rt === 'general', rt);
+              if (!canUserReceiveFromCachedRoom(user, meta, members, roomRow.id, null)) {
+                sendCallErr('You do not have access to this chatroom.');
+                return;
+              }
+              const onlineEligible = new Set<number>();
+              for (const c of clients) {
+                if (c.ws.readyState !== WebSocket.OPEN || c.user.isBlocked) continue;
+                if (canUserReceiveFromCachedRoom(c.user, meta, members, roomRow.id, null)) {
+                  onlineEligible.add(c.user.id);
+                }
+              }
+              if (onlineEligible.size < 2) {
+                sendCallErr('At least two online users are needed to start a room voice call.');
+                return;
+              }
+              const started = startVoiceCall({
+                scope: 'channel',
+                caller: user,
+                channelId: roomRow.id,
+                channelSlug: roomRow.slug,
+                channelName: roomRow.name,
+              });
+              if (!started.ok) {
+                sendCallErr(started.error);
+                return;
+              }
+              await broadcastVoiceCallToAuthorized(started.call, {
+                type: started.joinedExisting ? 'call:participant:joined' : 'call:started',
+                ...(started.joinedExisting ? {callId: started.call.callId, userId: user.id} : {}),
+                call: started.call,
+              });
+              return;
+            }
+
+            sendCallErr('Unsupported call type.');
+            return;
+          }
+
+          if (data.type === 'call:join' && typeof data.callId === 'string') {
+            const call = getCallById(data.callId);
+            if (!call) {
+              safeWsSend(ws, JSON.stringify({type: 'call:error', error: 'This voice call has ended.'}));
+              return;
+            }
+            if (call.scope === 'channel' && typeof call.channelId === 'number') {
+              const {meta, members} = await ensureRoomCache(call.channelId, call.channelSlug === 'general');
+              if (!canUserReceiveFromCachedRoom(user, meta, members, call.channelId, null)) {
+                safeWsSend(ws, JSON.stringify({type: 'call:error', error: 'You cannot join this room call.'}));
+                return;
+              }
+            }
+            const joined = joinVoiceCall(data.callId, user);
+            if (!joined.ok) {
+              safeWsSend(ws, JSON.stringify({type: 'call:error', error: joined.error}));
+              return;
+            }
+            const allowedIds = joined.call.scope !== 'channel'
+              ? joined.call.participants.map((p) => p.userId)
+              : null;
+            await broadcastVoiceCallToAuthorized(
+              joined.call,
+              {
+                type: 'call:participant:joined',
+                callId: joined.call.callId,
+                userId: user.id,
+                call: joined.call,
+              },
+              allowedIds,
+            );
+            return;
+          }
+
+          if (data.type === 'call:leave') {
+            const res = leaveVoiceCall(user.id, typeof data.callId === 'string' ? data.callId : undefined);
+            if (!res) return;
+            await broadcastVoiceCallToAuthorized(
+              res.call,
+              res.ended
+                ? {type: 'call:ended', callId: res.call.callId, call: res.call, reason: res.reason}
+                : {type: 'call:participant:left', callId: res.call.callId, userId: user.id, call: res.call},
+              res.allowedUserIds,
+            );
+            return;
+          }
+
+          if (data.type === 'call:end' && typeof data.callId === 'string') {
+            const ended = endVoiceCall(data.callId, user);
+            if (!ended.ok) {
+              safeWsSend(ws, JSON.stringify({type: 'call:error', error: ended.error}));
+              return;
+            }
+            await broadcastVoiceCallToAuthorized(
+              ended.call,
+              {type: 'call:ended', callId: ended.call.callId, call: ended.call, reason: 'ended_by_host'},
+              ended.allowedUserIds,
+            );
+            return;
+          }
+
+          if (data.type === 'call:decline' && typeof data.callId === 'string') {
+            const declined = declineVoiceCall(data.callId, user.id);
+            if (!declined.ok) return;
+            await broadcastVoiceCallToAuthorized(
+              declined.call,
+              {type: 'call:declined', callId: declined.call.callId, userId: user.id, call: declined.call},
+              declined.allowedUserIds,
+            );
+            return;
+          }
+
+          if ((data.type === 'call:mute' || data.type === 'call:speaking') && typeof data.callId === 'string') {
+            const snap = updateCallParticipantState({
+              callId: data.callId,
+              userId: user.id,
+              muted: data.type === 'call:mute' && typeof data.muted === 'boolean' ? data.muted : undefined,
+              speaking:
+                data.type === 'call:speaking' && typeof data.speaking === 'boolean'
+                  ? data.speaking
+                  : undefined,
+            });
+            if (!snap) return;
+            const allowedIds =
+              snap.scope !== 'channel' ? snap.participants.map((p) => p.userId) : null;
+            await broadcastVoiceCallToAuthorized(
+              snap,
+              {
+                type: 'call:participant:updated',
+                callId: snap.callId,
+                userId: user.id,
+                call: snap,
+              },
+              allowedIds,
+            );
+            return;
+          }
+
+          if (
+            data.type === 'call:signal' &&
+            typeof data.callId === 'string' &&
+            typeof data.toUserId === 'number' &&
+            Number.isFinite(data.toUserId)
+          ) {
+            const call = getCallById(data.callId);
+            if (!call) return;
+            // Strictly enforce BOTH sender and target are active participants in this exact call!
+            const snap = toCallSnapshot(call);
+            const senderIn = snap.participants.some((p) => p.userId === user.id);
+            const targetIn = snap.participants.some((p) => p.userId === data.toUserId);
+            if (!senderIn || !targetIn || data.toUserId === user.id) return;
+            const validSignal = validateRtcSignal(data.signal);
+            if (!validSignal) return;
+            sendToUserSockets(
+              data.toUserId,
+              JSON.stringify({
+                type: 'call:signal',
+                callId: call.callId,
+                fromUserId: user.id,
+                signal: validSignal,
+              }),
+            );
             return;
           }
 
@@ -1343,6 +1867,16 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               if (c.user.id === peerId) {
                 peerSockets.push(c);
               }
+            }
+            if (data.type === 'dm:typing:start') {
+              let entry = userTypingTargets.get(user.id);
+              if (!entry) {
+                entry = {channels: new Map(), dms: new Set()};
+                userTypingTargets.set(user.id, entry);
+              }
+              entry.dms.add(data.conversationId);
+            } else {
+              userTypingTargets.get(user.id)?.dms.delete(data.conversationId);
             }
             if (peerSockets.length === 0) return;
             const dmTypingPayload = JSON.stringify({
@@ -1386,6 +1920,16 @@ export function attachWebSocketServer(httpServer: HttpServer) {
               return;
             }
 
+            if (data.type === 'typing:start') {
+              let entry = userTypingTargets.get(user.id);
+              if (!entry) {
+                entry = {channels: new Map(), dms: new Set()};
+                userTypingTargets.set(user.id, entry);
+              }
+              entry.channels.set(data.channelId, {isGeneral, citizenId: targetCitizenId});
+            } else {
+              userTypingTargets.get(user.id)?.channels.delete(data.channelId);
+            }
             const typingPayload = JSON.stringify({
               type: data.type,
               channelId: data.channelId,
@@ -1446,6 +1990,8 @@ export async function closeWebSocketServer(): Promise<void> {
   userSocketCounts.clear();
   pendingJoinedUserIds.clear();
   pendingLeftUserIds.clear();
+  userTypingTargets.clear();
+  clearAllVoiceCalls();
   if (activeHttpServer && activeUpgradeHandler) {
     activeHttpServer.off('upgrade', activeUpgradeHandler);
   }

@@ -20,6 +20,7 @@ import {PushNotificationReminder} from './components/PushNotificationReminder.ts
 import {VerificationReminder} from './components/VerificationReminder.tsx';
 import {HudumaProvider, useHuduma} from './context/HudumaContext.tsx';
 import {ToastProvider} from './context/ToastContext.tsx';
+import {VoiceCallProvider} from './context/VoiceCallContext.tsx';
 import {api} from './lib/api.ts';
 import {PAGE_TRANSITION} from './lib/motion.ts';
 import {recordVisitedRoute} from './lib/navigationHistory.ts';
@@ -718,10 +719,12 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <ToastProvider>
           <HudumaProvider>
-            <RouterProvider router={router} />
-            <FaceCaptureModal />
-            <OfflineNoticeDialog />
-            <Toaster />
+            <VoiceCallProvider>
+              <RouterProvider router={router} />
+              <FaceCaptureModal />
+              <OfflineNoticeDialog />
+              <Toaster />
+            </VoiceCallProvider>
           </HudumaProvider>
         </ToastProvider>
       </MotionConfig>

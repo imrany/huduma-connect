@@ -20,12 +20,14 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Maximize2,
   Menu,
   MessageCircle,
   Mic,
   MoreHorizontal,
   Paperclip,
   Pencil,
+  Phone,
   Pin,
   Plus,
   QrCode,
@@ -58,7 +60,10 @@ import {MarkdownComposer} from '../components/chat/MarkdownComposer.tsx';
 import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageContextMenu.tsx';
 import {renderMarkdown} from '../lib/markdown.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
+import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLightbox.tsx';
+import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
+import {useVoiceCall} from '../context/VoiceCallContext.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
 import {CentreLogo, HudumaLogoMark} from '../components/HudumaLogo.tsx';
@@ -453,6 +458,7 @@ export const DirectMessagesPage: React.FC = () => {
   } = useHuduma();
 
   const toast = useToast();
+  const voiceCall = useVoiceCall();
   const prefersReducedMotion = useReducedMotion();
   const {attentionCount: adminAttentionCount} = useAdminAttention();
 
@@ -552,6 +558,7 @@ export const DirectMessagesPage: React.FC = () => {
     index: number;
   } | null>(null);
   const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
+  const [lightboxVideo, setLightboxVideo] = useState<VideoLightboxItem | null>(null);
 
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -2202,23 +2209,67 @@ export const DirectMessagesPage: React.FC = () => {
         {videos.map((vid, idx) => (
           <div
             key={vid.id ?? `${vid.url}-${idx}`}
-            className="max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-800"
+            className="group/vid max-w-md overflow-hidden rounded-lg border border-neutral-200 bg-black dark:border-neutral-800"
           >
-            <MediaVideo
-              controls
-              preload="metadata"
-              playsInline
-              src={vid.url}
-              streamMb={videoStreamChunkMb}
-              className="max-h-80 w-full"
-            />
+            <div className="relative">
+              <MediaVideo
+                controls
+                preload="metadata"
+                playsInline
+                src={vid.url}
+                streamMb={videoStreamChunkMb}
+                className="max-h-80 w-full"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const videoEl = e.currentTarget
+                    .closest('.group\\/vid')
+                    ?.querySelector('video');
+                  const currentTime = videoEl ? videoEl.currentTime : 0;
+                  videoEl?.pause();
+                  setLightboxVideo({
+                    url: vid.url,
+                    name: vid.name || 'Video clip',
+                    size: vid.size,
+                    streamMb: videoStreamChunkMb,
+                    startTime: currentTime > 0.2 ? currentTime : undefined,
+                  });
+                }}
+                aria-label="Open video fullscreen with landscape view"
+                title="Open fullscreen / landscape view"
+                className="absolute right-2 top-2 z-10 inline-flex h-8 items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 text-[11px] font-semibold text-white backdrop-blur-xs transition hover:bg-black/90"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Expand</span>
+              </button>
+            </div>
             <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
               <span className="truncate font-medium text-black dark:text-white">
                 {vid.name || 'Video clip'}
                 {vid.size ? ` · ${formatBytes(vid.size)}` : ''}
                 {` · ${videoStreamChunkMb} MB stream`}
               </span>
-              {mediaDelete(msg, 'Delete media', false, vid.id, vid.name)}
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxVideo({
+                      url: vid.url,
+                      name: vid.name || 'Video clip',
+                      size: vid.size,
+                      streamMb: videoStreamChunkMb,
+                    })
+                  }
+                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10px] font-semibold text-neutral-700 transition hover:bg-neutral-200 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
+                  title="Open video in fullscreen landscape mode"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span>Full</span>
+                </button>
+                {mediaDelete(msg, 'Delete media', false, vid.id, vid.name)}
+              </div>
             </div>
           </div>
         ))}
@@ -3046,6 +3097,47 @@ export const DirectMessagesPage: React.FC = () => {
             <div className="flex shrink-0 items-center gap-1">
               {activeConversation && (
                 <>
+                  {(() => {
+                    const dmCall = voiceCall.getCallForDm(activeConversation.id);
+                    const peerOnline =
+                      onlineUserIds.includes(activeConversation.peer.id) ||
+                      activeConversation.peer.isOnline;
+                    const canCall = Boolean(peerOnline && isOnline && wsConnected);
+                    const inThisCall = Boolean(dmCall && voiceCall.currentCall?.callId === dmCall.callId);
+                    return (
+                      <button
+                        type="button"
+                        disabled={!dmCall && (!canCall || voiceCall.isConnecting || Boolean(voiceCall.currentCall))}
+                        onClick={() => {
+                          if (dmCall) {
+                            if (!inThisCall) void voiceCall.joinCall(dmCall.callId);
+                          } else {
+                            void voiceCall.startDmCall(activeConversation.id);
+                          }
+                        }}
+                        aria-label={dmCall ? 'Join voice call' : `Voice call ${activeConversation.peer.name}`}
+                        title={
+                          dmCall
+                            ? inThisCall
+                              ? 'Voice call in progress'
+                              : 'Join voice call'
+                            : canCall
+                              ? `Start a voice call with ${activeConversation.peer.name}`
+                              : `${activeConversation.peer.name} must be online to start a voice call`
+                        }
+                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING} ${
+                          dmCall
+                            ? 'border-emerald-500/50 bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-white'
+                        }`}
+                      >
+                        <Phone className={`h-3.5 w-3.5 ${dmCall ? 'animate-pulse text-emerald-600 dark:text-emerald-400' : ''}`} />
+                        <span className="hidden sm:inline">
+                          {dmCall ? (inThisCall ? 'In call' : 'Join') : 'Call'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                   <div className="relative hidden md:block">
                     <Search
                       aria-hidden
@@ -3120,6 +3212,15 @@ export const DirectMessagesPage: React.FC = () => {
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-neutral-50 dark:bg-neutral-950">
               {doodleBackdropEnabled && <ChatDoodleBackdrop />}
+              {activeConversation && (() => {
+                const pinnedDmCall = voiceCall.getCallForDm(activeConversation.id);
+                if (!pinnedDmCall || !user) return null;
+                return (
+                  <div className="relative z-20 shrink-0">
+                    <VoiceCallBanner call={pinnedDmCall} currentUserId={user.id} />
+                  </div>
+                );
+              })()}
 
               {/* Directory / Index state when no conversationId is selected */}
               {!activeConversationId ? (
@@ -4849,6 +4950,11 @@ export const DirectMessagesPage: React.FC = () => {
           </>
         )}
       </Dialog>
+      <VideoLightbox
+        video={lightboxVideo}
+        onClose={() => setLightboxVideo(null)}
+        formatBytes={formatBytes}
+      />
     </div>
   );
 };

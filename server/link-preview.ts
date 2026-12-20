@@ -62,8 +62,16 @@ async function assertPublicUrl(target: URL): Promise<boolean> {
   if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;
   if (target.username || target.password) return false;
 
-  const host = target.hostname.replace(/^\[|\]$/g, '');
+  const host = target.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return false;
+  }
 
   if (net.isIP(host)) {
     return !isPrivateAddress(host);

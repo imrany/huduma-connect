@@ -95,6 +95,8 @@ interface HudumaContextValue {
   stopTyping: (channelId: number, channelIsGeneral: boolean, citizenId: number | null) => void;
   sendDmTyping: (conversationId: number) => void;
   stopDmTyping: (conversationId: number) => void;
+  sendWsMessage: (payload: Record<string, unknown>) => boolean;
+  subscribeWsEvents: (handler: (payload: Record<string, unknown>) => void) => () => void;
   syncOutbox: () => Promise<void>;
   refreshOutboxCount: () => Promise<void>;
 }
@@ -247,6 +249,7 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
       queryClient.removeQueries({queryKey: ['dm-users']});
     }
   }, [citizenToCitizenDmEnabled, isBootstrapLoading, queryClient]);
+  const wsEventListenersRef = useRef<Set<(payload: Record<string, unknown>) => void>>(new Set());
   const developerEmail = bootstrap?.developerEmail || 'imranmat254@gmail.com';
   const centerName = bootstrap?.branding?.centerName ?? null;
   const themeMode: ThemeMode = bootstrap?.theme?.mode ?? 'system';
@@ -622,6 +625,17 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
             messages: DirectMessage[];
             pagination: {hasMore: boolean; nextBeforeId: number | null; limit: number};
           };
+
+          if (payload.type.startsWith('call:')) {
+            for (const listener of wsEventListenersRef.current) {
+              try {
+                listener(payload as Record<string, unknown>);
+              } catch {
+                // ignore listener errors
+              }
+            }
+            return;
+          }
 
           if (payload.type === 'presence:update' && payload.onlineUserIds) {
             setOnlineUserIds(payload.onlineUserIds);
@@ -1256,6 +1270,27 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
     }
   }, []);
 
+  const sendWsMessage = useCallback((payload: Record<string, unknown>): boolean => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const subscribeWsEvents = useCallback(
+    (handler: (payload: Record<string, unknown>) => void): (() => void) => {
+      wsEventListenersRef.current.add(handler);
+      return () => {
+        wsEventListenersRef.current.delete(handler);
+      };
+    },
+    [],
+  );
+
   return (
     <HudumaContext.Provider
       value={{
@@ -1300,6 +1335,8 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
         stopTyping,
         sendDmTyping,
         stopDmTyping,
+        sendWsMessage,
+        subscribeWsEvents,
         syncOutbox,
         refreshOutboxCount,
       }}
