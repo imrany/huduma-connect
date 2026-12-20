@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
-  Hash,
   Inbox,
   Lock,
   MapPin,
@@ -41,7 +40,7 @@ export interface DepartmentDeskWorkbenchProps {
   canEditDesk: boolean;
   canEditRoomRules: boolean;
   canRequestPoster: boolean;
-  hasGeneralRoom: boolean;
+  hasGeneralRoom?: boolean;
   activeStatusFilter: 'all' | 'open' | 'resolved';
   activeAssignFilter: 'all' | 'mine' | 'unassigned' | 'priority';
   activeLaneFilter: 'all' | InquiryQueueLane;
@@ -55,7 +54,7 @@ export interface DepartmentDeskWorkbenchProps {
   ) => void;
   onResetFilters: () => void;
   onOpenRules: () => void;
-  onOpenGeneral: () => void;
+  onOpenGeneral?: () => void;
   onCopyDeskLink: () => void;
 }
 
@@ -80,6 +79,25 @@ function priorityTone(priority?: string): string {
   return 'text-neutral-500 dark:text-neutral-400';
 }
 
+function parseAccentRgb(hex?: string | null): [number, number, number] {
+  const clean = (hex || '').replace('#', '').trim();
+  if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [5, 150, 105];
+}
+
 export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = ({
   channel,
   currentUserId,
@@ -93,7 +111,6 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
   canEditDesk,
   canEditRoomRules,
   canRequestPoster,
-  hasGeneralRoom,
   activeStatusFilter,
   activeAssignFilter,
   activeLaneFilter,
@@ -104,7 +121,6 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
   onSetQuickFilter,
   onResetFilters,
   onOpenRules,
-  onOpenGeneral,
   onCopyDeskLink,
 }) => {
   const navigate = useNavigate();
@@ -145,19 +161,35 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
     activeAssignFilter !== 'all' ||
     activeLaneFilter !== 'all';
 
+  const accentHex = channel.accentColor || '#059669';
+  const [accentR, accentG, accentB] = useMemo(
+    () => parseAccentRgb(accentHex),
+    [accentHex],
+  );
+  const headerGradient = `radial-gradient(ellipse 68% 120% at 100% 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.28) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.12) 38%, rgba(${accentR}, ${accentG}, ${accentB}, 0.03) 68%, transparent 100%), linear-gradient(250deg, rgba(${accentR}, ${accentG}, ${accentB}, 0.18) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.05) 45%, transparent 82%)`;
+  const headerBorderColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.24)`;
+
+  const actionBtnClass =
+    'bg-white/85 backdrop-blur-xs hover:bg-white dark:bg-neutral-900/80 dark:hover:bg-neutral-900';
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6">
       {/* Desk Overview Header */}
-      <section className="rounded-xl border border-neutral-200 bg-white/90 p-5 shadow-xs backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-900/90">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <section
+        className="relative overflow-hidden rounded-xl border bg-white p-5 shadow-xs dark:bg-neutral-900 sm:p-6"
+        style={{
+          backgroundImage: headerGradient,
+          borderColor: headerBorderColor,
+        }}
+      >
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3.5">
             <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"
-              style={
-                !channel.logoUrl && channel.accentColor
-                  ? {color: channel.accentColor}
-                  : undefined
-              }
+              className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-white text-neutral-800 shadow-2xs dark:border-neutral-700/80 dark:bg-neutral-950 dark:text-neutral-200"
+              style={{
+                borderColor: `rgba(${accentR}, ${accentG}, ${accentB}, 0.22)`,
+                ...(!channel.logoUrl ? {color: accentHex} : {}),
+              }}
             >
               {channel.logoUrl ? (
                 <MediaImage
@@ -178,7 +210,10 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                   {channel.name}
                 </h2>
                 {channel.shortCode && (
-                  <span className="font-mono text-xs font-semibold text-neutral-500 uppercase dark:text-neutral-400">
+                  <span
+                    className="font-mono text-xs font-bold uppercase"
+                    style={{color: accentHex}}
+                  >
                     {channel.shortCode}
                   </span>
                 )}
@@ -189,14 +224,14 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                 )}
               </div>
               {channel.description && (
-                <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
                   {channel.description}
                 </p>
               )}
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                 {(channel.counterNumber || channel.floorWing) && (
                   <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" aria-hidden />
+                    <MapPin className="h-3.5 w-3.5" style={{color: accentHex}} aria-hidden />
                     <span>
                       {[channel.counterNumber, channel.floorWing].filter(Boolean).join(' · ')}
                     </span>
@@ -213,18 +248,24 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={onCopyDeskLink}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={actionBtnClass}
+              onClick={onCopyDeskLink}
+            >
               <Copy className="h-3.5 w-3.5" aria-hidden />
               <span>Copy desk link</span>
             </Button>
-            {hasGeneralRoom && (
-              <Button type="button" size="sm" variant="outline" onClick={onOpenGeneral}>
-                <Hash className="h-3.5 w-3.5" aria-hidden />
-                <span>Open #general</span>
-              </Button>
-            )}
             {(canEditRoomRules || Boolean(channel.rules)) && (
-              <Button type="button" size="sm" variant="outline" onClick={onOpenRules}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={actionBtnClass}
+                onClick={onOpenRules}
+              >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden />
                 <span>Desk rules</span>
               </Button>
@@ -234,6 +275,7 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                 type="button"
                 size="sm"
                 variant="outline"
+                className={actionBtnClass}
                 onClick={() => void navigate({to: '/department-settings'})}
               >
                 <Settings className="h-3.5 w-3.5" aria-hidden />
@@ -245,6 +287,7 @@ export const DepartmentDeskWorkbench: React.FC<DepartmentDeskWorkbenchProps> = (
                 type="button"
                 size="sm"
                 variant="outline"
+                className={actionBtnClass}
                 onClick={() =>
                   void navigate({
                     to: '/poster',
