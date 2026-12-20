@@ -1,4 +1,4 @@
-import type {FaceQualityReport} from './faceQuality.ts';
+import type {FaceQualityReport, FaceTargetPose} from './faceQuality.ts';
 import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
 import type {
   CachedChannel,
@@ -62,6 +62,8 @@ export interface UserProfile {
   hasFaceReference?: boolean;
   faceReferenceUrl?: string | null;
   faceCapturedAt?: string | null;
+  faceSampleCount?: number;
+  faceSampleAngles?: Array<'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light'>;
   face2faEnabled?: boolean;
   emailVerified?: boolean;
   email2faEnabled?: boolean;
@@ -1142,6 +1144,10 @@ export const api = {
     passcode?: string;
     acceptedTerms: boolean;
     faceCaptureDataUrl?: string;
+    faceExtraSamples?: Array<{
+      angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light';
+      imageDataUrl: string;
+    }>;
     idCardDataUrl?: string;
   }) =>
     apiFetch<{
@@ -1510,16 +1516,30 @@ export const api = {
       method: 'DELETE',
     }),
 
-  checkFaceQuality: (body: {imageDataUrl: string; source?: 'camera'}) =>
+  checkFaceQuality: (body: {
+    imageDataUrl: string;
+    source?: 'camera';
+    targetPose?: FaceTargetPose;
+  }) =>
     apiFetch<{quality: FaceQualityReport}>('/api/auth/face-quality', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
-  uploadFaceReference: (imageDataUrl: string) =>
+  uploadFaceReference: (
+    imageDataUrl: string,
+    extraSamples?: Array<{
+      angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light';
+      imageDataUrl: string;
+    }>,
+  ) =>
     apiFetch<{user: UserProfile}>('/api/auth/face-reference', {
       method: 'POST',
-      body: JSON.stringify({imageDataUrl}),
+      body: JSON.stringify(
+        extraSamples && extraSamples.length > 0
+          ? {imageDataUrl, extraSamples}
+          : {imageDataUrl},
+      ),
     }),
 
   deleteFaceReference: (currentPassword: string) =>

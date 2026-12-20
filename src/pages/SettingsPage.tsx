@@ -491,8 +491,8 @@ export const SettingsPage: React.FC = () => {
       title:
         mode === 'enroll'
           ? user.hasFaceReference
-            ? 'Update face reference photo'
-            : 'Enroll face reference photo'
+            ? 'Update face angles & reference'
+            : 'Set up multi-angle Face ID'
           : mode === 'phone_change'
             ? 'Live identity check for phone change'
             : mode === 'link_device'
@@ -500,7 +500,7 @@ export const SettingsPage: React.FC = () => {
               : 'Run live face verification check',
       description:
         mode === 'enroll'
-          ? 'This private photo stays encrypted on your account to verify your identity at service desks and account checks.'
+          ? 'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.'
           : mode === 'link_device'
             ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
             : 'Capture a live camera frame to compare against your enrolled face reference.',
@@ -2225,34 +2225,76 @@ export const SettingsPage: React.FC = () => {
                         </p>
                         <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                           {user.faceCapturedAt
-                            ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · Preview blurred for security · ${
+                            ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
+                                (user.faceSampleCount || 1) > 1
+                                  ? `${user.faceSampleCount} of 6 angles active`
+                                  : '1 angle enrolled — add side angles for better matching'
+                              } · Preview blurred for security · ${
                                 faceAuthEnabled
                                   ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
                                   : 'Used when desk officers or phone change reviews verify identity.'
                               }`
                             : faceAuthEnabled
-                              ? 'Capture a quick webcam portrait to sign in with face verification, unlock or recover your account, and link devices.'
-                              : 'Capture a quick webcam portrait so Huduma desks and account reviews can confirm your identity.'}
+                              ? 'Capture your face from multiple gentle angles so sign-in, unlocking, recovery, and desk checks work across lighting and angles.'
+                              : 'Capture your face from multiple gentle angles so Huduma desks and account reviews can confirm your identity reliably.'}
                         </p>
+                        {user.hasFaceReference && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Enrolled face angles">
+                            {(
+                              [
+                                ['front', 'Front'],
+                                ['left', 'Left'],
+                                ['right', 'Right'],
+                                ['up', 'Up'],
+                                ['down', 'Down'],
+                                ['alt_light', 'Lighting'],
+                              ] as const
+                            ).map(([key, label]) => {
+                              const activeAngles = user.faceSampleAngles?.length
+                                ? user.faceSampleAngles
+                                : (['front'] as const);
+                              const enrolled = (activeAngles as readonly string[]).includes(key);
+                              return (
+                                <span
+                                  key={key}
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                    enrolled
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                      : 'border-neutral-200 bg-white text-neutral-400 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-500'
+                                  }`}
+                                >
+                                  {enrolled ? (
+                                    <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
+                                  )}
+                                  <span>{label}</span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {(!user.hasFaceReference || !hasMatchedFaceTest) && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={faceBusy || !isOnline}
-                          onClick={() => {
-                            pendingEnable2faAfterEnrollRef.current = false;
-                            launchFaceCapture('enroll');
-                          }}
-                        >
-                          <Camera className="h-3.5 w-3.5" />
-                          {user.hasFaceReference ? 'Update photo' : 'Enroll face'}
-                        </Button>
-                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={faceBusy || !isOnline}
+                        onClick={() => {
+                          pendingEnable2faAfterEnrollRef.current = false;
+                          launchFaceCapture('enroll');
+                        }}
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        {user.hasFaceReference
+                          ? (user.faceSampleCount || 1) > 1
+                            ? 'Update angles'
+                            : 'Add face angles'
+                          : 'Enroll face'}
+                      </Button>
                       {user.hasFaceReference && !hasMatchedFaceTest && (
                         <Button
                           type="button"

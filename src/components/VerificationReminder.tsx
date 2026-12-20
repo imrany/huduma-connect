@@ -190,13 +190,13 @@ export const VerificationReminder: React.FC = () => {
       purpose: 'settings_enroll',
       returnTo: pathname || '/channels/general',
       returnLabel: 'Back',
-      title: 'Enroll face verification security',
+      title: 'Set up multi-angle face verification',
       description:
-        'Position your face in the live camera frame. Once aligned and sharp, it will capture and save automatically.',
-      confirmLabel: 'Save face reference',
-      busyLabel: 'Saving encrypted reference…',
+        'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.',
+      confirmLabel: 'Save face profile',
+      busyLabel: 'Saving encrypted profile…',
       autoCapture: true,
-      autoConfirm: true,
+      autoConfirm: false,
     });
   };
 

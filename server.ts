@@ -118,17 +118,21 @@ import {
 } from './server/storage.ts';
 import {decryptText, encryptText} from './server/crypto.ts';
 import {
+  cosineSimilarity,
   deleteFaceFile,
   FaceVerificationError,
   inferFaceMimeFromFilename,
   isAutomatedFaceVerificationConfigured,
   parseBase64ImageDataUrl,
+  parseEmbeddingJson,
   storeFaceSnapshotDataUrl,
   validateAndAnalyzeFaceBuffer,
   verifyLiveFaceAgainstReference,
   warmBiometricEngine,
   type FaceVerificationMode,
+  type StoredReferenceEmbedding,
 } from './server/faceVerification.ts';
+import type {FaceTargetPose} from './src/lib/faceQuality.ts';
 import {
   deleteIdDocFiles,
   extractFrontIdDetails,
@@ -223,6 +227,7 @@ import {
   roomMembers,
   userDepartments,
   userDevices,
+  userFaceReferences,
   userSessions,
   users,
   type AttachmentKind,
@@ -230,6 +235,7 @@ import {
   type DataAccessPurpose,
   type DataAccessScope,
   type EventCategory,
+  type FaceReferenceAngleKey,
   type FaceVerificationPurpose,
   type FaceVerificationStatus,
   type InquiryPriority,
@@ -504,6 +510,19 @@ async function cleanupUserFaceFiles(userId: number, faceReferenceUrl?: string | 
     await deleteFaceFile(faceReferenceUrl);
   }
   try {
+    const refs = await db
+      .select({imageUrl: userFaceReferences.imageUrl})
+      .from(userFaceReferences)
+      .where(eq(userFaceReferences.userId, userId));
+    for (const r of refs) {
+      if (r.imageUrl && r.imageUrl !== faceReferenceUrl) {
+        await deleteFaceFile(r.imageUrl);
+      }
+    }
+  } catch {
+    // ignore multi-angle face cleanup failures
+  }
+  try {
     const checks = (await db
       .select({snapshotUrl: faceVerifications.snapshotUrl})
       .from(faceVerifications)
@@ -516,6 +535,219 @@ async function cleanupUserFaceFiles(userId: number, faceReferenceUrl?: string | 
   } catch {
     // ignore face cleanup failures during user teardown
   }
+}
+
+async function loadUserFaceEmbeddings(userId: number): Promise<StoredReferenceEmbedding[]> {
+  try {
+    const rows = await db
+      .select({
+        angleKey: userFaceReferences.angleKey,
+        embeddingJson: userFaceReferences.embeddingJson,
+      })
+      .from(userFaceReferences)
+      .where(eq(userFaceReferences.userId, userId));
+    const parsed: StoredReferenceEmbedding[] = [];
+    for (const row of rows) {
+      const embedding = parseEmbeddingJson(row.embeddingJson);
+      if (embedding) {
+        parsed.push({angleKey: row.angleKey, embedding});
+      }
+    }
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+async function loadUserFaceAngleSummary(
+  userId: number,
+  hasFaceReference: boolean,
+): Promise<{count: number; angles: FaceReferenceAngleKey[]}> {
+  if (!hasFaceReference) return {count: 0, angles: []};
+  try {
+    const rows = await db
+      .select({angleKey: userFaceReferences.angleKey})
+      .from(userFaceReferences)
+      .where(eq(userFaceReferences.userId, userId));
+    if (rows.length === 0) {
+      return {count: 1, angles: ['front']};
+    }
+    const order: Record<FaceReferenceAngleKey, number> = {
+      front: 0,
+      left: 1,
+      right: 2,
+      up: 3,
+      down: 4,
+      alt_light: 5,
+    };
+    const angles = rows
+      .map((r) => r.angleKey as FaceReferenceAngleKey)
+      .sort((a, b) => (order[a] ?? 99) - (order[b] ?? 99));
+    return {count: angles.length, angles};
+  } catch {
+    return {count: 1, angles: ['front']};
+  }
+}
+
+interface ProcessedFaceReferenceSample {
+  angleKey: FaceReferenceAngleKey;
+  imageUrl: string;
+  embedding: number[];
+  yawDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  meanLuma: number;
+}
+
+function parseExtraFaceSamplesInput(
+  raw: unknown,
+): Array<{angleKey?: string; imageDataUrl?: string}> {
+  if (Array.isArray(raw)) {
+    return raw as Array<{angleKey?: string; imageDataUrl?: string}>;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+async function prepareEnrolledFaceSamples(
+  primaryImageDataUrl: string | undefined,
+  extraSamplesRaw: unknown,
+): Promise<{
+  primaryUrl: string;
+  samples: ProcessedFaceReferenceSample[];
+  urlsToRollback: string[];
+}> {
+  const urlsToRollback: string[] = [];
+  const rollback = async () => {
+    for (const url of urlsToRollback) {
+      await deleteFaceFile(url).catch(() => {});
+    }
+  };
+
+  const allowedExtraAngles = new Set<FaceReferenceAngleKey>([
+    'left',
+    'right',
+    'up',
+    'down',
+    'alt_light',
+  ]);
+
+  let primarySaved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+  try {
+    primarySaved = await storeFaceSnapshotDataUrl(primaryImageDataUrl, {
+      source: 'camera',
+      targetPose: 'front',
+    });
+    urlsToRollback.push(primarySaved.url);
+  } catch (err) {
+    await rollback();
+    if (err instanceof FaceVerificationError) {
+      throw err;
+    }
+    throw new FaceVerificationError(
+      err instanceof Error ? err.message : 'Invalid face capture snapshot.',
+      400,
+    );
+  }
+
+  if (!primarySaved.analyzed.face) {
+    await rollback();
+    throw new FaceVerificationError(
+      'Could not extract facial features from the front capture. Please retake in clearer light.',
+      400,
+    );
+  }
+
+  const primaryEmbedding = primarySaved.analyzed.face.embedding;
+  const processedSamples: ProcessedFaceReferenceSample[] = [
+    {
+      angleKey: 'front',
+      imageUrl: primarySaved.url,
+      embedding: primaryEmbedding,
+      yawDeg: Math.round(primarySaved.analyzed.face.poseDeg.yaw),
+      pitchDeg: Math.round(primarySaved.analyzed.face.poseDeg.pitch),
+      rollDeg: Math.round(primarySaved.analyzed.face.poseDeg.roll),
+      meanLuma: Math.round(primarySaved.analyzed.quality.metrics.meanLuma),
+    },
+  ];
+
+  const extraSamples = parseExtraFaceSamplesInput(extraSamplesRaw);
+  if (extraSamples.length > 0) {
+    const seenAngles = new Set<FaceReferenceAngleKey>(['front']);
+    for (const sample of extraSamples.slice(0, 5)) {
+      const rawAngle = typeof sample?.angleKey === 'string' ? sample.angleKey.trim() : '';
+      if (!allowedExtraAngles.has(rawAngle as FaceReferenceAngleKey)) continue;
+      const angleKey = rawAngle as FaceReferenceAngleKey;
+      if (seenAngles.has(angleKey) || typeof sample.imageDataUrl !== 'string') continue;
+      seenAngles.add(angleKey);
+
+      const targetPose: FaceTargetPose = angleKey === 'alt_light' ? 'flexible' : angleKey;
+      let savedExtra: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+      try {
+        savedExtra = await storeFaceSnapshotDataUrl(sample.imageDataUrl, {
+          source: 'camera',
+          targetPose,
+        });
+        urlsToRollback.push(savedExtra.url);
+      } catch (err) {
+        await rollback();
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        const msg =
+          err instanceof Error
+            ? `Could not save ${angleKey} angle: ${err.message}`
+            : `Invalid ${angleKey} angle capture.`;
+        throw new FaceVerificationError(msg, statusCode);
+      }
+
+      const extraFace = savedExtra.analyzed.face;
+      if (!extraFace) {
+        await rollback();
+        throw new FaceVerificationError(
+          `Could not read facial features from the ${angleKey} angle capture. Please retake it.`,
+          400,
+        );
+      }
+
+      // Security check: ensure every extra angle belongs to the same person as the primary front frame
+      const extraSpoof =
+        (extraFace.real > 0 && extraFace.real < 0.18) ||
+        (extraFace.real > 0 &&
+          extraFace.real < 0.28 &&
+          extraFace.live > 0 &&
+          extraFace.live < 0.45);
+      const similarityToFront = cosineSimilarity(primaryEmbedding, extraFace.embedding);
+      if (extraSpoof || similarityToFront < 0.65) {
+        await rollback();
+        throw new FaceVerificationError(
+          `The ${angleKey} angle capture did not match your front-facing photo. Make sure the same person completes all angles live.`,
+          400,
+        );
+      }
+
+      processedSamples.push({
+        angleKey,
+        imageUrl: savedExtra.url,
+        embedding: extraFace.embedding,
+        yawDeg: Math.round(extraFace.poseDeg.yaw),
+        pitchDeg: Math.round(extraFace.poseDeg.pitch),
+        rollDeg: Math.round(extraFace.poseDeg.roll),
+        meanLuma: Math.round(savedExtra.analyzed.quality.metrics.meanLuma),
+      });
+    }
+  }
+
+  return {
+    primaryUrl: primarySaved.url,
+    samples: processedSamples,
+    urlsToRollback,
+  };
 }
 
 async function cleanupUserIdDocFiles(userId: number) {
@@ -793,7 +1025,10 @@ async function getDepartmentOfficerIds(
 }
 
 async function serializeUser(row: typeof users.$inferSelect) {
-  const primaryAdminId = await getPrimaryAdminId();
+  const [primaryAdminId, faceAngles] = await Promise.all([
+    getPrimaryAdminId(),
+    loadUserFaceAngleSummary(row.id, Boolean(row.faceReferenceUrl)),
+  ]);
   return {
     id: row.id,
     name: row.name,
@@ -803,6 +1038,8 @@ async function serializeUser(row: typeof users.$inferSelect) {
     hasFaceReference: Boolean(row.faceReferenceUrl),
     faceReferenceUrl: row.faceReferenceUrl || null,
     faceCapturedAt: row.faceCapturedAt || null,
+    faceSampleCount: faceAngles.count,
+    faceSampleAngles: faceAngles.angles,
     face2faEnabled: Boolean(row.face2faEnabled),
     emailVerified: Boolean(row.emailVerified),
     email2faEnabled: Boolean(row.email2faEnabled),
@@ -2625,12 +2862,19 @@ async function startServer() {
       .select({id: users.id, departmentId: users.departmentId})
       .from(users)
       .where(eq(users.faceReferenceUrl, faceUrl)))[0];
+    const matchedRef = !matchedUser
+      ? (await db
+          .select({userId: userFaceReferences.userId})
+          .from(userFaceReferences)
+          .where(eq(userFaceReferences.imageUrl, faceUrl)))[0]
+      : undefined;
     const matchedVerification = (await db
       .select({userId: faceVerifications.userId, channelId: faceVerifications.channelId})
       .from(faceVerifications)
       .where(eq(faceVerifications.snapshotUrl, faceUrl)))[0];
 
-    const ownerId = matchedUser?.id ?? matchedVerification?.userId ?? null;
+    const ownerId =
+      matchedUser?.id ?? matchedRef?.userId ?? matchedVerification?.userId ?? null;
     if (!ownerId) {
       res.status(404).json({error: 'Face image not found'});
       return;
@@ -3370,6 +3614,7 @@ async function startServer() {
   // Citizen / Client Registration (requires Full Name, Phone, National ID, Location, Email, Password, Terms Acceptance, optional Quick Passcode, ID Photo & Face Reference)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     let savedFaceUrl: string | null = null;
+    let savedFaceUrls: string[] = [];
     let savedIdDocUrls: string[] = [];
     try {
       const {
@@ -3383,6 +3628,7 @@ async function startServer() {
         passcode,
         acceptedTerms,
         faceCaptureDataUrl,
+        faceExtraSamples,
         idCardDataUrl,
         deviceId,
       } = req.body as {
@@ -3396,6 +3642,7 @@ async function startServer() {
         passcode?: string;
         acceptedTerms?: boolean;
         faceCaptureDataUrl?: string;
+        faceExtraSamples?: Array<{angleKey?: string; imageDataUrl?: string}>;
         idCardDataUrl?: string;
         deviceId?: string;
       };
@@ -3490,6 +3737,7 @@ async function startServer() {
 
       const now = new Date().toISOString();
       let faceCapturedAt: string | null = null;
+      let preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>> | null = null;
 
       if (hasFaceCapture) {
         if ((req.body as {source?: string})?.source === 'upload') {
@@ -3499,8 +3747,9 @@ async function startServer() {
           return;
         }
         try {
-          const saved = await storeFaceSnapshotDataUrl(faceCaptureDataUrl!, {source: 'camera'});
-          savedFaceUrl = saved.url;
+          preparedFace = await prepareEnrolledFaceSamples(faceCaptureDataUrl!, faceExtraSamples);
+          savedFaceUrl = preparedFace.primaryUrl;
+          savedFaceUrls = preparedFace.urlsToRollback;
           faceCapturedAt = now;
         } catch (faceErr) {
           const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
@@ -3533,10 +3782,11 @@ async function startServer() {
               const extractedRaw = idMatchResult.ocrExtraction?.extractedIdNumber || '';
               const extractedCheck = extractedRaw ? validateKenyanNationalId(extractedRaw) : null;
               if (!extractedCheck || !extractedCheck.valid) {
-                if (savedFaceUrl) {
-                  await deleteFaceFile(savedFaceUrl);
-                  savedFaceUrl = null;
+                for (const u of savedFaceUrls) {
+                  await deleteFaceFile(u).catch(() => {});
                 }
+                savedFaceUrls = [];
+                savedFaceUrl = null;
                 res.status(400).json({
                   error:
                     'Could not capture a valid Kenyan National ID or Maisha Namba from the front of your ID card. Upload or capture a clearer, glare-free photo of the front side.',
@@ -3552,10 +3802,11 @@ async function startServer() {
             });
             savedIdDocUrls.push(storedIdUrls.idCardUrl, storedIdUrls.selfieUrl);
           } catch (idErr) {
-            if (savedFaceUrl) {
-              await deleteFaceFile(savedFaceUrl);
-              savedFaceUrl = null;
+            for (const u of savedFaceUrls) {
+              await deleteFaceFile(u).catch(() => {});
             }
+            savedFaceUrls = [];
+            savedFaceUrl = null;
             const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
             res.status(statusCode).json({
               error:
@@ -3614,10 +3865,11 @@ async function startServer() {
                       : 'Uploaded ID card photo stored securely and queued for administrator confirmation.',
                 };
           } catch (idErr) {
-            if (savedFaceUrl) {
-              await deleteFaceFile(savedFaceUrl);
-              savedFaceUrl = null;
+            for (const u of savedFaceUrls) {
+              await deleteFaceFile(u).catch(() => {});
             }
+            savedFaceUrls = [];
+            savedFaceUrl = null;
             const statusCode = idErr instanceof FaceVerificationError ? idErr.statusCode : 400;
             res.status(statusCode).json({
               error:
@@ -3632,10 +3884,11 @@ async function startServer() {
 
       const duplicate = await findDuplicateUser(cleanEmail, cleanPhone, normalizedNationalId);
       if (duplicate) {
-        if (savedFaceUrl) {
-          await deleteFaceFile(savedFaceUrl);
-          savedFaceUrl = null;
+        for (const u of savedFaceUrls) {
+          await deleteFaceFile(u).catch(() => {});
         }
+        savedFaceUrls = [];
+        savedFaceUrl = null;
         if (savedIdDocUrls.length > 0) {
           await deleteIdDocFiles(savedIdDocUrls);
           savedIdDocUrls = [];
@@ -3750,10 +4003,27 @@ async function startServer() {
           });
         }
 
+        if (preparedFace && preparedFace.samples.length > 0) {
+          for (const s of preparedFace.samples) {
+            await tx.insert(userFaceReferences).values({
+              userId: created.id,
+              angleKey: s.angleKey,
+              imageUrl: s.imageUrl,
+              embeddingJson: JSON.stringify(s.embedding),
+              yawDeg: s.yawDeg,
+              pitchDeg: s.pitchDeg,
+              rollDeg: s.rollDeg,
+              meanLuma: s.meanLuma,
+              createdAt: now,
+            });
+          }
+        }
+
         return created;
       });
 
       savedFaceUrl = null; // committed
+      savedFaceUrls = []; // committed
       savedIdDocUrls = []; // committed
       const branding = await getBrandingPayload();
 
@@ -3826,8 +4096,11 @@ async function startServer() {
         currentDeviceId: device.deviceId,
       });
     } catch (err) {
-      if (savedFaceUrl) {
-        await deleteFaceFile(savedFaceUrl);
+      for (const u of savedFaceUrls) {
+        await deleteFaceFile(u).catch(() => {});
+      }
+      if (savedFaceUrl && !savedFaceUrls.includes(savedFaceUrl)) {
+        await deleteFaceFile(savedFaceUrl).catch(() => {});
       }
       if (savedIdDocUrls.length > 0) {
         await deleteIdDocFiles(savedIdDocUrls);
@@ -4038,7 +4311,10 @@ async function startServer() {
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: 'camera',
+          targetPose: 'flexible',
+        });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
@@ -4051,6 +4327,7 @@ async function startServer() {
       try {
         assessment = await verifyLiveFaceAgainstReference({
           referenceUrl: matched.faceReferenceUrl,
+          referenceEmbeddings: await loadUserFaceEmbeddings(matched.id),
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode: 'auto',
@@ -4278,6 +4555,7 @@ async function startServer() {
           signupCode?: string;
           acceptedTerms?: boolean | string;
           faceCaptureDataUrl?: string;
+          faceExtraSamples?: unknown;
           idCardDataUrl?: string;
         };
 
@@ -4418,6 +4696,7 @@ async function startServer() {
           passwordHash: string;
           passcodeHash: string | null;
           faceReferenceUrl: string | null;
+          preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>> | null;
           idVerifRecord: {
             status: 'verified' | 'pending_review';
             decisionMode: 'auto_verified' | 'auto_queued';
@@ -4807,6 +5086,8 @@ async function startServer() {
           }
 
           let officerFaceRefUrl: string | null = null;
+          let officerPreparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>> | null =
+            null;
           if (typeof body.faceCaptureDataUrl === 'string' && body.faceCaptureDataUrl.trim()) {
             if ((body as {source?: string})?.source === 'upload') {
               deleteOldLogoFile(uploadedLogoUrl);
@@ -4820,8 +5101,11 @@ async function startServer() {
               return;
             }
             try {
-              const savedFace = await storeFaceSnapshotDataUrl(body.faceCaptureDataUrl, {source: 'camera'});
-              officerFaceRefUrl = savedFace.url;
+              officerPreparedFace = await prepareEnrolledFaceSamples(
+                body.faceCaptureDataUrl,
+                body.faceExtraSamples,
+              );
+              officerFaceRefUrl = officerPreparedFace.primaryUrl;
             } catch (faceErr) {
               deleteOldLogoFile(uploadedLogoUrl);
               if (savedOfficerIdDocUrls.length > 0) {
@@ -4849,6 +5133,7 @@ async function startServer() {
             passwordHash: await hashPassword(password),
             passcodeHash: cleanOfficerPasscode ? await hashPassword(cleanOfficerPasscode) : null,
             faceReferenceUrl: officerFaceRefUrl,
+            preparedFace: officerPreparedFace,
             idVerifRecord: officerIdVerifRecord,
           };
         }
@@ -4946,6 +5231,22 @@ async function startServer() {
                 })
                 .returning())[0];
 
+              if (newOfficerValues!.preparedFace && newOfficerValues!.preparedFace.samples.length > 0) {
+                for (const s of newOfficerValues!.preparedFace.samples) {
+                  await tx.insert(userFaceReferences).values({
+                    userId: officerRow.id,
+                    angleKey: s.angleKey,
+                    imageUrl: s.imageUrl,
+                    embeddingJson: JSON.stringify(s.embedding),
+                    yawDeg: s.yawDeg,
+                    pitchDeg: s.pitchDeg,
+                    rollDeg: s.rollDeg,
+                    meanLuma: s.meanLuma,
+                    createdAt: now,
+                  });
+                }
+              }
+
               if (newOfficerValues!.idVerifRecord && savedOfficerIdDocUrls[0]) {
                 const isPendingReview = newOfficerValues!.idVerifRecord.status === 'pending_review';
                 await tx.insert(nationalIdVerifications).values({
@@ -4980,7 +5281,11 @@ async function startServer() {
           savedOfficerIdDocUrls = [];
         } catch (txErr) {
           deleteOldLogoFile(uploadedLogoUrl);
-          if (newOfficerValues?.faceReferenceUrl) {
+          if (newOfficerValues?.preparedFace?.urlsToRollback.length) {
+            for (const u of newOfficerValues.preparedFace.urlsToRollback) {
+              await deleteFaceFile(u).catch(() => {});
+            }
+          } else if (newOfficerValues?.faceReferenceUrl) {
             await deleteFaceFile(newOfficerValues.faceReferenceUrl);
           }
           if (savedOfficerIdDocUrls.length > 0) {
@@ -5378,7 +5683,10 @@ async function startServer() {
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: 'camera',
+          targetPose: 'flexible',
+        });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
@@ -5400,6 +5708,7 @@ async function startServer() {
       try {
         assessment = await verifyLiveFaceAgainstReference({
           referenceUrl: userRow.faceReferenceUrl,
+          referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode: 'auto',
@@ -5556,7 +5865,10 @@ async function startServer() {
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: 'camera',
+          targetPose: 'flexible',
+        });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
@@ -5569,6 +5881,7 @@ async function startServer() {
       try {
         assessment = await verifyLiveFaceAgainstReference({
           referenceUrl: userRow.faceReferenceUrl,
+          referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode: 'auto',
@@ -6224,7 +6537,10 @@ async function startServer() {
         }
         let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
         try {
-          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+            source: 'camera',
+            targetPose: 'flexible',
+          });
         } catch (faceErr) {
           const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
           res.status(statusCode).json({
@@ -6237,6 +6553,7 @@ async function startServer() {
         try {
           assessment = await verifyLiveFaceAgainstReference({
             referenceUrl: userRow.faceReferenceUrl,
+            referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
             liveBuffer: saved.buffer,
             liveMimeType: saved.mimeType,
             mode: 'auto',
@@ -6427,7 +6744,10 @@ async function startServer() {
         }
         let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
         try {
-          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+          saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+            source: 'camera',
+            targetPose: 'flexible',
+          });
         } catch (faceErr) {
           const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
           res.status(statusCode).json({
@@ -6448,6 +6768,7 @@ async function startServer() {
         try {
           assessment = await verifyLiveFaceAgainstReference({
             referenceUrl: userRow.faceReferenceUrl,
+            referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
             liveBuffer: saved.buffer,
             liveMimeType: saved.mimeType,
             mode: 'auto',
@@ -6563,7 +6884,10 @@ async function startServer() {
 
       let saved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
       try {
-        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {source: 'camera'});
+        saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
+          source: 'camera',
+          targetPose: 'flexible',
+        });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
         res.status(statusCode).json({
@@ -6585,6 +6909,7 @@ async function startServer() {
       try {
         assessment = await verifyLiveFaceAgainstReference({
           referenceUrl: userRow.faceReferenceUrl,
+          referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode: 'auto',
@@ -7226,9 +7551,10 @@ async function startServer() {
 
   // Pre-validate captured live camera portrait for pose, position, focus clarity, and lighting
   app.post('/api/auth/face-quality', async (req: Request, res: Response) => {
-    const {imageDataUrl, source} = (req.body || {}) as {
+    const {imageDataUrl, source, targetPose} = (req.body || {}) as {
       imageDataUrl?: string;
       source?: 'camera' | 'upload';
+      targetPose?: string;
     };
     if (source === 'upload') {
       res.status(400).json({
@@ -7236,9 +7562,13 @@ async function startServer() {
       });
       return;
     }
+    const allowedPoses: FaceTargetPose[] = ['front', 'left', 'right', 'up', 'down', 'flexible'];
+    const resolvedPose: FaceTargetPose = allowedPoses.includes(targetPose as FaceTargetPose)
+      ? (targetPose as FaceTargetPose)
+      : 'front';
     try {
       const parsed = parseBase64ImageDataUrl(imageDataUrl);
-      const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, 'camera');
+      const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, 'camera', resolvedPose);
       res.json({quality: analyzed.quality});
     } catch (err) {
       const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -7248,11 +7578,12 @@ async function startServer() {
     }
   });
 
-  // Enroll or replace face reference snapshot for identity verifications across the system
+  // Enroll or replace face reference snapshot (plus optional extra head angles) for multi-angle verification
   app.post('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const {imageDataUrl, source} = req.body as {
+    const {imageDataUrl, extraSamples, source} = req.body as {
       imageDataUrl?: string;
+      extraSamples?: Array<{angleKey?: string; imageDataUrl?: string}>;
       source?: 'camera' | 'upload';
     };
     if (source === 'upload') {
@@ -7261,12 +7592,10 @@ async function startServer() {
       });
       return;
     }
-    let savedFaceUrl: string | null = null;
+
+    let preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>>;
     try {
-      const saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
-        source: 'camera',
-      });
-      savedFaceUrl = saved.url;
+      preparedFace = await prepareEnrolledFaceSamples(imageDataUrl, extraSamples);
     } catch (err) {
       const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
       res.status(statusCode).json({
@@ -7275,42 +7604,86 @@ async function startServer() {
       return;
     }
 
+    const savedUrlsToRollback = preparedFace.urlsToRollback;
+    const rollbackNewFiles = async () => {
+      for (const u of savedUrlsToRollback) {
+        await deleteFaceFile(u).catch(() => {});
+      }
+    };
+    const processedSamples = preparedFace.samples;
+
     const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
     if (!existing) {
-      await deleteFaceFile(savedFaceUrl);
+      await rollbackNewFiles();
       res.status(404).json({error: 'Account not found'});
       return;
     }
 
+    const previousRefs = await db
+      .select({imageUrl: userFaceReferences.imageUrl})
+      .from(userFaceReferences)
+      .where(eq(userFaceReferences.userId, user.id));
+
     const now = new Date().toISOString();
-    const updated = (await db
-      .update(users)
-      .set({
-        faceReferenceUrl: savedFaceUrl,
-        faceCapturedAt: now,
-        biometricConsentAt: now,
-        consentVersion: existing.consentVersion || CONSENT_POLICY_VERSION,
-      })
-      .where(eq(users.id, user.id))
-      .returning())[0];
+    let updated: typeof users.$inferSelect;
+    try {
+      updated = await runTransaction(async (tx) => {
+        const u = (await tx
+          .update(users)
+          .set({
+            faceReferenceUrl: preparedFace.primaryUrl,
+            faceCapturedAt: now,
+            biometricConsentAt: now,
+            consentVersion: existing.consentVersion || CONSENT_POLICY_VERSION,
+          })
+          .where(eq(users.id, user.id))
+          .returning())[0];
+
+        await tx.delete(userFaceReferences).where(eq(userFaceReferences.userId, user.id));
+        for (const s of processedSamples) {
+          await tx.insert(userFaceReferences).values({
+            userId: user.id,
+            angleKey: s.angleKey,
+            imageUrl: s.imageUrl,
+            embeddingJson: JSON.stringify(s.embedding),
+            yawDeg: s.yawDeg,
+            pitchDeg: s.pitchDeg,
+            rollDeg: s.rollDeg,
+            meanLuma: s.meanLuma,
+            createdAt: now,
+          });
+        }
+        return u;
+      });
+    } catch (err) {
+      await rollbackNewFiles();
+      throw err;
+    }
 
     invalidateAuthUserCache(user.id);
-    if (existing.faceReferenceUrl && existing.faceReferenceUrl !== savedFaceUrl) {
+    const newUrlSet = new Set(processedSamples.map((s) => s.imageUrl));
+    if (existing.faceReferenceUrl && !newUrlSet.has(existing.faceReferenceUrl)) {
       await deleteFaceFile(existing.faceReferenceUrl);
     }
+    for (const prev of previousRefs) {
+      if (prev.imageUrl && !newUrlSet.has(prev.imageUrl)) {
+        await deleteFaceFile(prev.imageUrl);
+      }
+    }
+
     void recordComplianceAudit({
       req,
       actorUserId: user.id,
       targetUserId: user.id,
       category: 'consent',
       action: 'biometric_face_enrolled',
-      summary: `${existing.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID photo with user consent.`,
+      summary: `${existing.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID profile (${processedSamples.length} ${processedSamples.length === 1 ? 'angle' : 'angles'}) with user consent.`,
     });
 
     res.json({user: await serializeUser(updated)});
   });
 
-  // Remove face reference snapshot (requires current password confirmation)
+  // Remove face reference snapshots (requires current password confirmation)
   app.delete('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const {currentPassword} = (req.body || {}) as {currentPassword?: string};
@@ -7329,9 +7702,8 @@ async function startServer() {
       return;
     }
 
-    if (existing.faceReferenceUrl) {
-      await deleteFaceFile(existing.faceReferenceUrl);
-    }
+    await cleanupUserFaceFiles(user.id, existing.faceReferenceUrl);
+    await db.delete(userFaceReferences).where(eq(userFaceReferences.userId, user.id));
     const updated = (await db
       .update(users)
       .set({
@@ -7349,7 +7721,7 @@ async function startServer() {
       targetUserId: user.id,
       category: 'erasure',
       action: 'biometric_face_removed',
-      summary: 'Account holder withdrew Face ID consent and deleted their saved photo.',
+      summary: 'Account holder withdrew Face ID consent and deleted their saved photos.',
     });
     res.json({user: await serializeUser(updated)});
   });
@@ -7444,6 +7816,7 @@ async function startServer() {
     try {
       saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
         source: 'camera',
+        targetPose: 'flexible',
       });
     } catch (err) {
       const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -7502,6 +7875,7 @@ async function startServer() {
     try {
       assessment = await verifyLiveFaceAgainstReference({
         referenceUrl: row.faceReferenceUrl,
+        referenceEmbeddings: await loadUserFaceEmbeddings(row.id),
         liveBuffer: saved.buffer,
         liveMimeType: saved.mimeType,
         mode,
@@ -7662,6 +8036,7 @@ async function startServer() {
       try {
         saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
           source: 'camera',
+          targetPose: 'flexible',
         });
       } catch (faceErr) {
         const statusCode = faceErr instanceof FaceVerificationError ? faceErr.statusCode : 400;
@@ -7675,6 +8050,7 @@ async function startServer() {
       try {
         assessment = await verifyLiveFaceAgainstReference({
           referenceUrl: userRow.faceReferenceUrl,
+          referenceEmbeddings: await loadUserFaceEmbeddings(userRow.id),
           liveBuffer: saved.buffer,
           liveMimeType: saved.mimeType,
           mode: 'auto',
@@ -14146,6 +14522,7 @@ async function startServer() {
       try {
         saved = await storeFaceSnapshotDataUrl(imageDataUrl, {
           source: 'camera',
+          targetPose: 'flexible',
         });
       } catch (err) {
         const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
@@ -14221,12 +14598,32 @@ async function startServer() {
           await putStoredFile('faces', refFilename, saved.buffer, saved.mimeType);
           const refUrl = `/api/faces/${encodeURIComponent(refFilename)}`;
 
-          enrolledUserRow =
-            (await db
-              .update(users)
-              .set({faceReferenceUrl: refUrl, faceCapturedAt: now})
-              .where(eq(users.id, citizen.id))
-              .returning())[0] || null;
+          await runTransaction(async (tx) => {
+            enrolledUserRow =
+              (await tx
+                .update(users)
+                .set({
+                  faceReferenceUrl: refUrl,
+                  faceCapturedAt: now,
+                  biometricConsentAt: citizen.biometricConsentAt || now,
+                })
+                .where(eq(users.id, citizen.id))
+                .returning())[0] || null;
+            await tx.delete(userFaceReferences).where(eq(userFaceReferences.userId, citizen.id));
+            if (liveFace) {
+              await tx.insert(userFaceReferences).values({
+                userId: citizen.id,
+                angleKey: 'front',
+                imageUrl: refUrl,
+                embeddingJson: JSON.stringify(liveFace.embedding),
+                yawDeg: Math.round(liveFace.poseDeg.yaw),
+                pitchDeg: Math.round(liveFace.poseDeg.pitch),
+                rollDeg: Math.round(liveFace.poseDeg.roll),
+                meanLuma: Math.round(saved.analyzed.quality.metrics.meanLuma),
+                createdAt: now,
+              });
+            }
+          });
           invalidateAuthUserCache(citizen.id);
 
           assessment =
@@ -14248,6 +14645,7 @@ async function startServer() {
         try {
           assessment = await verifyLiveFaceAgainstReference({
             referenceUrl: citizen.faceReferenceUrl,
+            referenceEmbeddings: await loadUserFaceEmbeddings(citizen.id),
             liveBuffer: saved.buffer,
             liveMimeType: saved.mimeType,
             mode,

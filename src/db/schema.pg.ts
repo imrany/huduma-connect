@@ -780,4 +780,29 @@ export const directReactions = pgTable(
   ],
 );
 
+export const userFaceReferences = pgTable(
+  'user_face_references',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, {onDelete: 'cascade'}),
+    angleKey: text('angle_key')
+      .$type<'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light'>()
+      .notNull(),
+    imageUrl: text('image_url').notNull(),
+    embeddingJson: encryptedText('embedding_json').notNull(),
+    yawDeg: integer('yaw_deg').notNull().default(0),
+    pitchDeg: integer('pitch_deg').notNull().default(0),
+    rollDeg: integer('roll_deg').notNull().default(0),
+    meanLuma: integer('mean_luma').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_face_references_user_angle_idx').on(table.userId, table.angleKey),
+    index('user_face_references_image_url_idx').on(table.imageUrl),
+  ],
+);
+
+
 

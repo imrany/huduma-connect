@@ -8,6 +8,7 @@ import {
   evaluateFaceQuality,
   extractGrayscalePatchFromRgb,
   type FaceQualityReport,
+  type FaceTargetPose,
 } from '../src/lib/faceQuality.ts';
 import {deleteStoredFile, putStoredFile, readStoredFileBuffer} from './storage.ts';
 import type {FaceVerificationMethod, FaceVerificationStatus} from '../src/db/schema.ts';
@@ -150,9 +151,13 @@ export interface AnalyzedFaceImage {
 export async function validateAndAnalyzeFaceBuffer(
   buffer: Buffer,
   source: 'camera' | 'upload' = 'camera',
+  targetPose: FaceTargetPose = 'front',
 ): Promise<AnalyzedFaceImage> {
   try {
-    return await withTimeout(analyzeFaceBuffer(buffer, source), LOCAL_VERIFY_TIMEOUT_MS);
+    return await withTimeout(
+      analyzeFaceBuffer(buffer, source, targetPose),
+      LOCAL_VERIFY_TIMEOUT_MS,
+    );
   } catch (err) {
     if (err instanceof FaceVerificationError) {
       throw err;
@@ -173,7 +178,7 @@ export async function validateAndAnalyzeFaceBuffer(
 
 export async function storeFaceSnapshotDataUrl(
   dataUrl: unknown,
-  options?: {source?: 'camera' | 'upload'},
+  options?: {source?: 'camera' | 'upload'; targetPose?: FaceTargetPose},
 ): Promise<{
   filename: string;
   url: string;
@@ -183,7 +188,8 @@ export async function storeFaceSnapshotDataUrl(
 }> {
   const parsed = parseBase64ImageDataUrl(dataUrl);
   const source = options?.source === 'upload' ? 'upload' : 'camera';
-  const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, source);
+  const targetPose: FaceTargetPose = options?.targetPose ?? 'front';
+  const analyzed = await validateAndAnalyzeFaceBuffer(parsed.buffer, source, targetPose);
   if (!analyzed.quality.ok) {
     throw new FaceVerificationError(
       analyzed.quality.primaryIssue ||
@@ -456,6 +462,7 @@ export async function warmBiometricEngine(): Promise<void> {
 async function analyzeFaceBuffer(
   buffer: Buffer,
   source: 'camera' | 'upload' = 'camera',
+  targetPose: FaceTargetPose = 'front',
 ): Promise<AnalyzedFaceImage> {
   // Orient once and shrink-on-load directly to detection dimensions in a single sharp pass
   const {data, info} = await sharp(buffer)
@@ -498,6 +505,7 @@ async function analyzeFaceBuffer(
     },
     grayPatch: fullGray,
     strictness: 'server',
+    targetPose,
   });
 
   if (
@@ -532,7 +540,7 @@ async function analyzeFaceBuffer(
 
   const rawFaces = (result.face || []).filter((entry) => {
     const box = entry.box || [0, 0, 0, 0];
-    return entry.boxScore >= 0.42 && Math.min(box[2] || 0, box[3] || 0) >= 24;
+    return entry.boxScore >= 0.38 && Math.min(box[2] || 0, box[3] || 0) >= 24;
   });
 
   rawFaces.sort((a, b) => {
@@ -549,6 +557,7 @@ async function analyzeFaceBuffer(
       primaryFace: null,
       grayPatch: fullGray,
       strictness: 'server',
+      targetPose,
     });
     return {quality: noFaceQuality, face: null};
   }
@@ -589,6 +598,7 @@ async function analyzeFaceBuffer(
     },
     grayPatch: faceGray,
     strictness: 'server',
+    targetPose,
   });
 
   const embeddingValid = Array.isArray(primary.embedding) && primary.embedding.length >= 64;
@@ -606,6 +616,79 @@ async function analyzeFaceBuffer(
         }
       : null,
   };
+}
+
+/**
+ * Generates an illumination-normalized face embedding for dim, bright, or uneven lighting
+ * using adaptive gamma / linear tone balancing and contrast normalization.
+ */
+export async function extractLightingNormalizedEmbedding(
+  buffer: Buffer,
+  meanLuma: number,
+): Promise<number[] | null> {
+  try {
+    let pipeline = sharp(buffer)
+      .rotate()
+      .resize({
+        width: MAX_DETECT_DIMENSION,
+        height: MAX_DETECT_DIMENSION,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .removeAlpha()
+      .toColorspace('srgb');
+
+    if (meanLuma < 85) {
+      // Lift shadows softly for dim indoor rooms
+      const gammaVal = meanLuma < 50 ? 2.15 : 1.65;
+      pipeline = pipeline.gamma(gammaVal).normalise({lower: 2, upper: 98}).sharpen({sigma: 0.6});
+    } else if (meanLuma > 185) {
+      // Pull down overexposed highlights without clipping skin tones
+      const scale = meanLuma > 210 ? 0.68 : 0.78;
+      pipeline = pipeline.linear(scale, -6).normalise({lower: 2, upper: 98});
+    } else {
+      // Even out low-contrast / hazy lighting
+      pipeline = pipeline.normalise({lower: 2, upper: 98});
+    }
+
+    const {data, info} = await pipeline.raw().toBuffer({resolveWithObject: true});
+    const width = info.width || 0;
+    const height = info.height || 0;
+    const channels = info.channels || 3;
+    if (width < MIN_CAPTURE_DIMENSION || height < MIN_CAPTURE_DIMENSION) return null;
+
+    const human = await ensureHumanLoaded();
+    const result = await enqueueInference(async () => {
+      const tensor = human.tf.tensor4d(
+        new Float32Array(data),
+        [1, height, width, channels],
+        'float32',
+      );
+      try {
+        return await human.detect(tensor);
+      } finally {
+        human.tf.dispose(tensor);
+      }
+    });
+
+    const candidates = (result.face || []).filter((entry) => {
+      const box = entry.box || [0, 0, 0, 0];
+      return (
+        entry.boxScore >= 0.36 &&
+        Math.min(box[2] || 0, box[3] || 0) >= 24 &&
+        Array.isArray(entry.embedding) &&
+        entry.embedding.length >= 64
+      );
+    });
+    candidates.sort((a, b) => {
+      const areaA = Math.max(1, (a.box[2] || 0) * (a.box[3] || 0));
+      const areaB = Math.max(1, (b.box[2] || 0) * (b.box[3] || 0));
+      return areaB - areaA;
+    });
+    return candidates[0]?.embedding ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -630,8 +713,56 @@ export function cosineToConfidence(cosine: number): number {
   return Math.round(Math.max(0, Math.min(100, ((cosine - 0.3) / (0.96 - 0.3)) * 100)));
 }
 
+export function normalizeFaceEmbedding(raw: number[]): number[] {
+  let normSq = 0;
+  for (let i = 0; i < raw.length; i++) {
+    normSq += raw[i] * raw[i];
+  }
+  const norm = Math.sqrt(normSq);
+  if (!Number.isFinite(norm) || norm <= 0) return raw;
+  return raw.map((v) => v / norm);
+}
+
+export function parseEmbeddingJson(raw: string | null | undefined): number[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length < 64) return null;
+    for (let i = 0; i < parsed.length; i++) {
+      if (typeof parsed[i] !== 'number' || !Number.isFinite(parsed[i])) return null;
+    }
+    return parsed as number[];
+  } catch {
+    return null;
+  }
+}
+
+export function computeNormalizedCentroid(embeddings: number[][]): number[] | null {
+  if (embeddings.length < 2) return null;
+  const dim = embeddings[0].length;
+  if (dim < 64) return null;
+  const sum = new Array<number>(dim).fill(0);
+  let validCount = 0;
+  for (const emb of embeddings) {
+    if (emb.length !== dim) continue;
+    const norm = normalizeFaceEmbedding(emb);
+    for (let i = 0; i < dim; i++) {
+      sum[i] += norm[i];
+    }
+    validCount++;
+  }
+  if (validCount < 2) return null;
+  return normalizeFaceEmbedding(sum);
+}
+
+export interface StoredReferenceEmbedding {
+  angleKey: string;
+  embedding: number[];
+}
+
 export async function verifyLiveFaceAgainstReference(params: {
   referenceUrl: string | null | undefined;
+  referenceEmbeddings?: StoredReferenceEmbedding[];
   liveBuffer: Buffer;
   liveMimeType: string;
   mode?: FaceVerificationMode;
@@ -649,8 +780,11 @@ export async function verifyLiveFaceAgainstReference(params: {
     };
   }
 
+  const cachedRefs = (params.referenceEmbeddings || []).filter(
+    (entry) => Array.isArray(entry.embedding) && entry.embedding.length >= 64,
+  );
   const refFilename = extractFaceFilename(params.referenceUrl);
-  if (!refFilename) {
+  if (cachedRefs.length === 0 && !refFilename) {
     return {
       status: 'review_required',
       confidence: null,
@@ -660,29 +794,35 @@ export async function verifyLiveFaceAgainstReference(params: {
     };
   }
 
-  const refBuffer = await readStoredFileBuffer('faces', refFilename);
-  if (!refBuffer || refBuffer.length === 0) {
-    return {
-      status: 'review_required',
-      confidence: null,
-      method: 'manual_review',
-      summary:
-        'Live capture recorded, but the enrolled reference portrait could not be read. Re-enroll in Settings or confirm manually.',
-    };
-  }
-
   let liveAnalysis: AnalyzedFaceImage;
-  let refAnalysis: AnalyzedFaceImage;
+  const refEmbeddings: StoredReferenceEmbedding[] = [...cachedRefs];
+
   try {
-    [liveAnalysis, refAnalysis] = await withTimeout(
-      Promise.all([
-        params.preAnalyzedLive
-          ? Promise.resolve(params.preAnalyzedLive)
-          : analyzeFaceBuffer(params.liveBuffer, 'camera'),
-        analyzeFaceBuffer(refBuffer, 'camera'),
-      ]),
-      LOCAL_VERIFY_TIMEOUT_MS,
-    );
+    const tasks: Promise<void>[] = [];
+    let resolvedLive: AnalyzedFaceImage | null = params.preAnalyzedLive ?? null;
+    if (!resolvedLive) {
+      tasks.push(
+        analyzeFaceBuffer(params.liveBuffer, 'camera', 'flexible').then((res) => {
+          resolvedLive = res;
+        }),
+      );
+    }
+
+    if (refEmbeddings.length === 0 && refFilename) {
+      tasks.push(
+        (async () => {
+          const refBuffer = await readStoredFileBuffer('faces', refFilename);
+          if (!refBuffer || refBuffer.length === 0) return;
+          const refAnalysis = await analyzeFaceBuffer(refBuffer, 'camera', 'flexible');
+          if (refAnalysis.face) {
+            refEmbeddings.push({angleKey: 'front', embedding: refAnalysis.face.embedding});
+          }
+        })(),
+      );
+    }
+
+    await withTimeout(Promise.all(tasks), LOCAL_VERIFY_TIMEOUT_MS);
+    liveAnalysis = resolvedLive!;
   } catch (err) {
     if (err instanceof FaceVerificationError) {
       throw err;
@@ -700,6 +840,16 @@ export async function verifyLiveFaceAgainstReference(params: {
     );
   }
 
+  if (refEmbeddings.length === 0) {
+    return {
+      status: 'review_required',
+      confidence: null,
+      method: 'manual_review',
+      summary:
+        'Enrolled reference portrait could not be read clearly. Re-enroll in Settings or confirm manually.',
+    };
+  }
+
   if (!liveAnalysis.quality.ok || !liveAnalysis.face) {
     return {
       status: 'review_required',
@@ -707,22 +857,9 @@ export async function verifyLiveFaceAgainstReference(params: {
       method: 'local_biometric',
       summary:
         liveAnalysis.quality.primaryIssue ||
-        'No clear front-facing face detected in the live capture. Center your face and retake.',
+        'No clear face detected in the live capture. Center your face inside the oval and retake.',
     };
   }
-
-  if (!refAnalysis.face) {
-    return {
-      status: 'review_required',
-      confidence: null,
-      method: 'local_biometric',
-      summary:
-        'Enrolled reference portrait does not show a clear front-facing face. Update it in Settings or confirm manually.',
-    };
-  }
-
-  const cos = cosineSimilarity(refAnalysis.face.embedding, liveAnalysis.face.embedding);
-  const confidence = cosineToConfidence(cos);
 
   const suspectedSpoof =
     (liveAnalysis.face.real > 0 && liveAnalysis.face.real < 0.18) ||
@@ -730,6 +867,58 @@ export async function verifyLiveFaceAgainstReference(params: {
       liveAnalysis.face.real < 0.28 &&
       liveAnalysis.face.live > 0 &&
       liveAnalysis.face.live < 0.45);
+
+  // Build candidate gallery: every enrolled pose embedding + normalized multi-angle centroid
+  const gallery: Array<{label: string; embedding: number[]}> = refEmbeddings.map((r) => ({
+    label: r.angleKey,
+    embedding: r.embedding,
+  }));
+  const centroid = computeNormalizedCentroid(refEmbeddings.map((r) => r.embedding));
+  if (centroid) {
+    gallery.push({label: 'centroid', embedding: centroid});
+  }
+
+  const scoreEmbedding = (probe: number[]): {bestCos: number; bestLabel: string} => {
+    let bestCos = -1;
+    let bestLabel = 'front';
+    for (const ref of gallery) {
+      const sim = cosineSimilarity(ref.embedding, probe);
+      if (sim > bestCos) {
+        bestCos = sim;
+        bestLabel = ref.label;
+      }
+    }
+    return {bestCos, bestLabel};
+  };
+
+  let {bestCos: cos, bestLabel} = scoreEmbedding(liveAnalysis.face.embedding);
+  let usedLightingNorm = false;
+
+  // When lighting is dim, bright, or uneven (or score is borderline), run a second pass
+  // with adaptive illumination normalization so shadows/glare don't cause false rejections.
+  const lightingCondition = liveAnalysis.quality.lightingCondition;
+  const needsLightingRescue =
+    lightingCondition === 'dim' ||
+    lightingCondition === 'bright' ||
+    lightingCondition === 'uneven' ||
+    (cos >= 0.56 && cos < 0.78);
+
+  if (!suspectedSpoof && needsLightingRescue) {
+    const normEmbedding = await extractLightingNormalizedEmbedding(
+      params.liveBuffer,
+      liveAnalysis.quality.metrics.meanLuma,
+    );
+    if (normEmbedding) {
+      const normScore = scoreEmbedding(normEmbedding);
+      if (normScore.bestCos > cos) {
+        cos = normScore.bestCos;
+        bestLabel = normScore.bestLabel;
+        usedLightingNorm = true;
+      }
+    }
+  }
+
+  const confidence = cosineToConfidence(cos);
 
   if (suspectedSpoof) {
     return {
@@ -742,11 +931,21 @@ export async function verifyLiveFaceAgainstReference(params: {
   }
 
   if (cos >= 0.76) {
+    const matchDetail =
+      refEmbeddings.length > 1
+        ? usedLightingNorm
+          ? 'Automatically verified across your multi-angle face profile with lighting adjustment.'
+          : bestLabel !== 'front' && bestLabel !== 'centroid'
+            ? `Automatically verified against your enrolled ${bestLabel === 'alt_light' ? 'alternate-lighting' : bestLabel} face angle.`
+            : 'Automatically verified across your enrolled face angles.'
+        : usedLightingNorm
+          ? 'Automatically verified against your enrolled face reference with lighting adjustment.'
+          : 'Automatically verified against enrolled face reference.';
     return {
       status: 'verified',
       confidence,
       method: 'local_biometric',
-      summary: 'Automatically verified against enrolled face reference.',
+      summary: matchDetail,
     };
   }
 
@@ -755,7 +954,8 @@ export async function verifyLiveFaceAgainstReference(params: {
       status: 'review_required',
       confidence,
       method: 'local_biometric',
-      summary: 'Face verification could not be confirmed automatically. Retake in even lighting or confirm at desk.',
+      summary:
+        'Face verification could not be confirmed automatically. Try adjusting your angle slightly or retake in clearer light.',
     };
   }
 

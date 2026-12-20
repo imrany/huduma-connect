@@ -14,6 +14,7 @@ export type {
   DepartmentTaskStatus,
   EmailOtpPurpose,
   EventCategory,
+  FaceReferenceAngleKey,
   FaceVerificationMethod,
   FaceVerificationPurpose,
   FaceVerificationStatus,
@@ -72,4 +73,5 @@ export const directConversations = active.directConversations;
 export const directMessages = active.directMessages;
 export const directMediaAssets = active.directMediaAssets;
 export const directReactions = active.directReactions;
+export const userFaceReferences = active.userFaceReferences;
 

@@ -4,6 +4,7 @@ import {
   evaluateFaceQuality,
   extractGrayscalePatchFromRgba,
   type FaceQualityReport,
+  type FaceTargetPose,
 } from './faceQuality.ts';
 
 export const CAPTURE_MAX_DIM = 640;
@@ -128,6 +129,7 @@ export async function inspectCanvasFaceQuality(
   canvas: HTMLCanvasElement,
   source: 'camera' | 'upload',
   mirrored: boolean,
+  targetPose: FaceTargetPose = 'front',
 ): Promise<FaceQualityReport> {
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   if (!ctx) {
@@ -140,7 +142,7 @@ export async function inspectCanvasFaceQuality(
 
   const rawFaces = (detected.face || []).filter((entry) => {
     const box = entry.box || [0, 0, 0, 0];
-    return entry.boxScore >= 0.42 && Math.min(box[2] || 0, box[3] || 0) >= 24;
+    return entry.boxScore >= 0.38 && Math.min(box[2] || 0, box[3] || 0) >= 24;
   });
 
   rawFaces.sort((a, b) => {
@@ -159,6 +161,7 @@ export async function inspectCanvasFaceQuality(
       primaryFace: null,
       grayPatch: fullPatch,
       strictness: 'live',
+      targetPose,
     });
   }
 
@@ -198,6 +201,7 @@ export async function inspectCanvasFaceQuality(
     },
     grayPatch: facePatch,
     strictness: 'live',
+    targetPose,
   });
 }
 

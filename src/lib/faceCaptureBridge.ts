@@ -44,6 +44,10 @@ export type FaceCaptureResultPayload =
       purpose: FaceCapturePurposeKey;
       status: 'captured';
       dataUrl: string;
+      extraSamples?: Array<{
+        angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light';
+        imageDataUrl: string;
+      }>;
     }
   | {
       purpose: 'settings_enroll';

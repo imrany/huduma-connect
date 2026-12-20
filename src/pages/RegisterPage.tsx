@@ -220,6 +220,10 @@ export const RegisterPage: React.FC = () => {
       existingPasscode: string;
       selectedOnboardingDeptIds: number[];
       faceCaptureDataUrl?: string | null;
+      faceExtraSamples?: Array<{
+        angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light';
+        imageDataUrl: string;
+      }>;
       idCardDataUrl?: string | null;
       idPortraitStatus?: 'idle' | 'detected' | 'missing';
       ocrStatus?: 'idle' | 'reading' | 'extracted' | 'not_found';
@@ -244,6 +248,9 @@ export const RegisterPage: React.FC = () => {
   const [faceCaptureDataUrl, setFaceCaptureDataUrl] = useState<string | null>(
     registerDraft?.faceCaptureDataUrl ?? null,
   );
+  const [faceExtraSamples, setFaceExtraSamples] = useState<
+    Array<{angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light'; imageDataUrl: string}>
+  >(registerDraft?.faceExtraSamples ?? []);
   const idFileInputRef = useRef<HTMLInputElement | null>(null);
   const [idCardDataUrl, setIdCardDataUrl] = useState<string | null>(
     registerDraft?.idCardDataUrl ?? null,
@@ -268,6 +275,7 @@ export const RegisterPage: React.FC = () => {
   useConsumeFaceCaptureResults(['register_face', 'dept_verify_2fa'], (capture) => {
     if (capture.purpose === 'register_face' && capture.status === 'captured') {
       setFaceCaptureDataUrl(capture.dataUrl);
+      setFaceExtraSamples(capture.extraSamples ?? []);
     } else if (capture.purpose === 'dept_verify_2fa' && capture.status === 'dept_verified') {
       autoPulledUserIdRef.current = capture.user.id;
       setVerifiedExistingAccount({user: capture.user, linkToken: capture.linkToken});
@@ -838,6 +846,7 @@ export const RegisterPage: React.FC = () => {
       existingPasscode,
       selectedOnboardingDeptIds,
       faceCaptureDataUrl,
+      faceExtraSamples,
       idCardDataUrl,
       idPortraitStatus,
       ocrStatus,
@@ -847,6 +856,7 @@ export const RegisterPage: React.FC = () => {
     mode,
     idCardDataUrl,
     faceCaptureDataUrl,
+    faceExtraSamples,
     idPortraitStatus,
     ocrStatus,
     ocrHint,
@@ -1034,6 +1044,7 @@ export const RegisterPage: React.FC = () => {
       existingPasscode,
       selectedOnboardingDeptIds,
       faceCaptureDataUrl,
+      faceExtraSamples,
       idCardDataUrl,
       idPortraitStatus,
       ocrStatus,
@@ -1047,10 +1058,10 @@ export const RegisterPage: React.FC = () => {
       purpose: 'register_face',
       returnTo,
       returnLabel: 'Registration',
-      title: 'Capture optional face reference',
+      title: 'Set up multi-angle face reference',
       description:
-        'This private photo is kept encrypted on your account to confirm your identity at service desks and for important account updates.',
-      confirmLabel: 'Use this photo',
+        'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.',
+      confirmLabel: 'Use captured angles',
     });
   };
 
@@ -1194,6 +1205,8 @@ export const RegisterPage: React.FC = () => {
         passcode: citizenPasscode.trim() || undefined,
         acceptedTerms: true,
         faceCaptureDataUrl: faceCaptureDataUrl || undefined,
+        faceExtraSamples:
+          faceCaptureDataUrl && faceExtraSamples.length > 0 ? faceExtraSamples : undefined,
         idCardDataUrl: idCardDataUrl || undefined,
       });
       if (res.requiresEmailVerification && res.verificationToken) {
@@ -1829,7 +1842,12 @@ export const RegisterPage: React.FC = () => {
         form.append('nationalId', normalizedId);
         form.append('password', password);
         if (officerPasscode.trim()) form.append('passcode', officerPasscode.trim());
-        if (faceCaptureDataUrl) form.append('faceCaptureDataUrl', faceCaptureDataUrl);
+        if (faceCaptureDataUrl) {
+          form.append('faceCaptureDataUrl', faceCaptureDataUrl);
+          if (faceExtraSamples.length > 0) {
+            form.append('faceExtraSamples', JSON.stringify(faceExtraSamples));
+          }
+        }
         if (idCardDataUrl) form.append('idCardDataUrl', idCardDataUrl);
       }
       form.append('acceptedTerms', 'true');
@@ -2888,12 +2906,14 @@ export const RegisterPage: React.FC = () => {
                               </div>
                               <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                                 {faceCaptureDataUrl
-                                  ? idCardDataUrl
-                                    ? 'Reference photo captured · Matches your live selfie against your ID photo when registration finishes.'
-                                    : 'Reference photo captured · Used to verify your identity during desk inquiries and phone number changes.'
+                                  ? `${1 + faceExtraSamples.length} ${faceExtraSamples.length > 0 ? 'angles' : 'angle'} captured${
+                                      idCardDataUrl
+                                        ? ' · Matches your live selfie against your ID photo and supports varied angles & lighting.'
+                                        : ' · Used to verify your identity across angles and lighting during desk inquiries and account checks.'
+                                    }`
                                   : idCardDataUrl
-                                    ? 'Optional: capture a quick camera portrait now to also match your live selfie with your uploaded ID photo.'
-                                    : 'Capture a quick camera portrait now so officers and account checks can verify your identity faster later.'}
+                                    ? 'Optional: capture your front and side angles now to also match your live selfie with your uploaded ID photo.'
+                                    : 'Capture your front face and gentle side angles so officers and account checks can confirm your identity across lighting and angles.'}
                               </p>
                             </div>
                           </div>
@@ -2914,7 +2934,10 @@ export const RegisterPage: React.FC = () => {
                             {faceCaptureDataUrl && (
                               <button
                                 type="button"
-                                onClick={() => setFaceCaptureDataUrl(null)}
+                                onClick={() => {
+                                  setFaceCaptureDataUrl(null);
+                                  setFaceExtraSamples([]);
+                                }}
                                 aria-label="Remove captured face photo"
                                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
                               >
@@ -4132,8 +4155,8 @@ export const RegisterPage: React.FC = () => {
                                 </div>
                                 <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                                   {faceCaptureDataUrl
-                                    ? 'Officer reference photo captured · Stored privately on this account.'
-                                    : 'Optional camera capture for staff identity checks and recovery.'}
+                                    ? `Officer face captured (${1 + faceExtraSamples.length} ${faceExtraSamples.length > 0 ? 'angles' : 'angle'}) · Stored privately on this account.`
+                                    : 'Optional multi-angle camera capture for staff identity checks and recovery.'}
                                 </p>
                               </div>
                             </div>
@@ -4153,7 +4176,10 @@ export const RegisterPage: React.FC = () => {
                               {faceCaptureDataUrl && (
                                 <button
                                   type="button"
-                                  onClick={() => setFaceCaptureDataUrl(null)}
+                                  onClick={() => {
+                                    setFaceCaptureDataUrl(null);
+                                    setFaceExtraSamples([]);
+                                  }}
                                   aria-label="Remove captured officer face photo"
                                   className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-red-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
                                 >

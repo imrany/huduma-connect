@@ -19,6 +19,17 @@ export type FaceQualityIssueCode =
   | 'pose_pitch'
   | 'pose_roll';
 
+export type FaceTargetPose = 'front' | 'left' | 'right' | 'up' | 'down' | 'flexible';
+
+export type FaceLightingCondition =
+  | 'ok'
+  | 'dim'
+  | 'bright'
+  | 'uneven'
+  | 'too_dark'
+  | 'too_bright'
+  | 'low_contrast';
+
 export interface FacePatchClarityMetrics {
   meanLuma: number;
   stdLuma: number;
@@ -52,6 +63,8 @@ export interface EvaluateFaceQualityInput {
   patchHeight?: number;
   /** Relaxed slightly on server vs live guide to prevent edge-rounding mismatches. */
   strictness?: 'live' | 'server';
+  /** Desired head angle for enrollment or flexible natural poses for verification. */
+  targetPose?: FaceTargetPose;
 }
 
 export interface FaceQualityReport {
@@ -60,6 +73,9 @@ export interface FaceQualityReport {
   poseOk: boolean;
   clarityOk: boolean;
   lightingOk: boolean;
+  lightingCondition: FaceLightingCondition;
+  /** 0..1 indicator of how close head pose is to the target angle zone. */
+  poseProgress: number;
   primaryIssue: string | null;
   issueCode: FaceQualityIssueCode | null;
   faceCount: number;
@@ -275,12 +291,39 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
   const patchH = input.patchHeight ?? FACE_PATCH_SIZE;
   const metrics = measureGrayPatchClarity(input.grayPatch, patchW, patchH);
   const strict = input.strictness ?? (input.source === 'camera' ? 'live' : 'server');
+  const targetPose: FaceTargetPose = input.targetPose ?? 'front';
+  const isFlexible = targetPose === 'flexible';
+  const isAngledTarget =
+    targetPose === 'left' ||
+    targetPose === 'right' ||
+    targetPose === 'up' ||
+    targetPose === 'down';
 
-  // 1. Lighting & basic signal checks (applies even before face check)
-  const tooDark = metrics.meanLuma < 40 || metrics.darkClipRatio > 0.62;
-  const tooBright = metrics.meanLuma > 230 || metrics.brightClipRatio > 0.58;
-  const lowContrast = metrics.stdLuma < 12;
+  // 1. Lighting & basic signal checks (more tolerant in flexible verification mode
+  //    so dim rooms, backlit windows, and overhead glare still verify via server normalization)
+  const darkFloor = isFlexible ? 22 : strict === 'live' ? 32 : 26;
+  const darkClipFloor = isFlexible ? 0.78 : strict === 'live' ? 0.68 : 0.74;
+  const brightCeil = isFlexible ? 242 : strict === 'live' ? 235 : 240;
+  const brightClipCeil = isFlexible ? 0.72 : strict === 'live' ? 0.62 : 0.68;
+  const contrastFloor = isFlexible ? 9 : 11;
+
+  const tooDark = metrics.meanLuma < darkFloor || metrics.darkClipRatio > darkClipFloor;
+  const tooBright = metrics.meanLuma > brightCeil || metrics.brightClipRatio > brightClipCeil;
+  const lowContrast = metrics.stdLuma < contrastFloor;
   const lightingOk = !tooDark && !tooBright && !lowContrast;
+  const lightingCondition: FaceLightingCondition = tooDark
+    ? 'too_dark'
+    : tooBright
+      ? 'too_bright'
+      : lowContrast
+        ? 'low_contrast'
+        : metrics.meanLuma < 82
+          ? 'dim'
+          : metrics.meanLuma > 188
+            ? 'bright'
+            : metrics.stdLuma < 34
+              ? 'uneven'
+              : 'ok';
 
   if (tooDark) {
     return {
@@ -289,7 +332,9 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
       poseOk: false,
       clarityOk: false,
       lightingOk: false,
-      primaryIssue: 'Lighting is too dark. Face a window or turn on a front light.',
+      lightingCondition,
+      poseProgress: 0,
+      primaryIssue: 'Lighting is too dark to read your face. Turn on a soft front light or move closer to a window.',
       issueCode: 'too_dark',
       faceCount: input.faceCount,
       boxRaw: input.primaryFace?.boxRaw ?? null,
@@ -311,7 +356,9 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
       poseOk: false,
       clarityOk: false,
       lightingOk: false,
-      primaryIssue: 'Image is overexposed or washed out by glare. Move out of direct bright light.',
+      lightingCondition,
+      poseProgress: 0,
+      primaryIssue: 'Image is washed out by glare. Angle slightly away from direct bright light.',
       issueCode: 'too_bright',
       faceCount: input.faceCount,
       boxRaw: input.primaryFace?.boxRaw ?? null,
@@ -333,7 +380,9 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
       poseOk: false,
       clarityOk: false,
       lightingOk: false,
-      primaryIssue: 'Picture looks unclear or hazy. Clean the camera lens and face even lighting.',
+      lightingCondition,
+      poseProgress: 0,
+      primaryIssue: 'Picture looks hazy or flat. Clean the camera lens and face a gentle light source.',
       issueCode: 'low_contrast',
       faceCount: input.faceCount,
       boxRaw: input.primaryFace?.boxRaw ?? null,
@@ -356,10 +405,12 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
       poseOk: false,
       clarityOk: false,
       lightingOk: true,
+      lightingCondition,
+      poseProgress: 0,
       primaryIssue:
         input.source === 'camera'
-          ? 'No clear face detected. Position your face inside the oval and look at the camera.'
-          : 'No clear front-facing face found in this photo. Choose a clear portrait photo.',
+          ? 'No clear face detected. Position your face inside the oval.'
+          : 'No clear face found in this photo. Choose a clear portrait photo.',
       issueCode: 'no_face',
       faceCount: input.faceCount,
       boxRaw: null,
@@ -375,6 +426,8 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
       poseOk: false,
       clarityOk: false,
       lightingOk: true,
+      lightingCondition,
+      poseProgress: 0,
       primaryIssue: 'Multiple faces detected. Only one person should appear in the picture.',
       issueCode: 'multiple_faces',
       faceCount: input.faceCount,
@@ -397,12 +450,30 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
 
   // 3. Position / framing evaluation
   let positionIssue: {code: FaceQualityIssueCode; text: string} | null = null;
-  const edgePadX = strict === 'live' ? 0.025 : 0.015;
-  const edgePadY = strict === 'live' ? 0.02 : 0.012;
-  const minW = input.source === 'camera' ? (strict === 'live' ? 0.21 : 0.17) : 0.14;
-  const minH = input.source === 'camera' ? (strict === 'live' ? 0.25 : 0.21) : 0.18;
-  const maxW = input.source === 'camera' ? (strict === 'live' ? 0.72 : 0.80) : 0.86;
-  const maxH = input.source === 'camera' ? (strict === 'live' ? 0.84 : 0.90) : 0.92;
+  const edgePadX = isFlexible || isAngledTarget ? 0.015 : strict === 'live' ? 0.025 : 0.015;
+  const edgePadY = isFlexible || isAngledTarget ? 0.012 : strict === 'live' ? 0.02 : 0.012;
+  const minW =
+    input.source === 'camera'
+      ? isFlexible
+        ? 0.16
+        : isAngledTarget
+          ? 0.18
+          : strict === 'live'
+            ? 0.21
+            : 0.17
+      : 0.14;
+  const minH =
+    input.source === 'camera'
+      ? isFlexible
+        ? 0.20
+        : isAngledTarget
+          ? 0.22
+          : strict === 'live'
+            ? 0.25
+            : 0.21
+      : 0.18;
+  const maxW = input.source === 'camera' ? (strict === 'live' && !isFlexible ? 0.74 : 0.82) : 0.86;
+  const maxH = input.source === 'camera' ? (strict === 'live' && !isFlexible ? 0.85 : 0.91) : 0.92;
 
   if (nx < edgePadX || nx + nw > 1 - edgePadX || ny < edgePadY || ny + nh > 1 - edgePadY) {
     positionIssue = {
@@ -426,8 +497,8 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
           : 'Face is cropped too closely. Choose a photo showing your full head.',
     };
   } else if (input.source === 'camera') {
-    const tolX = strict === 'live' ? 0.16 : 0.22;
-    const tolY = strict === 'live' ? 0.18 : 0.24;
+    const tolX = isFlexible ? 0.24 : isAngledTarget ? 0.21 : strict === 'live' ? 0.17 : 0.22;
+    const tolY = isFlexible ? 0.25 : isAngledTarget ? 0.22 : strict === 'live' ? 0.19 : 0.24;
     if (visualCx < 0.5 - tolX) {
       positionIssue = {
         code: 'off_center_right',
@@ -456,55 +527,215 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
     };
   }
 
-  // 4. Head pose evaluation (Yaw, Pitch, Roll)
-  const maxYaw = strict === 'live' ? 15 : 19;
-  const maxPitch = strict === 'live' ? 15 : 19;
-  const maxRoll = strict === 'live' ? 13 : 17;
-
+  // 4. Head pose evaluation (supports front, guided angles, and flexible natural verification)
+  // Verified against @vladmandic/human Euler angles on unmirrored frame:
+  // - Turn physical LEFT (toward left side of mirrored preview): yawDeg < 0
+  // - Turn physical RIGHT (toward right side of mirrored preview): yawDeg > 0
+  // - Tilt UP (chin raised): pitchDeg < 0
+  // - Tilt DOWN (chin lowered): pitchDeg > 0
+  const minFaceScore = isAngledTarget ? 0.44 : isFlexible ? 0.42 : 0.52;
+  const minBoxScore = isAngledTarget || isFlexible ? 0.40 : 0.45;
   let poseIssue: {code: FaceQualityIssueCode; text: string} | null = null;
-  if (!face.hasMesh || face.faceScore < 0.55 || face.boxScore < 0.45) {
+  let poseProgress = 0;
+
+  if (!face.hasMesh || face.faceScore < minFaceScore || face.boxScore < minBoxScore) {
     poseIssue = {
       code: 'low_confidence',
-      text: 'Facial features are partly hidden or unclear. Remove sunglasses, masks, or hats and face forward.',
+      text: 'Facial features are partly hidden or unclear. Remove sunglasses, masks, or hats.',
     };
-  } else if (Math.abs(face.yawDeg) > maxYaw) {
-    poseIssue = {
-      code: 'pose_yaw',
-      text: 'Look straight ahead — your head is turned to the side.',
-    };
-  } else if (Math.abs(face.pitchDeg) > maxPitch) {
-    poseIssue = {
-      code: 'pose_pitch',
-      text: 'Look level at the camera — keep your chin straight, not tilted up or down.',
-    };
-  } else if (Math.abs(face.rollDeg) > maxRoll) {
-    poseIssue = {
-      code: 'pose_roll',
-      text: 'Keep your head upright and level without tilting sideways.',
-    };
+    poseProgress = 0;
+  } else if (targetPose === 'flexible') {
+    const maxYaw = strict === 'live' ? 34 : 38;
+    const maxPitch = strict === 'live' ? 28 : 32;
+    const maxRoll = strict === 'live' ? 24 : 28;
+    if (Math.abs(face.yawDeg) > maxYaw) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Turn slightly closer toward the camera so both eyes are visible.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.yawDeg) - maxYaw) / 25);
+    } else if (Math.abs(face.pitchDeg) > maxPitch) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Tilt your head slightly closer to level with the camera.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.pitchDeg) - maxPitch) / 25);
+    } else if (Math.abs(face.rollDeg) > maxRoll) {
+      poseIssue = {
+        code: 'pose_roll',
+        text: 'Straighten your head tilt slightly for a clearer check.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.rollDeg) - maxRoll) / 25);
+    } else {
+      poseProgress = 1;
+    }
+  } else if (targetPose === 'left') {
+    const minTurn = strict === 'live' ? 10 : 7;
+    const maxTurn = strict === 'live' ? 36 : 42;
+    const maxPitch = strict === 'live' ? 22 : 26;
+    const maxRoll = strict === 'live' ? 20 : 24;
+    const turnedLeft = -face.yawDeg;
+    if (turnedLeft < minTurn) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Slowly turn your head slightly to your left.',
+      };
+      poseProgress = Math.max(0.08, Math.min(0.92, Math.max(0, turnedLeft) / minTurn));
+    } else if (turnedLeft > maxTurn) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Turn slightly back toward the center — just a gentle angle left.',
+      };
+      poseProgress = 0.65;
+    } else if (Math.abs(face.pitchDeg) > maxPitch) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Keep your chin level while turning slightly left.',
+      };
+      poseProgress = 0.7;
+    } else if (Math.abs(face.rollDeg) > maxRoll) {
+      poseIssue = {
+        code: 'pose_roll',
+        text: 'Keep your head upright while turning slightly left.',
+      };
+      poseProgress = 0.7;
+    } else {
+      poseProgress = 1;
+    }
+  } else if (targetPose === 'right') {
+    const minTurn = strict === 'live' ? 10 : 7;
+    const maxTurn = strict === 'live' ? 36 : 42;
+    const maxPitch = strict === 'live' ? 22 : 26;
+    const maxRoll = strict === 'live' ? 20 : 24;
+    const turnedRight = face.yawDeg;
+    if (turnedRight < minTurn) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Slowly turn your head slightly to your right.',
+      };
+      poseProgress = Math.max(0.08, Math.min(0.92, Math.max(0, turnedRight) / minTurn));
+    } else if (turnedRight > maxTurn) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Turn slightly back toward the center — just a gentle angle right.',
+      };
+      poseProgress = 0.65;
+    } else if (Math.abs(face.pitchDeg) > maxPitch) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Keep your chin level while turning slightly right.',
+      };
+      poseProgress = 0.7;
+    } else if (Math.abs(face.rollDeg) > maxRoll) {
+      poseIssue = {
+        code: 'pose_roll',
+        text: 'Keep your head upright while turning slightly right.',
+      };
+      poseProgress = 0.7;
+    } else {
+      poseProgress = 1;
+    }
+  } else if (targetPose === 'up') {
+    const minTilt = strict === 'live' ? 8 : 5;
+    const maxTilt = strict === 'live' ? 30 : 36;
+    const maxYaw = strict === 'live' ? 20 : 24;
+    const tiltedUp = -face.pitchDeg;
+    if (tiltedUp < minTilt) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Gently raise your chin slightly upward.',
+      };
+      poseProgress = Math.max(0.08, Math.min(0.92, Math.max(0, tiltedUp) / minTilt));
+    } else if (tiltedUp > maxTilt) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Lower your chin slightly — just a gentle upward tilt.',
+      };
+      poseProgress = 0.65;
+    } else if (Math.abs(face.yawDeg) > maxYaw) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Face forward while tilting your chin slightly up.',
+      };
+      poseProgress = 0.7;
+    } else {
+      poseProgress = 1;
+    }
+  } else if (targetPose === 'down') {
+    const minTilt = strict === 'live' ? 8 : 5;
+    const maxTilt = strict === 'live' ? 30 : 36;
+    const maxYaw = strict === 'live' ? 20 : 24;
+    const tiltedDown = face.pitchDeg;
+    if (tiltedDown < minTilt) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Gently lower your chin slightly downward.',
+      };
+      poseProgress = Math.max(0.08, Math.min(0.92, Math.max(0, tiltedDown) / minTilt));
+    } else if (tiltedDown > maxTilt) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Raise your chin slightly — just a gentle downward tilt.',
+      };
+      poseProgress = 0.65;
+    } else if (Math.abs(face.yawDeg) > maxYaw) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Face forward while tilting your chin slightly down.',
+      };
+      poseProgress = 0.7;
+    } else {
+      poseProgress = 1;
+    }
+  } else {
+    // 'front'
+    const maxYaw = strict === 'live' ? 15 : 19;
+    const maxPitch = strict === 'live' ? 15 : 19;
+    const maxRoll = strict === 'live' ? 13 : 17;
+    if (Math.abs(face.yawDeg) > maxYaw) {
+      poseIssue = {
+        code: 'pose_yaw',
+        text: 'Look straight ahead — your head is turned to the side.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.yawDeg) - maxYaw) / 20);
+    } else if (Math.abs(face.pitchDeg) > maxPitch) {
+      poseIssue = {
+        code: 'pose_pitch',
+        text: 'Look level at the camera — keep your chin straight.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.pitchDeg) - maxPitch) / 20);
+    } else if (Math.abs(face.rollDeg) > maxRoll) {
+      poseIssue = {
+        code: 'pose_roll',
+        text: 'Keep your head upright and level without tilting sideways.',
+      };
+      poseProgress = Math.max(0.2, 1 - (Math.abs(face.rollDeg) - maxRoll) / 20);
+    } else {
+      poseProgress = 1;
+    }
   }
 
   // 5. Sharpness & blur evaluation on the face crop
-  // Both smoothed Laplacian variance and 95th-percentile gradient must clear focus floor.
-  const minLapVar = strict === 'live' ? 38 : 34;
-  const minP95Grad = strict === 'live' ? 10 : 8;
+  // Slightly relaxed in flexible / dim-light conditions so low-light smoothing doesn't block valid users.
+  const minLapVar = isFlexible ? 26 : strict === 'live' ? 32 : 28;
+  const minP95Grad = isFlexible ? 7 : strict === 'live' ? 9 : 7;
   const isBlurry =
     metrics.lapVariance < minLapVar ||
     metrics.p95Gradient < minP95Grad ||
-    (metrics.lapVariance < 45 && metrics.p95Gradient < 12);
+    (metrics.lapVariance < (isFlexible ? 32 : 40) && metrics.p95Gradient < (isFlexible ? 9 : 11));
 
   let clarityIssue: {code: FaceQualityIssueCode; text: string} | null = null;
-  if (face.faceScore < 0.52 || face.boxScore < 0.45) {
+  if (face.faceScore < minFaceScore || face.boxScore < minBoxScore) {
     clarityIssue = {
       code: 'low_confidence',
-      text: 'Face picture is unclear or obscured. Ensure your full face is visible in even light.',
+      text: 'Face picture is unclear or obscured. Ensure your full face is visible.',
     };
   } else if (isBlurry) {
     clarityIssue = {
       code: 'blurry',
       text:
         input.source === 'camera'
-          ? 'Picture looks blurry or out of focus. Hold steady in good lighting.'
+          ? 'Picture looks blurry or out of focus. Hold steady for a moment.'
           : 'Selected photo is blurry or out of focus. Please choose a sharp, clear portrait.',
     };
   }
@@ -520,6 +751,8 @@ export function evaluateFaceQuality(input: EvaluateFaceQualityInput): FaceQualit
     poseOk,
     clarityOk,
     lightingOk,
+    lightingCondition,
+    poseProgress,
     primaryIssue: primary ? primary.text : null,
     issueCode: primary ? primary.code : null,
     faceCount: input.faceCount,
