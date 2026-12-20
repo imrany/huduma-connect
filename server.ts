@@ -14922,29 +14922,62 @@ async function startServer() {
           caller.role === 'admin' || hasAdminRight(caller, 'canManageSettings');
         const canReadAudit = caller.role === 'admin' || canManageUsers || canManageSettings;
 
+        const ADMIN_INACTIVITY_THRESHOLD_MS = 30 * 60 * 1000;
         const cfg = await getAppConfigMap();
         const storedSeenRaw = (cfg[`admin_briefing_seen:${caller.id}`] || '').trim();
         const storedSeenValid =
           storedSeenRaw && Number.isFinite(Date.parse(storedSeenRaw)) ? storedSeenRaw : null;
 
-        let sinceAt = storedSeenValid;
-        if (!sinceAt) {
-          const recentSessions = await db
-            .select({createdAt: userSessions.createdAt})
-            .from(userSessions)
-            .where(eq(userSessions.userId, caller.id))
-            .orderBy(desc(userSessions.createdAt))
-            .limit(2);
-          sinceAt =
-            recentSessions[1]?.createdAt ||
-            new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        }
+        const recentSessions = await db
+          .select({
+            createdAt: userSessions.createdAt,
+            lastActiveAt: userSessions.lastActiveAt,
+          })
+          .from(userSessions)
+          .where(eq(userSessions.userId, caller.id))
+          .orderBy(desc(userSessions.createdAt))
+          .limit(2);
+
+        const currentSessionCreatedAt = recentSessions[0]?.createdAt || null;
+        const previousSessionActivityAt =
+          recentSessions[1]?.lastActiveAt || recentSessions[1]?.createdAt || null;
+
+        const currentLoginTs = currentSessionCreatedAt ? Date.parse(currentSessionCreatedAt) : NaN;
+        const prevActivityTs = previousSessionActivityAt
+          ? Date.parse(previousSessionActivityAt)
+          : storedSeenValid
+            ? Date.parse(storedSeenValid)
+            : NaN;
+        const storedSeenTs = storedSeenValid ? Date.parse(storedSeenValid) : NaN;
+
+        const alreadyAckedThisSession =
+          Number.isFinite(storedSeenTs) &&
+          Number.isFinite(currentLoginTs) &&
+          storedSeenTs >= currentLoginTs;
+
+        // Trigger the reminder only when the admin logged in after being inactive for a while
+        // and hasn't already acknowledged updates during this login session.
+        const inactiveGapMs =
+          Number.isFinite(currentLoginTs) && Number.isFinite(prevActivityTs)
+            ? currentLoginTs - prevActivityTs
+            : 0;
+        const wasInactiveOnLogin =
+          !alreadyAckedThisSession && inactiveGapMs >= ADMIN_INACTIVITY_THRESHOLD_MS;
+
+        const sinceAt =
+          storedSeenValid ||
+          previousSessionActivityAt ||
+          new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const nowIso = new Date().toISOString();
 
         const allDepts = await db.select().from(departments).orderBy(desc(departments.id));
         const pendingDeptRows = canManageDepartments
           ? allDepts.filter(
-              (d) => !d.isGeneral && getDeptRoomType(d) === 'department' && !d.isApproved,
+              (d) =>
+                !d.isGeneral &&
+                getDeptRoomType(d) === 'department' &&
+                !d.isApproved &&
+                d.createdById !== caller.id,
             )
           : [];
         const pendingDepartmentItems = pendingDeptRows.slice(0, 10).map((d) => ({
@@ -14973,7 +15006,12 @@ async function startServer() {
               await db
                 .select({count: sql<number>`cast(count(*) as integer)`})
                 .from(nationalIdVerifications)
-                .where(eq(nationalIdVerifications.status, 'pending_review'))
+                .where(
+                  and(
+                    eq(nationalIdVerifications.status, 'pending_review'),
+                    ne(nationalIdVerifications.userId, caller.id),
+                  ),
+                )
             )[0]?.count || 0;
 
           pendingPhoneChanges =
@@ -14981,7 +15019,12 @@ async function startServer() {
               await db
                 .select({count: sql<number>`cast(count(*) as integer)`})
                 .from(phoneChangeRequests)
-                .where(eq(phoneChangeRequests.status, 'pending'))
+                .where(
+                  and(
+                    eq(phoneChangeRequests.status, 'pending'),
+                    ne(phoneChangeRequests.userId, caller.id),
+                  ),
+                )
             )[0]?.count || 0;
 
           pendingDataExports =
@@ -14989,7 +15032,12 @@ async function startServer() {
               await db
                 .select({count: sql<number>`cast(count(*) as integer)`})
                 .from(dataExportRequests)
-                .where(eq(dataExportRequests.status, 'pending'))
+                .where(
+                  and(
+                    eq(dataExportRequests.status, 'pending'),
+                    ne(dataExportRequests.userId, caller.id),
+                  ),
+                )
             )[0]?.count || 0;
 
           lockedUsers =
@@ -15000,6 +15048,7 @@ async function startServer() {
                 .where(
                   and(
                     eq(users.isBlocked, false),
+                    ne(users.id, caller.id),
                     isNotNull(users.lockedUntil),
                     gt(users.lockedUntil, nowIso),
                   ),
@@ -15045,6 +15094,7 @@ async function startServer() {
             .select({
               id: complianceAuditLogs.id,
               actorUserId: complianceAuditLogs.actorUserId,
+              targetUserId: complianceAuditLogs.targetUserId,
               category: complianceAuditLogs.category,
               action: complianceAuditLogs.action,
               summary: complianceAuditLogs.summary,
@@ -15058,13 +15108,10 @@ async function startServer() {
           const filteredHighlights = auditRows.filter((row) => {
             if (row.action === 'department_registered' && !canManageDepartments) return false;
             if (row.action === 'citizen_registered' && !canManageUsers) return false;
-            if (
-              row.actorUserId === caller.id &&
-              row.action !== 'department_registered' &&
-              row.category !== 'security'
-            ) {
-              return false;
-            }
+            // Never remind the admin about actions they performed themselves.
+            if (row.actorUserId === caller.id) return false;
+            // Never remind the admin about self-account changes with no external actor.
+            if (row.targetUserId === caller.id && row.actorUserId === null) return false;
             return (
               row.category === 'security' ||
               row.category === 'erasure' ||
@@ -15117,6 +15164,8 @@ async function startServer() {
         const unseenCount = newMembers + recentNotableEventsCount;
         const attentionCount = pendingCount + unseenCount;
 
+        const shouldShowReminder = wasInactiveOnLogin && attentionCount > 0;
+
         res.json({
           hasAttention: attentionCount > 0,
           attentionCount,
@@ -15124,6 +15173,8 @@ async function startServer() {
           unseenCount,
           sinceAt,
           lastAckAt: storedSeenValid,
+          wasInactiveOnLogin,
+          shouldShowReminder,
           counts: {
             pendingDepartments,
             pendingNationalIdVerifications,

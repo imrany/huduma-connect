@@ -144,6 +144,7 @@ export const AdminAttentionReminder: React.FC = () => {
       !isExcludedRoute &&
       !activeCapture &&
       attention &&
+      attention.shouldShowReminder === true &&
       attentionCount > 0 &&
       attentionSignature &&
       dismissedSig !== attentionSignature,

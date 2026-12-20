@@ -1076,6 +1076,8 @@ export interface AdminAttentionSummary {
   unseenCount: number;
   sinceAt: string;
   lastAckAt: string | null;
+  wasInactiveOnLogin?: boolean;
+  shouldShowReminder?: boolean;
   counts: {
     pendingDepartments: number;
     pendingNationalIdVerifications: number;
