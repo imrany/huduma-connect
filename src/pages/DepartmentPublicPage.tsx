@@ -224,9 +224,9 @@ export const DepartmentPublicPage: React.FC = () => {
 
   return (
     <div className="flex min-h-screen flex-col text-black dark:text-neutral-100">
-      <SiteHeader branding={branding} activeTab="none" joinSlug={slug} />
+      <SiteHeader branding={branding} activeTab="none" joinSlug={slug} floating hideExplore />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 lg:py-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pt-20 pb-10 lg:pt-24 lg:pb-14">
         <div className="mb-6">
           <button
             type="button"
