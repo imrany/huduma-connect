@@ -438,7 +438,11 @@ export const SettingsPage: React.FC = () => {
         }
         void refreshUser();
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
-        toast.success('Face reference saved securely to your account.');
+        toast.success(
+          capture.user.faceReferenceLocked
+            ? 'All 6 face angles saved and locked to your account.'
+            : 'Face reference angles saved securely to your account.',
+        );
       } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
         void queryClient.invalidateQueries({queryKey: ['my-sessions', user.id]});
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
@@ -497,6 +501,12 @@ export const SettingsPage: React.FC = () => {
           : mode === 'link_device'
             ? 'settings_link_device'
             : 'settings_self_check';
+    const existingAngles =
+      mode === 'enroll' && user.hasFaceReference
+        ? user.faceSampleAngles?.length
+          ? [...user.faceSampleAngles]
+          : (['front'] as const)
+        : undefined;
     setPendingFaceCaptureRequest({
       purpose,
       returnTo: '/settings',
@@ -504,7 +514,7 @@ export const SettingsPage: React.FC = () => {
       title:
         mode === 'enroll'
           ? user.hasFaceReference
-            ? 'Update face angles & reference'
+            ? 'Add remaining face angles'
             : 'Set up multi-angle Face ID'
           : mode === 'phone_change'
             ? 'Live identity check for phone change'
@@ -513,7 +523,9 @@ export const SettingsPage: React.FC = () => {
               : 'Run live face verification check',
       description:
         mode === 'enroll'
-          ? 'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.'
+          ? user.hasFaceReference
+            ? 'Already-configured angles are skipped automatically — capture the remaining angles in one smooth pass.'
+            : 'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.'
           : mode === 'link_device'
             ? 'Capture a live camera frame to verify your identity and mark this browser as a linked device.'
             : 'Capture a live camera frame to compare against your enrolled face reference.',
@@ -524,6 +536,7 @@ export const SettingsPage: React.FC = () => {
             ? 'Verify & link device'
             : 'Verify live capture',
       busyLabel: mode === 'enroll' ? 'Saving…' : 'Verifying…',
+      meta: existingAngles && existingAngles.length > 0 ? {enrolledAngles: [...existingAngles]} : undefined,
     });
   };
 

@@ -1054,14 +1054,24 @@ export const RegisterPage: React.FC = () => {
       typeof window !== 'undefined'
         ? `${window.location.pathname}${window.location.search}`
         : '/register';
+    const initialCaptured = faceCaptureDataUrl
+      ? {
+          front: faceCaptureDataUrl,
+          ...Object.fromEntries(
+            (faceExtraSamples || []).map((sample) => [sample.angleKey, sample.imageDataUrl]),
+          ),
+        }
+      : undefined;
     setPendingFaceCaptureRequest({
       purpose: 'register_face',
       returnTo,
       returnLabel: 'Registration',
-      title: 'Set up multi-angle face reference',
-      description:
-        'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.',
+      title: faceCaptureDataUrl ? 'Continue multi-angle face setup' : 'Set up multi-angle face reference',
+      description: faceCaptureDataUrl
+        ? 'Already-captured angles stay saved — continue smoothly through any remaining angles.'
+        : 'Capture your front face and gentle side or tilt angles so verification works smoothly across angles and lighting.',
       confirmLabel: 'Use captured angles',
+      ...(initialCaptured ? {meta: {initialCaptured}} : {}),
     });
   };
 

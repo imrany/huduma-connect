@@ -1528,7 +1528,7 @@ export const api = {
     }),
 
   uploadFaceReference: (
-    imageDataUrl: string,
+    imageDataUrl?: string,
     extraSamples?: Array<{
       angleKey: 'left' | 'right' | 'up' | 'down' | 'alt_light';
       imageDataUrl: string;
@@ -1536,11 +1536,10 @@ export const api = {
   ) =>
     apiFetch<{user: UserProfile}>('/api/auth/face-reference', {
       method: 'POST',
-      body: JSON.stringify(
-        extraSamples && extraSamples.length > 0
-          ? {imageDataUrl, extraSamples}
-          : {imageDataUrl},
-      ),
+      body: JSON.stringify({
+        ...(imageDataUrl ? {imageDataUrl} : {}),
+        ...(extraSamples && extraSamples.length > 0 ? {extraSamples} : {}),
+      }),
     }),
 
   deleteFaceReference: (currentPassword: string) =>

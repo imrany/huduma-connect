@@ -16,6 +16,8 @@ export type FaceCapturePurposeKey =
   | 'login_device_challenge'
   | 'dept_verify_2fa';
 
+export type FaceEnrollAngleKey = 'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light';
+
 export interface FaceCaptureContextMeta {
   identifier?: string;
   acceptedTerms?: boolean;
@@ -24,6 +26,8 @@ export interface FaceCaptureContextMeta {
   userId?: number;
   verificationId?: number;
   enrollIfMissing?: boolean;
+  enrolledAngles?: FaceEnrollAngleKey[];
+  initialCaptured?: Partial<Record<FaceEnrollAngleKey, string>>;
 }
 
 export interface FaceCaptureRequest {

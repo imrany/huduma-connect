@@ -33,7 +33,7 @@ import {type FaceQualityReport, type FaceTargetPose} from '../lib/faceQuality.ts
 
 const DETECT_WIDTH = 360;
 const LIVE_DETECT_INTERVAL_MS = 95;
-const MULTI_ANGLE_ADVANCE_PAUSE_MS = 450;
+const MULTI_ANGLE_ADVANCE_PAUSE_MS = 350;
 
 type EnrollAngleKey = 'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light';
 type ExtraEnrollAngleKey = Exclude<EnrollAngleKey, 'front'>;
@@ -88,6 +88,22 @@ const ENROLL_STEPS: EnrollAngleStep[] = [
   },
 ];
 
+function findNextPendingEnrollStep(
+  afterKey: EnrollAngleKey | null,
+  capturedMap: Partial<Record<EnrollAngleKey, string>>,
+  enrolledSet: ReadonlySet<EnrollAngleKey>,
+): EnrollAngleStep | undefined {
+  const isDone = (key: EnrollAngleKey) => Boolean(capturedMap[key] || enrolledSet.has(key));
+  if (!afterKey) {
+    return ENROLL_STEPS.find((step) => !isDone(step.key));
+  }
+  const currentIdx = ENROLL_STEPS.findIndex((step) => step.key === afterKey);
+  return (
+    ENROLL_STEPS.find((step, idx) => idx > currentIdx && !isDone(step.key)) ||
+    ENROLL_STEPS.find((step) => step.key !== afterKey && !isDone(step.key))
+  );
+}
+
 export const FaceCaptureModal: React.FC = () => {
   // The modal tracks the shared capture request, so any page can open it by
   // setting a request. No navigation happens, so the host page keeps its state.
@@ -102,6 +118,8 @@ export const FaceCaptureModal: React.FC = () => {
   const detectorRef = useRef<BrowserHumanInstance | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const autoTriggeredRef = useRef(false);
+  const flashActiveRef = useRef(false);
+  const snapInFlightRef = useRef(false);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const captureFrameRef = useRef<() => Promise<void>>(async () => {});
   const lastSessionRef = useRef<FaceCaptureRequest | null>(null);
@@ -124,6 +142,8 @@ export const FaceCaptureModal: React.FC = () => {
 
   const isMultiAngleEnroll =
     session?.purpose === 'settings_enroll' || session?.purpose === 'register_face';
+  const enrolledAngleList = session?.meta?.enrolledAngles || [];
+  const enrolledAngleSet = new Set<EnrollAngleKey>(enrolledAngleList);
   const isFlexibleVerify =
     Boolean(session) &&
     !isMultiAngleEnroll &&
@@ -160,10 +180,12 @@ export const FaceCaptureModal: React.FC = () => {
     }
   }, []);
 
-  // Fresh open: clear any leftovers from the previous capture run
+  // Fresh open: seed any already-captured/enrolled angles and jump straight to the next missing angle
   useEffect(() => {
     if (session && !lastSessionRef.current) {
       clearAdvanceTimer();
+      flashActiveRef.current = false;
+      snapInFlightRef.current = false;
       setPreviewDataUrl(null);
       setCameraState('idle');
       setLiveReport(null);
@@ -173,9 +195,30 @@ export const FaceCaptureModal: React.FC = () => {
       setSubmitting(false);
       setAutoCaptureEnabled(session.autoCapture !== false);
       setFlashAngle(null);
-      setActiveEnrollAngle('front');
-      setCapturedAngles({});
-      setEnrollReviewMode(false);
+
+      const initialMap: Partial<Record<EnrollAngleKey, string>> = session.meta?.initialCaptured
+        ? {...session.meta.initialCaptured}
+        : {};
+      const sessionEnrolledSet = new Set<EnrollAngleKey>(session.meta?.enrolledAngles || []);
+      const firstPending = findNextPendingEnrollStep(null, initialMap, sessionEnrolledSet);
+
+      setCapturedAngles(initialMap);
+      if (
+        (session.purpose === 'settings_enroll' || session.purpose === 'register_face') &&
+        firstPending
+      ) {
+        setActiveEnrollAngle(firstPending.key);
+        setEnrollReviewMode(false);
+      } else if (
+        (session.purpose === 'settings_enroll' || session.purpose === 'register_face') &&
+        Object.keys(initialMap).length > 0
+      ) {
+        setActiveEnrollAngle('front');
+        setEnrollReviewMode(true);
+      } else {
+        setActiveEnrollAngle('front');
+        setEnrollReviewMode(false);
+      }
       autoTriggeredRef.current = false;
     }
     lastSessionRef.current = session;
@@ -276,11 +319,10 @@ export const FaceCaptureModal: React.FC = () => {
     };
   }, [enrollReviewMode, previewDataUrl, session, startCamera, stopStream]);
 
-  // Reset streak/trigger cleanly whenever switching target angle
+  // Reset trigger streak cleanly when switching target angle without blanking live guide
   useEffect(() => {
     autoTriggeredRef.current = false;
     setStableReady(false);
-    setLiveReport(null);
     setErrorMessage(null);
   }, [activeEnrollAngle]);
 
@@ -311,7 +353,7 @@ export const FaceCaptureModal: React.FC = () => {
       if (cancelled) return;
       rafId = requestAnimationFrame(tick);
 
-      if (running || now - lastRunAt < LIVE_DETECT_INTERVAL_MS) return;
+      if (running || flashActiveRef.current || now - lastRunAt < LIVE_DETECT_INTERVAL_MS) return;
       const video = videoRef.current;
       const detector = detectorRef.current;
       if (
@@ -340,13 +382,13 @@ export const FaceCaptureModal: React.FC = () => {
 
       void inspectCanvasFaceQuality(detector, canvas, 'camera', true, activeTargetPose)
         .then((report) => {
-          if (cancelled) return;
+          if (cancelled || flashActiveRef.current) return;
           setLiveReport(report);
           if (report.ok) {
             okStreak = Math.min(4, okStreak + 1);
             if (okStreak >= 2) {
               setStableReady(true);
-              if (effectiveAutoCapture && !autoTriggeredRef.current) {
+              if (effectiveAutoCapture && !autoTriggeredRef.current && !flashActiveRef.current) {
                 autoTriggeredRef.current = true;
                 void captureFrameRef.current();
               }
@@ -381,7 +423,7 @@ export const FaceCaptureModal: React.FC = () => {
 
   const submitCaptureForPurpose = useCallback(
     async (
-      dataUrl: string,
+      dataUrl: string | undefined,
       extraSamples?: Array<{angleKey: ExtraEnrollAngleKey; imageDataUrl: string}>,
     ) => {
       if (!session) return;
@@ -391,26 +433,29 @@ export const FaceCaptureModal: React.FC = () => {
       try {
         let payload: FaceCaptureResultPayload;
 
-        switch (session.purpose) {
-          case 'national_id_selfie':
-          case 'register_face': {
-            payload = {
-              purpose: session.purpose,
-              status: 'captured',
-              dataUrl,
-              ...(extraSamples && extraSamples.length > 0 ? {extraSamples} : {}),
-            };
-            break;
+        if (session.purpose === 'settings_enroll') {
+          const res = await api.uploadFaceReference(dataUrl, extraSamples);
+          payload = {
+            purpose: 'settings_enroll',
+            status: 'completed',
+            user: res.user,
+          };
+        } else {
+          if (!dataUrl) {
+            throw new Error('Capture a clear photo first.');
           }
-          case 'settings_enroll': {
-            const res = await api.uploadFaceReference(dataUrl, extraSamples);
-            payload = {
-              purpose: 'settings_enroll',
-              status: 'completed',
-              user: res.user,
-            };
-            break;
-          }
+
+          switch (session.purpose) {
+            case 'national_id_selfie':
+            case 'register_face': {
+              payload = {
+                purpose: session.purpose,
+                status: 'captured',
+                dataUrl,
+                ...(extraSamples && extraSamples.length > 0 ? {extraSamples} : {}),
+              };
+              break;
+            }
           case 'settings_self_check':
           case 'settings_phone_change': {
             const res = await api.verifyLiveFace({
@@ -611,13 +656,14 @@ export const FaceCaptureModal: React.FC = () => {
             break;
           }
         }
+        }
 
         storeFaceCaptureResult(payload);
         closeSession();
       } catch (err) {
-        if (!isMultiAngleEnroll) {
+        if (!isMultiAngleEnroll && dataUrl) {
           setPreviewDataUrl(dataUrl);
-        } else {
+        } else if (isMultiAngleEnroll) {
           setEnrollReviewMode(true);
         }
         setErrorMessage(
@@ -632,7 +678,9 @@ export const FaceCaptureModal: React.FC = () => {
 
   const handleSaveMultiAngleProfile = async () => {
     const frontUrl = capturedAngles.front;
-    if (!frontUrl) {
+    const frontAlreadyEnrolled =
+      session?.purpose === 'settings_enroll' && enrolledAngleSet.has('front');
+    if (!frontUrl && !frontAlreadyEnrolled) {
       setErrorMessage('Capture the Front angle first before saving your face profile.');
       setEnrollReviewMode(false);
       setActiveEnrollAngle('front');
@@ -646,11 +694,16 @@ export const FaceCaptureModal: React.FC = () => {
         extraSamples.push({angleKey: step.key, imageDataUrl: url});
       }
     }
+    if (session?.purpose === 'settings_enroll' && !frontUrl && extraSamples.length === 0) {
+      setErrorMessage('Capture at least one new face angle to update your profile.');
+      setEnrollReviewMode(false);
+      return;
+    }
     await submitCaptureForPurpose(frontUrl, extraSamples);
   };
 
   const handleCaptureFrame = async () => {
-    if (!session) return;
+    if (!session || snapInFlightRef.current) return;
     const video = videoRef.current;
     if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) {
       setErrorMessage('Camera feed is still warming up. Try again in a moment.');
@@ -665,7 +718,11 @@ export const FaceCaptureModal: React.FC = () => {
       return;
     }
 
-    setValidatingSnap(true);
+    snapInFlightRef.current = true;
+    const showBlockingSpinner = !isMultiAngleEnroll || !detectorRef.current;
+    if (showBlockingSpinner) {
+      setValidatingSnap(true);
+    }
     setErrorMessage(null);
     try {
       const ratio = Math.min(1, CAPTURE_MAX_DIM / Math.max(video.videoWidth, video.videoHeight));
@@ -725,13 +782,13 @@ export const FaceCaptureModal: React.FC = () => {
           [justCaptured]: dataUrl,
         };
         setCapturedAngles(nextMap);
+        flashActiveRef.current = true;
         setFlashAngle(justCaptured);
         clearAdvanceTimer();
         advanceTimerRef.current = setTimeout(() => {
+          flashActiveRef.current = false;
           setFlashAngle(null);
-          const currentIdx = ENROLL_STEPS.findIndex((s) => s.key === justCaptured);
-          const nextUnfilled = ENROLL_STEPS.find((s, i) => i > currentIdx && !nextMap[s.key]) ||
-            ENROLL_STEPS.find((s) => !nextMap[s.key]);
+          const nextUnfilled = findNextPendingEnrollStep(justCaptured, nextMap, enrolledAngleSet);
           if (nextUnfilled) {
             setActiveEnrollAngle(nextUnfilled.key);
           } else {
@@ -756,7 +813,10 @@ export const FaceCaptureModal: React.FC = () => {
         err instanceof Error ? err.message : 'Failed to validate camera snapshot clarity.',
       );
     } finally {
-      setValidatingSnap(false);
+      snapInFlightRef.current = false;
+      if (showBlockingSpinner) {
+        setValidatingSnap(false);
+      }
     }
   };
 
@@ -772,21 +832,50 @@ export const FaceCaptureModal: React.FC = () => {
 
   const handleSelectEnrollAngle = (angle: EnrollAngleKey) => {
     clearAdvanceTimer();
+    flashActiveRef.current = false;
     setFlashAngle(null);
     setEnrollReviewMode(false);
     setActiveEnrollAngle(angle);
+  };
+
+  const handleSkipCurrentAngle = () => {
+    clearAdvanceTimer();
+    flashActiveRef.current = false;
+    setFlashAngle(null);
+    const nextUnfilled = findNextPendingEnrollStep(
+      activeEnrollAngle,
+      capturedAngles,
+      enrolledAngleSet,
+    );
+    if (nextUnfilled) {
+      setActiveEnrollAngle(nextUnfilled.key);
+    } else {
+      stopStream();
+      setEnrollReviewMode(true);
+    }
   };
 
   if (!session) return null;
 
   const isBusy = submitting || validatingSnap;
   const activeStep = ENROLL_STEPS.find((s) => s.key === activeEnrollAngle) || ENROLL_STEPS[0];
-  const capturedCount = ENROLL_STEPS.filter((s) => Boolean(capturedAngles[s.key])).length;
-  const hasFront = Boolean(capturedAngles.front);
+  const isStepReady = (key: EnrollAngleKey) =>
+    Boolean(capturedAngles[key] || (session.purpose === 'settings_enroll' && enrolledAngleSet.has(key)));
+  const newCapturedCount = ENROLL_STEPS.filter((s) => Boolean(capturedAngles[s.key])).length;
+  const totalReadyCount = ENROLL_STEPS.filter((s) => isStepReady(s.key)).length;
+  const hasFront = isStepReady('front');
   const hasCoreAngles =
-    Boolean(capturedAngles.front) &&
-    Boolean(capturedAngles.left) &&
-    Boolean(capturedAngles.right);
+    isStepReady('front') && isStepReady('left') && isStepReady('right');
+  const hasPriorServerEnrollment =
+    session.purpose === 'settings_enroll' && enrolledAngleSet.size > 0;
+  const canSaveEnrollProfile = hasPriorServerEnrollment
+    ? hasFront && newCapturedCount > 0
+    : Boolean(capturedAngles.front);
+  const nextAfterSkip = findNextPendingEnrollStep(
+    activeEnrollAngle,
+    capturedAngles,
+    enrolledAngleSet,
+  );
 
   const guideStatus: 'loading' | 'ready' | 'adjust' =
     detectorState === 'loading'
@@ -880,7 +969,7 @@ export const FaceCaptureModal: React.FC = () => {
     const isLocked = guideStatus === 'ready' || flashAngle !== null;
     const toneClass = isLocked
       ? 'bg-emerald-500/90 text-white'
-      : 'bg-black/65 text-white animate-pulse';
+      : 'bg-black/65 text-white transition-colors duration-150';
 
     if (activeEnrollAngle === 'left') {
       return (
@@ -977,16 +1066,18 @@ export const FaceCaptureModal: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-neutral-800 dark:text-neutral-200">
                   {enrollReviewMode
-                    ? `All ${capturedCount} angles ready to save`
+                    ? `${totalReadyCount} of ${ENROLL_STEPS.length} angles ready to save`
                     : `Step: ${activeStep.title}${activeStep.optional ? ' (optional)' : ''}`}
                 </span>
                 <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
-                  {capturedCount}/{ENROLL_STEPS.length} captured
+                  {totalReadyCount}/{ENROLL_STEPS.length} ready
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {ENROLL_STEPS.map((step) => {
                   const capturedUrl = capturedAngles[step.key];
+                  const alreadySaved = !capturedUrl && session.purpose === 'settings_enroll' && enrolledAngleSet.has(step.key);
+                  const stepReady = Boolean(capturedUrl || alreadySaved);
                   const isActive = !enrollReviewMode && activeEnrollAngle === step.key;
                   return (
                     <button
@@ -997,12 +1088,12 @@ export const FaceCaptureModal: React.FC = () => {
                       className={`relative flex flex-col items-center justify-center overflow-hidden rounded-lg border px-1.5 py-2 text-[11px] font-semibold transition ${
                         isActive
                           ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950/50 dark:text-emerald-200'
-                          : capturedUrl
+                          : stepReady
                             ? 'border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:border-emerald-400 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300'
                             : 'border-neutral-200 bg-neutral-50 text-neutral-600 hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-neutral-600'
                       }`}
                     >
-                      {capturedUrl ? (
+                      {stepReady ? (
                         <CheckCircle2 className="mb-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                       ) : step.key === 'alt_light' ? (
                         <Sun className="mb-0.5 h-3.5 w-3.5 opacity-60" />
@@ -1010,7 +1101,10 @@ export const FaceCaptureModal: React.FC = () => {
                         <Camera className="mb-0.5 h-3.5 w-3.5 opacity-60" />
                       )}
                       <span>{step.shortLabel}</span>
-                      {step.optional && !capturedUrl && (
+                      {alreadySaved && (
+                        <span className="text-[9px] font-medium opacity-75">Saved</span>
+                      )}
+                      {step.optional && !stepReady && (
                         <span className="text-[9px] font-normal opacity-75">Opt</span>
                       )}
                     </button>
@@ -1026,16 +1120,17 @@ export const FaceCaptureModal: React.FC = () => {
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div>
                   <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                    {capturedCount} face {capturedCount === 1 ? 'angle' : 'angles'} captured
+                    {totalReadyCount} face {totalReadyCount === 1 ? 'angle' : 'angles'} ready
                   </h2>
                   <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                    Previews are blurred for privacy. Click any angle above to retake it, or save your encrypted multi-angle profile now.
+                    Previews are blurred for privacy. Click any angle to update or add it, or save your encrypted multi-angle profile now.
                   </p>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
                 {ENROLL_STEPS.map((step) => {
                   const url = capturedAngles[step.key];
+                  const alreadySaved = !url && session.purpose === 'settings_enroll' && enrolledAngleSet.has(step.key);
                   return (
                     <button
                       key={step.key}
@@ -1055,6 +1150,11 @@ export const FaceCaptureModal: React.FC = () => {
                             {step.shortLabel} · Retake
                           </span>
                         </>
+                      ) : alreadySaved ? (
+                        <span className="flex h-full flex-col items-center justify-center gap-0.5 bg-emerald-50/80 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{step.shortLabel} · Saved</span>
+                        </span>
                       ) : (
                         <span className="flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
                           <Camera className="h-3.5 w-3.5 opacity-60" />
@@ -1100,10 +1200,22 @@ export const FaceCaptureModal: React.FC = () => {
                         />
                       </div>
                       {renderDirectionArrow()}
+                      {isMultiAngleEnroll && flashAngle !== null && (
+                        <div
+                          aria-live="polite"
+                          className="pointer-events-none absolute left-1/2 top-3 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-lg bg-emerald-600/95 px-3 py-1 text-[11px] font-semibold text-white shadow-sm"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>
+                            {ENROLL_STEPS.find((s) => s.key === flashAngle)?.shortLabel || 'Angle'} saved
+                            {nextAfterSkip ? ` · Moving to ${nextAfterSkip.shortLabel}` : ''}
+                          </span>
+                        </div>
+                      )}
                       {isMultiAngleEnroll && liveReport && liveReport.poseProgress > 0 && flashAngle === null && (
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs"
+                          className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-lg bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white tabular-nums backdrop-blur-xs"
                         >
                           {activeStep.shortLabel}:{' '}
                           {liveReport.poseOk ? 'Locked' : `${Math.round(liveReport.poseProgress * 100)}%`}
@@ -1255,27 +1367,38 @@ export const FaceCaptureModal: React.FC = () => {
                         ? 'Preparing guide…'
                         : validatingSnap
                           ? 'Checking…'
-                          : capturedAngles[activeEnrollAngle]
+                          : isStepReady(activeEnrollAngle)
                             ? `Retake ${activeStep.shortLabel}`
                             : `Capture ${activeStep.shortLabel}`}
                     </span>
                   </Button>
                 )}
-                {!enrollReviewMode && hasFront && capturedCount < ENROLL_STEPS.length && (
+                {!enrollReviewMode && hasFront && (activeStep.optional || nextAfterSkip) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isBusy}
+                    onClick={handleSkipCurrentAngle}
+                  >
+                    <span>{nextAfterSkip ? 'Skip angle' : 'Done'}</span>
+                  </Button>
+                )}
+                {!enrollReviewMode && canSaveEnrollProfile && totalReadyCount < ENROLL_STEPS.length && (
                   <Button
                     type="button"
                     variant="outline"
                     disabled={isBusy}
                     onClick={() => {
                       clearAdvanceTimer();
+                      flashActiveRef.current = false;
                       stopStream();
                       setEnrollReviewMode(true);
                     }}
                   >
-                    <span>Review ({capturedCount})</span>
+                    <span>Review ({totalReadyCount})</span>
                   </Button>
                 )}
-                {hasFront && (
+                {canSaveEnrollProfile && (
                   <Button
                     type="button"
                     variant={hasCoreAngles || enrollReviewMode ? 'primary' : 'outline'}
@@ -1286,7 +1409,9 @@ export const FaceCaptureModal: React.FC = () => {
                     <span>
                       {submitting
                         ? session.busyLabel || 'Saving…'
-                        : `Save face profile (${capturedCount} ${capturedCount === 1 ? 'angle' : 'angles'})`}
+                        : hasPriorServerEnrollment
+                          ? `Save ${newCapturedCount} new ${newCapturedCount === 1 ? 'angle' : 'angles'}`
+                          : `Save face profile (${totalReadyCount} ${totalReadyCount === 1 ? 'angle' : 'angles'})`}
                     </span>
                   </Button>
                 )}

@@ -114,12 +114,14 @@ import {
   initStorage,
   migrateLocalStorageToEncrypted,
   putStoredFile,
+  readStoredFileBuffer,
   sendStoredFile,
 } from './server/storage.ts';
 import {decryptText, encryptText} from './server/crypto.ts';
 import {
   cosineSimilarity,
   deleteFaceFile,
+  extractFaceFilename,
   FaceVerificationError,
   inferFaceMimeFromFilename,
   isAutomatedFaceVerificationConfigured,
@@ -626,6 +628,96 @@ function parseExtraFaceSamplesInput(
   return [];
 }
 
+const ALLOWED_EXTRA_FACE_ANGLES = new Set<FaceReferenceAngleKey>([
+  'left',
+  'right',
+  'up',
+  'down',
+  'alt_light',
+]);
+
+async function prepareExtraFaceSamples(
+  primaryEmbedding: number[],
+  extraSamplesRaw: unknown,
+  urlsToRollback: string[],
+): Promise<ProcessedFaceReferenceSample[]> {
+  const rollback = async () => {
+    for (const url of urlsToRollback) {
+      await deleteFaceFile(url).catch(() => {});
+    }
+  };
+
+  const extraSamples = parseExtraFaceSamplesInput(extraSamplesRaw);
+  const processedSamples: ProcessedFaceReferenceSample[] = [];
+  if (extraSamples.length === 0) {
+    return processedSamples;
+  }
+
+  const seenAngles = new Set<FaceReferenceAngleKey>(['front']);
+  for (const sample of extraSamples.slice(0, 5)) {
+    const rawAngle = typeof sample?.angleKey === 'string' ? sample.angleKey.trim() : '';
+    if (!ALLOWED_EXTRA_FACE_ANGLES.has(rawAngle as FaceReferenceAngleKey)) continue;
+    const angleKey = rawAngle as FaceReferenceAngleKey;
+    if (seenAngles.has(angleKey) || typeof sample.imageDataUrl !== 'string') continue;
+    seenAngles.add(angleKey);
+
+    const targetPose: FaceTargetPose = angleKey === 'alt_light' ? 'flexible' : angleKey;
+    let savedExtra: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
+    try {
+      savedExtra = await storeFaceSnapshotDataUrl(sample.imageDataUrl, {
+        source: 'camera',
+        targetPose,
+      });
+      urlsToRollback.push(savedExtra.url);
+    } catch (err) {
+      await rollback();
+      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+      const msg =
+        err instanceof Error
+          ? `Could not save ${angleKey} angle: ${err.message}`
+          : `Invalid ${angleKey} angle capture.`;
+      throw new FaceVerificationError(msg, statusCode);
+    }
+
+    const extraFace = savedExtra.analyzed.face;
+    if (!extraFace) {
+      await rollback();
+      throw new FaceVerificationError(
+        `Could not read facial features from the ${angleKey} angle capture. Please retake it.`,
+        400,
+      );
+    }
+
+    // Security check: ensure every extra angle belongs to the same person as the primary front frame
+    const extraSpoof =
+      (extraFace.real > 0 && extraFace.real < 0.18) ||
+      (extraFace.real > 0 &&
+        extraFace.real < 0.28 &&
+        extraFace.live > 0 &&
+        extraFace.live < 0.45);
+    const similarityToFront = cosineSimilarity(primaryEmbedding, extraFace.embedding);
+    if (extraSpoof || similarityToFront < 0.65) {
+      await rollback();
+      throw new FaceVerificationError(
+        `The ${angleKey} angle capture did not match your front-facing photo. Make sure the same person completes all angles live.`,
+        400,
+      );
+    }
+
+    processedSamples.push({
+      angleKey,
+      imageUrl: savedExtra.url,
+      embedding: extraFace.embedding,
+      yawDeg: Math.round(extraFace.poseDeg.yaw),
+      pitchDeg: Math.round(extraFace.poseDeg.pitch),
+      rollDeg: Math.round(extraFace.poseDeg.roll),
+      meanLuma: Math.round(savedExtra.analyzed.quality.metrics.meanLuma),
+    });
+  }
+
+  return processedSamples;
+}
+
 async function prepareEnrolledFaceSamples(
   primaryImageDataUrl: string | undefined,
   extraSamplesRaw: unknown,
@@ -640,14 +732,6 @@ async function prepareEnrolledFaceSamples(
       await deleteFaceFile(url).catch(() => {});
     }
   };
-
-  const allowedExtraAngles = new Set<FaceReferenceAngleKey>([
-    'left',
-    'right',
-    'up',
-    'down',
-    'alt_light',
-  ]);
 
   let primarySaved: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
   try {
@@ -676,6 +760,11 @@ async function prepareEnrolledFaceSamples(
   }
 
   const primaryEmbedding = primarySaved.analyzed.face.embedding;
+  const processedExtras = await prepareExtraFaceSamples(
+    primaryEmbedding,
+    extraSamplesRaw,
+    urlsToRollback,
+  );
   const processedSamples: ProcessedFaceReferenceSample[] = [
     {
       angleKey: 'front',
@@ -686,72 +775,8 @@ async function prepareEnrolledFaceSamples(
       rollDeg: Math.round(primarySaved.analyzed.face.poseDeg.roll),
       meanLuma: Math.round(primarySaved.analyzed.quality.metrics.meanLuma),
     },
+    ...processedExtras,
   ];
-
-  const extraSamples = parseExtraFaceSamplesInput(extraSamplesRaw);
-  if (extraSamples.length > 0) {
-    const seenAngles = new Set<FaceReferenceAngleKey>(['front']);
-    for (const sample of extraSamples.slice(0, 5)) {
-      const rawAngle = typeof sample?.angleKey === 'string' ? sample.angleKey.trim() : '';
-      if (!allowedExtraAngles.has(rawAngle as FaceReferenceAngleKey)) continue;
-      const angleKey = rawAngle as FaceReferenceAngleKey;
-      if (seenAngles.has(angleKey) || typeof sample.imageDataUrl !== 'string') continue;
-      seenAngles.add(angleKey);
-
-      const targetPose: FaceTargetPose = angleKey === 'alt_light' ? 'flexible' : angleKey;
-      let savedExtra: Awaited<ReturnType<typeof storeFaceSnapshotDataUrl>>;
-      try {
-        savedExtra = await storeFaceSnapshotDataUrl(sample.imageDataUrl, {
-          source: 'camera',
-          targetPose,
-        });
-        urlsToRollback.push(savedExtra.url);
-      } catch (err) {
-        await rollback();
-        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
-        const msg =
-          err instanceof Error
-            ? `Could not save ${angleKey} angle: ${err.message}`
-            : `Invalid ${angleKey} angle capture.`;
-        throw new FaceVerificationError(msg, statusCode);
-      }
-
-      const extraFace = savedExtra.analyzed.face;
-      if (!extraFace) {
-        await rollback();
-        throw new FaceVerificationError(
-          `Could not read facial features from the ${angleKey} angle capture. Please retake it.`,
-          400,
-        );
-      }
-
-      // Security check: ensure every extra angle belongs to the same person as the primary front frame
-      const extraSpoof =
-        (extraFace.real > 0 && extraFace.real < 0.18) ||
-        (extraFace.real > 0 &&
-          extraFace.real < 0.28 &&
-          extraFace.live > 0 &&
-          extraFace.live < 0.45);
-      const similarityToFront = cosineSimilarity(primaryEmbedding, extraFace.embedding);
-      if (extraSpoof || similarityToFront < 0.65) {
-        await rollback();
-        throw new FaceVerificationError(
-          `The ${angleKey} angle capture did not match your front-facing photo. Make sure the same person completes all angles live.`,
-          400,
-        );
-      }
-
-      processedSamples.push({
-        angleKey,
-        imageUrl: savedExtra.url,
-        embedding: extraFace.embedding,
-        yawDeg: Math.round(extraFace.poseDeg.yaw),
-        pitchDeg: Math.round(extraFace.poseDeg.pitch),
-        rollDeg: Math.round(extraFace.poseDeg.roll),
-        meanLuma: Math.round(savedExtra.analyzed.quality.metrics.meanLuma),
-      });
-    }
-  }
 
   return {
     primaryUrl: primarySaved.url,
@@ -7589,7 +7614,7 @@ async function startServer() {
     }
   });
 
-  // Enroll or replace face reference snapshot (plus optional extra head angles) for multi-angle verification
+  // Enroll or incrementally update face reference angles for multi-angle verification
   app.post('/api/auth/face-reference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const {imageDataUrl, extraSamples, source} = req.body as {
@@ -7621,36 +7646,134 @@ async function startServer() {
       return;
     }
 
-    let preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>>;
-    try {
-      preparedFace = await prepareEnrolledFaceSamples(imageDataUrl, extraSamples);
-    } catch (err) {
-      const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
-      res.status(statusCode).json({
-        error: err instanceof Error ? err.message : 'Invalid face capture snapshot.',
-      });
-      return;
-    }
+    const existingRefs = await db
+      .select({
+        angleKey: userFaceReferences.angleKey,
+        imageUrl: userFaceReferences.imageUrl,
+        embeddingJson: userFaceReferences.embeddingJson,
+      })
+      .from(userFaceReferences)
+      .where(eq(userFaceReferences.userId, user.id));
 
-    const savedUrlsToRollback = preparedFace.urlsToRollback;
+    const hasFrontCapture = typeof imageDataUrl === 'string' && imageDataUrl.trim().length > 0;
+    const savedUrlsToRollback: string[] = [];
     const rollbackNewFiles = async () => {
       for (const u of savedUrlsToRollback) {
         await deleteFaceFile(u).catch(() => {});
       }
     };
-    const processedSamples = preparedFace.samples;
 
-    const existing = (await db.select().from(users).where(eq(users.id, user.id)))[0];
-    if (!existing) {
-      await rollbackNewFiles();
-      res.status(404).json({error: 'Account not found'});
-      return;
+    let nextPrimaryUrl = existingAccount.faceReferenceUrl || null;
+    let processedSamples: ProcessedFaceReferenceSample[] = [];
+    let backfillFrontSample: ProcessedFaceReferenceSample | null = null;
+
+    if (hasFrontCapture) {
+      let preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>>;
+      try {
+        preparedFace = await prepareEnrolledFaceSamples(imageDataUrl, extraSamples);
+      } catch (err) {
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Invalid face capture snapshot.',
+        });
+        return;
+      }
+      savedUrlsToRollback.push(...preparedFace.urlsToRollback);
+      nextPrimaryUrl = preparedFace.primaryUrl;
+      processedSamples = preparedFace.samples;
+    } else {
+      if (!existingAccount.faceReferenceUrl) {
+        res.status(400).json({
+          error: 'Capture your front-facing photo first to set up face verification.',
+        });
+        return;
+      }
+
+      const frontRefRow = existingRefs.find((r) => r.angleKey === 'front') || existingRefs[0];
+      let referenceEmbedding = frontRefRow ? parseEmbeddingJson(frontRefRow.embeddingJson) : null;
+
+      if (!referenceEmbedding) {
+        const legacyFilename = extractFaceFilename(existingAccount.faceReferenceUrl);
+        if (legacyFilename) {
+          try {
+            const refBuffer = await readStoredFileBuffer('faces', legacyFilename);
+            if (refBuffer && refBuffer.length > 0) {
+              const analyzedLegacy = await validateAndAnalyzeFaceBuffer(
+                refBuffer,
+                'camera',
+                'flexible',
+              );
+              if (analyzedLegacy.face) {
+                referenceEmbedding = analyzedLegacy.face.embedding;
+                if (existingRefs.length === 0) {
+                  backfillFrontSample = {
+                    angleKey: 'front',
+                    imageUrl: existingAccount.faceReferenceUrl,
+                    embedding: analyzedLegacy.face.embedding,
+                    yawDeg: Math.round(analyzedLegacy.face.poseDeg.yaw),
+                    pitchDeg: Math.round(analyzedLegacy.face.poseDeg.pitch),
+                    rollDeg: Math.round(analyzedLegacy.face.poseDeg.roll),
+                    meanLuma: Math.round(analyzedLegacy.quality.metrics.meanLuma),
+                  };
+                }
+              }
+            }
+          } catch {
+            // Fall through to ask user for front recapture if legacy file cannot be analyzed
+          }
+        }
+      }
+
+      if (!referenceEmbedding) {
+        res.status(400).json({
+          error: 'Capture your front-facing photo together with your new angles.',
+        });
+        return;
+      }
+
+      try {
+        processedSamples = await prepareExtraFaceSamples(
+          referenceEmbedding,
+          extraSamples,
+          savedUrlsToRollback,
+        );
+      } catch (err) {
+        const statusCode = err instanceof FaceVerificationError ? err.statusCode : 400;
+        res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Invalid face angle capture.',
+        });
+        return;
+      }
+
+      if (processedSamples.length === 0) {
+        res.status(400).json({
+          error: 'Capture at least one new face angle to save.',
+        });
+        return;
+      }
     }
 
-    const previousRefs = await db
-      .select({imageUrl: userFaceReferences.imageUrl})
-      .from(userFaceReferences)
-      .where(eq(userFaceReferences.userId, user.id));
+    const newAngleKeys = processedSamples.map((s) => s.angleKey);
+    const newEmbeddingByAngle = new Map(processedSamples.map((s) => [s.angleKey, s.embedding]));
+    const newFrontEmbedding = newEmbeddingByAngle.get('front') || null;
+
+    // Determine which existing reference rows should be preserved vs replaced/removed
+    const preservedExistingAngles = new Set<string>();
+    if (hasFrontCapture && newFrontEmbedding) {
+      for (const prev of existingRefs) {
+        if (newAngleKeys.includes(prev.angleKey as FaceReferenceAngleKey)) continue;
+        const prevEmb = parseEmbeddingJson(prev.embeddingJson);
+        if (prevEmb && cosineSimilarity(newFrontEmbedding, prevEmb) >= 0.65) {
+          preservedExistingAngles.add(prev.angleKey);
+        }
+      }
+    } else if (!hasFrontCapture) {
+      for (const prev of existingRefs) {
+        if (!newAngleKeys.includes(prev.angleKey as FaceReferenceAngleKey)) {
+          preservedExistingAngles.add(prev.angleKey);
+        }
+      }
+    }
 
     const now = new Date().toISOString();
     let updated: typeof users.$inferSelect;
@@ -7659,15 +7782,52 @@ async function startServer() {
         const u = (await tx
           .update(users)
           .set({
-            faceReferenceUrl: preparedFace.primaryUrl,
+            faceReferenceUrl: nextPrimaryUrl,
             faceCapturedAt: now,
-            biometricConsentAt: now,
-            consentVersion: existing.consentVersion || CONSENT_POLICY_VERSION,
+            biometricConsentAt: existingAccount.biometricConsentAt || now,
+            consentVersion: existingAccount.consentVersion || CONSENT_POLICY_VERSION,
           })
           .where(eq(users.id, user.id))
           .returning())[0];
 
-        await tx.delete(userFaceReferences).where(eq(userFaceReferences.userId, user.id));
+        if (hasFrontCapture) {
+          const toDeleteAngles = existingRefs
+            .filter((r) => !preservedExistingAngles.has(r.angleKey))
+            .map((r) => r.angleKey);
+          if (toDeleteAngles.length > 0) {
+            await tx
+              .delete(userFaceReferences)
+              .where(
+                and(
+                  eq(userFaceReferences.userId, user.id),
+                  inArray(userFaceReferences.angleKey, toDeleteAngles),
+                ),
+              );
+          }
+        } else {
+          await tx
+            .delete(userFaceReferences)
+            .where(
+              and(
+                eq(userFaceReferences.userId, user.id),
+                inArray(userFaceReferences.angleKey, newAngleKeys),
+              ),
+            );
+          if (backfillFrontSample) {
+            await tx.insert(userFaceReferences).values({
+              userId: user.id,
+              angleKey: backfillFrontSample.angleKey,
+              imageUrl: backfillFrontSample.imageUrl,
+              embeddingJson: JSON.stringify(backfillFrontSample.embedding),
+              yawDeg: backfillFrontSample.yawDeg,
+              pitchDeg: backfillFrontSample.pitchDeg,
+              rollDeg: backfillFrontSample.rollDeg,
+              meanLuma: backfillFrontSample.meanLuma,
+              createdAt: existingAccount.faceCapturedAt || now,
+            });
+          }
+        }
+
         for (const s of processedSamples) {
           await tx.insert(userFaceReferences).values({
             userId: user.id,
@@ -7689,26 +7849,34 @@ async function startServer() {
     }
 
     invalidateAuthUserCache(user.id);
-    const newUrlSet = new Set(processedSamples.map((s) => s.imageUrl));
-    if (existing.faceReferenceUrl && !newUrlSet.has(existing.faceReferenceUrl)) {
-      await deleteFaceFile(existing.faceReferenceUrl);
+    const activeUrlSet = new Set([
+      ...processedSamples.map((s) => s.imageUrl),
+      ...(nextPrimaryUrl ? [nextPrimaryUrl] : []),
+      ...existingRefs
+        .filter((r) => preservedExistingAngles.has(r.angleKey))
+        .map((r) => r.imageUrl),
+    ]);
+    if (existingAccount.faceReferenceUrl && !activeUrlSet.has(existingAccount.faceReferenceUrl)) {
+      await deleteFaceFile(existingAccount.faceReferenceUrl);
     }
-    for (const prev of previousRefs) {
-      if (prev.imageUrl && !newUrlSet.has(prev.imageUrl)) {
+    for (const prev of existingRefs) {
+      if (prev.imageUrl && !activeUrlSet.has(prev.imageUrl)) {
         await deleteFaceFile(prev.imageUrl);
       }
     }
 
+    const serialized = await serializeUser(updated);
+    const totalAngles = serialized.faceSampleCount || processedSamples.length;
     void recordComplianceAudit({
       req,
       actorUserId: user.id,
       targetUserId: user.id,
       category: 'consent',
       action: 'biometric_face_enrolled',
-      summary: `${existing.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID profile (${processedSamples.length} ${processedSamples.length === 1 ? 'angle' : 'angles'}) with user consent.`,
+      summary: `${existingAccount.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID profile (${totalAngles} ${totalAngles === 1 ? 'angle' : 'angles'} active) with user consent.`,
     });
 
-    res.json({user: await serializeUser(updated)});
+    res.json({user: serialized});
   });
 
   // Remove face reference snapshots (requires current password confirmation)
