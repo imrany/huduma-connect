@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   customType,
+  index,
   integer,
   pgTable,
   serial,
@@ -407,6 +408,32 @@ export const eventRsvps = pgTable(
   },
   (table) => [
     uniqueIndex('event_rsvps_unique_idx').on(table.eventId, table.userId),
+  ],
+);
+
+export const eventImages = pgTable(
+  'event_images',
+  {
+    id: serial('id').primaryKey(),
+    eventId: integer('event_id')
+      .notNull()
+      .references(() => centreEvents.id, {onDelete: 'cascade'}),
+    filename: text('filename').notNull(),
+    thumbFilename: text('thumb_filename').notNull(),
+    originalName: text('original_name').notNull().default(''),
+    caption: text('caption').notNull().default(''),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    thumbSizeBytes: integer('thumb_size_bytes').notNull().default(0),
+    position: integer('position').notNull().default(0),
+    uploadedById: integer('uploaded_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('event_images_event_pos_idx').on(table.eventId, table.position, table.id),
   ],
 );
 

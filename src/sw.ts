@@ -180,6 +180,26 @@ registerRoute(
   }),
 );
 
+// Cache immutable optimized WebP event gallery images locally for zero-data repeat views and offline viewing.
+// Skip ?download=1 requests so file downloads stream straight to disk without duplicating cache entries.
+registerRoute(
+  ({url, request}) =>
+    request.method === 'GET' &&
+    url.pathname.startsWith('/api/event-gallery/') &&
+    url.searchParams.get('download') !== '1',
+  new CacheFirst({
+    cacheName: 'huduma-event-gallery-v1',
+    plugins: [
+      new CacheableResponsePlugin({statuses: [0, 200]}),
+      new ExpirationPlugin({
+        maxEntries: 250,
+        maxAgeSeconds: 60 * 60 * 24 * 365,
+        purgeOnQuotaError: true,
+      }),
+    ],
+  }),
+);
+
 // Network-first fallback for channels, events, and public bootstrap metadata
 registerRoute(
   ({url, request}) =>

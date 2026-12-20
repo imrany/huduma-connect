@@ -1,0 +1,406 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Images,
+  Loader2,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {EventGalleryImage} from '../../lib/api.ts';
+import {formatBytesCompact, isSaveDataEnabled} from '../../lib/imageOptimize.ts';
+
+interface EventGallerySectionProps {
+  images: EventGalleryImage[];
+  eventTitle: string;
+  accentColor?: string;
+}
+
+const GalleryThumbTile: React.FC<{
+  image: EventGalleryImage;
+  index: number;
+  onOpen: () => void;
+}> = ({image, index, onOpen}) => {
+  const [loaded, setLoaded] = useState(false);
+  const [errored, setErrored] = useState(false);
+
+  return (
+    <div className="group relative overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={image.caption ? `View photo: ${image.caption}` : `View photo ${index + 1}`}
+        className="relative block aspect-[4/3] w-full overflow-hidden text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-red-600"
+      >
+        {!loaded && !errored && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 animate-pulse bg-neutral-200/80 dark:bg-neutral-800/80"
+          />
+        )}
+        {errored ? (
+          <div className="flex h-full w-full items-center justify-center text-xs text-neutral-400">
+            Unavailable
+          </div>
+        ) : (
+          <img
+            src={image.thumbUrl}
+            alt={image.caption || `Event photo ${index + 1}`}
+            width={image.width || undefined}
+            height={image.height || undefined}
+            loading="lazy"
+            decoding="async"
+            fetchPriority={index < 3 ? 'auto' : 'low'}
+            onLoad={() => setLoaded(true)}
+            onError={() => setErrored(true)}
+            className={`h-full w-full object-cover transition-all duration-300 group-hover:scale-[1.03] ${
+              loaded ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        )}
+
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100" />
+
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-200 group-hover:opacity-100"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </span>
+
+        {image.caption && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 truncate px-2.5 py-2 text-[11px] font-medium text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+            {image.caption}
+          </div>
+        )}
+      </button>
+
+      <a
+        href={image.downloadUrl}
+        download={image.originalName || `event-photo-${image.id}.webp`}
+        title={`Download photo (${formatBytesCompact(image.sizeBytes)})`}
+        aria-label={`Download photo ${index + 1}${image.caption ? `: ${image.caption}` : ''}`}
+        onClick={(e) => e.stopPropagation()}
+        className="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white opacity-90 backdrop-blur-xs transition hover:bg-black/85 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-white sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+      >
+        <Download className="h-3.5 w-3.5" />
+      </a>
+    </div>
+  );
+};
+
+export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
+  images,
+  eventTitle,
+  accentColor = '#DC2626',
+}) => {
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [fullLoadedUrl, setFullLoadedUrl] = useState<string | null>(null);
+  const [fullErroredUrl, setFullErroredUrl] = useState<string | null>(null);
+  const touchStartX = useRef<number | null>(null);
+
+  const saveData = useMemo(() => isSaveDataEnabled(), []);
+  const totalThumbBytes = useMemo(
+    () => images.reduce((sum, img) => sum + (img.thumbSizeBytes || 0), 0),
+    [images],
+  );
+
+  const activeImage =
+    activeIndex !== null && activeIndex >= 0 && activeIndex < images.length
+      ? images[activeIndex]
+      : null;
+
+  const closeLightbox = useCallback(() => {
+    setActiveIndex(null);
+  }, []);
+
+  const showPrev = useCallback(() => {
+    setActiveIndex((idx) => {
+      if (idx === null || images.length === 0) return null;
+      return (idx - 1 + images.length) % images.length;
+    });
+  }, [images.length]);
+
+  const showNext = useCallback(() => {
+    setActiveIndex((idx) => {
+      if (idx === null || images.length === 0) return null;
+      return (idx + 1) % images.length;
+    });
+  }, [images.length]);
+
+  // Keyboard navigation & body scroll lock when lightbox is open
+  useEffect(() => {
+    if (activeIndex === null) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeLightbox();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        showPrev();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        showNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeIndex, closeLightbox, showPrev, showNext]);
+
+  // Gently prefetch adjacent full-size WebP variants only when user is NOT on Save-Data
+  useEffect(() => {
+    if (activeIndex === null || saveData || images.length <= 1) return;
+    const targets = [
+      images[(activeIndex + 1) % images.length]?.url,
+      images[(activeIndex - 1 + images.length) % images.length]?.url,
+    ].filter(Boolean) as string[];
+    const preloaders = targets.map((src) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      return img;
+    });
+    return () => {
+      preloaders.forEach((img) => {
+        img.src = '';
+      });
+    };
+  }, [activeIndex, images, saveData]);
+
+  if (images.length === 0) return null;
+
+  const isFullReady = Boolean(activeImage && fullLoadedUrl === activeImage.url);
+  const isFullBroken = Boolean(activeImage && fullErroredUrl === activeImage.url);
+
+  return (
+    <section aria-labelledby="event-gallery-heading" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Images className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
+          <h2
+            id="event-gallery-heading"
+            className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+          >
+            Event gallery
+          </h2>
+          <span className="font-mono text-[11px] font-semibold text-neutral-400 tabular-nums dark:text-neutral-500">
+            {images.length} {images.length === 1 ? 'photo' : 'photos'}
+          </span>
+        </div>
+
+        <span className="text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
+          {saveData ? 'Low-data mode · ' : ''}
+          Optimized WebP{totalThumbBytes > 0 ? ` (${formatBytesCompact(totalThumbBytes)} total)` : ''}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+        {images.map((image, idx) => (
+          <GalleryThumbTile
+            key={image.id}
+            image={image}
+            index={idx}
+            onOpen={() => setActiveIndex(idx)}
+          />
+        ))}
+      </div>
+
+      {activeImage && activeIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${eventTitle} photo ${activeIndex + 1} of ${images.length}`}
+          className="fixed inset-0 z-[90] flex flex-col bg-neutral-950/96 text-white backdrop-blur-sm"
+          onClick={closeLightbox}
+        >
+          {/* Top toolbar */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-neutral-300">
+                <span className="font-mono tabular-nums text-white">
+                  {activeIndex + 1} / {images.length}
+                </span>
+                {activeImage.width > 0 && activeImage.height > 0 && (
+                  <>
+                    <span aria-hidden="true" className="text-neutral-600">
+                      ·
+                    </span>
+                    <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
+                      {activeImage.width}×{activeImage.height}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="truncate text-xs text-neutral-400">{eventTitle}</div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href={activeImage.downloadUrl}
+                download={activeImage.originalName || `event-photo-${activeImage.id}.webp`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download</span>
+                {activeImage.sizeBytes > 0 && (
+                  <span className="hidden font-mono text-[11px] text-white/75 tabular-nums sm:inline">
+                    ({formatBytesCompact(activeImage.sizeBytes)})
+                  </span>
+                )}
+              </a>
+
+              <button
+                type="button"
+                onClick={closeLightbox}
+                aria-label="Close gallery viewer"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Main progressive photo stage */}
+          <div
+            className="relative flex min-h-0 flex-1 items-center justify-center px-3 sm:px-14"
+            onClick={closeLightbox}
+            onTouchStart={(e) => {
+              touchStartX.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (touchStartX.current === null) return;
+              const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+              const dx = endX - touchStartX.current;
+              touchStartX.current = null;
+              if (Math.abs(dx) > 48) {
+                if (dx < 0) showNext();
+                else showPrev();
+              }
+            }}
+          >
+            {images.length > 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  showPrev();
+                }}
+                aria-label="Previous photo"
+                className="absolute left-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:left-4"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            )}
+
+            <div
+              className="relative flex max-h-full max-w-full items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Instant cached thumbnail base layer while high-res WebP loads */}
+              <img
+                src={activeImage.thumbUrl}
+                alt=""
+                aria-hidden="true"
+                className={`max-h-[72vh] max-w-[92vw] rounded-lg object-contain transition-opacity duration-200 ${
+                  isFullReady ? 'opacity-0' : 'opacity-90 blur-[2px]'
+                }`}
+              />
+
+              {/* Crisp full-size optimized WebP */}
+              {!isFullBroken && (
+                <img
+                  key={activeImage.url}
+                  src={activeImage.url}
+                  alt={activeImage.caption || `${eventTitle} photo ${activeIndex + 1}`}
+                  decoding="async"
+                  fetchPriority="high"
+                  onLoad={() => setFullLoadedUrl(activeImage.url)}
+                  onError={() => setFullErroredUrl(activeImage.url)}
+                  className={`absolute max-h-[72vh] max-w-[92vw] rounded-lg object-contain shadow-2xl transition-opacity duration-200 ${
+                    isFullReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              )}
+
+              {!isFullReady && !isFullBroken && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-black/65 px-2.5 py-1.5 text-[11px] font-medium text-white backdrop-blur-xs">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Loading full photo…</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {images.length > 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  showNext();
+                }}
+                aria-label="Next photo"
+                className="absolute right-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:right-4"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom caption + filmstrip */}
+          <div
+            className="shrink-0 space-y-2.5 px-4 pb-4 pt-2 sm:px-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activeImage.caption && (
+              <p className="mx-auto max-w-2xl text-center text-xs leading-relaxed text-neutral-200 sm:text-sm">
+                {activeImage.caption}
+              </p>
+            )}
+
+            {images.length > 1 && (
+              <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5">
+                {images.map((thumb, idx) => {
+                  const selected = idx === activeIndex;
+                  return (
+                    <button
+                      key={thumb.id}
+                      type="button"
+                      onClick={() => setActiveIndex(idx)}
+                      aria-label={`Jump to photo ${idx + 1}`}
+                      aria-current={selected ? 'true' : undefined}
+                      style={selected ? {borderColor: accentColor} : undefined}
+                      className={`h-11 w-14 shrink-0 overflow-hidden rounded-md border-2 transition ${
+                        selected
+                          ? 'opacity-100'
+                          : 'border-transparent opacity-50 hover:opacity-85'
+                      }`}
+                    >
+                      <img
+                        src={thumb.thumbUrl}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

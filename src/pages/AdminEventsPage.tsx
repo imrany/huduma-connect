@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Images,
   MapPin,
   Pencil,
   Plus,
@@ -32,6 +33,7 @@ import {
   adminErrorText,
   type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
+import {EventGalleryManager} from '../components/events/EventGalleryManager.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {RequirementsAutocompleteInput} from '../components/RequirementsAutocompleteInput.tsx';
@@ -50,6 +52,7 @@ import {
   api,
   type CentreEvent,
   type EventCategory,
+  type EventGalleryImage,
 } from '../lib/api.ts';
 import {
   downloadEventIcs,
@@ -124,6 +127,7 @@ export const AdminEventsPage: React.FC = () => {
   const [eventCoverFile, setEventCoverFile] = useState<File | null>(null);
   const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
   const [eventRemoveCover, setEventRemoveCover] = useState(false);
+  const [editingGallery, setEditingGallery] = useState<EventGalleryImage[]>([]);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
   const [eventMenu, setEventMenu] = useState<{
     event: CentreEvent;
@@ -239,6 +243,7 @@ export const AdminEventsPage: React.FC = () => {
     });
     setEventCoverFile(null);
     setEventRemoveCover(false);
+    setEditingGallery([]);
     setEventFormError(null);
   };
 
@@ -269,6 +274,7 @@ export const AdminEventsPage: React.FC = () => {
     });
     setEventCoverFile(null);
     setEventRemoveCover(false);
+    setEditingGallery(ev.galleryImages || []);
     setEventFormError(null);
     focusEventForm();
   };
@@ -666,6 +672,23 @@ export const AdminEventsPage: React.FC = () => {
                       }}
                       onError={(msg) => setEventFormError(msg)}
                     />
+
+                    {editingEvent && (
+                      <EventGalleryManager
+                        eventId={editingEvent.id}
+                        existingImages={editingGallery}
+                        onExistingChange={(next) => {
+                          setEditingGallery(next);
+                          setEditingEvent((prev) =>
+                            prev ? {...prev, galleryImages: next} : prev,
+                          );
+                          void queryClient.invalidateQueries({queryKey: ['admin-events']});
+                          void queryClient.invalidateQueries({queryKey: ['events']});
+                        }}
+                        disabled={isBusy(`event-${editingEvent.id}`) || !isOnline}
+                        onError={(msg) => setEventFormError(msg)}
+                      />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
@@ -975,6 +998,15 @@ export const AdminEventsPage: React.FC = () => {
                           </button>
                           {ev.linkedChannelName && (
                             <span className="font-sans">Linked: {ev.linkedChannelName}</span>
+                          )}
+                          {ev.galleryImages && ev.galleryImages.length > 0 && (
+                            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                              <Images className="h-3.5 w-3.5" aria-hidden />
+                              <span>
+                                {ev.galleryImages.length}{' '}
+                                {ev.galleryImages.length === 1 ? 'photo' : 'photos'}
+                              </span>
+                            </span>
                           )}
                         </div>
                       </div>

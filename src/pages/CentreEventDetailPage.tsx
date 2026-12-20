@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminContextMenu, type AdminMenuEntry} from '../components/AdminUiPrimitives.tsx';
+import {EventGallerySection} from '../components/events/EventGallerySection.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
@@ -596,6 +597,14 @@ export const CentreEventDetailPage: React.FC = () => {
                     </div>
                   </div>
                 </dl>
+
+                {ev.galleryImages && ev.galleryImages.length > 0 && (
+                  <EventGallerySection
+                    images={ev.galleryImages}
+                    eventTitle={ev.title}
+                    accentColor={accent}
+                  />
+                )}
 
                 {ev.linkedChannelSlug && ev.linkedChannelName && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-900/60">

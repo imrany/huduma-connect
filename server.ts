@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import crypto from 'crypto';
-import {and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql} from 'drizzle-orm';
+import {and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql} from 'drizzle-orm';
 import express, {type NextFunction, type Request, type RequestHandler, type Response} from 'express';
 import fsPromises from 'fs/promises';
 import http from 'http';
@@ -88,6 +88,19 @@ import {
   startEventReminderScheduler,
   stopEventReminderScheduler,
 } from './server/event-reminders.ts';
+import {
+  ALLOWED_GALLERY_FILENAME_RE,
+  buildGalleryDownloadFilename,
+  deleteEventGalleryFiles,
+  EventGalleryImageError,
+  MAX_EVENT_GALLERY_IMAGES,
+  MAX_GALLERY_CAPTION_LENGTH,
+  MAX_GALLERY_FILE_BYTES,
+  MAX_GALLERY_UPLOAD_BATCH,
+  optimizeEventGalleryImage,
+  sanitizeOriginalImageName,
+  storeEventGalleryAsset,
+} from './server/eventGallery.ts';
 import {
   buildDynamicManifest,
   buildSitemapXml,
@@ -192,6 +205,7 @@ import {
   directMessages,
   directReactions,
   emailLogs,
+  eventImages,
   eventRsvps,
   faceVerifications,
   inquiryTickets,
@@ -444,6 +458,14 @@ const avatarUpload = createSingleStoredUpload(
   '.png',
   'Profile photo must be a PNG, JPG, WEBP, GIF, or ICO image under 5MB.',
 );
+
+const eventGalleryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_GALLERY_FILE_BYTES,
+    files: MAX_GALLERY_UPLOAD_BATCH,
+  },
+});
 
 async function deleteOldAvatarFile(avatarUrl?: string | null): Promise<boolean> {
   if (!avatarUrl || !avatarUrl.startsWith('/api/avatars/')) {
@@ -2125,16 +2147,41 @@ function normalizeEventCategory(raw: unknown): EventCategory {
   return 'Service Clinic';
 }
 
+function serializeEventGalleryRow(img: typeof eventImages.$inferSelect) {
+  return {
+    id: img.id,
+    eventId: img.eventId,
+    url: `/api/event-gallery/${encodeURIComponent(img.filename)}`,
+    thumbUrl: `/api/event-gallery/${encodeURIComponent(img.thumbFilename)}`,
+    downloadUrl: `/api/event-gallery/${encodeURIComponent(img.filename)}?download=1`,
+    originalName: img.originalName || '',
+    caption: img.caption || '',
+    width: img.width || 0,
+    height: img.height || 0,
+    sizeBytes: img.sizeBytes || 0,
+    thumbSizeBytes: img.thumbSizeBytes || 0,
+    position: img.position || 0,
+    createdAt: img.createdAt,
+  };
+}
+
 async function serializeEventsList(
   rows: Array<typeof centreEvents.$inferSelect>,
   viewer: Awaited<ReturnType<typeof readOptionalAuthUser>>,
 ) {
   if (rows.length === 0) return [];
   const eventIds = rows.map((r) => r.id);
-  const allRsvps = (await db
-    .select({eventId: eventRsvps.eventId, userId: eventRsvps.userId})
-    .from(eventRsvps)
-    .where(inArray(eventRsvps.eventId, eventIds)));
+  const [allRsvps, allGalleryRows] = await Promise.all([
+    db
+      .select({eventId: eventRsvps.eventId, userId: eventRsvps.userId})
+      .from(eventRsvps)
+      .where(inArray(eventRsvps.eventId, eventIds)),
+    db
+      .select()
+      .from(eventImages)
+      .where(inArray(eventImages.eventId, eventIds))
+      .orderBy(asc(eventImages.position), asc(eventImages.id)),
+  ]);
 
   const rsvpCountMap = new Map<number, number>();
   const viewerRsvpSet = new Set<number>();
@@ -2143,6 +2190,13 @@ async function serializeEventsList(
     if (viewer && r.userId === viewer.id) {
       viewerRsvpSet.add(r.eventId);
     }
+  }
+
+  const galleryMap = new Map<number, ReturnType<typeof serializeEventGalleryRow>[]>();
+  for (const img of allGalleryRows) {
+    const list = galleryMap.get(img.eventId) || [];
+    list.push(serializeEventGalleryRow(img));
+    galleryMap.set(img.eventId, list);
   }
 
   const linkedIds = Array.from(
@@ -2185,6 +2239,7 @@ async function serializeEventsList(
         isRsvped: viewerRsvpSet.has(ev.id),
         linkedChannelSlug: visibleLinkedSlug,
         linkedChannelName: visibleLinkedName,
+        galleryImages: galleryMap.get(ev.id) || [],
       };
     }),
   );
@@ -2397,6 +2452,66 @@ async function startServer() {
     });
     if (!served) {
       res.status(404).json({error: 'Logo not found'});
+    }
+  });
+
+  // Public strictly-confined optimized WebP event gallery serving with immutable caching & optional attachment download
+  app.get('/api/event-gallery/:filename', async (req: Request, res: Response) => {
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!ALLOWED_GALLERY_FILENAME_RE.test(filename)) {
+      res.status(404).json({error: 'Gallery image not found'});
+      return;
+    }
+
+    const row = (
+      await db
+        .select({
+          id: eventImages.id,
+          originalName: eventImages.originalName,
+          isPublished: centreEvents.isPublished,
+        })
+        .from(eventImages)
+        .innerJoin(centreEvents, eq(eventImages.eventId, centreEvents.id))
+        .where(
+          or(
+            eq(eventImages.filename, filename),
+            eq(eventImages.thumbFilename, filename),
+          ),
+        )
+    )[0];
+
+    if (!row) {
+      res.status(404).json({error: 'Gallery image not found'});
+      return;
+    }
+
+    const isPublished = Boolean(row.isPublished);
+    if (!isPublished) {
+      const viewer = await readOptionalAuthUser(req);
+      if (!viewer || (viewer.role !== 'admin' && !hasAdminRight(viewer, 'canManageEvents'))) {
+        res.status(404).json({error: 'Gallery image not found'});
+        return;
+      }
+    }
+
+    const isDownload = req.query.download === '1';
+    const downloadName = isDownload
+      ? buildGalleryDownloadFilename(row.originalName, row.id)
+      : '';
+
+    const served = await sendStoredFile(res, 'event_gallery', filename, {
+      contentType: 'image/webp',
+      cacheControl: isPublished
+        ? 'public, max-age=31536000, immutable'
+        : 'private, max-age=300',
+      contentDisposition: isDownload ? `attachment; filename="${downloadName}"` : undefined,
+      securityHeaders: {
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      },
+    });
+    if (!served) {
+      res.status(404).json({error: 'Gallery image not found'});
     }
   });
 
@@ -19891,10 +20006,304 @@ async function startServer() {
         return;
       }
 
+      const galleryRows = await db
+        .select({
+          filename: eventImages.filename,
+          thumbFilename: eventImages.thumbFilename,
+        })
+        .from(eventImages)
+        .where(eq(eventImages.eventId, existing.id));
+
       deleteOldLogoFile(existing.coverImageUrl);
-      (await db.delete(centreEvents).where(eq(centreEvents.id, existing.id)));
+      await db.delete(centreEvents).where(eq(centreEvents.id, existing.id));
+      if (galleryRows.length > 0) {
+        await deleteEventGalleryFiles(galleryRows);
+      }
       broadcastEventUpdated(existing.id);
       res.json({ok: true});
+    },
+  );
+
+  // Admin / Event creator: Upload one or more optimized WebP gallery images for an event
+  app.post(
+    '/api/admin/events/:id/gallery',
+    requireAuth,
+    requireRight('canManageEvents'),
+    eventGalleryUpload.array('images', MAX_GALLERY_UPLOAD_BATCH),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId) || eventId <= 0) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      if (!ev) {
+        res.status(404).json({error: 'Event not found'});
+        return;
+      }
+
+      const files = Array.isArray(req.files) ? req.files : [];
+      if (files.length === 0) {
+        res.status(400).json({error: 'Select at least one image to upload.'});
+        return;
+      }
+
+      const existingRows = await db
+        .select({id: eventImages.id, position: eventImages.position})
+        .from(eventImages)
+        .where(eq(eventImages.eventId, ev.id));
+
+      if (existingRows.length + files.length > MAX_EVENT_GALLERY_IMAGES) {
+        const remaining = Math.max(0, MAX_EVENT_GALLERY_IMAGES - existingRows.length);
+        res.status(400).json({
+          error:
+            remaining === 0
+              ? `This event already has the maximum of ${MAX_EVENT_GALLERY_IMAGES} gallery photos.`
+              : `You can add at most ${remaining} more ${remaining === 1 ? 'photo' : 'photos'} (limit ${MAX_EVENT_GALLERY_IMAGES} per event).`,
+        });
+        return;
+      }
+
+      let captions: string[] = [];
+      const rawCaptions = (req.body as {captions?: string | string[]})?.captions;
+      if (Array.isArray(rawCaptions)) {
+        captions = rawCaptions.map((c) => String(c || '').trim().slice(0, MAX_GALLERY_CAPTION_LENGTH));
+      } else if (typeof rawCaptions === 'string' && rawCaptions.trim()) {
+        try {
+          const parsed = JSON.parse(rawCaptions);
+          if (Array.isArray(parsed)) {
+            captions = parsed.map((c) => String(c || '').trim().slice(0, MAX_GALLERY_CAPTION_LENGTH));
+          } else {
+            captions = [rawCaptions.trim().slice(0, MAX_GALLERY_CAPTION_LENGTH)];
+          }
+        } catch {
+          captions = [rawCaptions.trim().slice(0, MAX_GALLERY_CAPTION_LENGTH)];
+        }
+      }
+
+      const captionCheck = validateCleanFields(
+        captions.map((value, idx) => ({label: `Photo ${idx + 1} caption`, value})),
+      );
+      if (!captionCheck.allowed) {
+        res.status(400).json({error: captionCheck.reason});
+        return;
+      }
+
+      let nextPosition = existingRows.reduce((max, row) => Math.max(max, row.position + 1), 0);
+      const storedFiles: Array<{filename: string; thumbFilename: string}> = [];
+      const insertedRows: Array<typeof eventImages.$inferSelect> = [];
+      const now = new Date().toISOString();
+
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const optimized = await optimizeEventGalleryImage(file.buffer);
+          await storeEventGalleryAsset(optimized);
+          storedFiles.push({
+            filename: optimized.filename,
+            thumbFilename: optimized.thumbFilename,
+          });
+
+          const inserted = (
+            await db
+              .insert(eventImages)
+              .values({
+                eventId: ev.id,
+                filename: optimized.filename,
+                thumbFilename: optimized.thumbFilename,
+                originalName: sanitizeOriginalImageName(file.originalname),
+                caption: captions[i] || '',
+                width: optimized.width,
+                height: optimized.height,
+                sizeBytes: optimized.sizeBytes,
+                thumbSizeBytes: optimized.thumbSizeBytes,
+                position: nextPosition++,
+                uploadedById: req.user!.id,
+                createdAt: now,
+              })
+              .returning()
+          )[0];
+          insertedRows.push(inserted);
+        }
+
+        broadcastEventUpdated(ev.id);
+        const [serializedEvent] = await serializeEventsList([ev], req.user!);
+        res.status(201).json({
+          images: insertedRows.map(serializeEventGalleryRow),
+          event: serializedEvent,
+        });
+      } catch (err) {
+        if (storedFiles.length > 0 && insertedRows.length < storedFiles.length) {
+          const insertedNames = new Set(insertedRows.map((r) => r.filename));
+          const orphanFiles = storedFiles.filter((f) => !insertedNames.has(f.filename));
+          if (orphanFiles.length > 0) {
+            await deleteEventGalleryFiles(orphanFiles);
+          }
+        }
+        if (err instanceof EventGalleryImageError) {
+          res.status(err.status).json({error: err.message});
+          return;
+        }
+        console.error('Failed to upload event gallery images:', err);
+        res.status(500).json({error: 'Failed to process gallery images.'});
+      }
+    },
+  );
+
+  // Admin / Event creator: Update gallery photo caption or position
+  app.patch(
+    '/api/admin/events/:id/gallery/:imageId',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      const imageId = Number(req.params.imageId);
+      if (!Number.isFinite(eventId) || !Number.isFinite(imageId)) {
+        res.status(400).json({error: 'Invalid event or image ID'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(eventImages)
+          .where(and(eq(eventImages.id, imageId), eq(eventImages.eventId, eventId)))
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Gallery image not found'});
+        return;
+      }
+
+      const body = req.body as {caption?: string; position?: number};
+      const updates: Partial<typeof eventImages.$inferInsert> = {};
+
+      if (typeof body.caption === 'string') {
+        const cleanCaption = body.caption.trim().slice(0, MAX_GALLERY_CAPTION_LENGTH);
+        const check = validateCleanFields([{label: 'Photo caption', value: cleanCaption}]);
+        if (!check.allowed) {
+          res.status(400).json({error: check.reason});
+          return;
+        }
+        updates.caption = cleanCaption;
+      }
+
+      if (body.position !== undefined) {
+        const pos = Number(body.position);
+        if (!Number.isInteger(pos) || pos < 0 || pos > 1000) {
+          res.status(400).json({error: 'Position must be a valid non-negative integer.'});
+          return;
+        }
+        updates.position = pos;
+      }
+
+      if (Object.keys(updates).length === 0) {
+        res.json({image: serializeEventGalleryRow(existing)});
+        return;
+      }
+
+      const updated = (
+        await db
+          .update(eventImages)
+          .set(updates)
+          .where(eq(eventImages.id, existing.id))
+          .returning()
+      )[0];
+
+      broadcastEventUpdated(eventId);
+      res.json({image: serializeEventGalleryRow(updated)});
+    },
+  );
+
+  // Admin / Event creator: Reorder gallery images atomically
+  app.post(
+    '/api/admin/events/:id/gallery/reorder',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      if (!Number.isFinite(eventId) || eventId <= 0) {
+        res.status(400).json({error: 'Invalid event ID'});
+        return;
+      }
+
+      const body = req.body as {imageIds?: unknown};
+      if (!Array.isArray(body.imageIds)) {
+        res.status(400).json({error: 'Provide an ordered list of image IDs.'});
+        return;
+      }
+
+      const orderedIds = Array.from(
+        new Set(
+          body.imageIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0),
+        ),
+      );
+      const currentRows = await db
+        .select()
+        .from(eventImages)
+        .where(eq(eventImages.eventId, eventId))
+        .orderBy(asc(eventImages.position), asc(eventImages.id));
+
+      const validIdSet = new Set(currentRows.map((r) => r.id));
+      const finalOrder = [
+        ...orderedIds.filter((id) => validIdSet.has(id)),
+        ...currentRows.map((r) => r.id).filter((id) => !orderedIds.includes(id)),
+      ];
+
+      await Promise.all(
+        finalOrder.map((id, idx) =>
+          db
+            .update(eventImages)
+            .set({position: idx})
+            .where(and(eq(eventImages.id, id), eq(eventImages.eventId, eventId))),
+        ),
+      );
+
+      broadcastEventUpdated(eventId);
+      const refreshed = await db
+        .select()
+        .from(eventImages)
+        .where(eq(eventImages.eventId, eventId))
+        .orderBy(asc(eventImages.position), asc(eventImages.id));
+      res.json({images: refreshed.map(serializeEventGalleryRow)});
+    },
+  );
+
+  // Admin / Event creator: Delete a gallery image and remove stored WebP variants
+  app.delete(
+    '/api/admin/events/:id/gallery/:imageId',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const eventId = Number(req.params.id);
+      const imageId = Number(req.params.imageId);
+      if (!Number.isFinite(eventId) || !Number.isFinite(imageId)) {
+        res.status(400).json({error: 'Invalid event or image ID'});
+        return;
+      }
+
+      const existing = (
+        await db
+          .select()
+          .from(eventImages)
+          .where(and(eq(eventImages.id, imageId), eq(eventImages.eventId, eventId)))
+      )[0];
+      if (!existing) {
+        res.status(404).json({error: 'Gallery image not found'});
+        return;
+      }
+
+      await db.delete(eventImages).where(eq(eventImages.id, existing.id));
+      await deleteEventGalleryFiles([
+        {filename: existing.filename, thumbFilename: existing.thumbFilename},
+      ]);
+      broadcastEventUpdated(eventId);
+
+      const ev = (await db.select().from(centreEvents).where(eq(centreEvents.id, eventId)))[0];
+      const serializedEvent = ev ? (await serializeEventsList([ev], req.user!))[0] : null;
+      res.json({ok: true, deletedId: existing.id, event: serializedEvent});
     },
   );
 

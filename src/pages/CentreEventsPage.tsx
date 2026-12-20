@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link, Navigate, useNavigate, useSearch} from '@tanstack/react-router';
-import {ArrowLeft, CalendarDays, ChevronRight, Plus, Search, X} from 'lucide-react';
+import {ArrowLeft, CalendarDays, ChevronRight, Images, Plus, Search, X} from 'lucide-react';
 import {motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {Button} from '../components/ui/button.tsx';
@@ -442,6 +442,18 @@ export const CentreEventsPage: React.FC = () => {
                           <span aria-hidden="true">·</span>
                           <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                             Going
+                          </span>
+                        </>
+                      )}
+                      {ev.galleryImages && ev.galleryImages.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Images className="h-3 w-3" aria-hidden />
+                            <span>
+                              {ev.galleryImages.length}{' '}
+                              {ev.galleryImages.length === 1 ? 'photo' : 'photos'}
+                            </span>
                           </span>
                         </>
                       )}

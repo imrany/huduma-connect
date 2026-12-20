@@ -450,6 +450,22 @@ export type EventCategory =
   | 'Mobile Desk'
   | 'Announcement';
 
+export interface EventGalleryImage {
+  id: number;
+  eventId: number;
+  url: string;
+  thumbUrl: string;
+  downloadUrl: string;
+  originalName: string;
+  caption: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  thumbSizeBytes: number;
+  position: number;
+  createdAt: string;
+}
+
 export interface CentreEvent {
   id: number;
   title: string;
@@ -474,6 +490,7 @@ export interface CentreEvent {
   createdById: number | null;
   createdAt: string;
   updatedAt: string;
+  galleryImages?: EventGalleryImage[];
 }
 
 export interface EventRsvpAttendee {
@@ -2900,6 +2917,45 @@ export const api = {
     apiFetch<{ok: boolean}>(`/api/admin/events/${id}`, {
       method: 'DELETE',
     }),
+
+  uploadEventGalleryImages: (eventId: number, form: FormData) =>
+    apiFetch<{images: EventGalleryImage[]; event: CentreEvent}>(
+      `/api/admin/events/${eventId}/gallery`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    ),
+
+  updateEventGalleryImage: (
+    eventId: number,
+    imageId: number,
+    body: {caption?: string; position?: number},
+  ) =>
+    apiFetch<{image: EventGalleryImage}>(
+      `/api/admin/events/${eventId}/gallery/${imageId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  reorderEventGalleryImages: (eventId: number, imageIds: number[]) =>
+    apiFetch<{images: EventGalleryImage[]}>(
+      `/api/admin/events/${eventId}/gallery/reorder`,
+      {
+        method: 'POST',
+        body: JSON.stringify({imageIds}),
+      },
+    ),
+
+  deleteEventGalleryImage: (eventId: number, imageId: number) =>
+    apiFetch<{ok: boolean; deletedId: number; event: CentreEvent | null}>(
+      `/api/admin/events/${eventId}/gallery/${imageId}`,
+      {
+        method: 'DELETE',
+      },
+    ),
 
   getAdminEventRsvps: (eventId: number) =>
     apiFetch<{event: CentreEvent; rsvps: EventRsvpAttendee[]}>(

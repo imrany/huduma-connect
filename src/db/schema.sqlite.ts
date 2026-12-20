@@ -1,4 +1,4 @@
-import {customType, integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
+import {customType, index, integer, sqliteTable, text, uniqueIndex} from 'drizzle-orm/sqlite-core';
 import {decryptText, encryptText} from '../../server/crypto.ts';
 
 const encryptedText = customType<{data: string; driverData: string}>({
@@ -453,6 +453,32 @@ export const eventRsvps = sqliteTable(
   },
   (table) => [
     uniqueIndex('event_rsvps_unique_idx').on(table.eventId, table.userId),
+  ],
+);
+
+export const eventImages = sqliteTable(
+  'event_images',
+  {
+    id: integer('id').primaryKey({autoIncrement: true}),
+    eventId: integer('event_id')
+      .notNull()
+      .references(() => centreEvents.id, {onDelete: 'cascade'}),
+    filename: text('filename').notNull(),
+    thumbFilename: text('thumb_filename').notNull(),
+    originalName: text('original_name').notNull().default(''),
+    caption: text('caption').notNull().default(''),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    thumbSizeBytes: integer('thumb_size_bytes').notNull().default(0),
+    position: integer('position').notNull().default(0),
+    uploadedById: integer('uploaded_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('event_images_event_pos_idx').on(table.eventId, table.position, table.id),
   ],
 );
 

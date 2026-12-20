@@ -57,6 +57,7 @@ export const phoneChangeRequests = active.phoneChangeRequests;
 export const roomMembers = active.roomMembers;
 export const centreEvents = active.centreEvents;
 export const eventRsvps = active.eventRsvps;
+export const eventImages = active.eventImages;
 export const inquiryTickets = active.inquiryTickets;
 export const departmentTasks = active.departmentTasks;
 export const faceVerifications = active.faceVerifications;

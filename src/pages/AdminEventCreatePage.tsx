@@ -9,6 +9,10 @@ import {
   ADMIN_ROW_NEUTRAL,
   AdminField,
 } from '../components/AdminUiPrimitives.tsx';
+import {
+  EventGalleryManager,
+  type QueuedGalleryItem,
+} from '../components/events/EventGalleryManager.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {RequirementsAutocompleteInput} from '../components/RequirementsAutocompleteInput.tsx';
@@ -54,7 +58,19 @@ export const AdminEventCreatePage: React.FC = () => {
   });
   const [eventCoverFile, setEventCoverFile] = useState<File | null>(null);
   const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
+  const [queuedGallery, setQueuedGallery] = useState<QueuedGalleryItem[]>([]);
+  const queuedGalleryRef = useRef<QueuedGalleryItem[]>([]);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    queuedGalleryRef.current = queuedGallery;
+  }, [queuedGallery]);
+
+  useEffect(() => {
+    return () => {
+      queuedGalleryRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+  }, []);
 
   useEffect(() => {
     if (!eventCoverFile) {
@@ -132,9 +148,25 @@ export const AdminEventCreatePage: React.FC = () => {
     const ok = await runAction(
       'create-event',
       async () => {
-        await api.createEvent(form);
+        const created = await api.createEvent(form);
+        if (queuedGallery.length > 0 && created.event?.id) {
+          for (let i = 0; i < queuedGallery.length; i += 10) {
+            const batch = queuedGallery.slice(i, i + 10);
+            const gForm = new FormData();
+            batch.forEach((item) => gForm.append('images', item.file));
+            gForm.append(
+              'captions',
+              JSON.stringify(batch.map((item) => item.caption.trim())),
+            );
+            await api.uploadEventGalleryImages(created.event.id, gForm);
+          }
+          queuedGallery.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+          setQueuedGallery([]);
+        }
         await refreshAll();
-        return 'Event created.';
+        return queuedGallery.length > 0
+          ? `Event created with ${queuedGallery.length} gallery ${queuedGallery.length === 1 ? 'photo' : 'photos'}.`
+          : 'Event created.';
       },
       'Failed to create event',
     );
@@ -344,6 +376,13 @@ export const AdminEventCreatePage: React.FC = () => {
                 onRemove={() => setEventCoverFile(null)}
                 onError={(msg) => setEventFormError(msg)}
               />
+
+              <EventGalleryManager
+                queuedItems={queuedGallery}
+                onQueuedChange={setQueuedGallery}
+                disabled={isBusy('create-event') || !isOnline}
+                onError={(msg) => setEventFormError(msg)}
+              />
             </div>
 
             <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:gap-x-6">
@@ -447,6 +486,9 @@ export const AdminEventCreatePage: React.FC = () => {
                   <span className="font-mono tabular-nums">
                     0 attending
                     {eventForm.capacity.trim() ? ` / ${eventForm.capacity.trim()} seats` : ''}
+                    {queuedGallery.length > 0
+                      ? ` · ${queuedGallery.length} ${queuedGallery.length === 1 ? 'photo' : 'photos'}`
+                      : ''}
                   </span>
                   <span className="font-semibold text-black dark:text-white">Going · .ics</span>
                 </div>

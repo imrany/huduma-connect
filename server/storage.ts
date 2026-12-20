@@ -15,7 +15,13 @@ import {
   parseEncryptedFileHeader,
 } from './crypto.ts';
 
-export type StorageCategory = 'uploads' | 'logos' | 'avatars' | 'faces' | 'id_docs';
+export type StorageCategory =
+  | 'uploads'
+  | 'logos'
+  | 'avatars'
+  | 'faces'
+  | 'id_docs'
+  | 'event_gallery';
 export type StorageDriver = 'local' | 's3';
 
 interface S3Config {
@@ -37,6 +43,7 @@ export const logosDir = path.resolve(uploadsDir, 'logos');
 export const avatarsDir = path.resolve(uploadsDir, 'avatars');
 export const facesDir = path.resolve(uploadsDir, 'faces');
 export const idDocsDir = path.resolve(uploadsDir, 'id_docs');
+export const eventGalleryDir = path.resolve(uploadsDir, 'event_gallery');
 
 function resolveS3Config(): S3Config | null {
   const bucket = process.env.S3_BUCKET?.trim() || '';
@@ -83,6 +90,7 @@ function getLocalCategoryDir(category: StorageCategory): string {
   if (category === 'avatars') return avatarsDir;
   if (category === 'faces') return facesDir;
   if (category === 'id_docs') return idDocsDir;
+  if (category === 'event_gallery') return eventGalleryDir;
   return uploadsDir;
 }
 
@@ -207,6 +215,7 @@ export async function initStorage(): Promise<void> {
     await fsPromises.mkdir(avatarsDir, {recursive: true});
     await fsPromises.mkdir(facesDir, {recursive: true});
     await fsPromises.mkdir(idDocsDir, {recursive: true});
+    await fsPromises.mkdir(eventGalleryDir, {recursive: true});
   }
 }
 
@@ -362,6 +371,7 @@ function applyResponseHeaders(
   options?: {
     contentType?: string;
     cacheControl?: string;
+    contentDisposition?: string;
     securityHeaders?: Record<string, string>;
   },
   fallbackContentType?: string | null,
@@ -373,6 +383,9 @@ function applyResponseHeaders(
   }
   if (options?.cacheControl) {
     res.setHeader('Cache-Control', options.cacheControl);
+  }
+  if (options?.contentDisposition) {
+    res.setHeader('Content-Disposition', options.contentDisposition);
   }
   const resolvedType =
     options?.contentType ||
@@ -427,6 +440,7 @@ export async function sendStoredFile(
   options?: {
     contentType?: string;
     cacheControl?: string;
+    contentDisposition?: string;
     securityHeaders?: Record<string, string>;
     maxChunkBytes?: number;
     headOnly?: boolean;
@@ -762,7 +776,7 @@ export async function sendStoredFile(
  */
 export async function migrateLocalStorageToEncrypted(): Promise<number> {
   if (activeStorageDriver !== 'local') return 0;
-  const dirs = [uploadsDir, logosDir, avatarsDir, facesDir, idDocsDir];
+  const dirs = [uploadsDir, logosDir, avatarsDir, facesDir, idDocsDir, eventGalleryDir];
   let migrated = 0;
 
   for (const dir of dirs) {
