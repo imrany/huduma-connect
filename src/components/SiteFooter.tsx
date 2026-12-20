@@ -1,6 +1,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from '@tanstack/react-router';
 import React from 'react';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {api, type AppBranding} from '../lib/api.ts';
 
 interface SiteFooterProps {
@@ -8,6 +9,7 @@ interface SiteFooterProps {
 }
 
 export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
+  const {user, isAuthLoading} = useHuduma();
   const year = new Date().getFullYear();
   const centerName = branding?.centerName;
 
@@ -68,30 +70,32 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({branding}) => {
           >
             Terms &amp; Conditions
           </Link>
-          {centreIsConfigured ? (
-            <>
-              <Link
-                to="/register"
-                search={{mode: 'citizen'}}
-                className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
-              >
-                Register
-              </Link>
+          {!isAuthLoading &&
+            !user &&
+            (centreIsConfigured ? (
+              <>
+                <Link
+                  to="/register"
+                  search={{mode: 'citizen'}}
+                  className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
+                >
+                  Register
+                </Link>
+                <Link
+                  to="/login"
+                  className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
+                >
+                  Sign In
+                </Link>
+              </>
+            ) : (
               <Link
                 to="/login"
                 className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
               >
-                Sign In
+                Start Setup
               </Link>
-            </>
-          ) : (
-            <Link
-              to="/login"
-              className="transition hover:text-black hover:underline dark:hover:text-white whitespace-nowrap"
-            >
-              Start Setup
-            </Link>
-          )}
+            ))}
         </nav>
       </div>
     </footer>
