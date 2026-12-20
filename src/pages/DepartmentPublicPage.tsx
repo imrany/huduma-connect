@@ -54,6 +54,25 @@ import {
 import {useGoBack} from '../lib/navigationHistory.ts';
 import {resolveSeoUrl, useDocumentSeo} from '../lib/seo.ts';
 
+function parseAccentRgb(hex?: string | null): [number, number, number] {
+  const clean = (hex || '').replace('#', '').trim();
+  if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [5, 150, 105];
+}
+
 export const DepartmentPublicPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -81,6 +100,13 @@ export const DepartmentPublicPage: React.FC = () => {
   const otherDepartments = data?.otherDepartments || [];
   const isJoined = Boolean(data?.isJoined);
   const deptAccent = dept?.accentColor || '#DC2626';
+  const [accentR, accentG, accentB] = parseAccentRgb(deptAccent);
+  const headerGradient = `radial-gradient(ellipse 68% 120% at 100% 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.28) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.12) 38%, rgba(${accentR}, ${accentG}, ${accentB}, 0.03) 68%, transparent 100%), linear-gradient(250deg, rgba(${accentR}, ${accentG}, ${accentB}, 0.18) 0%, rgba(${accentR}, ${accentG}, ${accentB}, 0.05) 45%, transparent 82%)`;
+  const headerBorderColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.24)`;
+  const headerDividerColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.18)`;
+  const logoBorderColor = `rgba(${accentR}, ${accentG}, ${accentB}, 0.22)`;
+  const heroSecondaryBtnClass =
+    'w-full bg-white/85 backdrop-blur-xs hover:bg-white dark:bg-neutral-900/80 dark:hover:bg-neutral-900';
 
   const deptCentreName = branding?.centerName || 'Huduma Centre';
   const deptTitle = dept
@@ -235,33 +261,41 @@ export const DepartmentPublicPage: React.FC = () => {
             transition={{duration: 0.18}}
             className="space-y-12"
           >
-            {/* Accent Bar & Hero Profile Header */}
+            {/* Accent Gradient Hero Profile Card */}
             <section
-              className="grid gap-8 border-b border-neutral-200 border-t-4 pt-8 pb-10 dark:border-neutral-800 lg:grid-cols-12 lg:items-start"
-              style={{borderTopColor: deptAccent}}
+              className="relative grid gap-8 overflow-hidden rounded-2xl border bg-white p-6 shadow-xs dark:bg-neutral-900 sm:p-8 lg:grid-cols-12 lg:items-start"
+              style={{
+                backgroundImage: headerGradient,
+                borderColor: headerBorderColor,
+              }}
             >
-              <div className="lg:col-span-8">
+              <div className="relative z-10 lg:col-span-8">
                 <div className="flex items-start gap-5">
                   {dept.logoUrl ? (
-                    <MediaImage
-                      src={dept.logoUrl}
-                      alt={dept.name}
-                      referrerPolicy="no-referrer"
-                      wrapperClassName="h-20 w-20 shrink-0 rounded-2xl border border-neutral-200 dark:border-neutral-700"
-                      placeholderContent={<span className="text-sm font-bold">{dept.shortCode}</span>}
-                      fallback={
-                        <div
-                          className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-lg font-bold text-white"
-                          style={{backgroundColor: deptAccent}}
-                        >
-                          {dept.shortCode || <Building2 className="h-8 w-8" />}
-                        </div>
-                      }
-                      className="h-full w-full bg-white object-contain p-1.5 dark:bg-neutral-950"
-                    />
+                    <span
+                      className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border bg-white shadow-2xs dark:bg-neutral-950"
+                      style={{borderColor: logoBorderColor}}
+                    >
+                      <MediaImage
+                        src={dept.logoUrl}
+                        alt={dept.name}
+                        referrerPolicy="no-referrer"
+                        wrapperClassName="h-full w-full"
+                        placeholderContent={<span className="text-sm font-bold">{dept.shortCode}</span>}
+                        fallback={
+                          <div
+                            className="flex h-full w-full items-center justify-center text-lg font-bold text-white"
+                            style={{backgroundColor: deptAccent}}
+                          >
+                            {dept.shortCode || <Building2 className="h-8 w-8" />}
+                          </div>
+                        }
+                        className="h-full w-full bg-white object-contain p-1.5 dark:bg-neutral-950"
+                      />
+                    </span>
                   ) : (
                     <div
-                      className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-lg font-bold text-white"
+                      className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl text-lg font-bold text-white shadow-2xs"
                       style={{backgroundColor: deptAccent}}
                     >
                       {dept.shortCode || <Building2 className="h-8 w-8" />}
@@ -302,7 +336,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <motion.div
                       key="dept-action-msg"
                       {...bannerReveal}
-                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                      className="mt-5 flex items-center gap-2 rounded-lg border border-neutral-300/80 bg-white/85 px-4 py-3 text-xs font-medium text-black backdrop-blur-xs dark:border-neutral-700/80 dark:bg-neutral-900/85 dark:text-neutral-100"
                     >
                       <Check className="h-4 w-4 shrink-0" style={{color: deptAccent}} />
                       <span>{actionMsg}</span>
@@ -312,7 +346,7 @@ export const DepartmentPublicPage: React.FC = () => {
                     <motion.div
                       key="dept-action-err"
                       {...bannerReveal}
-                      className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                      className="mt-5 rounded-lg border border-red-200 bg-red-50/95 px-4 py-3 text-xs font-medium text-red-700 backdrop-blur-xs dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-300"
                     >
                       {actionErr}
                     </motion.div>
@@ -321,7 +355,10 @@ export const DepartmentPublicPage: React.FC = () => {
               </div>
 
               {/* Action Column */}
-              <div className="lg:col-span-4 lg:border-l lg:border-neutral-200 lg:pl-8 dark:lg:border-neutral-800">
+              <div
+                className="relative z-10 border-t pt-6 lg:col-span-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+                style={{borderColor: headerDividerColor}}
+              >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
                     <span className="inline-flex items-center gap-1.5 font-medium text-black dark:text-white">
@@ -385,7 +422,7 @@ export const DepartmentPublicPage: React.FC = () => {
                         </Button>
                         <Button
                           variant="outline"
-                          className="w-full"
+                          className={heroSecondaryBtnClass}
                           disabled={joining || !isOnline}
                           onClick={() => setConfirmLeaveOpen(true)}
                         >
@@ -449,7 +486,7 @@ export const DepartmentPublicPage: React.FC = () => {
                           search={{type: 'department', dept: dept.slug}}
                           className="block"
                         >
-                          <Button variant="subtle" className="w-full">
+                          <Button variant="outline" className={heroSecondaryBtnClass}>
                             <QrCode className="h-3.5 w-3.5" style={{color: deptAccent}} />
                             <span>Request Counter QR Poster</span>
                           </Button>
