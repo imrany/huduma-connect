@@ -62,8 +62,8 @@ export const AdminBroadcastCreatePage: React.FC = () => {
       title="New announcement"
       description={
         generalChatroom
-          ? 'Posts to #general and sends push or email notifications to registered centre users.'
-          : 'Sends push or email notifications. Create #general under Chatrooms to post announcements in-app.'
+          ? `Posts to #general and sends push${emailSupported ? ' or email' : ''} notifications to registered centre users.`
+          : `Sends push${emailSupported ? ' or email' : ''} notifications. Create #general under Chatrooms to post announcements in-app.`
       }
       breadcrumbs={[
         {label: 'Operations'},
@@ -112,29 +112,17 @@ export const AdminBroadcastCreatePage: React.FC = () => {
           />
         </AdminField>
 
-        <div className="space-y-1">
-          <label
-            className={`flex items-center gap-2 text-sm ${
-              emailSupported
-                ? 'text-neutral-700 dark:text-neutral-300'
-                : 'cursor-not-allowed text-neutral-400 dark:text-neutral-500'
-            }`}
-          >
+        {emailSupported && (
+          <label className="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
             <input
               type="checkbox"
-              disabled={!emailSupported}
-              checked={emailSupported && broadcast.sendEmail}
+              checked={broadcast.sendEmail}
               onChange={(e) => editBroadcast({sendEmail: e.target.checked})}
               className="h-4 w-4 rounded border-neutral-300 accent-red-600"
             />
             <span>Also send by email</span>
           </label>
-          {!emailSupported && (
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Email delivery is off because SMTP is not configured in Email &amp; alerts settings.
-            </p>
-          )}
-        </div>
+        )}
 
         {confirmBroadcast && (
           <p

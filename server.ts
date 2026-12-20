@@ -559,18 +559,27 @@ async function loadUserFaceEmbeddings(userId: number): Promise<StoredReferenceEm
   }
 }
 
+const ALL_FACE_REFERENCE_ANGLES: ReadonlyArray<FaceReferenceAngleKey> = [
+  'front',
+  'left',
+  'right',
+  'up',
+  'down',
+  'alt_light',
+];
+
 async function loadUserFaceAngleSummary(
   userId: number,
   hasFaceReference: boolean,
-): Promise<{count: number; angles: FaceReferenceAngleKey[]}> {
-  if (!hasFaceReference) return {count: 0, angles: []};
+): Promise<{count: number; angles: FaceReferenceAngleKey[]; allAnglesEnrolled: boolean}> {
+  if (!hasFaceReference) return {count: 0, angles: [], allAnglesEnrolled: false};
   try {
     const rows = await db
       .select({angleKey: userFaceReferences.angleKey})
       .from(userFaceReferences)
       .where(eq(userFaceReferences.userId, userId));
     if (rows.length === 0) {
-      return {count: 1, angles: ['front']};
+      return {count: 1, angles: ['front'], allAnglesEnrolled: false};
     }
     const order: Record<FaceReferenceAngleKey, number> = {
       front: 0,
@@ -580,12 +589,13 @@ async function loadUserFaceAngleSummary(
       down: 4,
       alt_light: 5,
     };
-    const angles = rows
-      .map((r) => r.angleKey as FaceReferenceAngleKey)
-      .sort((a, b) => (order[a] ?? 99) - (order[b] ?? 99));
-    return {count: angles.length, angles};
+    const angles = Array.from(new Set(rows.map((r) => r.angleKey as FaceReferenceAngleKey))).sort(
+      (a, b) => (order[a] ?? 99) - (order[b] ?? 99),
+    );
+    const allAnglesEnrolled = ALL_FACE_REFERENCE_ANGLES.every((angle) => angles.includes(angle));
+    return {count: angles.length, angles, allAnglesEnrolled};
   } catch {
-    return {count: 1, angles: ['front']};
+    return {count: 1, angles: ['front'], allAnglesEnrolled: false};
   }
 }
 
@@ -1040,6 +1050,7 @@ async function serializeUser(row: typeof users.$inferSelect) {
     faceCapturedAt: row.faceCapturedAt || null,
     faceSampleCount: faceAngles.count,
     faceSampleAngles: faceAngles.angles,
+    faceReferenceLocked: faceAngles.allAnglesEnrolled,
     face2faEnabled: Boolean(row.face2faEnabled),
     emailVerified: Boolean(row.emailVerified),
     email2faEnabled: Boolean(row.email2faEnabled),
@@ -7593,6 +7604,23 @@ async function startServer() {
       return;
     }
 
+    const existingAccount = (await db.select().from(users).where(eq(users.id, user.id)))[0];
+    if (!existingAccount) {
+      res.status(404).json({error: 'Account not found'});
+      return;
+    }
+    const existingAngleSummary = await loadUserFaceAngleSummary(
+      user.id,
+      Boolean(existingAccount.faceReferenceUrl),
+    );
+    if (existingAngleSummary.allAnglesEnrolled) {
+      res.status(403).json({
+        error:
+          'All 6 face angles are already set up. Your face verification is locked and cannot be changed.',
+      });
+      return;
+    }
+
     let preparedFace: Awaited<ReturnType<typeof prepareEnrolledFaceSamples>>;
     try {
       preparedFace = await prepareEnrolledFaceSamples(imageDataUrl, extraSamples);
@@ -7699,6 +7727,18 @@ async function startServer() {
     const valid = await verifyPassword(currentPassword, existing.passwordHash);
     if (!valid) {
       res.status(401).json({error: 'Current password is incorrect.'});
+      return;
+    }
+
+    const angleSummary = await loadUserFaceAngleSummary(
+      user.id,
+      Boolean(existing.faceReferenceUrl),
+    );
+    if (angleSummary.allAnglesEnrolled) {
+      res.status(403).json({
+        error:
+          'All 6 face angles are already set up. Your face verification is locked and cannot be changed or removed.',
+      });
       return;
     }
 
@@ -8458,6 +8498,12 @@ async function startServer() {
     }
 
     if (enabled) {
+      if (!(await getFaceAuthEnabled())) {
+        res.status(403).json({
+          error: 'Face verification sign-in is disabled by the centre administrator.',
+        });
+        return;
+      }
       if (row.email2faEnabled) {
         res.status(409).json({
           error:

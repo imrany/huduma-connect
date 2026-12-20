@@ -2605,9 +2605,18 @@ export const LoginPage: React.FC = () => {
                 </h1>
                 <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
                   {loginMethod === 'forgot'
-                    ? 'Reset your password using your enrolled face verification, recovery email, or backup recovery code.'
+                    ? `Reset your password using ${[
+                        faceAuthEnabled ? 'your enrolled face verification' : null,
+                        emailSupported ? 'your recovery email' : null,
+                        'a backup recovery code',
+                      ]
+                        .filter(Boolean)
+                        .join(', ')
+                        .replace(/, ([^,]*)$/, ', or $1')}.`
                     : loginMethod === 'unlock'
-                      ? 'Restore access after a security lock using live face verification or a single-use backup recovery code.'
+                      ? faceAuthEnabled
+                        ? 'Restore access after a security lock using live face verification or a single-use backup recovery code.'
+                        : 'Restore access after a security lock using a single-use backup recovery code.'
                       : 'Access your citizen portal, department desk, or administrator console.'}
                 </p>
               </div>

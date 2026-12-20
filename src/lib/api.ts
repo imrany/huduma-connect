@@ -64,6 +64,7 @@ export interface UserProfile {
   faceCapturedAt?: string | null;
   faceSampleCount?: number;
   faceSampleAngles?: Array<'front' | 'left' | 'right' | 'up' | 'down' | 'alt_light'>;
+  faceReferenceLocked?: boolean;
   face2faEnabled?: boolean;
   emailVerified?: boolean;
   email2faEnabled?: boolean;

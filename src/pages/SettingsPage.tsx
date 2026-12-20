@@ -467,9 +467,22 @@ export const SettingsPage: React.FC = () => {
 
   if (isAuthLoading || !user) return null;
 
+  const allFaceAngles = ['front', 'left', 'right', 'up', 'down', 'alt_light'] as const;
+  const hasAllFaceAngles = Boolean(
+    user.faceReferenceLocked ||
+      (user.hasFaceReference &&
+        allFaceAngles.every((angle) =>
+          (user.faceSampleAngles as readonly string[] | undefined)?.includes(angle),
+        )),
+  );
+
   const launchFaceCapture = (
     mode: 'enroll' | 'self_check' | 'phone_change' | 'link_device',
   ) => {
+    if (mode === 'enroll' && hasAllFaceAngles) {
+      toast.info('All 6 face angles are already set up and locked.');
+      return;
+    }
     saveRouteDraft('settings', {
       showPhoneRequestForm,
       requestedNewPhone,
@@ -2182,8 +2195,12 @@ export const SettingsPage: React.FC = () => {
                       >
                         {user.hasFaceReference
                           ? hasMatchedFaceTest
-                            ? 'Enrolled · Matched'
-                            : 'Enrolled'
+                            ? hasAllFaceAngles
+                              ? 'Enrolled · Matched · Locked'
+                              : 'Enrolled · Matched'
+                            : hasAllFaceAngles
+                              ? 'Enrolled · Locked'
+                              : 'Enrolled'
                           : 'Not enrolled'}
                       </span>
                     </div>
@@ -2218,25 +2235,33 @@ export const SettingsPage: React.FC = () => {
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-neutral-900 dark:text-white">
                           {user.hasFaceReference
-                            ? hasMatchedFaceTest
-                              ? 'Verified private face reference active'
-                              : 'Private face reference active'
+                            ? hasAllFaceAngles
+                              ? 'All 6 face angles enrolled & locked'
+                              : hasMatchedFaceTest
+                                ? 'Verified private face reference active'
+                                : 'Private face reference active'
                             : 'Enroll a private face reference'}
                         </p>
                         <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                          {user.faceCapturedAt
-                            ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
-                                (user.faceSampleCount || 1) > 1
-                                  ? `${user.faceSampleCount} of 6 angles active`
-                                  : '1 angle enrolled — add side angles for better matching'
-                              } · Preview blurred for security · ${
-                                faceAuthEnabled
-                                  ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
-                                  : 'Used when desk officers or phone change reviews verify identity.'
-                              }`
-                            : faceAuthEnabled
-                              ? 'Capture your face from multiple gentle angles so sign-in, unlocking, recovery, and desk checks work across lighting and angles.'
-                              : 'Capture your face from multiple gentle angles so Huduma desks and account reviews can confirm your identity reliably.'}
+                          {hasAllFaceAngles
+                            ? `${
+                                user.faceCapturedAt
+                                  ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · `
+                                  : ''
+                              }All 6 angles are set up and locked — your face verification cannot be changed or removed.`
+                            : user.faceCapturedAt
+                              ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
+                                  (user.faceSampleCount || 1) > 1
+                                    ? `${user.faceSampleCount} of 6 angles active`
+                                    : '1 angle enrolled — add side angles for better matching'
+                                } · Preview blurred for security · ${
+                                  faceAuthEnabled
+                                    ? 'Enabled for sign-in, unlocking, recovery, device linking & desk checks.'
+                                    : 'Used when desk officers or phone change reviews verify identity.'
+                                }`
+                              : faceAuthEnabled
+                                ? 'Capture your face from multiple gentle angles so sign-in, unlocking, recovery, and desk checks work across lighting and angles.'
+                                : 'Capture your face from multiple gentle angles so Huduma desks and account reviews can confirm your identity reliably.'}
                         </p>
                         {user.hasFaceReference && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Enrolled face angles">
@@ -2278,23 +2303,25 @@ export const SettingsPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={faceBusy || !isOnline}
-                        onClick={() => {
-                          pendingEnable2faAfterEnrollRef.current = false;
-                          launchFaceCapture('enroll');
-                        }}
-                      >
-                        <Camera className="h-3.5 w-3.5" />
-                        {user.hasFaceReference
-                          ? (user.faceSampleCount || 1) > 1
-                            ? 'Update angles'
-                            : 'Add face angles'
-                          : 'Enroll face'}
-                      </Button>
+                      {!hasAllFaceAngles && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={faceBusy || !isOnline}
+                          onClick={() => {
+                            pendingEnable2faAfterEnrollRef.current = false;
+                            launchFaceCapture('enroll');
+                          }}
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          {user.hasFaceReference
+                            ? (user.faceSampleCount || 1) > 1
+                              ? 'Update angles'
+                              : 'Add face angles'
+                            : 'Enroll face'}
+                        </Button>
+                      )}
                       {user.hasFaceReference && !hasMatchedFaceTest && (
                         <Button
                           type="button"
@@ -2307,7 +2334,7 @@ export const SettingsPage: React.FC = () => {
                           Test match
                         </Button>
                       )}
-                      {user.hasFaceReference && (
+                      {user.hasFaceReference && !hasAllFaceAngles && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -2321,165 +2348,186 @@ export const SettingsPage: React.FC = () => {
                           Remove
                         </Button>
                       )}
+                      {hasAllFaceAngles && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>Locked</span>
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
-                    <SettingRow
-                      icon={<ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
-                      title="Two-factor face verification (2FA)"
-                      description={
-                        user.email2faEnabled && !user.face2faEnabled
-                          ? 'Only one two-factor method can be active at a time. Turn off Email OTP 2FA below before enabling Face verification 2FA.'
-                          : user.hasFaceReference
-                            ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
-                            : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
-                      }
-                      control={
-                        <div className="flex items-center gap-2.5">
-                          {!user.hasFaceReference ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={
-                                faceBusy ||
-                                face2faBusy ||
-                                email2faBusy ||
-                                !isOnline ||
-                                Boolean(user.email2faEnabled)
-                              }
-                              onClick={() => {
-                                pendingEnable2faAfterEnrollRef.current = true;
-                                launchFaceCapture('enroll');
-                              }}
-                            >
-                              <Camera className="h-3.5 w-3.5" />
-                              Enroll &amp; enable
-                            </Button>
-                          ) : (
-                            <span
-                              className={`text-xs font-semibold ${
-                                user.face2faEnabled
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-neutral-500 dark:text-neutral-400'
-                              }`}
-                            >
-                              {user.face2faEnabled ? 'Active' : 'Off'}
-                            </span>
-                          )}
-                          <Switch
-                            label="Two-factor face verification"
-                            checked={Boolean(user.face2faEnabled)}
-                            disabled={
-                              faceBusy ||
-                              face2faBusy ||
-                              email2faBusy ||
-                              !isOnline ||
-                              !user.hasFaceReference ||
-                              (!user.face2faEnabled && Boolean(user.email2faEnabled))
-                            }
-                            onChange={async () => {
-                              if (!user.hasFaceReference) return;
-                              const nextEnabled = !user.face2faEnabled;
-                              if (nextEnabled && user.email2faEnabled) {
-                                toast.error(
-                                  'Turn off Email OTP 2FA before enabling Face verification 2FA.',
-                                );
-                                return;
-                              }
-                              if (!nextEnabled) {
-                                setDisableFace2faPassword('');
-                                setShowDisableFace2faConfirm(true);
-                                return;
-                              }
-                              setFace2faBusy(true);
-                              try {
-                                await api.updateFaceTwoFactor({enabled: true});
-                                await refreshUser();
-                              } catch (err) {
-                                toast.error(
-                                  failMessage(err, 'Could not enable two-factor face verification.'),
-                                );
-                              } finally {
-                                setFace2faBusy(false);
-                              }
-                            }}
-                          />
-                        </div>
-                      }
-                    />
-                  </div>
+                  {(() => {
+                    const showFace2faOption = Boolean(
+                      (faceAuthEnabled || user.face2faEnabled) && !user.email2faEnabled,
+                    );
+                    const showEmail2faOption = Boolean(
+                      (emailSupported || user.email2faEnabled) && !user.face2faEnabled,
+                    );
+                    if (!showFace2faOption && !showEmail2faOption) {
+                      return null;
+                    }
+                    return (
+                      <div className="space-y-3">
+                        {showFace2faOption && showEmail2faOption && (
+                          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                            Choose one two-factor authentication method to enable for sign-in and department desk linking.
+                          </p>
+                        )}
 
-                  <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
-                    <SettingRow
-                      icon={<Mail className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
-                      title="Two-factor email OTP (2FA)"
-                      description={
-                        !emailSupported && !user.email2faEnabled
-                          ? 'Requires SMTP email delivery to be configured by your Huduma Centre administrator.'
-                          : user.face2faEnabled && !user.email2faEnabled
-                            ? 'Only one two-factor method can be active at a time. Turn off Face verification 2FA above before enabling Email OTP 2FA.'
-                            : 'Send a 6-digit verification code to your account email whenever you sign in with a password or passcode.'
-                      }
-                      control={
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`text-xs font-semibold ${
-                              user.email2faEnabled
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-neutral-500 dark:text-neutral-400'
-                            }`}
-                          >
-                            {user.email2faEnabled ? 'Active' : 'Off'}
-                          </span>
-                          <Switch
-                            label="Two-factor email OTP verification"
-                            checked={Boolean(user.email2faEnabled)}
-                            disabled={
-                              email2faBusy ||
-                              face2faBusy ||
-                              !isOnline ||
-                              (!user.email2faEnabled &&
-                                (!emailSupported || Boolean(user.face2faEnabled)))
-                            }
-                            onChange={async () => {
-                              const nextEnabled = !user.email2faEnabled;
-                              if (nextEnabled && !emailSupported) {
-                                toast.error(
-                                  'Email OTP 2FA requires SMTP email delivery to be configured by the administrator.',
-                                );
-                                return;
+                        {showFace2faOption && (
+                          <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                            <SettingRow
+                              icon={<ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
+                              title="Two-factor face verification (2FA)"
+                              description={
+                                user.hasFaceReference
+                                  ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
+                                  : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
                               }
-                              if (nextEnabled && user.face2faEnabled) {
-                                toast.error(
-                                  'Turn off Face verification 2FA before enabling Email OTP 2FA.',
-                                );
-                                return;
+                              control={
+                                <div className="flex items-center gap-2.5">
+                                  {!user.hasFaceReference ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={
+                                        faceBusy ||
+                                        face2faBusy ||
+                                        email2faBusy ||
+                                        !isOnline ||
+                                        hasAllFaceAngles
+                                      }
+                                      onClick={() => {
+                                        pendingEnable2faAfterEnrollRef.current = true;
+                                        launchFaceCapture('enroll');
+                                      }}
+                                    >
+                                      <Camera className="h-3.5 w-3.5" />
+                                      Enroll &amp; enable
+                                    </Button>
+                                  ) : (
+                                    <span
+                                      className={`text-xs font-semibold ${
+                                        user.face2faEnabled
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : 'text-neutral-500 dark:text-neutral-400'
+                                      }`}
+                                    >
+                                      {user.face2faEnabled ? 'Active' : 'Off'}
+                                    </span>
+                                  )}
+                                  <Switch
+                                    label="Two-factor face verification"
+                                    checked={Boolean(user.face2faEnabled)}
+                                    disabled={
+                                      faceBusy ||
+                                      face2faBusy ||
+                                      email2faBusy ||
+                                      !isOnline ||
+                                      !user.hasFaceReference
+                                    }
+                                    onChange={async () => {
+                                      if (!user.hasFaceReference) return;
+                                      const nextEnabled = !user.face2faEnabled;
+                                      if (nextEnabled && user.email2faEnabled) {
+                                        toast.error(
+                                          'Turn off Email OTP 2FA before enabling Face verification 2FA.',
+                                        );
+                                        return;
+                                      }
+                                      if (!nextEnabled) {
+                                        setDisableFace2faPassword('');
+                                        setShowDisableFace2faConfirm(true);
+                                        return;
+                                      }
+                                      setFace2faBusy(true);
+                                      try {
+                                        await api.updateFaceTwoFactor({enabled: true});
+                                        await refreshUser();
+                                      } catch (err) {
+                                        toast.error(
+                                          failMessage(err, 'Could not enable two-factor face verification.'),
+                                        );
+                                      } finally {
+                                        setFace2faBusy(false);
+                                      }
+                                    }}
+                                  />
+                                </div>
                               }
-                              if (!nextEnabled) {
-                                setDisableEmail2faPassword('');
-                                setShowDisableEmail2faConfirm(true);
-                                return;
+                            />
+                          </div>
+                        )}
+
+                        {showEmail2faOption && (
+                          <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                            <SettingRow
+                              icon={<Mail className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
+                              title="Two-factor email OTP (2FA)"
+                              description="Send a 6-digit verification code to your account email whenever you sign in with a password or passcode."
+                              control={
+                                <div className="flex items-center gap-2.5">
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      user.email2faEnabled
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-neutral-500 dark:text-neutral-400'
+                                    }`}
+                                  >
+                                    {user.email2faEnabled ? 'Active' : 'Off'}
+                                  </span>
+                                  <Switch
+                                    label="Two-factor email OTP verification"
+                                    checked={Boolean(user.email2faEnabled)}
+                                    disabled={
+                                      email2faBusy ||
+                                      face2faBusy ||
+                                      !isOnline ||
+                                      (!user.email2faEnabled && !emailSupported)
+                                    }
+                                    onChange={async () => {
+                                      const nextEnabled = !user.email2faEnabled;
+                                      if (nextEnabled && !emailSupported) {
+                                        toast.error(
+                                          'Email OTP 2FA requires SMTP email delivery to be configured by the administrator.',
+                                        );
+                                        return;
+                                      }
+                                      if (nextEnabled && user.face2faEnabled) {
+                                        toast.error(
+                                          'Turn off Face verification 2FA before enabling Email OTP 2FA.',
+                                        );
+                                        return;
+                                      }
+                                      if (!nextEnabled) {
+                                        setDisableEmail2faPassword('');
+                                        setShowDisableEmail2faConfirm(true);
+                                        return;
+                                      }
+                                      setEmail2faBusy(true);
+                                      try {
+                                        await api.updateEmailTwoFactor({enabled: true});
+                                        await refreshUser();
+                                        toast.success('Two-factor email OTP enabled.');
+                                      } catch (err) {
+                                        toast.error(
+                                          failMessage(err, 'Could not enable two-factor email OTP.'),
+                                        );
+                                      } finally {
+                                        setEmail2faBusy(false);
+                                      }
+                                    }}
+                                  />
+                                </div>
                               }
-                              setEmail2faBusy(true);
-                              try {
-                                await api.updateEmailTwoFactor({enabled: true});
-                                await refreshUser();
-                                toast.success('Two-factor email OTP enabled.');
-                              } catch (err) {
-                                toast.error(
-                                  failMessage(err, 'Could not enable two-factor email OTP.'),
-                                );
-                              } finally {
-                                setEmail2faBusy(false);
-                              }
-                            }}
-                          />
-                        </div>
-                      }
-                    />
-                  </div>
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {(myFaceVerificationsQuery.data?.verifications || []).length > 0 && (
                     <div className="space-y-1.5">
@@ -3050,7 +3098,11 @@ export const SettingsPage: React.FC = () => {
             <SettingRow
               icon={<Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
               title="Lock account now"
-              description="Immediately locks sign-in and disconnects active sessions until you unlock with Face Verification or a backup recovery code."
+              description={
+                faceAuthEnabled && user.hasFaceReference
+                  ? 'Immediately locks sign-in and disconnects active sessions until you unlock with Face Verification or a backup recovery code.'
+                  : 'Immediately locks sign-in and disconnects active sessions until you unlock with a backup recovery code.'
+              }
               control={
                 <Button
                   type="button"
@@ -3283,9 +3335,14 @@ export const SettingsPage: React.FC = () => {
                 await api.lockMyAccount('Locked manually from account security settings');
                 setShowLockAccountConfirm(false);
                 logout();
-                toast.warning('Your account is now locked. Use Face Verification or a recovery code to unlock.', {
-                  title: 'Account Locked',
-                });
+                toast.warning(
+                  faceAuthEnabled && user.hasFaceReference
+                    ? 'Your account is now locked. Use Face Verification or a recovery code to unlock.'
+                    : 'Your account is now locked. Use a backup recovery code to unlock.',
+                  {
+                    title: 'Account Locked',
+                  },
+                );
                 void navigate({to: '/login'});
               } catch (err) {
                 toast.error(failMessage(err, 'Could not lock your account.'));
@@ -3301,7 +3358,7 @@ export const SettingsPage: React.FC = () => {
       </Dialog>
 
       <Dialog
-        open={showRemoveFaceConfirm}
+        open={showRemoveFaceConfirm && !hasAllFaceAngles}
         onOpenChange={(open) => {
           if (!open) setShowRemoveFaceConfirm(false);
         }}
