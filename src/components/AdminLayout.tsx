@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Eye,
   FileCheck2,
+  Handshake,
   History,
   Info,
   LayoutDashboard,
@@ -206,6 +207,15 @@ export const AdminLayout: React.FC<{
             label: 'QR Posters',
             icon: QrCode,
           },
+          ...(canManageSettings
+            ? [
+                {
+                  to: '/admin/sponsors',
+                  label: 'Sponsors & ads',
+                  icon: Handshake,
+                } satisfies NavItem,
+              ]
+            : []),
         ],
       },
       {

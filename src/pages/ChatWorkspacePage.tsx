@@ -92,6 +92,7 @@ import {MessageContextMenu, type MenuEntry} from '../components/chat/MessageCont
 import {PollCard} from '../components/chat/PollCard.tsx';
 import {PollComposerDialog} from '../components/chat/PollComposerDialog.tsx';
 import {RailButton} from '../components/chat/RailButton.tsx';
+import {ChatroomSponsorBanner, ChatroomSponsoredCard} from '../components/chat/SponsorAdUnits.tsx';
 import {VideoLightbox, type VideoLightboxItem} from '../components/chat/VideoLightbox.tsx';
 import {VoiceCallBanner} from '../components/chat/VoiceCallBanner.tsx';
 import {VoiceNotePlayer} from '../components/chat/VoiceNotePlayer.tsx';
@@ -7695,6 +7696,11 @@ export const ChatWorkspacePage: React.FC = () => {
                 );
               })()}
 
+              {/* Time-aware sponsored partner banner (non-blocked chatrooms) */}
+              {activeChannel && !isDeptBlocked && (
+                <ChatroomSponsorBanner channelSlug={activeChannel.slug} />
+              )}
+
               {/* Message feed */}
               <div className="relative z-10 flex min-h-0 flex-1 flex-col">
                 <div
@@ -8795,6 +8801,15 @@ export const ChatWorkspacePage: React.FC = () => {
                           </div>
                         </div>
                       </div>
+                    </div>
+                  )}
+                {activeChannel &&
+                  !isDeptBlocked &&
+                  selectedCitizenId === null &&
+                  !searchQuery.trim() &&
+                  (activeChannel.isGeneral || isCustomRoom || user.role === 'citizen') && (
+                    <div className="px-4 pb-2 pt-1">
+                      <ChatroomSponsoredCard channelSlug={activeChannel.slug} />
                     </div>
                   )}
                 </div>

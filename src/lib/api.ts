@@ -3091,4 +3091,302 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+
+  // Partners / Sponsors & Time-Aware Ads Engine
+  getPublicPartners: () =>
+    apiFetch<{partners: PublicPartnerCard[]}>('/api/public/partners'),
+
+  getPublicPartnerDetail: (slug: string) =>
+    apiFetch<PublicPartnerDetailResponse>(
+      `/api/public/partners/${encodeURIComponent(slug)}`,
+    ),
+
+  serveChatroomAd: (options: {
+    channel: string;
+    placement: 'banner' | 'inline';
+    excludeIds?: number[];
+  }) => {
+    const params = new URLSearchParams({
+      channel: options.channel,
+      placement: options.placement,
+    });
+    if (options.excludeIds && options.excludeIds.length > 0) {
+      params.set('exclude', options.excludeIds.join(','));
+    }
+    return apiFetch<{ad: ServedSponsorAd | null; clock: EatClockInfo}>(
+      `/api/ads/serve?${params.toString()}`,
+    );
+  },
+
+  recordAdImpression: (campaignId: number) =>
+    apiFetch<{ok: boolean}>(`/api/ads/${campaignId}/impression`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  recordAdClick: (campaignId: number) =>
+    apiFetch<{ok: boolean; targetUrl: string}>(`/api/ads/${campaignId}/click`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  getAdminSponsors: () =>
+    apiFetch<AdminSponsorsOverviewResponse>('/api/admin/sponsors'),
+
+  createAdminSponsor: (form: FormData) =>
+    apiFetch<{sponsor: SponsorRecord}>('/api/admin/sponsors', {
+      method: 'POST',
+      body: form,
+    }),
+
+  updateAdminSponsor: (id: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{sponsor: SponsorRecord}>(`/api/admin/sponsors/${id}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  deleteAdminSponsor: (id: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/sponsors/${id}`, {
+      method: 'DELETE',
+    }),
+
+  createAdminAdCampaign: (sponsorId: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{campaign: SponsorAdCampaignRecord}>(`/api/admin/sponsors/${sponsorId}/campaigns`, {
+      method: 'POST',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  updateAdminAdCampaign: (campaignId: number, body: FormData | Record<string, unknown>) =>
+    apiFetch<{campaign: SponsorAdCampaignRecord}>(`/api/admin/ad-campaigns/${campaignId}`, {
+      method: 'PATCH',
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+
+  deleteAdminAdCampaign: (campaignId: number) =>
+    apiFetch<{ok: boolean}>(`/api/admin/ad-campaigns/${campaignId}`, {
+      method: 'DELETE',
+    }),
+
+  previewAdminAds: (options: {
+    channel?: string;
+    placement: 'banner' | 'inline';
+    time?: string;
+    day?: number;
+  }) => {
+    const params = new URLSearchParams({placement: options.placement});
+    if (options.channel) params.set('channel', options.channel);
+    if (options.time) params.set('time', options.time);
+    if (typeof options.day === 'number') params.set('day', String(options.day));
+    return apiFetch<AdminAdPreviewResponse>(`/api/admin/ads/preview?${params.toString()}`);
+  },
 };
+
+export type SponsorCategory =
+  | 'Restaurant & Food'
+  | 'Banking & Finance'
+  | 'Telecom'
+  | 'Health & Pharmacy'
+  | 'Transport & Mobility'
+  | 'Education'
+  | 'Retail'
+  | 'Civic Partner'
+  | 'Other';
+
+export type SponsorTier = 'platinum' | 'gold' | 'silver' | 'community';
+export type AdPlacement = 'banner' | 'inline' | 'both';
+export type AdDaypart =
+  | 'all_day'
+  | 'breakfast'
+  | 'lunch'
+  | 'afternoon'
+  | 'evening'
+  | 'night'
+  | 'custom';
+
+export interface EatClockInfo {
+  date: string;
+  dayOfWeek: number;
+  minuteOfDay: number;
+  timeLabel: string;
+  activeDaypart: Exclude<AdDaypart, 'all_day' | 'custom'> | 'all_day';
+  activeDaypartLabel: string;
+}
+
+export interface PublicPartnerCard {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  category: SponsorCategory;
+  tier: SponsorTier;
+  logoUrl: string | null;
+  accentColor: string;
+  location: string;
+  county: string;
+}
+
+export interface SponsorRecord {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: SponsorCategory;
+  tier: SponsorTier;
+  logoUrl: string | null;
+  bannerImageUrl: string | null;
+  websiteUrl: string;
+  contactPhone: string;
+  contactEmail: string;
+  location: string;
+  county: string;
+  accentColor: string;
+  showOnCentrePage: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  campaignCount?: number;
+  activeCampaignCount?: number;
+  impressions?: number;
+  clicks?: number;
+}
+
+export interface PartnerPromotionItem {
+  id: number;
+  title: string;
+  headline: string;
+  body: string;
+  ctaLabel: string;
+  targetUrl: string;
+  imageUrl: string | null;
+  daypart: AdDaypart;
+  windowLabel: string;
+  windowBadge: string;
+  isLiveRightNow: boolean;
+}
+
+export interface PublicPartnerDetailResponse {
+  partner: SponsorRecord;
+  promotions: PartnerPromotionItem[];
+  otherPartners: Array<{
+    id: number;
+    slug: string;
+    name: string;
+    category: SponsorCategory;
+    tier: SponsorTier;
+    logoUrl: string | null;
+    accentColor: string;
+  }>;
+  clock: EatClockInfo;
+}
+
+export interface ServedSponsorAd {
+  campaignId: number;
+  sponsorId: number;
+  sponsorSlug: string;
+  sponsorName: string;
+  sponsorLogoUrl: string | null;
+  sponsorCategory: SponsorCategory;
+  sponsorTier: SponsorTier;
+  accentColor: string;
+  headline: string;
+  body: string;
+  ctaLabel: string;
+  targetUrl: string;
+  partnerPageUrl: string;
+  imageUrl: string | null;
+  placement: 'banner' | 'inline';
+  daypart: AdDaypart;
+  windowLabel: string;
+  windowBadge: string;
+}
+
+export interface SponsorAdCampaignRecord {
+  id: number;
+  sponsorId: number;
+  title: string;
+  headline: string;
+  body: string;
+  ctaLabel: string;
+  targetUrl: string;
+  imageUrl: string | null;
+  placement: AdPlacement;
+  daypart: AdDaypart;
+  startMinute: number | null;
+  endMinute: number | null;
+  startTime: string | null;
+  endTime: string | null;
+  windowLabel: string;
+  windowBadge: string;
+  daysOfWeek: number[];
+  targetChannelSlugs: string[];
+  priority: number;
+  startDate: string | null;
+  endDate: string | null;
+  isActive: boolean;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+  createdAt: string;
+  updatedAt: string;
+  sponsorName?: string;
+  sponsorSlug?: string;
+  sponsorLogoUrl?: string | null;
+  sponsorTier?: SponsorTier;
+  isLiveNow?: boolean;
+}
+
+export interface AdminSponsorsOverviewResponse {
+  sponsors: SponsorRecord[];
+  campaigns: SponsorAdCampaignRecord[];
+  rooms: Array<{
+    id: number;
+    slug: string;
+    name: string;
+    isGeneral: boolean;
+    roomType: string;
+  }>;
+  summary: {
+    activeSponsors: number;
+    totalSponsors: number;
+    activeCampaigns: number;
+    totalCampaigns: number;
+    totalImpressions: number;
+    totalClicks: number;
+    ctr: number;
+  };
+  clock: EatClockInfo;
+  daypartPresets: Record<
+    Exclude<AdDaypart, 'custom'>,
+    {label: string; shortLabel: string; startMinute: number; endMinute: number; hoursLabel: string}
+  >;
+}
+
+export interface AdminAdPreviewCandidate {
+  campaignId: number;
+  title: string;
+  headline: string;
+  sponsorName: string;
+  sponsorSlug: string;
+  sponsorLogoUrl: string | null;
+  sponsorTier: SponsorTier;
+  daypart: AdDaypart;
+  placement: AdPlacement;
+  windowLabel: string;
+  windowBadge: string;
+  eligible: boolean;
+  reason: string | null;
+  score: number;
+  reasons: string[];
+  targetUrl: string;
+}
+
+export interface AdminAdPreviewResponse {
+  clock: EatClockInfo;
+  placement: 'banner' | 'inline';
+  channelSlug: string;
+  winner: AdminAdPreviewCandidate | null;
+  candidates: AdminAdPreviewCandidate[];
+}
+

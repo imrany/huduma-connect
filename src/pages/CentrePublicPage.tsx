@@ -31,6 +31,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import civicBackdropImg from '../assets/images/huduma_civic_backdrop_1795855583704.jpg';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
+import {PartnerLogoCarousel} from '../components/PartnerLogoCarousel.tsx';
 import {QrCodeSvg} from '../components/QrCodeSvg.tsx';
 import {RoomRulesDrawer, parseRoomRules} from '../components/RoomRulesView.tsx';
 import {SiteFooter} from '../components/SiteFooter.tsx';
@@ -677,6 +678,11 @@ export const CentrePublicPage: React.FC = () => {
             </p>
           )}
         </motion.section>
+
+        <PartnerLogoCarousel
+          centerName={centerName}
+          canManage={hasAdminRight(user, 'canManageSettings')}
+        />
 
         {/* How it works */}
         <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10 dark:border-neutral-800">

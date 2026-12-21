@@ -3,6 +3,8 @@ import * as pgSchema from './schema.pg.ts';
 import * as sqliteSchema from './schema.sqlite.ts';
 
 export type {
+  AdDaypart,
+  AdPlacement,
   AttachmentKind,
   ComplianceAuditCategory,
   DataAccessPurpose,
@@ -30,6 +32,8 @@ export type {
   NationalIdVerifiedMethod,
   PhoneChangeStatus,
   RoomType,
+  SponsorCategory,
+  SponsorTier,
   TicketStatus,
   UserRole,
 } from './schema.sqlite.ts';
@@ -74,4 +78,6 @@ export const directMessages = active.directMessages;
 export const directMediaAssets = active.directMediaAssets;
 export const directReactions = active.directReactions;
 export const userFaceReferences = active.userFaceReferences;
-
+export const sponsors = active.sponsors;
+export const sponsorAdCampaigns = active.sponsorAdCampaigns;
+export const adDailyStats = active.adDailyStats;

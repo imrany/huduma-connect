@@ -25,6 +25,8 @@ const encryptedText = customType<{data: string; driverData: string}>({
   },
 });
 import type {
+  AdDaypart,
+  AdPlacement,
   AttachmentKind,
   ComplianceAuditCategory,
   DataAccessPurpose,
@@ -51,6 +53,8 @@ import type {
   NationalIdVerifiedMethod,
   PhoneChangeStatus,
   RoomType,
+  SponsorCategory,
+  SponsorTier,
   TicketStatus,
   UserRole,
 } from './schema.sqlite.ts';
@@ -804,5 +808,84 @@ export const userFaceReferences = pgTable(
   ],
 );
 
+export const sponsors = pgTable(
+  'sponsors',
+  {
+    id: serial('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    tagline: text('tagline').notNull().default(''),
+    description: text('description').notNull().default(''),
+    category: text('category').$type<SponsorCategory>().notNull().default('Other'),
+    tier: text('tier').$type<SponsorTier>().notNull().default('community'),
+    logoUrl: text('logo_url'),
+    bannerImageUrl: text('banner_image_url'),
+    websiteUrl: text('website_url').notNull().default(''),
+    contactPhone: text('contact_phone').notNull().default(''),
+    contactEmail: text('contact_email').notNull().default(''),
+    location: text('location').notNull().default(''),
+    county: text('county').notNull().default(''),
+    accentColor: text('accent_color').notNull().default('#059669'),
+    showOnCentrePage: boolean('show_on_centre_page').notNull().default(true),
+    isActive: boolean('is_active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdById: integer('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('sponsors_active_order_idx').on(table.isActive, table.showOnCentrePage, table.sortOrder),
+  ],
+);
 
+export const sponsorAdCampaigns = pgTable(
+  'sponsor_ad_campaigns',
+  {
+    id: serial('id').primaryKey(),
+    sponsorId: integer('sponsor_id')
+      .notNull()
+      .references(() => sponsors.id, {onDelete: 'cascade'}),
+    title: text('title').notNull(),
+    headline: text('headline').notNull(),
+    body: text('body').notNull().default(''),
+    ctaLabel: text('cta_label').notNull().default('Learn more'),
+    targetUrl: text('target_url').notNull().default(''),
+    imageUrl: text('image_url'),
+    placement: text('placement').$type<AdPlacement>().notNull().default('banner'),
+    daypart: text('daypart').$type<AdDaypart>().notNull().default('all_day'),
+    startMinute: integer('start_minute'),
+    endMinute: integer('end_minute'),
+    daysOfWeek: text('days_of_week').notNull().default('[0,1,2,3,4,5,6]'),
+    targetChannelSlugs: text('target_channel_slugs').notNull().default('[]'),
+    priority: integer('priority').notNull().default(50),
+    startDate: text('start_date'),
+    endDate: text('end_date'),
+    isActive: boolean('is_active').notNull().default(true),
+    impressions: integer('impressions').notNull().default(0),
+    clicks: integer('clicks').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('sponsor_ad_campaigns_sponsor_idx').on(table.sponsorId),
+    index('sponsor_ad_campaigns_active_idx').on(table.isActive, table.placement, table.daypart),
+  ],
+);
 
+export const adDailyStats = pgTable(
+  'ad_daily_stats',
+  {
+    id: serial('id').primaryKey(),
+    campaignId: integer('campaign_id')
+      .notNull()
+      .references(() => sponsorAdCampaigns.id, {onDelete: 'cascade'}),
+    statDate: text('stat_date').notNull(),
+    impressions: integer('impressions').notNull().default(0),
+    clicks: integer('clicks').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('ad_daily_stats_campaign_date_idx').on(table.campaignId, table.statDate),
+  ],
+);

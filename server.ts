@@ -88,6 +88,7 @@ import {
   fetchSafeLogoAsset,
   lookupDepartmentProfile,
 } from './server/web-intel.ts';
+import {registerSponsorRoutes} from './server/sponsorsRoutes.ts';
 import {
   startEventReminderScheduler,
   stopEventReminderScheduler,
@@ -447,6 +448,41 @@ function createSingleStoredUpload(
             await putStoredFile(category, generatedName, req.file.buffer, contentType);
             req.file.filename = generatedName;
             req.file.buffer = Buffer.alloc(0);
+            next();
+          } catch (storageErr) {
+            next(storageErr);
+          }
+        });
+      };
+    },
+    fields(fieldDefs: Array<{name: string; maxCount?: number}>): RequestHandler {
+      const runMulter = parser.fields(fieldDefs);
+      return (req: Request, res: Response, next: NextFunction) => {
+        runMulter(req, res, async (err: unknown) => {
+          if (err) {
+            next(err);
+            return;
+          }
+          const filesByField = req.files as Record<string, Express.Multer.File[]> | undefined;
+          if (!filesByField) {
+            next();
+            return;
+          }
+          try {
+            for (const list of Object.values(filesByField)) {
+              for (const file of list) {
+                const ext = path.extname(file.originalname || '').toLowerCase();
+                const safeExt = allowedExtensions.has(ext) ? ext : fallbackExt;
+                const generatedName = `${crypto.randomUUID()}${safeExt}`;
+                const contentType =
+                  safeExt === '.ico'
+                    ? 'image/x-icon'
+                    : file.mimetype || 'application/octet-stream';
+                await putStoredFile(category, generatedName, file.buffer, contentType);
+                file.filename = generatedName;
+                file.buffer = Buffer.alloc(0);
+              }
+            }
             next();
           } catch (storageErr) {
             next(storageErr);
@@ -22918,6 +22954,17 @@ async function startServer() {
       .send(
         `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /settings\nDisallow: /channels/\nDisallow: /dm\nDisallow: /chatrooms/\nDisallow: /department-settings\nDisallow: /poster\nDisallow: /share-target\n${sitemapLine}`,
       );
+  });
+
+  registerSponsorRoutes({
+    app,
+    db,
+    requireAuth,
+    requireRight,
+    logoUpload,
+    deleteOldLogoFile,
+    recordComplianceAudit,
+    validateCleanFields,
   });
 
   app.get('/sitemap.xml', async (req: Request, res: Response) => {

@@ -46,6 +46,7 @@ import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
 import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
 import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
 import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
+import {AdminSponsorsPage} from './pages/AdminSponsorsPage.tsx';
 import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
 import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
 import {AdminUsersPage} from './pages/AdminUsersPage.tsx';
@@ -63,6 +64,7 @@ import {DirectMessagesPage} from './pages/DirectMessagesPage.tsx';
 import {InfoPage} from './pages/InfoPage.tsx';
 import {LoginPage} from './pages/LoginPage.tsx';
 import {NationalIdVerificationPage} from './pages/NationalIdVerificationPage.tsx';
+import {PartnerPublicPage} from './pages/PartnerPublicPage.tsx';
 import {PosterEditPage} from './pages/PosterEditPage.tsx';
 import {PosterStudioPage} from './pages/PosterStudioPage.tsx';
 import {PrivacyPolicyPage} from './pages/PrivacyPolicyPage.tsx';
@@ -279,6 +281,12 @@ const departmentPublicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/departments/$slug',
   component: DepartmentPublicPage,
+});
+
+const partnerPublicRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/partners/$slug',
+  component: PartnerPublicPage,
 });
 
 const channelRoute = createRoute({
@@ -570,6 +578,12 @@ const adminUserEditRoute = createRoute({
   component: AdminUserEditPage,
 });
 
+const adminSponsorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/sponsors',
+  component: AdminSponsorsPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -653,6 +667,7 @@ const routeTree = rootRoute.addChildren([
   privacyRoute,
   termsRoute,
   departmentPublicRoute,
+  partnerPublicRoute,
   departmentsDirectoryRoute,
   eventsRoute,
   eventDetailRoute,
@@ -673,6 +688,7 @@ const routeTree = rootRoute.addChildren([
   adminBroadcastsRoute,
   adminBroadcastCreateRoute,
   adminPostersRoute,
+  adminSponsorsRoute,
   adminUsersRoute,
   adminUserCreateRoute,
   adminUserEditRoute,
