@@ -1,15 +1,12 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate, useSearch} from '@tanstack/react-router';
 import {
-  Clock,
   ExternalLink,
   Handshake,
-  Megaphone,
   Pause,
   Pencil,
   Play,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -19,13 +16,16 @@ import {
   ADMIN_FIELD,
   ADMIN_FOCUS_RING,
   ADMIN_ROW_BTN,
-  ADMIN_ROW_DANGER,
   ADMIN_ROW_NEUTRAL,
+  ADMIN_TABLE_HEAD,
   ADMIN_TABLE_SURFACE,
+  AdminContextMenu,
   AdminEmptyState,
   AdminField,
+  AdminMenuChevronTrigger,
   AdminSection,
   adminErrorText,
+  type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
@@ -40,12 +40,13 @@ import {
 import {hasAdminRight} from '../lib/permissions.ts';
 import {
   formatDayList,
-  tierBadgeClass,
   tierLabel,
   WEEKDAYS,
 } from '../lib/sponsorFormConstants.ts';
 
 type TabKey = 'partners' | 'campaigns' | 'simulator';
+
+const TH = 'px-4 py-3 text-xs font-semibold text-neutral-600 dark:text-neutral-400';
 
 export const AdminSponsorsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -66,7 +67,7 @@ export const AdminSponsorsPage: React.FC = () => {
     }
   }, [user, isAuthLoading, canManage, navigate]);
 
-  const {data, isLoading, isError, isFetching, refetch} = useQuery({
+  const {data, isLoading, isError, isFetching, dataUpdatedAt, refetch} = useQuery({
     queryKey: ['admin-sponsors'],
     enabled: Boolean(user && canManage && isOnline),
     queryFn: () => api.getAdminSponsors(),
@@ -77,12 +78,25 @@ export const AdminSponsorsPage: React.FC = () => {
   const [tab, setTab] = useState<TabKey>(() => routeSearch.tab ?? 'partners');
   const [search, setSearch] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
+  const [sponsorMenu, setSponsorMenu] = useState<{
+    sponsor: SponsorRecord;
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
+  const [campaignMenu, setCampaignMenu] = useState<{
+    campaign: SponsorAdCampaignRecord;
+    x: number;
+    y: number;
+    viaButton: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (routeSearch.tab && routeSearch.tab !== tab) {
       setTab(routeSearch.tab);
     }
-  }, [routeSearch.tab]);
+  }, [routeSearch.tab, tab]);
 
   // Simulator state
   const [simDate, setSimDate] = useState('');
@@ -142,6 +156,7 @@ export const AdminSponsorsPage: React.FC = () => {
       queryClient.invalidateQueries({queryKey: ['admin-sponsors']}),
       queryClient.invalidateQueries({queryKey: ['public-partners']}),
       queryClient.invalidateQueries({queryKey: ['chatroom-ad']}),
+      queryClient.invalidateQueries({queryKey: ['event-sponsor-options']}),
     ]);
   };
 
@@ -230,99 +245,72 @@ export const AdminSponsorsPage: React.FC = () => {
     <AdminLayout
       title="Sponsors & ads"
       description="Manage Huduma funding partners, public logo carousel profiles, and time-aware chatroom ad campaigns."
-      breadcrumbs={[{label: 'Admin', to: '/admin'}, {label: 'Sponsors & ads'}]}
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isFetching}
-            onClick={() => void refetch()}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={sponsors.length === 0}
-            onClick={() => void navigate({to: '/admin/sponsors/campaigns/new'})}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New ad</span>
-          </Button>
-          <Link to="/admin/sponsors/new">
-            <Button type="button" size="sm">
-              <Handshake className="h-3.5 w-3.5" />
-              <span>Add partner</span>
-            </Button>
-          </Link>
-        </div>
-      }
+      breadcrumbs={[{label: 'Operations'}, {label: 'Sponsors & ads'}]}
+      onRefresh={() => void refetch()}
+      isRefreshing={isFetching}
+      updatedAt={dataUpdatedAt}
+      isError={isError}
+      errorText="Unable to load sponsors and ad campaigns right now."
+      onRetry={() => void refetch()}
     >
-      {/* KPI summary */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Active partners
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+      {/* Flat KPI summary strip matching overall admin design */}
+      <dl className={`grid grid-cols-2 lg:grid-cols-5 ${ADMIN_TABLE_SURFACE}`}>
+        <div className="border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60">
+          <dt className="text-xs text-neutral-500 dark:text-neutral-400">Active partners</dt>
+          <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
             {summary?.activeSponsors ?? 0}
             <span className="ml-1 text-xs font-normal text-neutral-400">
               / {summary?.totalSponsors ?? 0}
             </span>
-          </div>
+          </dd>
         </div>
-        <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Active campaigns
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+
+        <div className="border-l border-neutral-200/60 px-3 py-4 dark:border-neutral-800/60">
+          <dt className="text-xs text-neutral-500 dark:text-neutral-400">Active campaigns</dt>
+          <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
             {summary?.activeCampaigns ?? 0}
             <span className="ml-1 text-xs font-normal text-neutral-400">
               / {summary?.totalCampaigns ?? 0}
             </span>
-          </div>
+          </dd>
         </div>
-        <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Impressions
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+
+        <div className="border-t border-neutral-200/60 px-3 py-4 lg:border-t-0 lg:border-l dark:border-neutral-800/60">
+          <dt className="text-xs text-neutral-500 dark:text-neutral-400">Impressions</dt>
+          <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
             {(summary?.totalImpressions ?? 0).toLocaleString()}
-          </div>
+          </dd>
         </div>
-        <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Clicks · CTR
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
+
+        <div className="border-t border-l border-neutral-200/60 px-3 py-4 lg:border-t-0 dark:border-neutral-800/60">
+          <dt className="text-xs text-neutral-500 dark:text-neutral-400">Clicks · CTR</dt>
+          <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
             {(summary?.totalClicks ?? 0).toLocaleString()}
             <span className="ml-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               {summary?.ctr ?? 0}%
             </span>
-          </div>
+          </dd>
         </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-            <Clock className="h-3.5 w-3.5" aria-hidden />
-            <span>Nairobi time (EAT)</span>
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-950 dark:text-emerald-100">
+
+        <div className="col-span-2 border-t border-neutral-200/60 px-3 py-4 lg:col-span-1 lg:border-t-0 lg:border-l dark:border-neutral-800/60">
+          <dt className="text-xs text-neutral-500 dark:text-neutral-400">Nairobi time (EAT)</dt>
+          <dd className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
             {clock?.timeLabel ?? '--:--'}
-          </div>
-          <div className="text-[11px] font-medium text-emerald-800/85 dark:text-emerald-300/85">
+          </dd>
+          <div className="mt-0.5 truncate text-xs text-neutral-500 dark:text-neutral-400">
             {clock?.activeDaypartLabel ?? 'Loading…'}
             {clock?.calendar?.summaryLabel ? ` · ${clock.calendar.summaryLabel}` : ''}
           </div>
         </div>
-      </div>
+      </dl>
 
-      {/* Tabs + search */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+      {/* Workspace view switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Sponsors and ads sections"
+          className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900"
+        >
           {(
             [
               {key: 'partners', label: `Partners (${sponsors.length})`},
@@ -345,10 +333,10 @@ export const AdminSponsorsPage: React.FC = () => {
                     replace: true,
                   });
                 }}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${ADMIN_FOCUS_RING} ${
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${ADMIN_FOCUS_RING} ${
                   active
-                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white'
+                    ? 'bg-white text-black shadow-2xs dark:bg-neutral-800 dark:text-white'
+                    : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
                 {item.label}
@@ -356,83 +344,128 @@ export const AdminSponsorsPage: React.FC = () => {
             );
           })}
         </div>
-
-        {tab !== 'simulator' && (
-          <div className="relative w-full max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-            <Input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={tab === 'partners' ? 'Filter partners…' : 'Filter campaigns…'}
-              className="h-9 pl-8 text-xs"
-            />
-          </div>
-        )}
       </div>
-
-      {isError && (
-        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-          Unable to load sponsors and ad campaigns right now.
-        </div>
-      )}
 
       {/* TAB 1: PARTNERS */}
       {tab === 'partners' && (
         <AdminSection
           title="Huduma partners & sponsors"
-          description="Active partners appear in the logo carousel on the public centre page and get their own profile page at /partners/slug."
-          className="mt-6"
-        >
-          {isLoading ? (
-            <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-              Loading partners…
+          description={
+            data
+              ? `${sponsors.length} configured · Right-click any row or click its chevron for actions`
+              : 'Active partners appear in the centre carousel and receive a public profile at /partners/slug.'
+          }
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {sponsors.length > 0 && (
+                <Link to="/admin/sponsors/campaigns/new" className={ADMIN_ROW_NEUTRAL}>
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New ad</span>
+                </Link>
+              )}
+              <Link
+                to="/admin/sponsors/new"
+                className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add partner</span>
+              </Link>
             </div>
+          }
+        >
+          {sponsors.length > 0 && (
+            <div className="py-3">
+              <div className="relative max-w-md">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                <Input
+                  type="search"
+                  aria-label="Filter partners"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search partners by name, category, location, or tier"
+                  className="w-full py-2 pl-8 pr-3 text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          {isLoading ? (
+            <AdminEmptyState>Loading partners…</AdminEmptyState>
           ) : filteredSponsors.length === 0 ? (
             <AdminEmptyState>
-              <Handshake className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-              <div className="font-semibold text-neutral-800 dark:text-neutral-200">
-                {search ? 'No partners match your filter' : 'No sponsors added yet'}
-              </div>
-              <p className="mx-auto mt-1 max-w-md text-xs text-neutral-500 dark:text-neutral-400">
-                {search
-                  ? 'Try clearing your search term.'
-                  : 'Add local restaurants, banks, clinics, or civic sponsors supporting Huduma to feature them on the centre page and run time-aware chatroom ads.'}
-              </p>
-              {!search && (
-                <div className="mt-4">
-                  <Link to="/admin/sponsors/new">
-                    <Button type="button" size="sm">
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add your first partner</span>
-                    </Button>
+              {search.trim() ? (
+                <div className="space-y-2">
+                  <p>No partners match your filter.</p>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className={ADMIN_ROW_NEUTRAL}
+                  >
+                    Clear filter
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p>
+                    No sponsors added yet. Feature local businesses and civic partners on the centre
+                    page and run time-aware chatroom ads.
+                  </p>
+                  <Link
+                    to="/admin/sponsors/new"
+                    className={`${ADMIN_ROW_NEUTRAL} inline-flex`}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add partner</span>
                   </Link>
                 </div>
               )}
             </AdminEmptyState>
           ) : (
-            <div className={ADMIN_TABLE_SURFACE}>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
-                    <tr>
-                      <th className="px-4 py-3">Partner</th>
-                      <th className="px-4 py-3">Tier</th>
-                      <th className="px-4 py-3">Visibility</th>
-                      <th className="px-4 py-3 text-right">Ads</th>
-                      <th className="px-4 py-3 text-right">Performance</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                    {filteredSponsors.map((s) => (
-                      <tr key={s.id} className="hover:bg-neutral-50/60 dark:hover:bg-neutral-900/40">
-                        <td className="px-4 py-3">
+            <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
+              <table className="w-full min-w-[740px] border-collapse text-left">
+                <thead className={ADMIN_TABLE_HEAD}>
+                  <tr>
+                    <th className={TH}>Partner</th>
+                    <th className={TH}>Tier &amp; category</th>
+                    <th className={TH}>Visibility</th>
+                    <th className={`${TH} text-right`}>Ads</th>
+                    <th className={`${TH} text-right`}>Performance</th>
+                    <th className={`${TH} text-right`}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
+                  {filteredSponsors.map((s) => {
+                    const menuOpen = sponsorMenu?.sponsor.id === s.id;
+                    const logoKey = `sp-${s.id}`;
+                    const showLogo = Boolean(s.logoUrl && !failedLogos[logoKey]);
+                    return (
+                      <tr
+                        key={s.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setSponsorMenu({
+                            sponsor: s,
+                            x: e.clientX,
+                            y: e.clientY,
+                            viaButton: false,
+                          });
+                        }}
+                        className={`transition ${
+                          menuOpen
+                            ? 'bg-white/65 dark:bg-neutral-900/75'
+                            : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
+                        }`}
+                      >
+                        <td className="px-4 py-3 align-middle">
                           <div className="flex items-center gap-3">
-                            {s.logoUrl ? (
+                            {showLogo ? (
                               <img
-                                src={s.logoUrl}
+                                src={s.logoUrl || ''}
                                 alt=""
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedLogos((prev) => ({...prev, [logoKey]: true}))
+                                }
                                 className="h-10 w-10 shrink-0 rounded-lg border border-neutral-200 bg-white object-contain p-1 dark:border-neutral-700"
                               />
                             ) : (
@@ -444,105 +477,88 @@ export const AdminSponsorsPage: React.FC = () => {
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="truncate font-semibold text-black dark:text-white">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold text-black dark:text-white">
                                   {s.name}
                                 </span>
                                 <Link
                                   to="/partners/$slug"
                                   params={{slug: s.slug}}
-                                  className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                                  className="inline-flex shrink-0 items-center text-neutral-400 transition hover:text-black dark:hover:text-white"
                                   title="View public partner page"
                                 >
-                                  <ExternalLink className="h-3 w-3" />
+                                  <ExternalLink className="h-3.5 w-3.5" />
                                 </Link>
                               </div>
                               <div className="truncate text-xs text-neutral-500 dark:text-neutral-400">
-                                {s.category}
+                                /partners/{s.slug}
                                 {s.location ? ` · ${s.location}` : ''}
                               </div>
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${tierBadgeClass(s.tier)}`}
-                          >
+
+                        <td className="px-4 py-3 align-middle text-xs">
+                          <div className="font-semibold text-neutral-900 dark:text-neutral-100">
                             {tierLabel(s.tier)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="space-y-0.5 text-xs">
-                            <span
-                              className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                                s.isActive
-                                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                  : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                              }`}
-                            >
-                              {s.isActive ? 'Active' : 'Paused'}
-                            </span>
-                            <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                              {s.showOnCentrePage ? 'Shown in carousel' : 'Hidden from carousel'}
-                            </div>
+                          </div>
+                          <div className="text-neutral-500 dark:text-neutral-400">
+                            {s.category}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+
+                        <td className="px-4 py-3 align-middle text-xs">
+                          <div
+                            className={`font-semibold ${
+                              s.isActive
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-neutral-500 dark:text-neutral-400'
+                            }`}
+                          >
+                            {s.isActive ? 'Active' : 'Paused'}
+                          </div>
+                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                            {s.showOnCentrePage ? 'Shown in carousel' : 'Direct link only'}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3 align-middle text-right font-mono text-xs tabular-nums text-neutral-700 dark:text-neutral-300">
                           {s.activeCampaignCount ?? 0} / {s.campaignCount ?? 0}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-neutral-600 dark:text-neutral-300">
+
+                        <td className="px-4 py-3 align-middle text-right font-mono text-xs tabular-nums text-neutral-700 dark:text-neutral-300">
                           <div>{(s.impressions ?? 0).toLocaleString()} views</div>
-                          <div className="text-[11px] text-neutral-500">
+                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                             {(s.clicks ?? 0).toLocaleString()} clicks
                           </div>
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <Link
-                              to="/admin/sponsors/campaigns/new"
-                              search={{sponsorId: s.id}}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_NEUTRAL}`}
-                              title="Create ad campaign for this partner"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              <span>Ad</span>
-                            </Link>
-                            <Link
-                              to="/admin/sponsors/$sponsorId/edit"
-                              params={{sponsorId: String(s.id)}}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_NEUTRAL}`}
-                              title="Edit partner"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Link>
-                            <button
-                              type="button"
-                              disabled={busyKey === `sponsor-${s.id}`}
-                              onClick={() => void handleToggleSponsorActive(s)}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_NEUTRAL}`}
-                              title={s.isActive ? 'Pause partner' : 'Activate partner'}
-                            >
-                              {s.isActive ? (
-                                <Pause className="h-3.5 w-3.5" />
-                              ) : (
-                                <Play className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <Link
-                              to="/admin/sponsors/$sponsorId/delete"
-                              params={{sponsorId: String(s.id)}}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_DANGER}`}
-                              title="Delete partner"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Link>
-                          </div>
+
+                        <td className="px-4 py-3 align-middle text-right">
+                          <AdminMenuChevronTrigger
+                            open={menuOpen}
+                            disabled={busyKey === `sponsor-${s.id}` || !isOnline}
+                            ariaLabel={`Actions for ${s.name}`}
+                            onTriggerClick={(e) => {
+                              e.stopPropagation();
+                              if (menuOpen && sponsorMenu.viaButton) {
+                                setSponsorMenu(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setSponsorMenu({
+                                sponsor: s,
+                                x: rect.right - 240,
+                                y: rect.bottom + 6,
+                                viaButton: true,
+                              });
+                            }}
+                          />
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </AdminSection>
@@ -552,192 +568,253 @@ export const AdminSponsorsPage: React.FC = () => {
       {tab === 'campaigns' && (
         <AdminSection
           title="Context-aware ad campaigns"
-          description="Target Nairobi time windows, Kenyan public holidays, payday & tax moments, audience segments, counties, devices, live centre events, and daily caps."
-          className="mt-6"
+          description={
+            data
+              ? `${campaigns.length} campaign${campaigns.length === 1 ? '' : 's'} · Right-click any row or click its chevron for actions`
+              : 'Target Nairobi time windows, Kenyan public holidays, audience segments, counties, live centre events, and daily caps.'
+          }
+          actions={
+            sponsors.length > 0 ? (
+              <Link
+                to="/admin/sponsors/campaigns/new"
+                className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create campaign</span>
+              </Link>
+            ) : (
+              <Link
+                to="/admin/sponsors/new"
+                className={`${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+              >
+                <Handshake className="h-3.5 w-3.5" />
+                <span>Add partner first</span>
+              </Link>
+            )
+          }
         >
-          {isLoading ? (
-            <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-              Loading campaigns…
+          {campaigns.length > 0 && (
+            <div className="py-3">
+              <div className="relative max-w-md">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                <Input
+                  type="search"
+                  aria-label="Filter campaigns"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search campaigns by title, headline, partner, or time window"
+                  className="w-full py-2 pl-8 pr-3 text-xs"
+                />
+              </div>
             </div>
+          )}
+
+          {isLoading ? (
+            <AdminEmptyState>Loading campaigns…</AdminEmptyState>
           ) : filteredCampaigns.length === 0 ? (
             <AdminEmptyState>
-              <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-              <div className="font-semibold text-neutral-800 dark:text-neutral-200">
-                {search ? 'No campaigns match your filter' : 'No ad campaigns yet'}
-              </div>
-              <p className="mx-auto mt-1 max-w-md text-xs text-neutral-500 dark:text-neutral-400">
-                {sponsors.length === 0
-                  ? 'Add a partner first, then create time-aware ads (for example, a restaurant lunch deal running 11:30–15:00 EAT).'
-                  : 'Create your first campaign to run sponsored banners and inline cards across Huduma chatrooms.'}
-              </p>
-              <div className="mt-4">
-                {sponsors.length > 0 ? (
-                  <Link to="/admin/sponsors/campaigns/new">
-                    <Button type="button" size="sm">
+              {search.trim() ? (
+                <div className="space-y-2">
+                  <p>No campaigns match your filter.</p>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className={ADMIN_ROW_NEUTRAL}
+                  >
+                    Clear filter
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p>
+                    {sponsors.length === 0
+                      ? 'Add a partner first, then launch time-aware ads across Huduma chatrooms.'
+                      : 'No ad campaigns yet. Create your first campaign to run sponsored banners and inline cards.'}
+                  </p>
+                  {sponsors.length > 0 ? (
+                    <Link
+                      to="/admin/sponsors/campaigns/new"
+                      className={`${ADMIN_ROW_NEUTRAL} inline-flex`}
+                    >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>Create ad campaign</span>
-                    </Button>
-                  </Link>
-                ) : (
-                  <Link to="/admin/sponsors/new">
-                    <Button type="button" size="sm">
+                      <span>Create campaign</span>
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/admin/sponsors/new"
+                      className={`${ADMIN_ROW_NEUTRAL} inline-flex`}
+                    >
                       <Handshake className="h-3.5 w-3.5" />
-                      <span>Add partner first</span>
-                    </Button>
-                  </Link>
-                )}
-              </div>
+                      <span>Add partner</span>
+                    </Link>
+                  )}
+                </div>
+              )}
             </AdminEmptyState>
           ) : (
-            <div className={ADMIN_TABLE_SURFACE}>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
-                    <tr>
-                      <th className="px-4 py-3">Campaign</th>
-                      <th className="px-4 py-3">Schedule (EAT)</th>
-                      <th className="px-4 py-3">Placement & rooms</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Stats</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                    {filteredCampaigns.map((c) => (
-                      <tr key={c.id} className="hover:bg-neutral-50/60 dark:hover:bg-neutral-900/40">
-                        <td className="px-4 py-3">
+            <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
+              <table className="w-full min-w-[780px] border-collapse text-left">
+                <thead className={ADMIN_TABLE_HEAD}>
+                  <tr>
+                    <th className={TH}>Campaign</th>
+                    <th className={TH}>Schedule (EAT)</th>
+                    <th className={TH}>Placement &amp; rooms</th>
+                    <th className={TH}>Status</th>
+                    <th className={`${TH} text-right`}>Stats</th>
+                    <th className={`${TH} text-right`}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
+                  {filteredCampaigns.map((c) => {
+                    const menuOpen = campaignMenu?.campaign.id === c.id;
+                    const contextTags = [
+                      c.dateMode === 'holidays_only'
+                        ? c.targetHolidayKeys.length > 0
+                          ? `Holidays (${c.targetHolidayKeys.length})`
+                          : 'Public holidays'
+                        : c.dateMode === 'weekends_only'
+                          ? 'Weekends only'
+                          : c.dateMode === 'weekdays_only'
+                            ? 'Working weekdays'
+                            : c.dateMode === 'non_holidays_only'
+                              ? 'Skips holidays'
+                              : c.dateMode === 'specific_dates'
+                                ? `${c.specificDates.length} date(s)`
+                                : '',
+                      c.targetMoments.length > 0
+                        ? c.targetMoments
+                            .map((m) => momentLabels[m]?.shortLabel || m)
+                            .slice(0, 2)
+                            .join(', ')
+                        : '',
+                      c.targetEventMode === 'during_event'
+                        ? 'Live event'
+                        : c.targetEventMode === 'event_partner_only'
+                          ? 'Event partner'
+                          : c.targetEventMode === 'specific_events'
+                            ? `${c.targetEventIds.length} event(s)`
+                            : '',
+                      c.dailyImpressionCap
+                        ? `Cap ${c.todayImpressions ?? 0}/${c.dailyImpressionCap}`
+                        : '',
+                      c.rotationWeight > 1 ? `Weight ${c.rotationWeight}×` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+
+                    return (
+                      <tr
+                        key={c.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setCampaignMenu({
+                            campaign: c,
+                            x: e.clientX,
+                            y: e.clientY,
+                            viaButton: false,
+                          });
+                        }}
+                        className={`transition ${
+                          menuOpen
+                            ? 'bg-white/65 dark:bg-neutral-900/75'
+                            : 'hover:bg-white/45 dark:hover:bg-neutral-900/45'
+                        }`}
+                      >
+                        <td className="px-4 py-3 align-top">
                           <div className="min-w-0 max-w-xs">
-                            <div className="truncate font-semibold text-black dark:text-white">
+                            <div className="truncate text-sm font-semibold text-black dark:text-white">
                               {c.title}
                             </div>
                             <div className="truncate text-xs text-neutral-600 dark:text-neutral-300">
                               {c.headline}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                            <div className="mt-0.5 text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
                               {c.sponsorName} · Priority {c.priority}
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-xs">
+
+                        <td className="px-4 py-3 align-top text-xs">
                           <div className="font-semibold text-black dark:text-white">
                             {c.contextNote || c.windowBadge}
                           </div>
-                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          <div className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
                             {c.windowLabel} · {formatDayList(c.daysOfWeek)}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
-                            {[
-                              c.dateMode === 'holidays_only'
-                                ? c.targetHolidayKeys.length > 0
-                                  ? `Holidays (${c.targetHolidayKeys.length})`
-                                  : 'Public holidays'
-                                : c.dateMode === 'weekends_only'
-                                  ? 'Weekends only'
-                                  : c.dateMode === 'weekdays_only'
-                                    ? 'Working weekdays'
-                                    : c.dateMode === 'non_holidays_only'
-                                      ? 'Skips holidays'
-                                      : c.dateMode === 'specific_dates'
-                                        ? `${c.specificDates.length} date(s)`
-                                        : '',
-                              c.targetMoments.length > 0
-                                ? c.targetMoments.map((m) => momentLabels[m]?.shortLabel || m).slice(0, 2).join(', ')
-                                : '',
-                              c.targetEventMode === 'during_event'
-                                ? 'Live event'
-                                : c.targetEventMode === 'event_partner_only'
-                                  ? 'Event partner'
-                                  : c.targetEventMode === 'specific_events'
-                                    ? `${c.targetEventIds.length} event(s)`
-                                    : '',
-                              c.dailyImpressionCap
-                                ? `Cap ${c.todayImpressions ?? 0}/${c.dailyImpressionCap}`
-                                : '',
-                              c.rotationWeight > 1 ? `Weight ${c.rotationWeight}×` : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </div>
+                          {contextTags && (
+                            <div className="mt-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                              {contextTags}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-xs">
-                          <div className="capitalize font-medium text-neutral-800 dark:text-neutral-200">
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <div className="font-medium capitalize text-neutral-800 dark:text-neutral-200">
                             {c.placement === 'both' ? 'Banner & Inline' : c.placement}
                           </div>
                           <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                             {c.targetChannelSlugs.length === 0
                               ? 'All chatrooms'
-                              : c.targetChannelSlugs.map((s) => `#${s}`).join(', ')}
+                              : c.targetChannelSlugs.map((slug) => `#${slug}`).join(', ')}
                           </div>
                           {(c.targetAudiences.length > 0 || c.targetCounties.length > 0) && (
                             <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                              {[
-                                c.targetAudiences.join(', '),
-                                c.targetCounties.join(', '),
-                              ]
+                              {[c.targetAudiences.join(', '), c.targetCounties.join(', ')]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-xs">
+
+                        <td className="px-4 py-3 align-top text-xs">
                           {c.isLiveNow ? (
-                            <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                               Live now
                             </span>
                           ) : c.isActive ? (
-                            <span className="inline-flex rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            <span className="font-semibold text-amber-700 dark:text-amber-300">
                               Scheduled
                             </span>
                           ) : (
-                            <span className="inline-flex rounded-md bg-neutral-200 px-2 py-0.5 text-[11px] font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                            <span className="font-semibold text-neutral-500 dark:text-neutral-400">
                               Paused
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+
+                        <td className="px-4 py-3 align-top text-right font-mono text-xs tabular-nums text-neutral-700 dark:text-neutral-300">
                           <div>{c.impressions.toLocaleString()} views</div>
-                          <div className="text-[11px] text-neutral-500">
+                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                             {c.clicks.toLocaleString()} clicks · {c.ctr}%
                           </div>
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <Link
-                              to="/admin/sponsors/campaigns/$campaignId/edit"
-                              params={{campaignId: String(c.id)}}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_NEUTRAL}`}
-                              title="Edit campaign"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Link>
-                            <button
-                              type="button"
-                              disabled={busyKey === `camp-${c.id}`}
-                              onClick={() => void handleToggleCampaignActive(c)}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_NEUTRAL}`}
-                              title={c.isActive ? 'Pause campaign' : 'Activate campaign'}
-                            >
-                              {c.isActive ? (
-                                <Pause className="h-3.5 w-3.5" />
-                              ) : (
-                                <Play className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <Link
-                              to="/admin/sponsors/campaigns/$campaignId/delete"
-                              params={{campaignId: String(c.id)}}
-                              className={`${ADMIN_ROW_BTN} ${ADMIN_ROW_DANGER}`}
-                              title="Delete campaign"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Link>
-                          </div>
+
+                        <td className="px-4 py-3 align-top text-right">
+                          <AdminMenuChevronTrigger
+                            open={menuOpen}
+                            disabled={busyKey === `camp-${c.id}` || !isOnline}
+                            ariaLabel={`Actions for ${c.title}`}
+                            onTriggerClick={(e) => {
+                              e.stopPropagation();
+                              if (menuOpen && campaignMenu.viaButton) {
+                                setCampaignMenu(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setCampaignMenu({
+                                campaign: c,
+                                x: rect.right - 240,
+                                y: rect.bottom + 6,
+                                viaButton: true,
+                              });
+                            }}
+                          />
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </AdminSection>
@@ -748,10 +825,20 @@ export const AdminSponsorsPage: React.FC = () => {
         <AdminSection
           title="Context-aware ads simulator"
           description="Test which sponsor ad wins for any date, Kenyan public holiday, Nairobi time, audience segment, county, device, chatroom, or live centre event."
-          className="mt-6"
+          actions={
+            <Button
+              type="button"
+              size="sm"
+              disabled={simLoading}
+              onClick={() => void runSimulator()}
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden />
+              <span>{simLoading ? 'Testing…' : 'Run preview'}</span>
+            </Button>
+          }
         >
-          <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-4 pt-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <AdminField label="Date (EAT)">
                 <Input
                   id="sim-date"
@@ -761,6 +848,7 @@ export const AdminSponsorsPage: React.FC = () => {
                     setSimDate(e.target.value);
                     setSimDay('');
                   }}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="Time (EAT)">
@@ -769,6 +857,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   type="time"
                   value={simTime}
                   onChange={(e) => setSimTime(e.target.value)}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="Chatroom">
@@ -776,7 +865,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   id="sim-channel"
                   value={simChannel}
                   onChange={(e) => setSimChannel(e.target.value)}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   {rooms.length === 0 && <option value="general">#general</option>}
                   {rooms.map((r) => (
@@ -791,7 +880,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   id="sim-placement"
                   value={simPlacement}
                   onChange={(e) => setSimPlacement(e.target.value as 'banner' | 'inline')}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   <option value="banner">Chatroom banner</option>
                   <option value="inline">Inline card</option>
@@ -804,7 +893,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   onChange={(e) =>
                     setSimAudience(e.target.value as 'guest' | 'citizen' | 'staff')
                   }
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   <option value="guest">Guest (signed out)</option>
                   <option value="citizen">Citizen (signed in)</option>
@@ -817,6 +906,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   value={simCounty}
                   onChange={(e) => setSimCounty(e.target.value)}
                   placeholder="e.g. Nairobi, Mombasa"
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="Device">
@@ -824,7 +914,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   id="sim-device"
                   value={simDevice}
                   onChange={(e) => setSimDevice(e.target.value as 'desktop' | 'mobile')}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   <option value="desktop">Desktop / laptop</option>
                   <option value="mobile">Mobile</option>
@@ -835,7 +925,7 @@ export const AdminSponsorsPage: React.FC = () => {
                   id="sim-event"
                   value={simEventId}
                   onChange={(e) => setSimEventId(e.target.value)}
-                  className={ADMIN_FIELD}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 >
                   <option value="">Use actual calendar events</option>
                   {eventsList.map((ev) => (
@@ -847,210 +937,234 @@ export const AdminSponsorsPage: React.FC = () => {
               </AdminField>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <label className="inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-300">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200/70 pt-3 dark:border-neutral-800/70">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-neutral-700 dark:text-neutral-300">
                   <input
                     type="checkbox"
                     disabled={simAudience === 'guest'}
                     checked={simAudience === 'guest' ? false : simVerifiedId}
                     onChange={(e) => setSimVerifiedId(e.target.checked)}
+                    className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-red-600"
                   />
                   <span>National ID verified</span>
                 </label>
-                <Select
-                  aria-label="Optional weekday override"
-                  value={simDay}
-                  onChange={(e) => setSimDay(e.target.value)}
-                  className="h-8 w-auto min-w-[185px] rounded-md px-2.5 py-1 text-[11px] text-neutral-700 dark:text-neutral-200"
-                >
-                  <option value="">Auto weekday from date</option>
-                  {WEEKDAYS.map((w) => (
-                    <option key={w.value} value={String(w.value)}>
-                      Force {w.label}
-                    </option>
-                  ))}
-                </Select>
+                <div className="w-52">
+                  <Select
+                    aria-label="Optional weekday override"
+                    value={simDay}
+                    onChange={(e) => setSimDay(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs"
+                  >
+                    <option value="">Auto weekday from date</option>
+                    {WEEKDAYS.map((w) => (
+                      <option key={w.value} value={String(w.value)}>
+                        Force {w.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={simLoading}
-                onClick={() => void runSimulator()}
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden />
-                <span>{simLoading ? 'Testing…' : 'Run preview'}</span>
-              </Button>
-            </div>
 
-            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-800">
-              {[
-                {label: 'Breakfast 08:00', time: '08:00'},
-                {label: 'Lunch 12:30', time: '12:30'},
-                {label: 'Evening 19:00', time: '19:00'},
-                {label: 'Madaraka Day', date: `${(clock?.date || '2026').slice(0, 4)}-06-01`, time: '11:00'},
-                {label: 'Mashujaa Day', date: `${(clock?.date || '2026').slice(0, 4)}-10-20`, time: '11:00'},
-                {label: 'Jamhuri Day', date: `${(clock?.date || '2026').slice(0, 4)}-12-12`, time: '12:00'},
-                {label: 'Payday (28th)', date: `${(clock?.date || '2026-06').slice(0, 7)}-28`, time: '12:30'},
-                {label: 'Tax Season', date: `${(clock?.date || '2026').slice(0, 4)}-06-15`, time: '10:00'},
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    const nextDate = preset.date ?? simDate;
-                    setSimTime(preset.time);
-                    if (preset.date) {
-                      setSimDate(preset.date);
-                      setSimDay('');
-                    }
-                    void runSimulator({
-                      date: nextDate,
-                      time: preset.time,
-                      day: preset.date ? '' : simDay,
-                    });
-                  }}
-                  className="rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {upcomingHolidays.length > 0 && (
-            <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
-              <div className="mb-1.5 font-semibold text-neutral-700 dark:text-neutral-200">
-                Upcoming Kenyan public holidays (click to simulate)
-              </div>
               <div className="flex flex-wrap gap-1.5">
-                {upcomingHolidays.slice(0, 6).map((h) => (
+                {[
+                  {label: 'Breakfast 08:00', time: '08:00'},
+                  {label: 'Lunch 12:30', time: '12:30'},
+                  {label: 'Evening 19:00', time: '19:00'},
+                  {
+                    label: 'Madaraka Day',
+                    date: `${(clock?.date || '2026').slice(0, 4)}-06-01`,
+                    time: '11:00',
+                  },
+                  {
+                    label: 'Mashujaa Day',
+                    date: `${(clock?.date || '2026').slice(0, 4)}-10-20`,
+                    time: '11:00',
+                  },
+                  {
+                    label: 'Jamhuri Day',
+                    date: `${(clock?.date || '2026').slice(0, 4)}-12-12`,
+                    time: '12:00',
+                  },
+                  {
+                    label: 'Payday (28th)',
+                    date: `${(clock?.date || '2026-06').slice(0, 7)}-28`,
+                    time: '12:30',
+                  },
+                  {
+                    label: 'Tax Season',
+                    date: `${(clock?.date || '2026').slice(0, 4)}-06-15`,
+                    time: '10:00',
+                  },
+                ].map((preset) => (
                   <button
-                    key={`${h.key}-${h.date}`}
+                    key={preset.label}
                     type="button"
                     onClick={() => {
-                      setSimDate(h.date);
-                      setSimDay('');
-                      void runSimulator({date: h.date, day: ''});
+                      const nextDate = preset.date ?? simDate;
+                      setSimTime(preset.time);
+                      if (preset.date) {
+                        setSimDate(preset.date);
+                        setSimDay('');
+                      }
+                      void runSimulator({
+                        date: nextDate,
+                        time: preset.time,
+                        day: preset.date ? '' : simDay,
+                      });
                     }}
-                    className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] text-neutral-700 transition hover:border-emerald-500 hover:text-emerald-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+                    className={`rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-700 transition hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 ${ADMIN_FOCUS_RING}`}
                   >
-                    <strong className="font-semibold">{h.shortLabel}</strong> · {h.date}
-                    {typeof h.daysUntil === 'number' ? ` (${h.daysUntil}d)` : ''}
+                    {preset.label}
                   </button>
                 ))}
               </div>
             </div>
-          )}
 
-          {simResult && (
-            <div className="mt-5 space-y-4">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                  <span>
-                    Selected winner · {simResult.clock.date} {simResult.clock.timeLabel} EAT (
-                    {simResult.clock.activeDaypartLabel})
-                  </span>
-                  {simResult.clock.calendar?.summaryLabel && (
-                    <span>{simResult.clock.calendar.summaryLabel}</span>
-                  )}
+            {upcomingHolidays.length > 0 && (
+              <div className="border-t border-neutral-200/70 pt-3 text-xs dark:border-neutral-800/70">
+                <div className="mb-2 font-medium text-neutral-600 dark:text-neutral-400">
+                  Upcoming Kenyan public holidays (click to simulate)
                 </div>
-                {simResult.clock.calendar?.momentLabels &&
-                  simResult.clock.calendar.momentLabels.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {simResult.clock.calendar.momentLabels.map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-200"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
-                      {simResult.activeEvents?.slice(0, 2).map((ev) => (
-                        <span
-                          key={ev.id}
-                          className="rounded bg-amber-100/90 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                        >
-                          Event: {ev.title}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                {simResult.winner ? (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      {simResult.winner.sponsorLogoUrl ? (
-                        <img
-                          src={simResult.winner.sponsorLogoUrl}
-                          alt=""
-                          className="h-10 w-10 rounded-lg border border-neutral-200 bg-white object-contain p-1"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-700 text-xs font-bold text-white">
-                          {simResult.winner.sponsorName.slice(0, 2).toUpperCase()}
-                        </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {upcomingHolidays.slice(0, 6).map((h) => (
+                    <button
+                      key={`${h.key}-${h.date}`}
+                      type="button"
+                      onClick={() => {
+                        setSimDate(h.date);
+                        setSimDay('');
+                        void runSimulator({date: h.date, day: ''});
+                      }}
+                      className={`rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-700 transition hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-500 ${ADMIN_FOCUS_RING}`}
+                    >
+                      <strong className="font-semibold">{h.shortLabel}</strong> ·{' '}
+                      <span className="font-mono tabular-nums">{h.date}</span>
+                      {typeof h.daysUntil === 'number' ? ` (${h.daysUntil}d)` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {simResult && (
+              <div className="space-y-4 pt-1">
+                <div className={`px-4 py-4 ${ADMIN_TABLE_SURFACE}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                      Selected winner ·{' '}
+                      <span className="font-mono tabular-nums">
+                        {simResult.clock.date} {simResult.clock.timeLabel} EAT
+                      </span>{' '}
+                      ({simResult.clock.activeDaypartLabel})
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2 text-neutral-500 dark:text-neutral-400">
+                      {simResult.clock.calendar?.summaryLabel && (
+                        <span>{simResult.clock.calendar.summaryLabel}</span>
                       )}
-                      <div>
-                        <div className="font-semibold text-black dark:text-white">
-                          {simResult.winner.headline}
-                        </div>
-                        <div className="text-xs text-neutral-600 dark:text-neutral-300">
-                          {simResult.winner.sponsorName} ·{' '}
-                          {simResult.winner.contextBadge || simResult.winner.windowBadge} (
-                          {simResult.winner.windowLabel})
-                        </div>
-                      </div>
-                    </div>
-                    <div className="font-mono text-sm font-bold text-emerald-800 dark:text-emerald-300">
-                      Score {simResult.winner.score}
+                      {simResult.clock.calendar?.momentLabels &&
+                        simResult.clock.calendar.momentLabels.length > 0 && (
+                          <span>
+                            · {simResult.clock.calendar.momentLabels.join(' · ')}
+                          </span>
+                        )}
+                      {simResult.activeEvents?.slice(0, 2).map((ev) => (
+                        <span key={ev.id} className="font-medium text-amber-700 dark:text-amber-300">
+                          · Event: {ev.title}
+                        </span>
+                      ))}
                     </div>
                   </div>
-                ) : (
-                  <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
-                    No eligible ad matches this exact date, time, audience, event, placement, and
-                    chatroom.
-                  </p>
-                )}
-              </div>
 
-              <div className={ADMIN_TABLE_SURFACE}>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
+                  {simResult.winner ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        {simResult.winner.sponsorLogoUrl &&
+                        !failedLogos[`sim-${simResult.winner.campaignId}`] ? (
+                          <img
+                            src={simResult.winner.sponsorLogoUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedLogos((prev) => ({
+                                ...prev,
+                                [`sim-${simResult.winner?.campaignId}`]: true,
+                              }))
+                            }
+                            className="h-10 w-10 rounded-lg border border-neutral-200 bg-white object-contain p-1 dark:border-neutral-700"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-700 text-xs font-bold text-white">
+                            {simResult.winner.sponsorName.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="text-sm font-semibold text-black dark:text-white">
+                            {simResult.winner.headline}
+                          </div>
+                          <div className="text-xs text-neutral-600 dark:text-neutral-400">
+                            {simResult.winner.sponsorName} ·{' '}
+                            {simResult.winner.contextBadge || simResult.winner.windowBadge} ·{' '}
+                            <span className="font-mono tabular-nums">
+                              {simResult.winner.windowLabel}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="font-mono text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                        Score {simResult.winner.score}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                      No eligible ad matches this exact date, time, audience, event, placement, and
+                      chatroom.
+                    </p>
+                  )}
+                </div>
+
+                <div className={`overflow-x-auto ${ADMIN_TABLE_SURFACE}`}>
+                  <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                    <thead className={ADMIN_TABLE_HEAD}>
                       <tr>
-                        <th className="px-4 py-2.5">Campaign</th>
-                        <th className="px-4 py-2.5">Window</th>
-                        <th className="px-4 py-2.5">Eligible</th>
-                        <th className="px-4 py-2.5">Score / Reason</th>
+                        <th className={TH}>Campaign</th>
+                        <th className={TH}>Window</th>
+                        <th className={TH}>Eligible</th>
+                        <th className={TH}>Score / Reason</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                    <tbody className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
                       {simResult.candidates.map((cand) => (
-                        <tr key={cand.campaignId}>
-                          <td className="px-4 py-2.5">
+                        <tr
+                          key={cand.campaignId}
+                          className="transition hover:bg-white/45 dark:hover:bg-neutral-900/45"
+                        >
+                          <td className="px-4 py-3">
                             <div className="font-semibold text-black dark:text-white">
                               {cand.title}
                             </div>
-                            <div className="text-neutral-500">{cand.sponsorName}</div>
+                            <div className="text-neutral-500 dark:text-neutral-400">
+                              {cand.sponsorName}
+                            </div>
                           </td>
-                          <td className="px-4 py-2.5 text-neutral-600 dark:text-neutral-300">
+                          <td className="px-4 py-3 font-mono text-neutral-600 tabular-nums dark:text-neutral-300">
                             {cand.windowBadge} · {cand.windowLabel}
                           </td>
-                          <td className="px-4 py-2.5">
+                          <td className="px-4 py-3">
                             <span
-                              className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              className={`font-semibold ${
                                 cand.eligible
-                                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                  : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-neutral-500 dark:text-neutral-400'
                               }`}
                             >
                               {cand.eligible ? 'Eligible' : 'Skipped'}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 text-neutral-600 dark:text-neutral-300">
+                          <td className="px-4 py-3 text-neutral-600 dark:text-neutral-300">
                             {cand.eligible ? (
                               <span>
-                                <strong className="font-mono text-black dark:text-white">
+                                <strong className="font-mono text-black tabular-nums dark:text-white">
                                   {cand.score}
                                 </strong>
                                 {cand.reasons.length > 0 ? ` — ${cand.reasons.join(', ')}` : ''}
@@ -1065,10 +1179,127 @@ export const AdminSponsorsPage: React.FC = () => {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </AdminSection>
       )}
+
+      {/* Partner row context menu */}
+      {sponsorMenu &&
+        (() => {
+          const s = sponsorMenu.sponsor;
+          const busy = busyKey === `sponsor-${s.id}` || !isOnline;
+          const items: AdminMenuEntry[] = [
+            {id: 'hdr-sp', heading: s.name},
+            {
+              id: 'sp-public',
+              label: 'View public page',
+              icon: <ExternalLink />,
+              onSelect: () => void navigate({to: '/partners/$slug', params: {slug: s.slug}}),
+            },
+            {
+              id: 'sp-new-ad',
+              label: 'Create ad campaign',
+              icon: <Plus />,
+              onSelect: () =>
+                void navigate({
+                  to: '/admin/sponsors/campaigns/new',
+                  search: {sponsorId: s.id},
+                }),
+            },
+            {id: 'sep-manage', separator: true},
+            {
+              id: 'sp-edit',
+              label: 'Edit partner',
+              icon: <Pencil />,
+              onSelect: () =>
+                void navigate({
+                  to: '/admin/sponsors/$sponsorId/edit',
+                  params: {sponsorId: String(s.id)},
+                }),
+            },
+            {
+              id: 'sp-toggle',
+              label: s.isActive ? 'Pause partner' : 'Activate partner',
+              icon: s.isActive ? <Pause /> : <Play />,
+              disabled: busy,
+              onSelect: () => void handleToggleSponsorActive(s),
+            },
+            {id: 'sep-danger', separator: true},
+            {
+              id: 'sp-delete',
+              label: 'Remove partner…',
+              icon: <Trash2 />,
+              danger: true,
+              disabled: busy,
+              onSelect: () =>
+                void navigate({
+                  to: '/admin/sponsors/$sponsorId/delete',
+                  params: {sponsorId: String(s.id)},
+                }),
+            },
+          ];
+
+          return (
+            <AdminContextMenu
+              x={sponsorMenu.x}
+              y={sponsorMenu.y}
+              ariaLabel={`Actions for ${s.name}`}
+              items={items}
+              onClose={() => setSponsorMenu(null)}
+            />
+          );
+        })()}
+
+      {/* Campaign row context menu */}
+      {campaignMenu &&
+        (() => {
+          const c = campaignMenu.campaign;
+          const busy = busyKey === `camp-${c.id}` || !isOnline;
+          const items: AdminMenuEntry[] = [
+            {id: 'hdr-camp', heading: c.title},
+            {
+              id: 'camp-edit',
+              label: 'Edit campaign',
+              icon: <Pencil />,
+              onSelect: () =>
+                void navigate({
+                  to: '/admin/sponsors/campaigns/$campaignId/edit',
+                  params: {campaignId: String(c.id)},
+                }),
+            },
+            {
+              id: 'camp-toggle',
+              label: c.isActive ? 'Pause campaign' : 'Resume campaign',
+              icon: c.isActive ? <Pause /> : <Play />,
+              disabled: busy,
+              onSelect: () => void handleToggleCampaignActive(c),
+            },
+            {id: 'sep-danger', separator: true},
+            {
+              id: 'camp-delete',
+              label: 'Delete campaign…',
+              icon: <Trash2 />,
+              danger: true,
+              disabled: busy,
+              onSelect: () =>
+                void navigate({
+                  to: '/admin/sponsors/campaigns/$campaignId/delete',
+                  params: {campaignId: String(c.id)},
+                }),
+            },
+          ];
+
+          return (
+            <AdminContextMenu
+              x={campaignMenu.x}
+              y={campaignMenu.y}
+              ariaLabel={`Actions for ${c.title}`}
+              items={items}
+              onClose={() => setCampaignMenu(null)}
+            />
+          );
+        })()}
     </AdminLayout>
   );
 };
