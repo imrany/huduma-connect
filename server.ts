@@ -218,6 +218,7 @@ import {
   emailLogs,
   eventImages,
   eventRsvps,
+  eventSponsors,
   faceVerifications,
   inquiryTickets,
   mediaAssets,
@@ -232,6 +233,7 @@ import {
   reactions,
   recoveryCodes,
   roomMembers,
+  sponsors,
   userDepartments,
   userDevices,
   userFaceReferences,
@@ -2516,13 +2518,83 @@ function serializeEventGalleryRow(img: typeof eventImages.$inferSelect) {
   };
 }
 
+function parseSponsorIdsInput(raw: unknown): number[] {
+  let items: unknown[] = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {
+        return [];
+      }
+    } else {
+      items = trimmed.split(',');
+    }
+  } else {
+    return [];
+  }
+
+  const unique: number[] = [];
+  const seen = new Set<number>();
+  for (const item of items) {
+    const num = Number(item);
+    if (!Number.isInteger(num) || num <= 0 || seen.has(num)) continue;
+    seen.add(num);
+    unique.push(num);
+    if (unique.length >= 50) break;
+  }
+  return unique;
+}
+
+async function syncEventSponsors(eventId: number, rawIds: number[]): Promise<void> {
+  let validOrderedIds: number[] = [];
+  if (rawIds.length > 0) {
+    const existingRows = await db
+      .select({id: sponsors.id})
+      .from(sponsors)
+      .where(inArray(sponsors.id, rawIds));
+    const existingSet = new Set(existingRows.map((row) => row.id));
+    validOrderedIds = rawIds.filter((id) => existingSet.has(id));
+  }
+
+  await db.delete(eventSponsors).where(eq(eventSponsors.eventId, eventId));
+  if (validOrderedIds.length === 0) return;
+
+  const now = new Date().toISOString();
+  await db.insert(eventSponsors).values(
+    validOrderedIds.map((sponsorId, index) => ({
+      eventId,
+      sponsorId,
+      sortOrder: index,
+      createdAt: now,
+    })),
+  );
+}
+
+interface SerializedEventSponsor {
+  id: number;
+  slug: string;
+  name: string;
+  category: string;
+  tier: string;
+  logoUrl: string | null;
+  accentColor: string;
+  isActive: boolean;
+}
+
 async function serializeEventsList(
   rows: Array<typeof centreEvents.$inferSelect>,
   viewer: Awaited<ReturnType<typeof readOptionalAuthUser>>,
+  options?: {includeInactiveSponsors?: boolean},
 ) {
   if (rows.length === 0) return [];
   const eventIds = rows.map((r) => r.id);
-  const [allRsvps, allGalleryRows] = await Promise.all([
+  const [allRsvps, allGalleryRows, allEventSponsorRows] = await Promise.all([
     db
       .select({eventId: eventRsvps.eventId, userId: eventRsvps.userId})
       .from(eventRsvps)
@@ -2532,6 +2604,22 @@ async function serializeEventsList(
       .from(eventImages)
       .where(inArray(eventImages.eventId, eventIds))
       .orderBy(asc(eventImages.position), asc(eventImages.id)),
+    db
+      .select({
+        eventId: eventSponsors.eventId,
+        id: sponsors.id,
+        slug: sponsors.slug,
+        name: sponsors.name,
+        category: sponsors.category,
+        tier: sponsors.tier,
+        logoUrl: sponsors.logoUrl,
+        accentColor: sponsors.accentColor,
+        isActive: sponsors.isActive,
+      })
+      .from(eventSponsors)
+      .innerJoin(sponsors, eq(eventSponsors.sponsorId, sponsors.id))
+      .where(inArray(eventSponsors.eventId, eventIds))
+      .orderBy(asc(eventSponsors.sortOrder), asc(eventSponsors.id)),
   ]);
 
   const rsvpCountMap = new Map<number, number>();
@@ -2548,6 +2636,25 @@ async function serializeEventsList(
     const list = galleryMap.get(img.eventId) || [];
     list.push(serializeEventGalleryRow(img));
     galleryMap.set(img.eventId, list);
+  }
+
+  const includeInactive = Boolean(options?.includeInactiveSponsors);
+  const sponsorsMap = new Map<number, SerializedEventSponsor[]>();
+  for (const sp of allEventSponsorRows) {
+    const active = Boolean(sp.isActive);
+    if (!includeInactive && !active) continue;
+    const list = sponsorsMap.get(sp.eventId) || [];
+    list.push({
+      id: sp.id,
+      slug: sp.slug,
+      name: sp.name,
+      category: sp.category,
+      tier: sp.tier,
+      logoUrl: sp.logoUrl,
+      accentColor: sp.accentColor,
+      isActive: active,
+    });
+    sponsorsMap.set(sp.eventId, list);
   }
 
   const linkedIds = Array.from(
@@ -2591,6 +2698,7 @@ async function serializeEventsList(
         linkedChannelSlug: visibleLinkedSlug,
         linkedChannelName: visibleLinkedName,
         galleryImages: galleryMap.get(ev.id) || [],
+        sponsors: sponsorsMap.get(ev.id) || [],
       };
     }),
   );
@@ -20615,6 +20723,35 @@ async function startServer() {
   );
 
   app.get(
+    '/api/admin/events/sponsor-options',
+    requireAuth,
+    requireRight('canManageEvents'),
+    async (_req: AuthenticatedRequest, res: Response) => {
+      const rows = await db
+        .select({
+          id: sponsors.id,
+          slug: sponsors.slug,
+          name: sponsors.name,
+          category: sponsors.category,
+          tier: sponsors.tier,
+          logoUrl: sponsors.logoUrl,
+          accentColor: sponsors.accentColor,
+          isActive: sponsors.isActive,
+          showOnCentrePage: sponsors.showOnCentrePage,
+        })
+        .from(sponsors)
+        .orderBy(asc(sponsors.sortOrder), asc(sponsors.name));
+      res.json({
+        sponsors: rows.map((row) => ({
+          ...row,
+          isActive: Boolean(row.isActive),
+          showOnCentrePage: Boolean(row.showOnCentrePage),
+        })),
+      });
+    },
+  );
+
+  app.get(
     '/api/admin/events',
     requireAuth,
     requireMonitorAccess,
@@ -20627,7 +20764,9 @@ async function startServer() {
           if (cmp !== 0) return cmp;
           return (a.startTime || '').localeCompare(b.startTime || '');
         });
-      res.json({events: await serializeEventsList(rows, req.user!)});
+      res.json({
+        events: await serializeEventsList(rows, req.user!, {includeInactiveSponsors: true}),
+      });
     },
   );
 
@@ -20659,6 +20798,7 @@ async function startServer() {
           linkedChannelId?: string | number;
           isPublished?: boolean | string;
           announceInGeneral?: boolean | string;
+          sponsorIds?: string | number[] | string[];
         };
 
         const title = (body.title || '').trim().slice(0, 140);
@@ -20780,8 +20920,15 @@ async function startServer() {
           }
         }
 
+        const requestedSponsorIds = parseSponsorIdsInput(body.sponsorIds);
+        if (requestedSponsorIds.length > 0) {
+          await syncEventSponsors(created.id, requestedSponsorIds);
+        }
+
         broadcastEventUpdated(created.id);
-        const [serialized] = await serializeEventsList([created], req.user!);
+        const [serialized] = await serializeEventsList([created], req.user!, {
+          includeInactiveSponsors: true,
+        });
         res.status(201).json({event: serialized});
       } catch (err) {
         cleanupCover();
@@ -20835,6 +20982,7 @@ async function startServer() {
         isPublished?: boolean | string;
         isCancelled?: boolean | string;
         removeCoverImage?: boolean | string;
+        sponsorIds?: string | number[] | string[];
       };
 
       const eventPatchCheck = validateCleanFields([
@@ -20950,8 +21098,14 @@ async function startServer() {
           .where(eq(eventRsvps.eventId, existing.id));
       }
 
+      if (body.sponsorIds !== undefined) {
+        await syncEventSponsors(existing.id, parseSponsorIdsInput(body.sponsorIds));
+      }
+
       broadcastEventUpdated(updated.id);
-      const [serialized] = await serializeEventsList([updated], req.user!);
+      const [serialized] = await serializeEventsList([updated], req.user!, {
+        includeInactiveSponsors: true,
+      });
       res.json({event: serialized});
     },
   );
@@ -22961,6 +23115,7 @@ async function startServer() {
     db,
     requireAuth,
     requireRight,
+    readOptionalAuthUser,
     logoUpload,
     deleteOldLogoFile,
     recordComplianceAudit,

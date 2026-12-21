@@ -42,7 +42,10 @@ import {useHuduma} from '../context/HudumaContext.tsx';
 import {useToast} from '../context/ToastContext.tsx';
 import {
   api,
+  type AdAudienceSegment,
+  type AdDateMode,
   type AdDaypart,
+  type AdEventMode,
   type AdPlacement,
   type AdminAdPreviewResponse,
   type SponsorAdCampaignRecord,
@@ -113,6 +116,28 @@ const EMPTY_SPONSOR_FORM = {
   removeBannerImage: false,
 };
 
+const DATE_MODE_OPTIONS: Array<{value: AdDateMode; label: string; hint: string}> = [
+  {value: 'any', label: 'Any date', hint: 'Normal schedule'},
+  {value: 'weekdays_only', label: 'Working weekdays only', hint: 'Skips weekends & holidays'},
+  {value: 'weekends_only', label: 'Weekends only', hint: 'Sat & Sun'},
+  {value: 'holidays_only', label: 'Kenyan public holidays only', hint: 'Optional holiday selection'},
+  {value: 'non_holidays_only', label: 'Pause on public holidays', hint: 'Normal days only'},
+  {value: 'specific_dates', label: 'Specific dates only', hint: 'Exact YYYY-MM-DD list'},
+];
+
+const EVENT_MODE_OPTIONS: Array<{value: AdEventMode; label: string}> = [
+  {value: 'any', label: 'Any day (auto-boost if event partner)'},
+  {value: 'during_event', label: 'Only during a centre event today'},
+  {value: 'event_partner_only', label: 'Only when sponsor backs an event'},
+  {value: 'specific_events', label: 'Only for selected events'},
+];
+
+const ROOM_TYPE_OPTIONS: Array<{value: 'general' | 'department' | 'custom'; label: string}> = [
+  {value: 'general', label: 'General lobby'},
+  {value: 'department', label: 'Departments'},
+  {value: 'custom', label: 'Custom rooms'},
+];
+
 const EMPTY_CAMPAIGN_FORM = {
   sponsorId: '',
   title: '',
@@ -129,6 +154,21 @@ const EMPTY_CAMPAIGN_FORM = {
   priority: '60',
   startDate: '',
   endDate: '',
+  dateMode: 'any' as AdDateMode,
+  targetHolidayKeys: [] as string[],
+  targetMoments: [] as string[],
+  includeHolidayEve: false,
+  specificDatesText: '',
+  targetAudiences: [] as AdAudienceSegment[],
+  targetCountiesText: '',
+  targetRoomTypes: [] as Array<'general' | 'department' | 'custom'>,
+  targetEventMode: 'any' as AdEventMode,
+  targetEventIds: [] as number[],
+  targetEventCategories: [] as string[],
+  boostWhenEventPartner: true,
+  rotationWeight: '1',
+  dailyImpressionCap: '',
+  contextNote: '',
   isActive: true,
   removeImage: false,
 };
@@ -206,18 +246,36 @@ export const AdminSponsorsPage: React.FC = () => {
   );
 
   // Simulator state
+  const [simDate, setSimDate] = useState('');
   const [simTime, setSimTime] = useState('12:30');
-  const [simDay, setSimDay] = useState<number>(3);
+  const [simDay, setSimDay] = useState<string>('');
   const [simChannel, setSimChannel] = useState('general');
   const [simPlacement, setSimPlacement] = useState<'banner' | 'inline'>('banner');
+  const [simAudience, setSimAudience] = useState<'guest' | 'citizen' | 'staff'>('citizen');
+  const [simVerifiedId, setSimVerifiedId] = useState(true);
+  const [simCounty, setSimCounty] = useState('');
+  const [simDevice, setSimDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [simEventId, setSimEventId] = useState<string>('');
   const [simResult, setSimResult] = useState<AdminAdPreviewResponse | null>(null);
   const [simLoading, setSimLoading] = useState(false);
 
   const sponsors = data?.sponsors ?? [];
   const campaigns = data?.campaigns ?? [];
   const rooms = data?.rooms ?? [];
+  const eventsList = data?.events ?? [];
+  const holidayCatalog = data?.holidayCatalog ?? [];
+  const upcomingHolidays = data?.upcomingHolidays ?? [];
+  const momentLabels = data?.momentLabels ?? {};
+  const audienceOptions = data?.audienceOptions;
+  const eventCategories = data?.eventCategories ?? [];
   const summary = data?.summary;
   const clock = data?.clock;
+
+  useEffect(() => {
+    if (!simDate && clock?.date) {
+      setSimDate(clock.date);
+    }
+  }, [clock?.date, simDate]);
 
   const filteredSponsors = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -397,6 +455,21 @@ export const AdminSponsorsPage: React.FC = () => {
       priority: String(c.priority ?? 50),
       startDate: c.startDate || '',
       endDate: c.endDate || '',
+      dateMode: c.dateMode || 'any',
+      targetHolidayKeys: c.targetHolidayKeys || [],
+      targetMoments: c.targetMoments || [],
+      includeHolidayEve: Boolean(c.includeHolidayEve),
+      specificDatesText: (c.specificDates || []).join(', '),
+      targetAudiences: c.targetAudiences || [],
+      targetCountiesText: (c.targetCounties || []).join(', '),
+      targetRoomTypes: c.targetRoomTypes || [],
+      targetEventMode: c.targetEventMode || 'any',
+      targetEventIds: c.targetEventIds || [],
+      targetEventCategories: c.targetEventCategories || [],
+      boostWhenEventPartner: c.boostWhenEventPartner !== false,
+      rotationWeight: String(c.rotationWeight ?? 1),
+      dailyImpressionCap: c.dailyImpressionCap ? String(c.dailyImpressionCap) : '',
+      contextNote: c.contextNote || '',
       isActive: c.isActive,
       removeImage: false,
     });
@@ -441,6 +514,37 @@ export const AdminSponsorsPage: React.FC = () => {
       form.append('priority', String(Number(campaignForm.priority) || 50));
       form.append('startDate', campaignForm.startDate);
       form.append('endDate', campaignForm.endDate);
+      form.append('dateMode', campaignForm.dateMode);
+      form.append('targetHolidayKeys', JSON.stringify(campaignForm.targetHolidayKeys));
+      form.append('targetMoments', JSON.stringify(campaignForm.targetMoments));
+      form.append('includeHolidayEve', String(campaignForm.includeHolidayEve));
+      form.append(
+        'specificDates',
+        JSON.stringify(
+          campaignForm.specificDatesText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      );
+      form.append('targetAudiences', JSON.stringify(campaignForm.targetAudiences));
+      form.append(
+        'targetCounties',
+        JSON.stringify(
+          campaignForm.targetCountiesText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      );
+      form.append('targetRoomTypes', JSON.stringify(campaignForm.targetRoomTypes));
+      form.append('targetEventMode', campaignForm.targetEventMode);
+      form.append('targetEventIds', JSON.stringify(campaignForm.targetEventIds));
+      form.append('targetEventCategories', JSON.stringify(campaignForm.targetEventCategories));
+      form.append('boostWhenEventPartner', String(campaignForm.boostWhenEventPartner));
+      form.append('rotationWeight', String(Number(campaignForm.rotationWeight) || 1));
+      form.append('dailyImpressionCap', campaignForm.dailyImpressionCap.trim());
+      form.append('contextNote', campaignForm.contextNote.trim());
       form.append('isActive', String(campaignForm.isActive));
       if (campaignImageFile) form.append('image', campaignImageFile);
 
@@ -494,18 +598,33 @@ export const AdminSponsorsPage: React.FC = () => {
   };
 
   const runSimulator = async (overrides?: {
+    date?: string;
     time?: string;
-    day?: number;
+    day?: string;
     channel?: string;
     placement?: 'banner' | 'inline';
+    audience?: 'guest' | 'citizen' | 'staff';
+    verifiedId?: boolean;
+    county?: string;
+    device?: 'desktop' | 'mobile';
+    eventId?: string;
   }) => {
     setSimLoading(true);
     try {
+      const chosenDate = overrides?.date ?? (simDate || clock?.date);
+      const chosenDay = overrides?.day ?? simDay;
+      const chosenEventId = overrides?.eventId ?? simEventId;
       const res = await api.previewAdminAds({
+        date: chosenDate || undefined,
         time: overrides?.time ?? simTime,
-        day: overrides?.day ?? simDay,
+        day: chosenDay !== '' ? Number(chosenDay) : undefined,
         channel: overrides?.channel ?? simChannel,
         placement: overrides?.placement ?? simPlacement,
+        audience: overrides?.audience ?? simAudience,
+        verifiedId: overrides?.verifiedId ?? simVerifiedId,
+        county: overrides?.county ?? simCounty,
+        device: overrides?.device ?? simDevice,
+        eventId: chosenEventId ? Number(chosenEventId) : null,
       });
       setSimResult(res);
     } catch (err) {
@@ -632,8 +751,9 @@ export const AdminSponsorsPage: React.FC = () => {
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-950 dark:text-emerald-100">
             {clock?.timeLabel ?? '--:--'}
           </div>
-          <div className="text-[11px] font-medium text-emerald-800/80 dark:text-emerald-300/80">
+          <div className="text-[11px] font-medium text-emerald-800/85 dark:text-emerald-300/85">
             {clock?.activeDaypartLabel ?? 'Loading…'}
+            {clock?.calendar?.summaryLabel ? ` · ${clock.calendar.summaryLabel}` : ''}
           </div>
         </div>
       </div>
@@ -860,8 +980,8 @@ export const AdminSponsorsPage: React.FC = () => {
       {/* TAB 2: AD CAMPAIGNS */}
       {tab === 'campaigns' && (
         <AdminSection
-          title="Time-aware ad campaigns"
-          description="Schedule ads by Nairobi daypart (Breakfast, Lunch, Afternoon, Evening, Night, or Custom HH:MM), days of the week, placement, and chatroom."
+          title="Context-aware ad campaigns"
+          description="Target Nairobi time windows, Kenyan public holidays, payday & tax moments, audience segments, counties, devices, live centre events, and daily caps."
           className="mt-6"
         >
           {isLoading ? (
@@ -925,13 +1045,43 @@ export const AdminSponsorsPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-xs">
                           <div className="font-semibold text-black dark:text-white">
-                            {c.windowBadge}
+                            {c.contextNote || c.windowBadge}
                           </div>
                           <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                            {c.windowLabel}
+                            {c.windowLabel} · {formatDayList(c.daysOfWeek)}
                           </div>
-                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                            {formatDayList(c.daysOfWeek)}
+                          <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                            {[
+                              c.dateMode === 'holidays_only'
+                                ? c.targetHolidayKeys.length > 0
+                                  ? `Holidays (${c.targetHolidayKeys.length})`
+                                  : 'Public holidays'
+                                : c.dateMode === 'weekends_only'
+                                  ? 'Weekends only'
+                                  : c.dateMode === 'weekdays_only'
+                                    ? 'Working weekdays'
+                                    : c.dateMode === 'non_holidays_only'
+                                      ? 'Skips holidays'
+                                      : c.dateMode === 'specific_dates'
+                                        ? `${c.specificDates.length} date(s)`
+                                        : '',
+                              c.targetMoments.length > 0
+                                ? c.targetMoments.map((m) => momentLabels[m]?.shortLabel || m).slice(0, 2).join(', ')
+                                : '',
+                              c.targetEventMode === 'during_event'
+                                ? 'Live event'
+                                : c.targetEventMode === 'event_partner_only'
+                                  ? 'Event partner'
+                                  : c.targetEventMode === 'specific_events'
+                                    ? `${c.targetEventIds.length} event(s)`
+                                    : '',
+                              c.dailyImpressionCap
+                                ? `Cap ${c.todayImpressions ?? 0}/${c.dailyImpressionCap}`
+                                : '',
+                              c.rotationWeight > 1 ? `Weight ${c.rotationWeight}×` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
@@ -943,6 +1093,16 @@ export const AdminSponsorsPage: React.FC = () => {
                               ? 'All chatrooms'
                               : c.targetChannelSlugs.map((s) => `#${s}`).join(', ')}
                           </div>
+                          {(c.targetAudiences.length > 0 || c.targetCounties.length > 0) && (
+                            <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                              {[
+                                c.targetAudiences.join(', '),
+                                c.targetCounties.join(', '),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {c.isLiveNow ? (
@@ -1012,12 +1172,23 @@ export const AdminSponsorsPage: React.FC = () => {
       {/* TAB 3: SIMULATOR */}
       {tab === 'simulator' && (
         <AdminSection
-          title="Time-aware ads simulator"
-          description="Test which sponsor ad wins at any Nairobi time, weekday, chatroom, and placement."
+          title="Context-aware ads simulator"
+          description="Test which sponsor ad wins for any date, Kenyan public holiday, Nairobi time, audience segment, county, device, chatroom, or live centre event."
           className="mt-6"
         >
           <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <AdminField label="Date (EAT)">
+                <Input
+                  id="sim-date"
+                  type="date"
+                  value={simDate}
+                  onChange={(e) => {
+                    setSimDate(e.target.value);
+                    setSimDay('');
+                  }}
+                />
+              </AdminField>
               <AdminField label="Time (EAT)">
                 <Input
                   id="sim-time"
@@ -1025,20 +1196,6 @@ export const AdminSponsorsPage: React.FC = () => {
                   value={simTime}
                   onChange={(e) => setSimTime(e.target.value)}
                 />
-              </AdminField>
-              <AdminField label="Day of week">
-                <select
-                  id="sim-day"
-                  value={simDay}
-                  onChange={(e) => setSimDay(Number(e.target.value))}
-                  className={ADMIN_FIELD}
-                >
-                  {WEEKDAYS.map((w) => (
-                    <option key={w.value} value={w.value}>
-                      {w.label}
-                    </option>
-                  ))}
-                </select>
               </AdminField>
               <AdminField label="Chatroom">
                 <select
@@ -1066,33 +1223,118 @@ export const AdminSponsorsPage: React.FC = () => {
                   <option value="inline">Inline card</option>
                 </select>
               </AdminField>
-              <div className="flex items-end">
-                <Button
-                  type="button"
-                  className="w-full"
-                  disabled={simLoading}
-                  onClick={() => void runSimulator()}
+              <AdminField label="Audience">
+                <select
+                  id="sim-audience"
+                  value={simAudience}
+                  onChange={(e) =>
+                    setSimAudience(e.target.value as 'guest' | 'citizen' | 'staff')
+                  }
+                  className={ADMIN_FIELD}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{simLoading ? 'Testing…' : 'Run preview'}</span>
-                </Button>
-              </div>
+                  <option value="guest">Guest (signed out)</option>
+                  <option value="citizen">Citizen (signed in)</option>
+                  <option value="staff">Staff / Manager</option>
+                </select>
+              </AdminField>
+              <AdminField label="County / location hint">
+                <Input
+                  id="sim-county"
+                  value={simCounty}
+                  onChange={(e) => setSimCounty(e.target.value)}
+                  placeholder="e.g. Nairobi, Mombasa"
+                />
+              </AdminField>
+              <AdminField label="Device">
+                <select
+                  id="sim-device"
+                  value={simDevice}
+                  onChange={(e) => setSimDevice(e.target.value as 'desktop' | 'mobile')}
+                  className={ADMIN_FIELD}
+                >
+                  <option value="desktop">Desktop / laptop</option>
+                  <option value="mobile">Mobile</option>
+                </select>
+              </AdminField>
+              <AdminField label="Simulate live event today">
+                <select
+                  id="sim-event"
+                  value={simEventId}
+                  onChange={(e) => setSimEventId(e.target.value)}
+                  className={ADMIN_FIELD}
+                >
+                  <option value="">Use actual calendar events</option>
+                  {eventsList.map((ev) => (
+                    <option key={ev.id} value={String(ev.id)}>
+                      {ev.title} ({ev.eventDate})
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-300">
+                  <input
+                    type="checkbox"
+                    disabled={simAudience === 'guest'}
+                    checked={simAudience === 'guest' ? false : simVerifiedId}
+                    onChange={(e) => setSimVerifiedId(e.target.checked)}
+                  />
+                  <span>National ID verified</span>
+                </label>
+                <select
+                  aria-label="Optional weekday override"
+                  value={simDay}
+                  onChange={(e) => setSimDay(e.target.value)}
+                  className="h-8 rounded-md border border-neutral-200 bg-white px-2 text-[11px] text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                >
+                  <option value="">Auto weekday from date</option>
+                  {WEEKDAYS.map((w) => (
+                    <option key={w.value} value={String(w.value)}>
+                      Force {w.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={simLoading}
+                onClick={() => void runSimulator()}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{simLoading ? 'Testing…' : 'Run preview'}</span>
+              </Button>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-800">
               {[
                 {label: 'Breakfast 08:00', time: '08:00'},
                 {label: 'Lunch 12:30', time: '12:30'},
-                {label: 'Afternoon 16:00', time: '16:00'},
                 {label: 'Evening 19:00', time: '19:00'},
-                {label: 'Late night 23:00', time: '23:00'},
+                {label: 'Madaraka Day', date: `${(clock?.date || '2026').slice(0, 4)}-06-01`, time: '11:00'},
+                {label: 'Mashujaa Day', date: `${(clock?.date || '2026').slice(0, 4)}-10-20`, time: '11:00'},
+                {label: 'Jamhuri Day', date: `${(clock?.date || '2026').slice(0, 4)}-12-12`, time: '12:00'},
+                {label: 'Payday (28th)', date: `${(clock?.date || '2026-06').slice(0, 7)}-28`, time: '12:30'},
+                {label: 'Tax Season', date: `${(clock?.date || '2026').slice(0, 4)}-06-15`, time: '10:00'},
               ].map((preset) => (
                 <button
-                  key={preset.time}
+                  key={preset.label}
                   type="button"
                   onClick={() => {
+                    const nextDate = preset.date ?? simDate;
                     setSimTime(preset.time);
-                    void runSimulator({time: preset.time});
+                    if (preset.date) {
+                      setSimDate(preset.date);
+                      setSimDay('');
+                    }
+                    void runSimulator({
+                      date: nextDate,
+                      time: preset.time,
+                      day: preset.date ? '' : simDay,
+                    });
                   }}
                   className="rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                 >
@@ -1102,14 +1344,66 @@ export const AdminSponsorsPage: React.FC = () => {
             </div>
           </div>
 
+          {upcomingHolidays.length > 0 && (
+            <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/50">
+              <div className="mb-1.5 font-semibold text-neutral-700 dark:text-neutral-200">
+                Upcoming Kenyan public holidays (click to simulate)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {upcomingHolidays.slice(0, 6).map((h) => (
+                  <button
+                    key={`${h.key}-${h.date}`}
+                    type="button"
+                    onClick={() => {
+                      setSimDate(h.date);
+                      setSimDay('');
+                      void runSimulator({date: h.date, day: ''});
+                    }}
+                    className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] text-neutral-700 transition hover:border-emerald-500 hover:text-emerald-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+                  >
+                    <strong className="font-semibold">{h.shortLabel}</strong> · {h.date}
+                    {typeof h.daysUntil === 'number' ? ` (${h.daysUntil}d)` : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {simResult && (
             <div className="mt-5 space-y-4">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
-                  Selected winner · {simResult.clock.timeLabel} EAT ({simResult.clock.activeDaypartLabel})
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                  <span>
+                    Selected winner · {simResult.clock.date} {simResult.clock.timeLabel} EAT (
+                    {simResult.clock.activeDaypartLabel})
+                  </span>
+                  {simResult.clock.calendar?.summaryLabel && (
+                    <span>{simResult.clock.calendar.summaryLabel}</span>
+                  )}
                 </div>
+                {simResult.clock.calendar?.momentLabels &&
+                  simResult.clock.calendar.momentLabels.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {simResult.clock.calendar.momentLabels.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-200"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                      {simResult.activeEvents?.slice(0, 2).map((ev) => (
+                        <span
+                          key={ev.id}
+                          className="rounded bg-amber-100/90 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                        >
+                          Event: {ev.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 {simResult.winner ? (
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       {simResult.winner.sponsorLogoUrl ? (
                         <img
@@ -1127,7 +1421,8 @@ export const AdminSponsorsPage: React.FC = () => {
                           {simResult.winner.headline}
                         </div>
                         <div className="text-xs text-neutral-600 dark:text-neutral-300">
-                          {simResult.winner.sponsorName} · {simResult.winner.windowBadge} (
+                          {simResult.winner.sponsorName} ·{' '}
+                          {simResult.winner.contextBadge || simResult.winner.windowBadge} (
                           {simResult.winner.windowLabel})
                         </div>
                       </div>
@@ -1138,7 +1433,8 @@ export const AdminSponsorsPage: React.FC = () => {
                   </div>
                 ) : (
                   <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
-                    No eligible ad matches this exact time, day, placement, and chatroom.
+                    No eligible ad matches this exact date, time, audience, event, placement, and
+                    chatroom.
                   </p>
                 )}
               </div>
@@ -1664,6 +1960,364 @@ export const AdminSponsorsPage: React.FC = () => {
               />
             </AdminField>
           </div>
+
+          {/* Progressive-disclosure context targeting */}
+          <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+            <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
+              Public dates, Kenyan holidays &amp; seasonal moments
+            </summary>
+            <div className="mt-3 space-y-3">
+              <AdminField label="Date rule">
+                <select
+                  value={campaignForm.dateMode}
+                  onChange={(e) =>
+                    setCampaignForm((f) => ({...f, dateMode: e.target.value as AdDateMode}))
+                  }
+                  className={ADMIN_FIELD}
+                >
+                  {DATE_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} — {opt.hint}
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
+
+              {campaignForm.dateMode === 'specific_dates' && (
+                <AdminField label="Specific dates (comma-separated YYYY-MM-DD)">
+                  <Input
+                    value={campaignForm.specificDatesText}
+                    onChange={(e) =>
+                      setCampaignForm((f) => ({...f, specificDatesText: e.target.value}))
+                    }
+                    placeholder="2026-12-12, 2026-12-25, 2027-01-01"
+                  />
+                </AdminField>
+              )}
+
+              {(campaignForm.dateMode === 'holidays_only' || campaignForm.dateMode === 'any') &&
+                holidayCatalog.length > 0 && (
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                      Specific Kenyan public holidays{' '}
+                      <span className="font-normal text-neutral-500">
+                        (leave empty for all/any)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {holidayCatalog.map((h) => {
+                        const selected = campaignForm.targetHolidayKeys.includes(h.key);
+                        return (
+                          <button
+                            key={h.key}
+                            type="button"
+                            onClick={() =>
+                              setCampaignForm((f) => ({
+                                ...f,
+                                targetHolidayKeys: selected
+                                  ? f.targetHolidayKeys.filter((k) => k !== h.key)
+                                  : [...f.targetHolidayKeys, h.key],
+                              }))
+                            }
+                            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                              selected
+                                ? 'bg-emerald-700 text-white'
+                                : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                            }`}
+                          >
+                            {h.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-neutral-700 dark:text-neutral-300">
+                      <input
+                        type="checkbox"
+                        checked={campaignForm.includeHolidayEve}
+                        onChange={(e) =>
+                          setCampaignForm((f) => ({...f, includeHolidayEve: e.target.checked}))
+                        }
+                      />
+                      <span>Also run on holiday eve (1 day before)</span>
+                    </label>
+                  </div>
+                )}
+
+              {Object.keys(momentLabels).length > 0 && (
+                <div>
+                  <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                    Kenyan seasonal &amp; civic moments (match any selected)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(momentLabels).map(([key, meta]) => {
+                      const selected = campaignForm.targetMoments.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          title={meta.hint}
+                          onClick={() =>
+                            setCampaignForm((f) => ({
+                              ...f,
+                              targetMoments: selected
+                                ? f.targetMoments.filter((k) => k !== key)
+                                : [...f.targetMoments, key],
+                            }))
+                          }
+                          className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                            selected
+                              ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                              : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                          }`}
+                        >
+                          {meta.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
+
+          <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+            <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
+              Audience, verification, county &amp; device targeting
+            </summary>
+            <div className="mt-3 space-y-3">
+              {audienceOptions && (
+                <div>
+                  <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                    Audience segments{' '}
+                    <span className="font-normal text-neutral-500">
+                      (none selected = everyone)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.entries(audienceOptions) as Array<[AdAudienceSegment, {label: string; group: string}]>).map(
+                      ([key, meta]) => {
+                        const selected = campaignForm.targetAudiences.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() =>
+                              setCampaignForm((f) => ({
+                                ...f,
+                                targetAudiences: selected
+                                  ? f.targetAudiences.filter((k) => k !== key)
+                                  : [...f.targetAudiences, key],
+                              }))
+                            }
+                            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                              selected
+                                ? 'bg-emerald-700 text-white'
+                                : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                            }`}
+                          >
+                            {meta.label}
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                </div>
+              )}
+              <AdminField label="Target counties / locations (comma-separated, optional)">
+                <Input
+                  value={campaignForm.targetCountiesText}
+                  onChange={(e) =>
+                    setCampaignForm((f) => ({...f, targetCountiesText: e.target.value}))
+                  }
+                  placeholder="e.g. Nairobi, Kiambu, Mombasa"
+                />
+              </AdminField>
+            </div>
+          </details>
+
+          <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+            <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
+              Centre event awareness &amp; partner boost
+            </summary>
+            <div className="mt-3 space-y-3">
+              <AdminField label="Event rule">
+                <select
+                  value={campaignForm.targetEventMode}
+                  onChange={(e) =>
+                    setCampaignForm((f) => ({
+                      ...f,
+                      targetEventMode: e.target.value as AdEventMode,
+                    }))
+                  }
+                  className={ADMIN_FIELD}
+                >
+                  {EVENT_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </AdminField>
+
+              {eventCategories.length > 0 &&
+                (campaignForm.targetEventMode === 'during_event' ||
+                  campaignForm.targetEventMode === 'event_partner_only') && (
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                      Filter by event category (optional)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {eventCategories.map((cat) => {
+                        const selected = campaignForm.targetEventCategories.includes(cat);
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() =>
+                              setCampaignForm((f) => ({
+                                ...f,
+                                targetEventCategories: selected
+                                  ? f.targetEventCategories.filter((k) => k !== cat)
+                                  : [...f.targetEventCategories, cat],
+                              }))
+                            }
+                            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                              selected
+                                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                                : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              {campaignForm.targetEventMode === 'specific_events' && eventsList.length > 0 && (
+                <div>
+                  <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                    Select linked events
+                  </div>
+                  <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-neutral-200 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900">
+                    {eventsList.map((ev) => {
+                      const selected = campaignForm.targetEventIds.includes(ev.id);
+                      return (
+                        <label
+                          key={ev.id}
+                          className="flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() =>
+                              setCampaignForm((f) => ({
+                                ...f,
+                                targetEventIds: selected
+                                  ? f.targetEventIds.filter((id) => id !== ev.id)
+                                  : [...f.targetEventIds, ev.id],
+                              }))
+                            }
+                          />
+                          <span className="truncate font-medium">{ev.title}</span>
+                          <span className="ml-auto shrink-0 text-[10px] text-neutral-400">
+                            {ev.eventDate}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <label className="inline-flex items-center gap-2 text-[11px] text-neutral-700 dark:text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={campaignForm.boostWhenEventPartner}
+                  onChange={(e) =>
+                    setCampaignForm((f) => ({...f, boostWhenEventPartner: e.target.checked}))
+                  }
+                />
+                <span>
+                  Automatically boost score when this partner sponsors an event today or this week
+                </span>
+              </label>
+            </div>
+          </details>
+
+          <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+            <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
+              Room types, rotation weight, daily cap &amp; custom badge
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div>
+                <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                  Target room types (none = all)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROOM_TYPE_OPTIONS.map((rt) => {
+                    const selected = campaignForm.targetRoomTypes.includes(rt.value);
+                    return (
+                      <button
+                        key={rt.value}
+                        type="button"
+                        onClick={() =>
+                          setCampaignForm((f) => ({
+                            ...f,
+                            targetRoomTypes: selected
+                              ? f.targetRoomTypes.filter((k) => k !== rt.value)
+                              : [...f.targetRoomTypes, rt.value],
+                          }))
+                        }
+                        className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                          selected
+                            ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                            : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                        }`}
+                      >
+                        {rt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <AdminField label="Rotation weight (1–10)">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={campaignForm.rotationWeight}
+                    onChange={(e) =>
+                      setCampaignForm((f) => ({...f, rotationWeight: e.target.value}))
+                    }
+                  />
+                </AdminField>
+                <AdminField label="Daily impression cap">
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Unlimited"
+                    value={campaignForm.dailyImpressionCap}
+                    onChange={(e) =>
+                      setCampaignForm((f) => ({...f, dailyImpressionCap: e.target.value}))
+                    }
+                  />
+                </AdminField>
+                <AdminField label="Custom badge (optional)">
+                  <Input
+                    maxLength={40}
+                    placeholder="e.g. Jamhuri Offer"
+                    value={campaignForm.contextNote}
+                    onChange={(e) =>
+                      setCampaignForm((f) => ({...f, contextNote: e.target.value}))
+                    }
+                  />
+                </AdminField>
+              </div>
+            </div>
+          </details>
 
           <div className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
             <label className="flex items-center gap-2 text-xs font-semibold text-black dark:text-white">

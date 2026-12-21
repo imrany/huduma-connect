@@ -1,3 +1,4 @@
+import {useQuery} from '@tanstack/react-query';
 import {Link, useNavigate} from '@tanstack/react-router';
 import {MapPin, Plus} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -13,11 +14,16 @@ import {
   EventGalleryManager,
   type QueuedGalleryItem,
 } from '../components/events/EventGalleryManager.tsx';
+import {
+  EventSponsorsPicker,
+  SponsorMiniAvatar,
+} from '../components/events/EventSponsorsPicker.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {RequirementsAutocompleteInput} from '../components/RequirementsAutocompleteInput.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select, Textarea} from '../components/ui/input.tsx';
+import {useHuduma} from '../context/HudumaContext.tsx';
 import {
   useAdminActions,
   useAdminGuard,
@@ -30,13 +36,23 @@ import {
   getEventCalendarParts,
   todayIsoDate,
 } from '../lib/events.ts';
+import {hasAdminRight} from '../lib/permissions.ts';
 
 export const AdminEventCreatePage: React.FC = () => {
   const navigate = useNavigate();
+  const {user} = useHuduma();
   const {ready, isOnline} = useAdminGuard('canManageEvents');
   const {data} = useAdminOverviewQuery(ready);
   const refreshAll = useAdminRefresh();
   const {isBusy, runAction} = useAdminActions();
+  const canManageSponsors = hasAdminRight(user, 'canManageSettings');
+
+  const sponsorOptionsQuery = useQuery({
+    queryKey: ['event-sponsor-options'],
+    enabled: Boolean(ready && isOnline),
+    queryFn: () => api.getEventSponsorOptions(),
+    staleTime: 60_000,
+  });
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -60,6 +76,7 @@ export const AdminEventCreatePage: React.FC = () => {
   const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
   const [queuedGallery, setQueuedGallery] = useState<QueuedGalleryItem[]>([]);
   const queuedGalleryRef = useRef<QueuedGalleryItem[]>([]);
+  const [selectedSponsorIds, setSelectedSponsorIds] = useState<number[]>([]);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,6 +111,14 @@ export const AdminEventCreatePage: React.FC = () => {
       titleInputRef.current?.focus({preventScroll: true});
     }, 60);
   }, [ready]);
+
+  const sponsorOptions = sponsorOptionsQuery.data?.sponsors || [];
+  const selectedSponsors = useMemo(() => {
+    const byId = new Map(sponsorOptions.map((sp) => [sp.id, sp]));
+    return selectedSponsorIds
+      .map((id) => byId.get(id))
+      .filter((sp): sp is (typeof sponsorOptions)[number] => Boolean(sp));
+  }, [sponsorOptions, selectedSponsorIds]);
 
   const customChatrooms = data?.customChatrooms || [];
   const linkableChannels = useMemo(
@@ -143,6 +168,7 @@ export const AdminEventCreatePage: React.FC = () => {
     form.append('linkedChannelId', eventForm.linkedChannelId);
     form.append('isPublished', String(eventForm.isPublished));
     form.append('announceInGeneral', String(eventForm.announceInGeneral));
+    form.append('sponsorIds', JSON.stringify(selectedSponsorIds));
     if (eventCoverFile) form.append('coverImage', eventCoverFile);
 
     const ok = await runAction(
@@ -383,6 +409,16 @@ export const AdminEventCreatePage: React.FC = () => {
                 disabled={isBusy('create-event') || !isOnline}
                 onError={(msg) => setEventFormError(msg)}
               />
+
+              <EventSponsorsPicker
+                className="sm:col-span-2"
+                options={sponsorOptions}
+                selectedIds={selectedSponsorIds}
+                onChange={setSelectedSponsorIds}
+                loading={sponsorOptionsQuery.isLoading}
+                disabled={isBusy('create-event') || !isOnline}
+                canManageSponsors={canManageSponsors}
+              />
             </div>
 
             <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:gap-x-6">
@@ -481,6 +517,29 @@ export const AdminEventCreatePage: React.FC = () => {
                     <span className="font-semibold text-black dark:text-white">Bring:</span>{' '}
                     {eventForm.requirements.trim()}
                   </p>
+                )}
+                {selectedSponsors.length > 0 && (
+                  <div className="mt-3 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                      Supported by
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedSponsors.map((sp) => (
+                        <span
+                          key={sp.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 py-0.5 pl-1 pr-2 text-[11px] font-medium text-neutral-800 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200"
+                        >
+                          <SponsorMiniAvatar
+                            name={sp.name}
+                            logoUrl={sp.logoUrl}
+                            accentColor={sp.accentColor}
+                            sizeClassName="h-4 w-4"
+                          />
+                          <span className="max-w-[120px] truncate">{sp.name}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
                   <span className="font-mono tabular-nums">

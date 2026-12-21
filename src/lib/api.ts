@@ -494,6 +494,22 @@ export interface CentreEvent {
   createdAt: string;
   updatedAt: string;
   galleryImages?: EventGalleryImage[];
+  sponsors?: EventSponsorItem[];
+}
+
+export interface EventSponsorItem {
+  id: number;
+  slug: string;
+  name: string;
+  category: SponsorCategory;
+  tier: SponsorTier;
+  logoUrl: string | null;
+  accentColor: string;
+  isActive: boolean;
+}
+
+export interface EventSponsorOption extends EventSponsorItem {
+  showOnCentrePage: boolean;
 }
 
 export interface EventRsvpAttendee {
@@ -2933,6 +2949,9 @@ export const api = {
 
   getAdminEvents: () => apiFetch<{events: CentreEvent[]}>('/api/admin/events'),
 
+  getEventSponsorOptions: () =>
+    apiFetch<{sponsors: EventSponsorOption[]}>('/api/admin/events/sponsor-options'),
+
   createEvent: (form: FormData) =>
     apiFetch<{event: CentreEvent}>('/api/admin/events', {
       method: 'POST',
@@ -2959,6 +2978,7 @@ export const api = {
           isPublished?: boolean;
           isCancelled?: boolean;
           removeCoverImage?: boolean;
+          sponsorIds?: number[];
         },
   ) =>
     apiFetch<{event: CentreEvent}>(`/api/admin/events/${id}`, {
@@ -3105,6 +3125,7 @@ export const api = {
     channel: string;
     placement: 'banner' | 'inline';
     excludeIds?: number[];
+    device?: 'mobile' | 'desktop';
   }) => {
     const params = new URLSearchParams({
       channel: options.channel,
@@ -3112,6 +3133,9 @@ export const api = {
     });
     if (options.excludeIds && options.excludeIds.length > 0) {
       params.set('exclude', options.excludeIds.join(','));
+    }
+    if (options.device) {
+      params.set('device', options.device);
     }
     return apiFetch<{ad: ServedSponsorAd | null; clock: EatClockInfo}>(
       `/api/ads/serve?${params.toString()}`,
@@ -3170,13 +3194,27 @@ export const api = {
   previewAdminAds: (options: {
     channel?: string;
     placement: 'banner' | 'inline';
+    date?: string;
     time?: string;
     day?: number;
+    audience?: 'guest' | 'citizen' | 'staff';
+    verifiedId?: boolean;
+    county?: string;
+    device?: 'mobile' | 'desktop';
+    eventId?: number | null;
   }) => {
     const params = new URLSearchParams({placement: options.placement});
     if (options.channel) params.set('channel', options.channel);
+    if (options.date) params.set('date', options.date);
     if (options.time) params.set('time', options.time);
     if (typeof options.day === 'number') params.set('day', String(options.day));
+    if (options.audience) params.set('audience', options.audience);
+    if (typeof options.verifiedId === 'boolean') params.set('verifiedId', String(options.verifiedId));
+    if (options.county) params.set('county', options.county);
+    if (options.device) params.set('device', options.device);
+    if (typeof options.eventId === 'number' && options.eventId > 0) {
+      params.set('eventId', String(options.eventId));
+    }
     return apiFetch<AdminAdPreviewResponse>(`/api/admin/ads/preview?${params.toString()}`);
   },
 };
@@ -3203,6 +3241,63 @@ export type AdDaypart =
   | 'night'
   | 'custom';
 
+export type AdDateMode =
+  | 'any'
+  | 'weekdays_only'
+  | 'weekends_only'
+  | 'holidays_only'
+  | 'non_holidays_only'
+  | 'specific_dates';
+
+export type AdAudienceSegment =
+  | 'guest'
+  | 'citizen'
+  | 'staff'
+  | 'verified_id'
+  | 'unverified_id'
+  | 'mobile'
+  | 'desktop';
+
+export type AdEventMode = 'any' | 'during_event' | 'event_partner_only' | 'specific_events';
+
+export type AdContextTag = 'custom' | 'holiday' | 'event' | 'moment' | 'daypart' | 'audience' | 'general';
+
+export interface KenyanHolidayItem {
+  key: string;
+  name: string;
+  shortLabel: string;
+  date: string;
+  actualDate: string;
+  isObserved: boolean;
+  category: 'national' | 'religious';
+  daysUntil?: number;
+}
+
+export interface KenyanHolidayCatalogItem {
+  key: string;
+  name: string;
+  shortLabel: string;
+  category: 'national' | 'religious';
+  approxNote?: string;
+}
+
+export interface KenyanCalendarContextInfo {
+  date: string;
+  dayOfWeek: number;
+  month: number;
+  dayOfMonth: number;
+  isPublicHoliday: boolean;
+  holiday: KenyanHolidayItem | null;
+  isHolidayEve: boolean;
+  upcomingHoliday: KenyanHolidayItem | null;
+  isWeekend: boolean;
+  isBusinessHours: boolean;
+  dayType: 'public_holiday' | 'weekend' | 'weekday';
+  moments: string[];
+  momentLabels: string[];
+  summaryLabel: string;
+}
+
 export interface EatClockInfo {
   date: string;
   dayOfWeek: number;
@@ -3210,6 +3305,7 @@ export interface EatClockInfo {
   timeLabel: string;
   activeDaypart: Exclude<AdDaypart, 'all_day' | 'custom'> | 'all_day';
   activeDaypartLabel: string;
+  calendar?: KenyanCalendarContextInfo;
 }
 
 export interface PublicPartnerCard {
@@ -3300,6 +3396,10 @@ export interface ServedSponsorAd {
   daypart: AdDaypart;
   windowLabel: string;
   windowBadge: string;
+  contextBadge?: string;
+  contextTag?: AdContextTag;
+  eventTitle?: string | null;
+  holidayName?: string | null;
 }
 
 export interface SponsorAdCampaignRecord {
@@ -3324,6 +3424,22 @@ export interface SponsorAdCampaignRecord {
   priority: number;
   startDate: string | null;
   endDate: string | null;
+  dateMode: AdDateMode;
+  targetHolidayKeys: string[];
+  targetMoments: string[];
+  includeHolidayEve: boolean;
+  specificDates: string[];
+  targetAudiences: AdAudienceSegment[];
+  targetCounties: string[];
+  targetRoomTypes: Array<'general' | 'department' | 'custom'>;
+  targetEventMode: AdEventMode;
+  targetEventIds: number[];
+  targetEventCategories: string[];
+  boostWhenEventPartner: boolean;
+  rotationWeight: number;
+  dailyImpressionCap: number | null;
+  contextNote: string;
+  todayImpressions?: number;
   isActive: boolean;
   impressions: number;
   clicks: number;
@@ -3347,6 +3463,26 @@ export interface AdminSponsorsOverviewResponse {
     isGeneral: boolean;
     roomType: string;
   }>;
+  events: Array<{
+    id: number;
+    title: string;
+    category: string;
+    eventDate: string;
+    isPublished: boolean;
+  }>;
+  activeEvents: Array<{
+    id: number;
+    title: string;
+    category: string;
+    eventDate: string;
+    daysUntil: number;
+    sponsorIds: number[];
+  }>;
+  upcomingHolidays: KenyanHolidayItem[];
+  holidayCatalog: KenyanHolidayCatalogItem[];
+  momentLabels: Record<string, {label: string; shortLabel: string; hint: string}>;
+  audienceOptions: Record<AdAudienceSegment, {label: string; group: 'account' | 'verification' | 'device'}>;
+  eventCategories: string[];
   summary: {
     activeSponsors: number;
     totalSponsors: number;
@@ -3375,6 +3511,10 @@ export interface AdminAdPreviewCandidate {
   placement: AdPlacement;
   windowLabel: string;
   windowBadge: string;
+  contextBadge?: string;
+  contextTag?: AdContextTag;
+  eventTitle?: string | null;
+  holidayName?: string | null;
   eligible: boolean;
   reason: string | null;
   score: number;
@@ -3386,6 +3526,21 @@ export interface AdminAdPreviewResponse {
   clock: EatClockInfo;
   placement: 'banner' | 'inline';
   channelSlug: string;
+  audience?: {
+    isAuthenticated: boolean;
+    role: 'guest' | 'citizen' | 'staff';
+    isVerifiedId: boolean;
+    countyHint: string;
+    device: 'mobile' | 'desktop' | 'unknown';
+  };
+  activeEvents?: Array<{
+    id: number;
+    title: string;
+    category: string;
+    eventDate: string;
+    daysUntil: number;
+    sponsorIds: number[];
+  }>;
   winner: AdminAdPreviewCandidate | null;
   candidates: AdminAdPreviewCandidate[];
 }

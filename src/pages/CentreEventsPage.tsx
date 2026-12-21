@@ -3,6 +3,7 @@ import {Link, Navigate, useNavigate, useSearch} from '@tanstack/react-router';
 import {ArrowLeft, CalendarDays, ChevronRight, Images, Plus, Search, X} from 'lucide-react';
 import {motion, useReducedMotion} from 'motion/react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {SponsorMiniAvatar} from '../components/events/EventSponsorsPicker.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
 import {api} from '../lib/api.ts';
@@ -458,6 +459,33 @@ export const CentreEventsPage: React.FC = () => {
                         </>
                       )}
                     </div>
+
+                    {ev.sponsors && ev.sponsors.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                        <span>Supported by</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {ev.sponsors.slice(0, 4).map((sp) => (
+                            <span
+                              key={sp.id}
+                              className="inline-flex items-center gap-1 rounded border border-neutral-200/80 bg-neutral-50 py-0.5 pl-0.5 pr-1.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+                            >
+                              <SponsorMiniAvatar
+                                name={sp.name}
+                                logoUrl={sp.logoUrl}
+                                accentColor={sp.accentColor}
+                                sizeClassName="h-3.5 w-3.5"
+                              />
+                              <span className="max-w-[110px] truncate">{sp.name}</span>
+                            </span>
+                          ))}
+                          {ev.sponsors.length > 4 && (
+                            <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                              +{ev.sponsors.length - 4} more
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <ChevronRight

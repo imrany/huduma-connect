@@ -862,6 +862,21 @@ export const sponsorAdCampaigns = pgTable(
     priority: integer('priority').notNull().default(50),
     startDate: text('start_date'),
     endDate: text('end_date'),
+    dateMode: text('date_mode').notNull().default('any'),
+    targetHolidayKeys: text('target_holiday_keys').notNull().default('[]'),
+    targetMoments: text('target_moments').notNull().default('[]'),
+    includeHolidayEve: boolean('include_holiday_eve').notNull().default(false),
+    specificDates: text('specific_dates').notNull().default('[]'),
+    targetAudiences: text('target_audiences').notNull().default('[]'),
+    targetCounties: text('target_counties').notNull().default('[]'),
+    targetRoomTypes: text('target_room_types').notNull().default('[]'),
+    targetEventMode: text('target_event_mode').notNull().default('any'),
+    targetEventIds: text('target_event_ids').notNull().default('[]'),
+    targetEventCategories: text('target_event_categories').notNull().default('[]'),
+    boostWhenEventPartner: boolean('boost_when_event_partner').notNull().default(true),
+    rotationWeight: integer('rotation_weight').notNull().default(1),
+    dailyImpressionCap: integer('daily_impression_cap'),
+    contextNote: text('context_note').notNull().default(''),
     isActive: boolean('is_active').notNull().default(true),
     impressions: integer('impressions').notNull().default(0),
     clicks: integer('clicks').notNull().default(0),
@@ -889,3 +904,24 @@ export const adDailyStats = pgTable(
     uniqueIndex('ad_daily_stats_campaign_date_idx').on(table.campaignId, table.statDate),
   ],
 );
+
+export const eventSponsors = pgTable(
+  'event_sponsors',
+  {
+    id: serial('id').primaryKey(),
+    eventId: integer('event_id')
+      .notNull()
+      .references(() => centreEvents.id, {onDelete: 'cascade'}),
+    sponsorId: integer('sponsor_id')
+      .notNull()
+      .references(() => sponsors.id, {onDelete: 'cascade'}),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('event_sponsors_unique_idx').on(table.eventId, table.sponsorId),
+    index('event_sponsors_event_order_idx').on(table.eventId, table.sortOrder, table.id),
+    index('event_sponsors_sponsor_idx').on(table.sponsorId),
+  ],
+);
+

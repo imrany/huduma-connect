@@ -2,20 +2,27 @@ import {and, asc, desc, eq, inArray, sql} from 'drizzle-orm';
 import type {Express, Request, RequestHandler, Response} from 'express';
 import {
   adDailyStats,
+  centreEvents,
   departments,
+  eventSponsors,
   sponsorAdCampaigns,
   sponsors,
   type AdDaypart,
   type AdPlacement,
+  type RoomType,
   type SponsorCategory,
   type SponsorTier,
 } from '../src/db/schema.ts';
 import type {AppDatabase} from '../src/db/index.ts';
 import type {AuthenticatedRequest} from './auth.ts';
 import {
+  AD_AUDIENCE_LABELS,
   AD_DAYPARTS,
+  AD_EVENT_CATEGORIES,
   AD_PLACEMENTS,
   DAYPART_WINDOWS,
+  KENYAN_HOLIDAY_CATALOG,
+  MOMENT_LABELS,
   SPONSOR_CATEGORIES,
   SPONSOR_TIERS,
   TIER_SCORE_BOOST,
@@ -23,18 +30,38 @@ import {
   formatMinutesToHHMM,
   getCampaignWindowMeta,
   getEatClockContext,
+  getUpcomingKenyanHolidays,
+  normalizeAdDateMode,
+  normalizeAdEventMode,
   normalizeHexAccent,
   normalizeSafeUrl,
+  parseAudienceSegmentsJson,
   parseChannelSlugsJson,
+  parseCountiesJson,
   parseDaysOfWeekJson,
+  parseEventCategoriesJson,
+  parseEventIdsJson,
   parseHHMMToMinutes,
+  parseHolidayKeysJson,
+  parseMomentKeysJson,
+  parseRoomTypesJson,
+  parseSpecificDatesJson,
   sanitizeSlug,
   selectBestAdCandidate,
+  type ActiveEventContext,
+  type AdAudienceContext,
 } from './adsEngine.ts';
+import {addDaysToIsoDate, diffDaysIsoDate} from './kenyanCalendar.ts';
 import {createRateLimiter} from './rate-limit.ts';
 
 interface MulterUploadedFile {
   filename: string;
+}
+
+interface OptionalViewerLike {
+  role?: string;
+  nationalIdStatus?: string;
+  location?: string | null;
 }
 
 interface RegisterSponsorRoutesDeps {
@@ -42,6 +69,7 @@ interface RegisterSponsorRoutesDeps {
   db: AppDatabase;
   requireAuth: RequestHandler;
   requireRight: (key: 'canManageSettings') => RequestHandler;
+  readOptionalAuthUser: (req: Request) => Promise<OptionalViewerLike | null>;
   logoUpload: {
     fields: (fields: Array<{name: string; maxCount?: number}>) => RequestHandler;
   };
@@ -158,6 +186,27 @@ function serializeCampaign(row: typeof sponsorAdCampaigns.$inferSelect) {
     priority: row.priority,
     startDate: row.startDate || null,
     endDate: row.endDate || null,
+    dateMode: normalizeAdDateMode(row.dateMode),
+    targetHolidayKeys: parseHolidayKeysJson(row.targetHolidayKeys),
+    targetMoments: parseMomentKeysJson(row.targetMoments),
+    includeHolidayEve: Boolean(row.includeHolidayEve),
+    specificDates: parseSpecificDatesJson(row.specificDates),
+    targetAudiences: parseAudienceSegmentsJson(row.targetAudiences),
+    targetCounties: parseCountiesJson(row.targetCounties),
+    targetRoomTypes: parseRoomTypesJson(row.targetRoomTypes),
+    targetEventMode: normalizeAdEventMode(row.targetEventMode),
+    targetEventIds: parseEventIdsJson(row.targetEventIds),
+    targetEventCategories: parseEventCategoriesJson(row.targetEventCategories),
+    boostWhenEventPartner:
+      row.boostWhenEventPartner === undefined || row.boostWhenEventPartner === null
+        ? true
+        : Boolean(row.boostWhenEventPartner),
+    rotationWeight: Math.max(1, Math.min(10, Math.trunc(Number(row.rotationWeight) || 1))),
+    dailyImpressionCap:
+      typeof row.dailyImpressionCap === 'number' && row.dailyImpressionCap > 0
+        ? row.dailyImpressionCap
+        : null,
+    contextNote: (row.contextNote || '').trim(),
     isActive: Boolean(row.isActive),
     impressions: row.impressions,
     clicks: row.clicks,
@@ -165,6 +214,109 @@ function serializeCampaign(row: typeof sponsorAdCampaigns.$inferSelect) {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function parseOptionalPositiveInt(raw: unknown, max: number): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Math.trunc(Number(raw));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.min(max, num);
+}
+
+function detectDeviceFromRequest(req: Request): 'mobile' | 'desktop' | 'unknown' {
+  const explicit = String(req.query.device || '').trim().toLowerCase();
+  if (explicit === 'mobile' || explicit === 'desktop') return explicit;
+  const ua = String(req.headers['user-agent'] || '');
+  if (!ua) return 'unknown';
+  return /Mobi|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
+    ? 'mobile'
+    : 'desktop';
+}
+
+function buildAudienceContext(req: Request, viewer: OptionalViewerLike | null): AdAudienceContext {
+  const device = detectDeviceFromRequest(req);
+  if (!viewer) {
+    return {
+      isAuthenticated: false,
+      role: 'guest',
+      isVerifiedId: false,
+      countyHint: '',
+      device,
+    };
+  }
+  const role: AdAudienceContext['role'] =
+    viewer.role === 'admin' || viewer.role === 'manager' ? 'staff' : 'citizen';
+  return {
+    isAuthenticated: true,
+    role,
+    isVerifiedId: viewer.nationalIdStatus === 'verified',
+    countyHint: String(viewer.location || '').trim().slice(0, 120),
+    device,
+  };
+}
+
+async function loadActiveEventsContext(
+  db: AppDatabase,
+  refDate: string,
+  simulatedEventId?: number | null,
+): Promise<ActiveEventContext[]> {
+  const maxDate = addDaysToIsoDate(refDate, 7);
+  const eventRows = await db
+    .select({
+      id: centreEvents.id,
+      title: centreEvents.title,
+      category: centreEvents.category,
+      eventDate: centreEvents.eventDate,
+      isPublished: centreEvents.isPublished,
+      isCancelled: centreEvents.isCancelled,
+    })
+    .from(centreEvents)
+    .where(and(eq(centreEvents.isPublished, true), eq(centreEvents.isCancelled, false)));
+
+  const relevant = eventRows.filter((ev) => {
+    if (simulatedEventId && ev.id === simulatedEventId) return true;
+    return ev.eventDate >= refDate && ev.eventDate <= maxDate;
+  });
+
+  if (relevant.length === 0) return [];
+  const relevantIds = relevant.map((ev) => ev.id);
+  const linkRows = await db
+    .select({eventId: eventSponsors.eventId, sponsorId: eventSponsors.sponsorId})
+    .from(eventSponsors)
+    .where(inArray(eventSponsors.eventId, relevantIds));
+
+  const sponsorMap = new Map<number, number[]>();
+  for (const link of linkRows) {
+    const arr = sponsorMap.get(link.eventId) || [];
+    arr.push(link.sponsorId);
+    sponsorMap.set(link.eventId, arr);
+  }
+
+  return relevant
+    .map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      category: ev.category,
+      eventDate: ev.eventDate,
+      daysUntil:
+        simulatedEventId && ev.id === simulatedEventId ? 0 : Math.max(0, diffDaysIsoDate(refDate, ev.eventDate)),
+      sponsorIds: sponsorMap.get(ev.id) || [],
+    }))
+    .sort((a, b) => a.daysUntil - b.daysUntil);
+}
+
+async function loadTodayImpressionsMap(
+  db: AppDatabase,
+  statDate: string,
+): Promise<Map<number, number>> {
+  const rows = await db
+    .select({
+      campaignId: adDailyStats.campaignId,
+      impressions: adDailyStats.impressions,
+    })
+    .from(adDailyStats)
+    .where(eq(adDailyStats.statDate, statDate));
+  return new Map(rows.map((r) => [r.campaignId, r.impressions || 0]));
 }
 
 async function ensureUniqueSponsorSlug(
@@ -228,6 +380,7 @@ export function registerSponsorRoutes({
   db,
   requireAuth,
   requireRight,
+  readOptionalAuthUser,
   logoUpload,
   deleteOldLogoFile,
   recordComplianceAudit,
@@ -379,7 +532,7 @@ export function registerSponsorRoutes({
   });
 
   // =========================================================================
-  // Time-Aware Ads Serving & Aggregate Tracking
+  // Context-Aware Ads Serving & Aggregate Tracking
   // =========================================================================
 
   app.get('/api/ads/serve', adServeLimiter, async (req: Request, res: Response) => {
@@ -396,16 +549,33 @@ export function registerSponsorRoutes({
       );
 
       const clock = getEatClockContext();
-
-      const activeSponsors = await db
-        .select()
-        .from(sponsors)
-        .where(eq(sponsors.isActive, true));
+      const [viewer, activeSponsors, activeEvents, todayImpressionsMap, roomRow] =
+        await Promise.all([
+          readOptionalAuthUser(req).catch(() => null),
+          db.select().from(sponsors).where(eq(sponsors.isActive, true)),
+          loadActiveEventsContext(db, clock.date),
+          loadTodayImpressionsMap(db, clock.date),
+          channelSlug
+            ? db
+                .select({roomType: departments.roomType, isGeneral: departments.isGeneral})
+                .from(departments)
+                .where(eq(departments.slug, channelSlug))
+                .limit(1)
+                .then((rows) => rows[0] || null)
+            : Promise.resolve(null),
+        ]);
 
       if (activeSponsors.length === 0) {
         res.json({ad: null, clock});
         return;
       }
+
+      const audience = buildAudienceContext(req, viewer);
+      const roomType: RoomType | null = roomRow
+        ? roomRow.isGeneral
+          ? 'general'
+          : (roomRow.roomType as RoomType)
+        : null;
 
       const sponsorMap = new Map(activeSponsors.map((s) => [s.id, s]));
       const sponsorIds = activeSponsors.map((s) => s.id);
@@ -427,6 +597,10 @@ export function registerSponsorRoutes({
             clock,
             placement,
             channelSlug,
+            roomType,
+            audience,
+            activeEvents,
+            todayImpressions: todayImpressionsMap.get(campaign.id) || 0,
           });
           if (!match.eligible) return null;
           return {campaign, sponsor, match};
@@ -459,11 +633,15 @@ export function registerSponsorRoutes({
           daypart: chosen.campaign.daypart,
           windowLabel: chosen.match.windowLabel,
           windowBadge: chosen.match.windowBadge,
+          contextBadge: chosen.match.contextBadge,
+          contextTag: chosen.match.contextTag,
+          eventTitle: chosen.match.matchedEventTitle,
+          holidayName: chosen.match.matchedHolidayName,
         },
         clock,
       });
     } catch (err) {
-      console.error('Failed to serve time-aware ad:', err);
+      console.error('Failed to serve context-aware ad:', err);
       res.status(500).json({error: 'Unable to load sponsor message.'});
     }
   });
@@ -551,50 +729,71 @@ export function registerSponsorRoutes({
     requireRight('canManageSettings'),
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
-        const [sponsorRows, campaignRows, roomRows] = await Promise.all([
-          db.select().from(sponsors).orderBy(asc(sponsors.sortOrder), asc(sponsors.name)),
-          db
-            .select()
-            .from(sponsorAdCampaigns)
-            .orderBy(desc(sponsorAdCampaigns.priority), desc(sponsorAdCampaigns.id)),
-          db
-            .select({
-              id: departments.id,
-              slug: departments.slug,
-              name: departments.name,
-              isGeneral: departments.isGeneral,
-              roomType: departments.roomType,
-            })
-            .from(departments)
-            .where(eq(departments.isBlocked, false))
-            .orderBy(asc(departments.name)),
-        ]);
-
         const clock = getEatClockContext();
+        const [sponsorRows, campaignRows, roomRows, eventRows, todayImpressionsMap, activeEvents] =
+          await Promise.all([
+            db.select().from(sponsors).orderBy(asc(sponsors.sortOrder), asc(sponsors.name)),
+            db
+              .select()
+              .from(sponsorAdCampaigns)
+              .orderBy(desc(sponsorAdCampaigns.priority), desc(sponsorAdCampaigns.id)),
+            db
+              .select({
+                id: departments.id,
+                slug: departments.slug,
+                name: departments.name,
+                isGeneral: departments.isGeneral,
+                roomType: departments.roomType,
+              })
+              .from(departments)
+              .where(eq(departments.isBlocked, false))
+              .orderBy(asc(departments.name)),
+            db
+              .select({
+                id: centreEvents.id,
+                title: centreEvents.title,
+                category: centreEvents.category,
+                eventDate: centreEvents.eventDate,
+                isPublished: centreEvents.isPublished,
+                isCancelled: centreEvents.isCancelled,
+              })
+              .from(centreEvents)
+              .where(eq(centreEvents.isCancelled, false))
+              .orderBy(desc(centreEvents.eventDate), asc(centreEvents.title))
+              .limit(40),
+            loadTodayImpressionsMap(db, clock.date),
+            loadActiveEventsContext(db, clock.date),
+          ]);
+
         const sponsorMap = new Map(sponsorRows.map((s) => [s.id, s]));
 
         const serializedCampaigns = campaignRows.map((c) => {
           const sponsor = sponsorMap.get(c.sponsorId);
+          const todayImpressions = todayImpressionsMap.get(c.id) || 0;
           const bannerCheck = sponsor
             ? evaluateCampaignEligibility(c, sponsor, {
                 clock,
                 placement: c.placement === 'inline' ? 'inline' : 'banner',
                 channelSlug: '',
+                audience: {
+                  isAuthenticated: true,
+                  role: 'citizen',
+                  isVerifiedId: true,
+                  countyHint: sponsor.county || '',
+                  device: 'desktop',
+                },
+                activeEvents,
+                todayImpressions,
               })
             : null;
           return {
             ...serializeCampaign(c),
+            todayImpressions,
             sponsorName: sponsor?.name || 'Unknown partner',
             sponsorSlug: sponsor?.slug || '',
             sponsorLogoUrl: sponsor?.logoUrl || null,
             sponsorTier: sponsor?.tier || 'community',
-            isLiveNow: Boolean(
-              sponsor?.isActive &&
-                c.isActive &&
-                (!c.startDate || c.startDate <= clock.date) &&
-                (!c.endDate || c.endDate >= clock.date) &&
-                bannerCheck?.eligible,
-            ),
+            isLiveNow: Boolean(sponsor?.isActive && c.isActive && bannerCheck?.eligible),
           };
         });
 
@@ -615,6 +814,19 @@ export function registerSponsorRoutes({
           })),
           campaigns: serializedCampaigns,
           rooms: roomRows,
+          events: eventRows.map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            category: ev.category,
+            eventDate: ev.eventDate,
+            isPublished: Boolean(ev.isPublished),
+          })),
+          activeEvents,
+          upcomingHolidays: getUpcomingKenyanHolidays(clock.date, 180),
+          holidayCatalog: KENYAN_HOLIDAY_CATALOG,
+          momentLabels: MOMENT_LABELS,
+          audienceOptions: AD_AUDIENCE_LABELS,
+          eventCategories: AD_EVENT_CATEGORIES,
           summary: {
             activeSponsors: sponsorRows.filter((s) => s.isActive).length,
             totalSponsors: sponsorRows.length,
@@ -983,10 +1195,12 @@ export function registerSponsorRoutes({
           return;
         }
 
+        const contextNote = String(body.contextNote || '').trim().slice(0, 40);
         const check = validateCleanFields([
           {label: 'Title', value: title},
           {label: 'Headline', value: headline},
           {label: 'Message', value: adBody},
+          {label: 'Context badge', value: contextNote},
         ]);
         if (!check.allowed) {
           cleanup();
@@ -1032,6 +1246,21 @@ export function registerSponsorRoutes({
             priority: Math.max(1, Math.min(100, Math.trunc(Number(body.priority) || 50))),
             startDate: parseOptionalDate(body.startDate),
             endDate: parseOptionalDate(body.endDate),
+            dateMode: normalizeAdDateMode(body.dateMode),
+            targetHolidayKeys: JSON.stringify(parseHolidayKeysJson(body.targetHolidayKeys)),
+            targetMoments: JSON.stringify(parseMomentKeysJson(body.targetMoments)),
+            includeHolidayEve: parseBooleanInput(body.includeHolidayEve, false),
+            specificDates: JSON.stringify(parseSpecificDatesJson(body.specificDates)),
+            targetAudiences: JSON.stringify(parseAudienceSegmentsJson(body.targetAudiences)),
+            targetCounties: JSON.stringify(parseCountiesJson(body.targetCounties)),
+            targetRoomTypes: JSON.stringify(parseRoomTypesJson(body.targetRoomTypes)),
+            targetEventMode: normalizeAdEventMode(body.targetEventMode),
+            targetEventIds: JSON.stringify(parseEventIdsJson(body.targetEventIds)),
+            targetEventCategories: JSON.stringify(parseEventCategoriesJson(body.targetEventCategories)),
+            boostWhenEventPartner: parseBooleanInput(body.boostWhenEventPartner, true),
+            rotationWeight: Math.max(1, Math.min(10, Math.trunc(Number(body.rotationWeight) || 1))),
+            dailyImpressionCap: parseOptionalPositiveInt(body.dailyImpressionCap, 1_000_000),
+            contextNote,
             isActive: parseBooleanInput(body.isActive, true),
             impressions: 0,
             clicks: 0,
@@ -1104,10 +1333,16 @@ export function registerSponsorRoutes({
           return;
         }
 
+        const contextNote =
+          body.contextNote !== undefined
+            ? String(body.contextNote || '').trim().slice(0, 40)
+            : existing.contextNote;
+
         const check = validateCleanFields([
           {label: 'Title', value: title},
           {label: 'Headline', value: headline},
           {label: 'Message', value: adBody},
+          {label: 'Context badge', value: contextNote},
         ]);
         if (!check.allowed) {
           cleanup();
@@ -1178,6 +1413,61 @@ export function registerSponsorRoutes({
               body.startDate !== undefined ? parseOptionalDate(body.startDate) : existing.startDate,
             endDate:
               body.endDate !== undefined ? parseOptionalDate(body.endDate) : existing.endDate,
+            dateMode:
+              body.dateMode !== undefined ? normalizeAdDateMode(body.dateMode) : existing.dateMode,
+            targetHolidayKeys:
+              body.targetHolidayKeys !== undefined
+                ? JSON.stringify(parseHolidayKeysJson(body.targetHolidayKeys))
+                : existing.targetHolidayKeys,
+            targetMoments:
+              body.targetMoments !== undefined
+                ? JSON.stringify(parseMomentKeysJson(body.targetMoments))
+                : existing.targetMoments,
+            includeHolidayEve:
+              body.includeHolidayEve !== undefined
+                ? parseBooleanInput(body.includeHolidayEve, existing.includeHolidayEve)
+                : existing.includeHolidayEve,
+            specificDates:
+              body.specificDates !== undefined
+                ? JSON.stringify(parseSpecificDatesJson(body.specificDates))
+                : existing.specificDates,
+            targetAudiences:
+              body.targetAudiences !== undefined
+                ? JSON.stringify(parseAudienceSegmentsJson(body.targetAudiences))
+                : existing.targetAudiences,
+            targetCounties:
+              body.targetCounties !== undefined
+                ? JSON.stringify(parseCountiesJson(body.targetCounties))
+                : existing.targetCounties,
+            targetRoomTypes:
+              body.targetRoomTypes !== undefined
+                ? JSON.stringify(parseRoomTypesJson(body.targetRoomTypes))
+                : existing.targetRoomTypes,
+            targetEventMode:
+              body.targetEventMode !== undefined
+                ? normalizeAdEventMode(body.targetEventMode)
+                : existing.targetEventMode,
+            targetEventIds:
+              body.targetEventIds !== undefined
+                ? JSON.stringify(parseEventIdsJson(body.targetEventIds))
+                : existing.targetEventIds,
+            targetEventCategories:
+              body.targetEventCategories !== undefined
+                ? JSON.stringify(parseEventCategoriesJson(body.targetEventCategories))
+                : existing.targetEventCategories,
+            boostWhenEventPartner:
+              body.boostWhenEventPartner !== undefined
+                ? parseBooleanInput(body.boostWhenEventPartner, existing.boostWhenEventPartner)
+                : existing.boostWhenEventPartner,
+            rotationWeight:
+              body.rotationWeight !== undefined
+                ? Math.max(1, Math.min(10, Math.trunc(Number(body.rotationWeight) || 1)))
+                : existing.rotationWeight,
+            dailyImpressionCap:
+              body.dailyImpressionCap !== undefined
+                ? parseOptionalPositiveInt(body.dailyImpressionCap, 1_000_000)
+                : existing.dailyImpressionCap,
+            contextNote,
             isActive:
               body.isActive !== undefined
                 ? parseBooleanInput(body.isActive, existing.isActive)
@@ -1232,7 +1522,7 @@ export function registerSponsorRoutes({
     },
   );
 
-  // Admin simulator: test what the time-aware ads engine picks at any EAT time, day, channel & placement.
+  // Admin simulator: test what the context-aware ads engine picks for any date, Kenyan holiday, EAT time, audience, county, device, event & channel.
   app.get(
     '/api/admin/ads/preview',
     requireAuth,
@@ -1242,6 +1532,9 @@ export function registerSponsorRoutes({
         const placementRaw = String(req.query.placement || 'banner').trim().toLowerCase();
         const placement: 'banner' | 'inline' = placementRaw === 'inline' ? 'inline' : 'banner';
         const channelSlug = String(req.query.channel || '').trim().toLowerCase().slice(0, 64);
+        const dateParam = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date.trim())
+          ? req.query.date.trim()
+          : null;
         const timeHHMM = typeof req.query.time === 'string' ? req.query.time.trim() : null;
         const dayParam = req.query.day !== undefined && req.query.day !== '' ? Number(req.query.day) : null;
         const dayOfWeek =
@@ -1249,13 +1542,45 @@ export function registerSponsorRoutes({
             ? dayParam
             : null;
 
-        const clock = getEatClockContext({timeHHMM, dayOfWeek});
+        const audienceRoleRaw = String(req.query.audience || 'citizen').trim().toLowerCase();
+        const audienceRole: AdAudienceContext['role'] =
+          audienceRoleRaw === 'guest' || audienceRoleRaw === 'staff' ? audienceRoleRaw : 'citizen';
+        const isVerifiedId = parseBooleanInput(req.query.verifiedId, true);
+        const countyHint = String(req.query.county || '').trim().slice(0, 80);
+        const deviceRaw = String(req.query.device || 'desktop').trim().toLowerCase();
+        const device: AdAudienceContext['device'] = deviceRaw === 'mobile' ? 'mobile' : 'desktop';
+        const simulatedEventId = parseOptionalPositiveInt(req.query.eventId, 1_000_000_000);
 
-        const [sponsorRows, campaignRows] = await Promise.all([
-          db.select().from(sponsors),
-          db.select().from(sponsorAdCampaigns),
-        ]);
+        const clock = getEatClockContext({date: dateParam, timeHHMM, dayOfWeek});
+        const audience: AdAudienceContext = {
+          isAuthenticated: audienceRole !== 'guest',
+          role: audienceRole,
+          isVerifiedId: audienceRole === 'guest' ? false : isVerifiedId,
+          countyHint,
+          device,
+        };
+
+        const [sponsorRows, campaignRows, activeEvents, todayImpressionsMap, roomRow] =
+          await Promise.all([
+            db.select().from(sponsors),
+            db.select().from(sponsorAdCampaigns),
+            loadActiveEventsContext(db, clock.date, simulatedEventId),
+            loadTodayImpressionsMap(db, clock.date),
+            channelSlug
+              ? db
+                  .select({roomType: departments.roomType, isGeneral: departments.isGeneral})
+                  .from(departments)
+                  .where(eq(departments.slug, channelSlug))
+                  .limit(1)
+                  .then((rows) => rows[0] || null)
+              : Promise.resolve(null),
+          ]);
         const sponsorMap = new Map(sponsorRows.map((s) => [s.id, s]));
+        const roomType: RoomType | null = roomRow
+          ? roomRow.isGeneral
+            ? 'general'
+            : (roomRow.roomType as RoomType)
+          : null;
 
         const evaluated = campaignRows
           .map((campaign) => {
@@ -1265,6 +1590,10 @@ export function registerSponsorRoutes({
               clock,
               placement,
               channelSlug,
+              roomType,
+              audience,
+              activeEvents,
+              todayImpressions: todayImpressionsMap.get(campaign.id) || 0,
             });
             return {
               campaignId: campaign.id,
@@ -1278,6 +1607,10 @@ export function registerSponsorRoutes({
               placement: campaign.placement,
               windowLabel: match.windowLabel,
               windowBadge: match.windowBadge,
+              contextBadge: match.contextBadge,
+              contextTag: match.contextTag,
+              eventTitle: match.matchedEventTitle,
+              holidayName: match.matchedHolidayName,
               eligible: match.eligible,
               reason: match.reason || null,
               score: match.score,
@@ -1295,6 +1628,8 @@ export function registerSponsorRoutes({
           clock,
           placement,
           channelSlug,
+          audience,
+          activeEvents,
           winner: evaluated.find((e) => e.eligible) || null,
           candidates: evaluated,
         });

@@ -19,6 +19,7 @@ import {
 import React, {useEffect, useMemo, useState} from 'react';
 import {AdminContextMenu, type AdminMenuEntry} from '../components/AdminUiPrimitives.tsx';
 import {EventGallerySection} from '../components/events/EventGallerySection.tsx';
+import {SponsorMiniAvatar} from '../components/events/EventSponsorsPicker.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {useHuduma} from '../context/HudumaContext.tsx';
@@ -597,6 +598,48 @@ export const CentreEventDetailPage: React.FC = () => {
                     </div>
                   </div>
                 </dl>
+
+                {ev.sponsors && ev.sponsors.length > 0 && (
+                  <section aria-labelledby="event-partners-heading" className="space-y-3">
+                    <h2
+                      id="event-partners-heading"
+                      className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+                    >
+                      Event partners &amp; sponsors
+                    </h2>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {ev.sponsors.map((sp) => (
+                        <Link
+                          key={sp.id}
+                          to="/partners/$slug"
+                          params={{slug: sp.slug}}
+                          className="group flex min-w-0 items-center gap-3 rounded-xl border border-neutral-200 bg-white px-3.5 py-3 transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900/70 dark:hover:border-neutral-600"
+                        >
+                          <SponsorMiniAvatar
+                            name={sp.name}
+                            logoUrl={sp.logoUrl}
+                            accentColor={sp.accentColor}
+                            sizeClassName="h-10 w-10"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold text-black transition group-hover:text-emerald-700 dark:text-white dark:group-hover:text-emerald-400">
+                              {sp.name}
+                            </div>
+                            <div className="truncate text-xs text-neutral-500 dark:text-neutral-400">
+                              {sp.tier === 'platinum'
+                                ? 'Platinum partner'
+                                : sp.tier === 'gold'
+                                  ? 'Gold partner'
+                                  : sp.tier === 'silver'
+                                    ? 'Silver partner'
+                                    : sp.category}
+                            </div>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 {ev.galleryImages && ev.galleryImages.length > 0 && (
                   <EventGallerySection

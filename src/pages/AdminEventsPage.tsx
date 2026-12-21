@@ -34,6 +34,10 @@ import {
   type AdminMenuEntry,
 } from '../components/AdminUiPrimitives.tsx';
 import {EventGalleryManager} from '../components/events/EventGalleryManager.tsx';
+import {
+  EventSponsorsPicker,
+  SponsorMiniAvatar,
+} from '../components/events/EventSponsorsPicker.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
 import {RequirementsAutocompleteInput} from '../components/RequirementsAutocompleteInput.tsx';
@@ -99,6 +103,15 @@ export const AdminEventsPage: React.FC = () => {
     refetchInterval: 15000,
   });
 
+  const canManageSponsors = hasAdminRight(user, 'canManageSettings');
+
+  const sponsorOptionsQuery = useQuery({
+    queryKey: ['event-sponsor-options'],
+    enabled: Boolean(user && canManageEvents && isOnline),
+    queryFn: () => api.getEventSponsorOptions(),
+    staleTime: 60_000,
+  });
+
   const data = overviewQuery.data;
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const isBusy = (key: string) => busyKeys.has(key);
@@ -128,6 +141,7 @@ export const AdminEventsPage: React.FC = () => {
   const [eventCoverPreview, setEventCoverPreview] = useState<string | null>(null);
   const [eventRemoveCover, setEventRemoveCover] = useState(false);
   const [editingGallery, setEditingGallery] = useState<EventGalleryImage[]>([]);
+  const [selectedSponsorIds, setSelectedSponsorIds] = useState<number[]>([]);
   const [eventFormError, setEventFormError] = useState<string | null>(null);
   const [eventMenu, setEventMenu] = useState<{
     event: CentreEvent;
@@ -177,6 +191,14 @@ export const AdminEventsPage: React.FC = () => {
       });
     }
   };
+
+  const sponsorOptions = sponsorOptionsQuery.data?.sponsors || [];
+  const selectedSponsors = useMemo(() => {
+    const byId = new Map(sponsorOptions.map((sp) => [sp.id, sp]));
+    return selectedSponsorIds
+      .map((id) => byId.get(id))
+      .filter((sp): sp is (typeof sponsorOptions)[number] => Boolean(sp));
+  }, [sponsorOptions, selectedSponsorIds]);
 
   const allAdminEvents = adminEventsQuery.data?.events || [];
   const customChatrooms = data?.customChatrooms || [];
@@ -244,6 +266,7 @@ export const AdminEventsPage: React.FC = () => {
     setEventCoverFile(null);
     setEventRemoveCover(false);
     setEditingGallery([]);
+    setSelectedSponsorIds([]);
     setEventFormError(null);
   };
 
@@ -275,6 +298,7 @@ export const AdminEventsPage: React.FC = () => {
     setEventCoverFile(null);
     setEventRemoveCover(false);
     setEditingGallery(ev.galleryImages || []);
+    setSelectedSponsorIds((ev.sponsors || []).map((sp) => sp.id));
     setEventFormError(null);
     focusEventForm();
   };
@@ -331,6 +355,7 @@ export const AdminEventsPage: React.FC = () => {
     form.append('capacity', eventForm.capacity.trim());
     form.append('linkedChannelId', eventForm.linkedChannelId);
     form.append('isPublished', String(eventForm.isPublished));
+    form.append('sponsorIds', JSON.stringify(selectedSponsorIds));
     if (eventCoverFile) form.append('coverImage', eventCoverFile);
     if (eventRemoveCover && !eventCoverFile) form.append('removeCoverImage', 'true');
 
@@ -689,6 +714,16 @@ export const AdminEventsPage: React.FC = () => {
                         onError={(msg) => setEventFormError(msg)}
                       />
                     )}
+
+                    <EventSponsorsPicker
+                      className="sm:col-span-2"
+                      options={sponsorOptions}
+                      selectedIds={selectedSponsorIds}
+                      onChange={setSelectedSponsorIds}
+                      loading={sponsorOptionsQuery.isLoading}
+                      disabled={isBusy(`event-${editingEvent.id}`) || !isOnline}
+                      canManageSponsors={canManageSponsors}
+                    />
                   </div>
 
                   <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
@@ -810,6 +845,29 @@ export const AdminEventsPage: React.FC = () => {
                               </span>{' '}
                               {eventForm.requirements.trim()}
                             </p>
+                          )}
+                          {selectedSponsors.length > 0 && (
+                            <div className="mt-3 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
+                              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                                Supported by
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {selectedSponsors.map((sp) => (
+                                  <span
+                                    key={sp.id}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 py-0.5 pl-1 pr-2 text-[11px] font-medium text-neutral-800 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200"
+                                  >
+                                    <SponsorMiniAvatar
+                                      name={sp.name}
+                                      logoUrl={sp.logoUrl}
+                                      accentColor={sp.accentColor}
+                                      sizeClassName="h-4 w-4"
+                                    />
+                                    <span className="max-w-[120px] truncate">{sp.name}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
                           )}
                           <div className="mt-4 flex items-center justify-between border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
                             <span className="font-mono tabular-nums">
@@ -983,6 +1041,32 @@ export const AdminEventsPage: React.FC = () => {
                           <p className="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
                             {ev.summary}
                           </p>
+                        )}
+                        {ev.sponsors && ev.sponsors.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                              Partners:
+                            </span>
+                            {ev.sponsors.map((sp) => (
+                              <span
+                                key={sp.id}
+                                className="inline-flex items-center gap-1 rounded border border-neutral-200/80 bg-neutral-50 py-0.5 pl-1 pr-1.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+                              >
+                                <SponsorMiniAvatar
+                                  name={sp.name}
+                                  logoUrl={sp.logoUrl}
+                                  accentColor={sp.accentColor}
+                                  sizeClassName="h-3.5 w-3.5"
+                                />
+                                <span className="max-w-[120px] truncate">{sp.name}</span>
+                                {!sp.isActive && (
+                                  <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                    (paused)
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
                         )}
                         <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-neutral-600 dark:text-neutral-400">
                           <button

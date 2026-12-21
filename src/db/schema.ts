@@ -81,3 +81,5 @@ export const userFaceReferences = active.userFaceReferences;
 export const sponsors = active.sponsors;
 export const sponsorAdCampaigns = active.sponsorAdCampaigns;
 export const adDailyStats = active.adDailyStats;
+export const eventSponsors = active.eventSponsors;
+

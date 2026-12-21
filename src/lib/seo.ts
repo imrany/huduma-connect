@@ -195,7 +195,7 @@ export function getDefaultRouteSeo(pathname: string, branding?: RouteBrandingHin
     return {
       title: 'About Huduma Hub — Real-Time Citizen Service & Department Hub',
       description:
-        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, local funding partners with time-aware ads, live department guides, and private 1-to-1 chats.',
+        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events with linked sponsors, context-aware ads (EAT time, Kenyan holidays, audiences & events), live department guides, and private 1-to-1 chats.',
       path: '/info',
       image: DEFAULT_OG_IMAGE_PATH,
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',

@@ -1,9 +1,36 @@
 import type {
   AdDaypart,
   AdPlacement,
+  EventCategory,
+  RoomType,
   SponsorCategory,
   SponsorTier,
 } from '../src/db/schema.ts';
+import {
+  AD_MOMENT_KEYS,
+  HOLIDAY_BY_KEY,
+  KENYAN_HOLIDAY_CATALOG,
+  MOMENT_LABELS,
+  diffDaysIsoDate,
+  getDayOfWeekForIsoDate,
+  getKenyanCalendarContext,
+  getUpcomingKenyanHolidays,
+  type KenyanCalendarContext,
+  type KenyanHolidayKey,
+  type KenyanMomentKey,
+} from './kenyanCalendar.ts';
+
+export {
+  AD_MOMENT_KEYS,
+  HOLIDAY_BY_KEY,
+  KENYAN_HOLIDAY_CATALOG,
+  MOMENT_LABELS,
+  getKenyanCalendarContext,
+  getUpcomingKenyanHolidays,
+  type KenyanCalendarContext,
+  type KenyanHolidayKey,
+  type KenyanMomentKey,
+};
 
 export const EAT_TIME_ZONE = 'Africa/Nairobi';
 
@@ -37,6 +64,73 @@ export const AD_DAYPARTS: readonly AdDaypart[] = [
   'night',
   'custom',
 ];
+
+export type AdDateMode =
+  | 'any'
+  | 'weekdays_only'
+  | 'weekends_only'
+  | 'holidays_only'
+  | 'non_holidays_only'
+  | 'specific_dates';
+
+export const AD_DATE_MODES: readonly AdDateMode[] = [
+  'any',
+  'weekdays_only',
+  'weekends_only',
+  'holidays_only',
+  'non_holidays_only',
+  'specific_dates',
+];
+
+export type AdAudienceSegment =
+  | 'guest'
+  | 'citizen'
+  | 'staff'
+  | 'verified_id'
+  | 'unverified_id'
+  | 'mobile'
+  | 'desktop';
+
+export const AD_AUDIENCE_SEGMENTS: readonly AdAudienceSegment[] = [
+  'guest',
+  'citizen',
+  'staff',
+  'verified_id',
+  'unverified_id',
+  'mobile',
+  'desktop',
+];
+
+export const AD_AUDIENCE_LABELS: Record<AdAudienceSegment, {label: string; group: 'account' | 'verification' | 'device'}> = {
+  guest: {label: 'Guests (signed out)', group: 'account'},
+  citizen: {label: 'Citizens (signed in)', group: 'account'},
+  staff: {label: 'Staff & managers', group: 'account'},
+  verified_id: {label: 'Verified ID', group: 'verification'},
+  unverified_id: {label: 'Unverified ID', group: 'verification'},
+  mobile: {label: 'Mobile devices', group: 'device'},
+  desktop: {label: 'Desktop & laptop', group: 'device'},
+};
+
+export type AdEventMode = 'any' | 'during_event' | 'event_partner_only' | 'specific_events';
+
+export const AD_EVENT_MODES: readonly AdEventMode[] = [
+  'any',
+  'during_event',
+  'event_partner_only',
+  'specific_events',
+];
+
+export const AD_ROOM_TYPES: readonly RoomType[] = ['general', 'department', 'custom'];
+
+export const AD_EVENT_CATEGORIES: readonly EventCategory[] = [
+  'Service Clinic',
+  'Outreach',
+  'Town Hall',
+  'Mobile Desk',
+  'Announcement',
+];
+
+export type AdContextTag = 'custom' | 'holiday' | 'event' | 'moment' | 'daypart' | 'audience' | 'general';
 
 export interface DaypartPresetWindow {
   label: string;
@@ -105,6 +199,24 @@ export interface EatClockContext {
   timeLabel: string; // HH:MM
   activeDaypart: Exclude<AdDaypart, 'all_day' | 'custom'> | 'all_day';
   activeDaypartLabel: string;
+  calendar: KenyanCalendarContext;
+}
+
+export interface AdAudienceContext {
+  isAuthenticated: boolean;
+  role: 'guest' | 'citizen' | 'staff';
+  isVerifiedId: boolean;
+  countyHint: string; // normalized lowercase or raw location string
+  device: 'mobile' | 'desktop' | 'unknown';
+}
+
+export interface ActiveEventContext {
+  id: number;
+  title: string;
+  category: string;
+  eventDate: string;
+  daysUntil: number; // 0 = happening today, 1..7 = upcoming within week
+  sponsorIds: number[];
 }
 
 const WEEKDAY_INDEX: Record<string, number> = {
@@ -131,7 +243,6 @@ export function isMinuteWithinWindow(
   if (start < normalizedEnd) {
     return m >= start && m < normalizedEnd;
   }
-  // Overnight wrap-around window (e.g. 21:30 to 05:30)
   return m >= start || m < normalizedEnd;
 }
 
@@ -199,11 +310,16 @@ export function getEatClockContext(override?: {
   const weekdayStr = lookup('weekday');
 
   let date = `${year}-${month}-${day}`;
+  let hasExplicitDate = false;
   if (override?.date && /^\d{4}-\d{2}-\d{2}$/.test(override.date.trim())) {
     date = override.date.trim();
+    hasExplicitDate = true;
   }
 
-  let dayOfWeek = WEEKDAY_INDEX[weekdayStr] ?? 0;
+  let dayOfWeek = hasExplicitDate
+    ? (getDayOfWeekForIsoDate(date) ?? WEEKDAY_INDEX[weekdayStr] ?? 0)
+    : (WEEKDAY_INDEX[weekdayStr] ?? 0);
+
   if (
     typeof override?.dayOfWeek === 'number' &&
     Number.isInteger(override.dayOfWeek) &&
@@ -218,6 +334,7 @@ export function getEatClockContext(override?: {
   const timeLabel = formatMinutesToHHMM(minuteOfDay);
   const activeDaypart = detectPresetDaypart(minuteOfDay);
   const activeDaypartLabel = DAYPART_WINDOWS[activeDaypart].label;
+  const calendar = getKenyanCalendarContext(date, minuteOfDay, dayOfWeek);
 
   return {
     date,
@@ -226,6 +343,7 @@ export function getEatClockContext(override?: {
     timeLabel,
     activeDaypart,
     activeDaypartLabel,
+    calendar,
   };
 }
 
@@ -234,7 +352,6 @@ export function normalizeSafeUrl(raw: unknown): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   if (trimmed.length > 500) return '';
-  // Allow safe internal relative paths starting with single "/"
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed;
   }
@@ -264,6 +381,40 @@ export function sanitizeSlug(raw: string): string {
     .slice(0, 64);
 }
 
+export function normalizeAdDateMode(raw: unknown): AdDateMode {
+  const val = String(raw || '').trim().toLowerCase() as AdDateMode;
+  return AD_DATE_MODES.includes(val) ? val : 'any';
+}
+
+export function normalizeAdEventMode(raw: unknown): AdEventMode {
+  const val = String(raw || '').trim().toLowerCase() as AdEventMode;
+  return AD_EVENT_MODES.includes(val) ? val : 'any';
+}
+
+function parseGenericStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((v) => String(v ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((v) => String(v ?? '').trim()).filter(Boolean);
+        }
+      } catch {
+        // Fall through to comma splitting
+      }
+    }
+    return trimmed
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export function parseDaysOfWeekJson(raw: unknown): number[] {
   let list: unknown[] | null = null;
   if (Array.isArray(raw)) {
@@ -288,28 +439,97 @@ export function parseDaysOfWeekJson(raw: unknown): number[] {
 }
 
 export function parseChannelSlugsJson(raw: unknown): string[] {
-  let list: unknown[] | null = null;
-  if (Array.isArray(raw)) {
-    list = raw;
-  } else if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) list = parsed;
-    } catch {
-      list = raw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
-  }
-  if (!list) return [];
   return Array.from(
     new Set(
-      list
-        .map((v) => String(v || '').trim().toLowerCase())
+      parseGenericStringList(raw)
+        .map((s) => s.toLowerCase())
         .filter((s) => /^[a-z0-9-]{1,64}$/.test(s)),
     ),
   ).slice(0, 50);
+}
+
+export function parseHolidayKeysJson(raw: unknown): KenyanHolidayKey[] {
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw)
+        .map((s) => s.toLowerCase() as KenyanHolidayKey)
+        .filter((k) => HOLIDAY_BY_KEY.has(k)),
+    ),
+  );
+}
+
+export function parseMomentKeysJson(raw: unknown): KenyanMomentKey[] {
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw)
+        .map((s) => s.toLowerCase() as KenyanMomentKey)
+        .filter((k) => k in MOMENT_LABELS),
+    ),
+  );
+}
+
+export function parseSpecificDatesJson(raw: unknown): string[] {
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s)),
+    ),
+  )
+    .sort()
+    .slice(0, 60);
+}
+
+export function parseAudienceSegmentsJson(raw: unknown): AdAudienceSegment[] {
+  const allowed = new Set<string>(AD_AUDIENCE_SEGMENTS);
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw)
+        .map((s) => s.toLowerCase())
+        .filter((s): s is AdAudienceSegment => allowed.has(s)),
+    ),
+  );
+}
+
+export function parseCountiesJson(raw: unknown): string[] {
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw)
+        .map((s) => s.replace(/\s+county$/i, '').trim().slice(0, 60))
+        .filter(Boolean),
+    ),
+  ).slice(0, 47);
+}
+
+export function parseRoomTypesJson(raw: unknown): RoomType[] {
+  const allowed = new Set<string>(AD_ROOM_TYPES);
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw)
+        .map((s) => s.toLowerCase())
+        .filter((s): s is RoomType => allowed.has(s)),
+    ),
+  );
+}
+
+export function parseEventIdsJson(raw: unknown): number[] {
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const item of parseGenericStringList(raw)) {
+    const num = Number(item);
+    if (!Number.isInteger(num) || num <= 0 || seen.has(num)) continue;
+    seen.add(num);
+    out.push(num);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+export function parseEventCategoriesJson(raw: unknown): string[] {
+  const allowed = new Set<string>(AD_EVENT_CATEGORIES);
+  return Array.from(
+    new Set(
+      parseGenericStringList(raw).filter((s) => allowed.has(s)),
+    ),
+  );
 }
 
 export interface EvaluatableSponsor {
@@ -346,6 +566,21 @@ export interface EvaluatableCampaign {
   priority: number;
   startDate: string | null;
   endDate: string | null;
+  dateMode?: string | null;
+  targetHolidayKeys?: string | null;
+  targetMoments?: string | null;
+  includeHolidayEve?: boolean | number | null;
+  specificDates?: string | null;
+  targetAudiences?: string | null;
+  targetCounties?: string | null;
+  targetRoomTypes?: string | null;
+  targetEventMode?: string | null;
+  targetEventIds?: string | null;
+  targetEventCategories?: string | null;
+  boostWhenEventPartner?: boolean | number | null;
+  rotationWeight?: number | null;
+  dailyImpressionCap?: number | null;
+  contextNote?: string | null;
   isActive: boolean;
   impressions: number;
   clicks: number;
@@ -359,9 +594,16 @@ export interface CampaignMatchResult {
   resolvedTargetUrl: string;
   windowLabel: string;
   windowBadge: string;
+  contextBadge: string;
+  contextTag: AdContextTag;
+  matchedEventTitle: string | null;
+  matchedHolidayName: string | null;
+  rotationWeight: number;
 }
 
-export function getCampaignWindowMeta(campaign: Pick<EvaluatableCampaign, 'daypart' | 'startMinute' | 'endMinute'>): {
+export function getCampaignWindowMeta(
+  campaign: Pick<EvaluatableCampaign, 'daypart' | 'startMinute' | 'endMinute'>,
+): {
   label: string;
   badge: string;
   startMinute: number;
@@ -372,7 +614,7 @@ export function getCampaignWindowMeta(campaign: Pick<EvaluatableCampaign, 'daypa
     const end = campaign.endMinute ?? 1440;
     return {
       label: `${formatMinutesToHHMM(start)}–${formatMinutesToHHMM(end)} EAT`,
-      badge: 'Right now',
+      badge: 'Timed pick',
       startMinute: start,
       endMinute: end,
     };
@@ -386,6 +628,27 @@ export function getCampaignWindowMeta(campaign: Pick<EvaluatableCampaign, 'daypa
   };
 }
 
+function skipResult(
+  reason: string,
+  resolvedTargetUrl: string,
+  windowMeta: {label: string; badge: string},
+): CampaignMatchResult {
+  return {
+    eligible: false,
+    reason,
+    score: 0,
+    reasons: [],
+    resolvedTargetUrl,
+    windowLabel: windowMeta.label,
+    windowBadge: windowMeta.badge,
+    contextBadge: windowMeta.badge,
+    contextTag: 'general',
+    matchedEventTitle: null,
+    matchedHolidayName: null,
+    rotationWeight: 1,
+  };
+}
+
 export function evaluateCampaignEligibility(
   campaign: EvaluatableCampaign,
   sponsor: EvaluatableSponsor,
@@ -393,31 +656,146 @@ export function evaluateCampaignEligibility(
     clock: EatClockContext;
     placement: 'banner' | 'inline';
     channelSlug?: string | null;
+    roomType?: RoomType | string | null;
+    audience?: AdAudienceContext | null;
+    activeEvents?: ActiveEventContext[];
+    todayImpressions?: number;
   },
 ): CampaignMatchResult {
   const windowMeta = getCampaignWindowMeta(campaign);
   const resolvedTargetUrl =
     normalizeSafeUrl(campaign.targetUrl) || `/partners/${encodeURIComponent(sponsor.slug)}`;
+  const calendar = options.clock.calendar;
+  const audience: AdAudienceContext = options.audience ?? {
+    isAuthenticated: false,
+    role: 'guest',
+    isVerifiedId: false,
+    countyHint: '',
+    device: 'unknown',
+  };
+  const activeEvents = options.activeEvents ?? [];
+  const todayImpressions = options.todayImpressions ?? 0;
+  const rotationWeight = Math.max(1, Math.min(10, Math.trunc(Number(campaign.rotationWeight) || 1)));
 
+  // 1. Core active, placement, date range, and daily impression cap checks
   if (!sponsor.isActive) {
-    return {eligible: false, reason: 'Sponsor is paused', score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult('Sponsor is paused', resolvedTargetUrl, windowMeta);
   }
   if (!campaign.isActive) {
-    return {eligible: false, reason: 'Campaign is paused', score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult('Campaign is paused', resolvedTargetUrl, windowMeta);
   }
   if (campaign.placement !== 'both' && campaign.placement !== options.placement) {
-    return {eligible: false, reason: `Placement is ${campaign.placement}`, score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult(`Placement is ${campaign.placement}`, resolvedTargetUrl, windowMeta);
   }
   if (campaign.startDate && campaign.startDate > options.clock.date) {
-    return {eligible: false, reason: `Starts ${campaign.startDate}`, score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult(`Starts ${campaign.startDate}`, resolvedTargetUrl, windowMeta);
   }
   if (campaign.endDate && campaign.endDate < options.clock.date) {
-    return {eligible: false, reason: `Ended ${campaign.endDate}`, score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult(`Ended ${campaign.endDate}`, resolvedTargetUrl, windowMeta);
+  }
+  if (
+    typeof campaign.dailyImpressionCap === 'number' &&
+    campaign.dailyImpressionCap > 0 &&
+    todayImpressions >= campaign.dailyImpressionCap
+  ) {
+    return skipResult(
+      `Daily cap reached (${todayImpressions}/${campaign.dailyImpressionCap})`,
+      resolvedTargetUrl,
+      windowMeta,
+    );
   }
 
+  // 2. Public date & Kenyan holiday rules
+  const dateMode = normalizeAdDateMode(campaign.dateMode);
+  const targetHolidays = parseHolidayKeysJson(campaign.targetHolidayKeys);
+  const includeHolidayEve = Boolean(campaign.includeHolidayEve);
+  const specificDates = parseSpecificDatesJson(campaign.specificDates);
+  const targetMoments = parseMomentKeysJson(campaign.targetMoments);
+
+  if (dateMode === 'weekdays_only' && (calendar.isWeekend || calendar.isPublicHoliday)) {
+    return skipResult('Runs on working weekdays only', resolvedTargetUrl, windowMeta);
+  }
+  if (dateMode === 'weekends_only' && !calendar.isWeekend) {
+    return skipResult('Runs on weekends only', resolvedTargetUrl, windowMeta);
+  }
+  if (dateMode === 'non_holidays_only' && calendar.isPublicHoliday) {
+    return skipResult(`Paused on ${calendar.holiday?.shortLabel || 'public holidays'}`, resolvedTargetUrl, windowMeta);
+  }
+  if (dateMode === 'specific_dates') {
+    if (!specificDates.includes(options.clock.date)) {
+      return skipResult('Scheduled for specific dates', resolvedTargetUrl, windowMeta);
+    }
+  }
+
+  let matchedHolidayName: string | null = null;
+  let holidayBoost = 0;
+
+  if (dateMode === 'holidays_only') {
+    const exactMatch =
+      calendar.isPublicHoliday &&
+      calendar.holiday &&
+      (targetHolidays.length === 0 || targetHolidays.includes(calendar.holiday.key));
+    const eveMatch =
+      includeHolidayEve &&
+      calendar.isHolidayEve &&
+      calendar.upcomingHoliday &&
+      (targetHolidays.length === 0 || targetHolidays.includes(calendar.upcomingHoliday.key));
+
+    if (!exactMatch && !eveMatch) {
+      const targetNames = targetHolidays
+        .map((k) => HOLIDAY_BY_KEY.get(k)?.shortLabel || k)
+        .join(', ');
+      return skipResult(
+        targetNames ? `Runs on ${targetNames}` : 'Runs on Kenyan public holidays',
+        resolvedTargetUrl,
+        windowMeta,
+      );
+    }
+    if (exactMatch && calendar.holiday) {
+      matchedHolidayName = calendar.holiday.shortLabel;
+      holidayBoost = 55;
+    } else if (eveMatch && calendar.upcomingHoliday) {
+      matchedHolidayName = `${calendar.upcomingHoliday.shortLabel} eve`;
+      holidayBoost = 35;
+    }
+  } else if (targetHolidays.length > 0) {
+    // When specific holidays are selected with dateMode='any', require matching holiday (or eve).
+    const exactMatch =
+      calendar.isPublicHoliday && calendar.holiday && targetHolidays.includes(calendar.holiday.key);
+    const eveMatch =
+      includeHolidayEve &&
+      calendar.isHolidayEve &&
+      calendar.upcomingHoliday &&
+      targetHolidays.includes(calendar.upcomingHoliday.key);
+    if (!exactMatch && !eveMatch) {
+      const targetNames = targetHolidays
+        .map((k) => HOLIDAY_BY_KEY.get(k)?.shortLabel || k)
+        .join(', ');
+      return skipResult(`Targets ${targetNames}`, resolvedTargetUrl, windowMeta);
+    }
+    if (exactMatch && calendar.holiday) {
+      matchedHolidayName = calendar.holiday.shortLabel;
+      holidayBoost = 55;
+    } else if (eveMatch && calendar.upcomingHoliday) {
+      matchedHolidayName = `${calendar.upcomingHoliday.shortLabel} eve`;
+      holidayBoost = 35;
+    }
+  }
+
+  // Moment / seasonal targeting (e.g. month-end payday, tax season, back to school)
+  let matchedMoment: KenyanMomentKey | null = null;
+  if (targetMoments.length > 0) {
+    matchedMoment = targetMoments.find((m) => calendar.moments.includes(m)) ?? null;
+    if (!matchedMoment) {
+      const labels = targetMoments.slice(0, 2).map((m) => MOMENT_LABELS[m].shortLabel).join(' / ');
+      return skipResult(`Targets ${labels}`, resolvedTargetUrl, windowMeta);
+    }
+  }
+
+  // 3. Weekday & EAT time window checks
   const allowedDays = parseDaysOfWeekJson(campaign.daysOfWeek);
   if (!allowedDays.includes(options.clock.dayOfWeek)) {
-    return {eligible: false, reason: 'Not scheduled for this day', score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult('Not scheduled for this weekday', resolvedTargetUrl, windowMeta);
   }
 
   const inTimeWindow =
@@ -425,47 +803,219 @@ export function evaluateCampaignEligibility(
     isMinuteWithinWindow(options.clock.minuteOfDay, windowMeta.startMinute, windowMeta.endMinute);
 
   if (!inTimeWindow) {
-    return {eligible: false, reason: `Runs ${windowMeta.label}`, score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+    return skipResult(`Runs ${windowMeta.label}`, resolvedTargetUrl, windowMeta);
   }
 
-  const targetChannels = parseChannelSlugsJson(campaign.targetChannelSlugs);
-  const normalizedChannel = (options.channelSlug || '').trim().toLowerCase();
-  const isChannelTargeted = targetChannels.length > 0;
+  // 4. Audience targeting (grouped by dimension: account, verification, device)
+  const targetAudiences = parseAudienceSegmentsJson(campaign.targetAudiences);
+  const accountTargets = targetAudiences.filter((a) => AD_AUDIENCE_LABELS[a].group === 'account');
+  const verifyTargets = targetAudiences.filter((a) => AD_AUDIENCE_LABELS[a].group === 'verification');
+  const deviceTargets = targetAudiences.filter((a) => AD_AUDIENCE_LABELS[a].group === 'device');
 
-  if (isChannelTargeted) {
-    if (!normalizedChannel || !targetChannels.includes(normalizedChannel)) {
-      return {eligible: false, reason: 'Targeted to other chatrooms', score: 0, reasons: [], resolvedTargetUrl, windowLabel: windowMeta.label, windowBadge: windowMeta.badge};
+  if (accountTargets.length > 0 && !accountTargets.includes(audience.role)) {
+    return skipResult(`Targets ${accountTargets.join('/')} audience`, resolvedTargetUrl, windowMeta);
+  }
+  if (verifyTargets.length > 0) {
+    const idTag: AdAudienceSegment = audience.isVerifiedId ? 'verified_id' : 'unverified_id';
+    if (!verifyTargets.includes(idTag)) {
+      return skipResult(
+        verifyTargets.includes('verified_id') ? 'Targets verified ID citizens' : 'Targets unverified ID users',
+        resolvedTargetUrl,
+        windowMeta,
+      );
+    }
+  }
+  if (deviceTargets.length > 0) {
+    if (audience.device === 'unknown' || !deviceTargets.includes(audience.device)) {
+      return skipResult(`Targets ${deviceTargets.join('/')} devices`, resolvedTargetUrl, windowMeta);
     }
   }
 
+  // County / location targeting
+  const targetCounties = parseCountiesJson(campaign.targetCounties);
+  let matchedCounty: string | null = null;
+  if (targetCounties.length > 0) {
+    const userLoc = (audience.countyHint || '').trim().toLowerCase();
+    matchedCounty =
+      targetCounties.find((c) => userLoc && userLoc.includes(c.toLowerCase())) ?? null;
+    if (!matchedCounty) {
+      return skipResult(`Targets ${targetCounties.slice(0, 3).join(', ')}`, resolvedTargetUrl, windowMeta);
+    }
+  }
+
+  // 5. Chatroom & room type targeting
+  const targetChannels = parseChannelSlugsJson(campaign.targetChannelSlugs);
+  const normalizedChannel = (options.channelSlug || '').trim().toLowerCase();
+  const isChannelTargeted = targetChannels.length > 0;
+  if (isChannelTargeted) {
+    if (!normalizedChannel || !targetChannels.includes(normalizedChannel)) {
+      return skipResult('Targeted to other chatrooms', resolvedTargetUrl, windowMeta);
+    }
+  }
+
+  const targetRoomTypes = parseRoomTypesJson(campaign.targetRoomTypes);
+  const normalizedRoomType = String(options.roomType || '').trim().toLowerCase() as RoomType;
+  if (targetRoomTypes.length > 0) {
+    if (!normalizedRoomType || !targetRoomTypes.includes(normalizedRoomType)) {
+      return skipResult(`Targets ${targetRoomTypes.join('/')} rooms`, resolvedTargetUrl, windowMeta);
+    }
+  }
+
+  // 6. Event awareness
+  const eventMode = normalizeAdEventMode(campaign.targetEventMode);
+  const targetEventIds = parseEventIdsJson(campaign.targetEventIds);
+  const targetEventCategories = parseEventCategoriesJson(campaign.targetEventCategories);
+  const boostWhenPartner =
+    campaign.boostWhenEventPartner === undefined || campaign.boostWhenEventPartner === null
+      ? true
+      : Boolean(campaign.boostWhenEventPartner);
+
+  const matchingCategoryEvents =
+    targetEventCategories.length > 0
+      ? activeEvents.filter((ev) => targetEventCategories.includes(ev.category))
+      : activeEvents;
+  const todayEvents = matchingCategoryEvents.filter((ev) => ev.daysUntil === 0);
+  const partnerEvents = matchingCategoryEvents.filter((ev) => ev.sponsorIds.includes(sponsor.id));
+  const partnerEventToday = partnerEvents.find((ev) => ev.daysUntil === 0) ?? null;
+  const partnerEventUpcoming = partnerEvents.find((ev) => ev.daysUntil > 0 && ev.daysUntil <= 7) ?? null;
+
+  let matchedEventTitle: string | null = null;
+  let eventBoost = 0;
+
+  if (eventMode === 'during_event') {
+    if (todayEvents.length === 0) {
+      return skipResult(
+        targetEventCategories.length > 0
+          ? `Runs during ${targetEventCategories.join('/')} events`
+          : 'Runs when a centre event is happening today',
+        resolvedTargetUrl,
+        windowMeta,
+      );
+    }
+    matchedEventTitle = todayEvents[0].title;
+    eventBoost = 40;
+  } else if (eventMode === 'event_partner_only') {
+    const ev = partnerEventToday || partnerEventUpcoming;
+    if (!ev) {
+      return skipResult('Runs when sponsor backs a current/upcoming event', resolvedTargetUrl, windowMeta);
+    }
+    matchedEventTitle = ev.title;
+    eventBoost = ev.daysUntil === 0 ? 50 : 30;
+  } else if (eventMode === 'specific_events') {
+    const matched = activeEvents.find((ev) => targetEventIds.includes(ev.id));
+    if (!matched) {
+      return skipResult('Targeted to specific upcoming events', resolvedTargetUrl, windowMeta);
+    }
+    matchedEventTitle = matched.title;
+    eventBoost = matched.daysUntil === 0 ? 55 : 35;
+  } else if (boostWhenPartner) {
+    // Automatic boost whenever a sponsor is funding a live or upcoming Huduma event!
+    if (partnerEventToday) {
+      matchedEventTitle = partnerEventToday.title;
+      eventBoost = 45;
+    } else if (partnerEventUpcoming) {
+      matchedEventTitle = partnerEventUpcoming.title;
+      eventBoost = 25;
+    }
+  }
+
+  // 7. Compute transparent multi-signal relevance score
   const reasons: string[] = [];
   let score = Math.max(1, Math.min(100, Number(campaign.priority) || 50));
+  reasons.push(`Priority ${Math.round(score)}`);
 
   if (campaign.daypart !== 'all_day') {
     score += 40;
     reasons.push(
       campaign.daypart === 'custom'
-        ? `Matches custom window (${windowMeta.label})`
-        : `Matches ${DAYPART_WINDOWS[campaign.daypart].label.toLowerCase()} window`,
+        ? `Custom window (${windowMeta.label}) +40`
+        : `${DAYPART_WINDOWS[campaign.daypart].label} window +40`,
     );
   } else {
-    reasons.push('All-day active campaign');
+    reasons.push('All-day');
+  }
+
+  if (holidayBoost > 0 && matchedHolidayName) {
+    score += holidayBoost;
+    reasons.push(`${matchedHolidayName} +${holidayBoost}`);
+  } else if (dateMode === 'specific_dates') {
+    score += 40;
+    reasons.push('Exact date match +40');
+  } else if (dateMode === 'weekdays_only' || dateMode === 'weekends_only') {
+    score += 12;
+    reasons.push(dateMode === 'weekends_only' ? 'Weekend match +12' : 'Weekday match +12');
+  }
+
+  if (matchedMoment) {
+    score += 25;
+    reasons.push(`${MOMENT_LABELS[matchedMoment].shortLabel} +25`);
+  }
+
+  if (eventBoost > 0 && matchedEventTitle) {
+    score += eventBoost;
+    reasons.push(
+      partnerEventToday
+        ? `Event partner today (${matchedEventTitle}) +${eventBoost}`
+        : `Event match (${matchedEventTitle}) +${eventBoost}`,
+    );
+  }
+
+  if (targetAudiences.length > 0) {
+    score += 20;
+    reasons.push(`Audience match +20`);
+  }
+  if (matchedCounty) {
+    score += 25;
+    reasons.push(`County: ${matchedCounty} +25`);
   }
 
   if (isChannelTargeted) {
     score += 35;
-    reasons.push(`Targeted to #${normalizedChannel}`);
-  } else {
-    reasons.push('Eligible across all chatrooms');
+    reasons.push(`#${normalizedChannel} +35`);
+  }
+  if (targetRoomTypes.length > 0 && normalizedRoomType) {
+    score += 15;
+    reasons.push(`${normalizedRoomType} room +15`);
+  }
+
+  // Urgency nudge: campaigns ending within 48 hours get a small boost so paid flights deliver.
+  if (campaign.endDate) {
+    const daysLeft = diffDaysIsoDate(options.clock.date, campaign.endDate);
+    if (daysLeft >= 0 && daysLeft <= 2) {
+      score += 15;
+      reasons.push(daysLeft === 0 ? 'Ends today +15' : `Ends in ${daysLeft}d +15`);
+    }
   }
 
   const tierBoost = TIER_SCORE_BOOST[sponsor.tier] ?? 5;
   score += tierBoost;
-  reasons.push(`${sponsor.tier} tier (+${tierBoost})`);
+  reasons.push(`${sponsor.tier} tier +${tierBoost}`);
 
-  // Soft fairness tweak: give slightly less-served campaigns a tiny nudge when scores tie.
-  const impressionTieBreak = Math.max(0, 8 - Math.log10((campaign.impressions || 0) + 10));
-  score += impressionTieBreak;
+  // Freshness / pacing nudge based on today's impressions so fresh ads get fair exposure.
+  const pacingBoost = Math.max(0, 8 - Math.log10(todayImpressions + 10));
+  score += pacingBoost;
+
+  // Choose the most meaningful short badge for the citizen-facing ad unit.
+  const customNote = String(campaign.contextNote || '').trim().slice(0, 40);
+  let contextBadge = windowMeta.badge;
+  let contextTag: AdContextTag = campaign.daypart !== 'all_day' ? 'daypart' : 'general';
+
+  if (customNote) {
+    contextBadge = customNote;
+    contextTag = 'custom';
+  } else if (matchedHolidayName) {
+    contextBadge = matchedHolidayName;
+    contextTag = 'holiday';
+  } else if (matchedEventTitle && eventBoost >= 25) {
+    contextBadge = partnerEventToday ? 'Event partner today' : 'Event partner';
+    contextTag = 'event';
+  } else if (matchedMoment) {
+    contextBadge = MOMENT_LABELS[matchedMoment].shortLabel;
+    contextTag = 'moment';
+  } else if (matchedCounty) {
+    contextBadge = matchedCounty;
+    contextTag = 'audience';
+  }
 
   return {
     eligible: true,
@@ -474,6 +1024,11 @@ export function evaluateCampaignEligibility(
     resolvedTargetUrl,
     windowLabel: windowMeta.label,
     windowBadge: windowMeta.badge,
+    contextBadge,
+    contextTag,
+    matchedEventTitle,
+    matchedHolidayName,
+    rotationWeight,
   };
 }
 
@@ -484,8 +1039,8 @@ export interface ServedAdCandidate {
 }
 
 /**
- * Picks the best matching ad using weighted top-tier rotation so time-targeted
- * and higher-priority campaigns win appropriately without showing only one sponsor.
+ * Picks the best matching ad using weighted top-tier rotation (honoring rotationWeight)
+ * so high-context campaigns win consistently without monopolizing every view.
  */
 export function selectBestAdCandidate(
   candidates: ServedAdCandidate[],
@@ -499,14 +1054,17 @@ export function selectBestAdCandidate(
   const sorted = [...pool].sort((a, b) => b.match.score - a.match.score);
   const topScore = sorted[0].match.score;
 
-  // Rotate among campaigns within 25 points of the top score (weighted by score).
+  // Rotate among campaigns within 25 points of the top score, weighted by score × rotationWeight.
   const contenders = sorted.filter((c) => c.match.score >= topScore - 25);
   if (contenders.length === 1) return contenders[0];
 
-  const totalWeight = contenders.reduce((sum, c) => sum + Math.max(1, c.match.score), 0);
+  const totalWeight = contenders.reduce(
+    (sum, c) => sum + Math.max(1, c.match.score) * (c.match.rotationWeight || 1),
+    0,
+  );
   let pick = Math.random() * totalWeight;
   for (const contender of contenders) {
-    pick -= Math.max(1, contender.match.score);
+    pick -= Math.max(1, contender.match.score) * (contender.match.rotationWeight || 1);
     if (pick <= 0) return contender;
   }
   return contenders[0];

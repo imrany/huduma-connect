@@ -1,7 +1,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link, useNavigate} from '@tanstack/react-router';
-import {Clock, ExternalLink, Handshake, X} from 'lucide-react';
-import React, {useEffect, useRef, useState} from 'react';
+import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Sparkles, X} from 'lucide-react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
 
 function isSafeHref(raw?: string | null): boolean {
@@ -14,6 +14,18 @@ function isSafeHref(raw?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+function detectClientDevice(): 'mobile' | 'desktop' {
+  if (typeof window === 'undefined') return 'desktop';
+  return window.innerWidth < 768 ? 'mobile' : 'desktop';
+}
+
+function ContextBadgeIcon({tag}: {tag?: ServedSponsorAd['contextTag']}) {
+  if (tag === 'holiday' || tag === 'event') return <CalendarDays className="h-3 w-3" aria-hidden />;
+  if (tag === 'moment' || tag === 'custom') return <Sparkles className="h-3 w-3" aria-hidden />;
+  if (tag === 'audience') return <MapPin className="h-3 w-3" aria-hidden />;
+  return <Clock className="h-3 w-3" aria-hidden />;
 }
 
 function useTrackImpression(ad: ServedSponsorAd | null | undefined) {
@@ -52,8 +64,8 @@ function useAdClickHandler(navigate: ReturnType<typeof useNavigate>) {
 }
 
 /**
- * Slim time-aware sponsored banner shown beneath the chatroom header.
- * Supports East Africa Time dayparts (e.g. lunch restaurant ads 11:30–15:00 EAT).
+ * Slim context-aware sponsored banner shown beneath the chatroom header.
+ * Reacts to Nairobi time-of-day, Kenyan public holidays, moments, audience, and live events.
  */
 export const ChatroomSponsorBanner: React.FC<{
   channelSlug: string;
@@ -61,16 +73,18 @@ export const ChatroomSponsorBanner: React.FC<{
   const navigate = useNavigate();
   const [dismissedIds, setDismissedIds] = useState<number[]>([]);
   const handleClick = useAdClickHandler(navigate);
+  const device = useMemo(() => detectClientDevice(), []);
 
   const {data} = useQuery({
-    queryKey: ['chatroom-ad', channelSlug, 'banner'],
+    queryKey: ['chatroom-ad', channelSlug, 'banner', device],
     queryFn: () =>
       api.serveChatroomAd({
         channel: channelSlug,
         placement: 'banner',
+        device,
       }),
     enabled: Boolean(channelSlug),
-    // Refresh periodically so lunch/afternoon/evening ads swap automatically.
+    // Refresh periodically so lunch/holiday/event ads swap automatically.
     staleTime: 1000 * 60 * 5,
     refetchInterval: 1000 * 60 * 5,
     retry: 0,
@@ -81,6 +95,9 @@ export const ChatroomSponsorBanner: React.FC<{
 
   if (!ad) return null;
   const accent = ad.accentColor || '#059669';
+  const showBadge =
+    Boolean(ad.contextBadge) &&
+    (ad.contextTag !== 'general' || ad.daypart !== 'all_day');
 
   return (
     <div
@@ -132,10 +149,10 @@ export const ChatroomSponsorBanner: React.FC<{
               — {ad.body}
             </span>
           )}
-          {ad.daypart !== 'all_day' && (
+          {showBadge && (
             <span className="hidden shrink-0 items-center gap-1 text-[10px] font-medium text-emerald-700 lg:inline-flex dark:text-emerald-400">
-              <Clock className="h-3 w-3" aria-hidden />
-              <span>{ad.windowBadge}</span>
+              <ContextBadgeIcon tag={ad.contextTag} />
+              <span>{ad.contextBadge || ad.windowBadge}</span>
             </span>
           )}
         </button>
@@ -173,13 +190,15 @@ export const ChatroomSponsoredCard: React.FC<{
 }> = ({channelSlug}) => {
   const navigate = useNavigate();
   const handleClick = useAdClickHandler(navigate);
+  const device = useMemo(() => detectClientDevice(), []);
 
   const {data} = useQuery({
-    queryKey: ['chatroom-ad', channelSlug, 'inline'],
+    queryKey: ['chatroom-ad', channelSlug, 'inline', device],
     queryFn: () =>
       api.serveChatroomAd({
         channel: channelSlug,
         placement: 'inline',
+        device,
       }),
     enabled: Boolean(channelSlug),
     staleTime: 1000 * 60 * 5,
@@ -192,6 +211,9 @@ export const ChatroomSponsoredCard: React.FC<{
 
   if (!ad) return null;
   const accent = ad.accentColor || '#059669';
+  const showBadge =
+    Boolean(ad.contextBadge) &&
+    (ad.contextTag !== 'general' || ad.daypart !== 'all_day');
 
   return (
     <div
@@ -229,11 +251,16 @@ export const ChatroomSponsoredCard: React.FC<{
               <Handshake className="h-3 w-3" aria-hidden />
               <span>Sponsored · {ad.sponsorName}</span>
             </span>
-            {ad.daypart !== 'all_day' && (
+            {showBadge && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                  {ad.windowBadge} ({ad.windowLabel})
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                  <ContextBadgeIcon tag={ad.contextTag} />
+                  <span>
+                    {ad.contextBadge || ad.windowBadge}
+                    {ad.eventTitle && ad.contextTag === 'event' ? ` · ${ad.eventTitle}` : ''}
+                    {ad.contextTag === 'daypart' ? ` (${ad.windowLabel})` : ''}
+                  </span>
                 </span>
               </>
             )}

@@ -74,7 +74,7 @@ const ROLE_DATA: Record<
         num: '02',
         title: 'Rooms, Events & Partner Offers',
         detail:
-          'Browse #chatrooms, vote in polls, RSVP to events, explore official department guides, discover local Huduma partners on the centre page, and view timely partner deals inside chatrooms.',
+          'Browse #chatrooms, vote in polls, RSVP to events (with their linked event sponsors), explore official department guides, discover local Huduma partners on the centre page, and view timely holiday, event, and daypart partner offers in chatrooms.',
       },
       {
         num: '03',
@@ -85,7 +85,7 @@ const ROLE_DATA: Record<
     ],
     highlights: [
       'Offline outbox syncing, browser push alerts, per-chat mute, and PWA share-sheet support',
-      'Real-time updates across all face verification cards when enrolling or removing face angles',
+      'Privacy-safe ad relevance (EAT time, Kenyan holidays, events, and county hints without exposing PII)',
       'Per-user private chat clear and delete plus personal data export in Account Settings',
     ],
   },
@@ -122,15 +122,15 @@ const ROLE_DATA: Record<
   },
   admin: {
     label: 'Centre Administrators',
-    headline: 'Full governance over rooms, sponsors, time-aware ads, delivery, and security.',
+    headline: 'Full governance over rooms, event sponsors, context-aware ads, delivery, and security.',
     summary:
-      'Manage #chatrooms, #general, service desks, funding partners, East Africa Time ad schedules, events, verification policies, alerts, and upload limits from dedicated Admin Console pages.',
+      'Manage #chatrooms, #general, service desks, events with selected partners, funding sponsors, context-aware ad schedules (time, Kenyan holidays, audiences, events), verification policies, alerts, and upload limits from dedicated Admin Console pages.',
     steps: [
       {
         num: '01',
         title: 'Rooms, Events & Sponsors',
         detail:
-          'Create #general and topic #chatrooms, run polls, manage events and RSVPs, and add local funding partners in Sponsors & ads with carousel visibility and dayparted ad campaigns.',
+          'Create #general and topic #chatrooms, run polls, create events and select their official partners/sponsors, and manage local funders in Sponsors & ads with carousel visibility and targeted campaigns.',
       },
       {
         num: '02',
@@ -140,14 +140,14 @@ const ROLE_DATA: Record<
       },
       {
         num: '03',
-        title: 'Desks, Managers & Auditing',
+        title: 'Desks, Managers & Ads Simulator',
         detail:
-          'Approve or restrict department desks, delegate granular Manager permissions, customize centre branding and QR posters, and review compliance logs and the Ads Simulator.',
+          'Approve or restrict department desks, delegate granular Manager permissions, customize centre branding and QR posters, review audit logs, and test any date, Kenyan holiday, audience, county, device, or event inside the live Ads Simulator.',
       },
     ],
     highlights: [
-      'Sponsors & ads manager with EAT dayparts, weighted scoring, and live preview simulator',
-      'Automated department Live Official Guide updates plus dedicated Events & Chatrooms pages',
+      'Context-aware Sponsors & ads engine: EAT dayparts, Kenyan holidays, seasonal moments, audiences, events & pacing caps',
+      'Event partner picker links sponsors straight to event cards, detail pages, and automatic ad boosts',
       'Single-device session tracking, audit logs, and admin settings unsaved-changes guard',
     ],
   },
@@ -155,12 +155,16 @@ const ROLE_DATA: Record<
 
 const SYSTEM_FAQS = [
   {
-    q: 'How does the time-aware Sponsors & Ads Engine work?',
-    a: 'All schedules evaluate against East Africa Time (Africa/Nairobi). Each campaign targets a preset daypart — All day, Breakfast (05:30–10:30), Lunch (11:30–15:00), Afternoon (15:00–17:30), Evening (17:30–21:30), Night (21:30–05:30), or a Custom HH:MM–HH:MM window (including overnight wrap-around) — plus weekdays, optional date ranges, and specific chatrooms. Eligible campaigns are scored by priority, tier boost (Platinum/Gold/Silver/Community), and fairness tie-breaking with weighted rotation.',
+    q: 'How does the context-aware Sponsors & Ads Engine work?',
+    a: 'Every request is scored server-side across multiple live signals in East Africa Time (Africa/Nairobi): time & dayparts (All day, Breakfast, Lunch, Afternoon, Evening, Night, or Custom HH:MM–HH:MM windows), official Kenyan public holidays (under Cap 110 including Sunday-to-Monday observed dates, Easter, Eid lunar estimates, holiday eves, and pre-holiday windows), civic/seasonal moments (month-end payday, early-month bills, KRA tax season, back-to-school, December festive season), audience context (guest/citizen/staff, verified ID status, county hint, and mobile/desktop device — without exposing personal data), room types, and centre events. Campaigns also support daily impression caps, end-date urgency boosts, rotation weights (1–10), custom context badges, and transparent scoring in the Admin Ads Simulator.',
+  },
+  {
+    q: 'How do event partners and automatic event boosts work?',
+    a: 'Event creators can select registered Huduma partners and sponsors directly when creating or editing a centre event. Linked partner logos appear on event cards and detail pages (linking to /partners/:slug). In the ads engine, campaigns can target same-day events, event partners only, specific events, or event categories, and sponsors automatically receive a scoring boost whenever they partner with an event happening today or within the next 7 days.',
   },
   {
     q: 'Where do Huduma partners and sponsored ads appear?',
-    a: 'Active partners appear in the logo carousel on the public Huduma Centre page, and every logo links to its dedicated partner profile page (/partners/:slug). Time-aware banners run in non-blocked chatrooms and inline cards run inside public chatrooms, while private 1-to-1 DMs and staff inquiry threads remain ad-free.',
+    a: 'Active partners appear in the logo carousel on the public Huduma Centre page and on linked event pages, and every logo opens its dedicated partner profile page (/partners/:slug). Context-aware banners run in eligible chatrooms and inline cards run inside public chatrooms, while private 1-to-1 DMs and staff inquiry threads remain ad-free.',
   },
   {
     q: 'Can users remove their Face Verification even after setting up all 6 angles?',
@@ -212,7 +216,7 @@ export const InfoPage: React.FC = () => {
     {
       title: `About Huduma Hub — ${centreDisplayName} Citizen Service & Department Hub`,
       description:
-        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, local funding partners with time-aware EAT ads, live department guides, and private 1-to-1 chats.',
+        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events with linked sponsors, context-aware ads (EAT time, Kenyan public holidays, audiences & events), live department guides, and private 1-to-1 chats.',
       path: '/info',
       image: branding?.heroImageUrl || '/og-image.png',
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
@@ -224,7 +228,7 @@ export const InfoPage: React.FC = () => {
         applicationCategory: 'GovernmentService',
         operatingSystem: 'All',
         description:
-          'Real-time citizen service rooms, polls, centre events, sponsors and time-aware ads, live department guides, direct private 1-to-1 chats, and offline-first PWA support.',
+          'Real-time citizen service rooms, polls, centre events with sponsors, context-aware ads (time, Kenyan holidays, seasonal moments, audiences & events), live department guides, direct private 1-to-1 chats, and offline-first PWA support.',
         url: resolveSeoUrl('/info', '/info'),
       },
     },
@@ -274,10 +278,11 @@ export const InfoPage: React.FC = () => {
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
               Huduma Hub replaces crowded reception queues with governed service spaces—combining{' '}
-              <span className="font-mono font-semibold">#chatrooms</span>, polls and centre events,
-              isolated 1-to-1 department desks with live official guides, local funding partners
-              with time-aware EAT ads, direct private chats, self-managed Face or Email OTP
-              two-factor sign-in, and gesture-driven media viewers.
+              <span className="font-mono font-semibold">#chatrooms</span>, polls and centre events
+              with linked sponsors, isolated 1-to-1 department desks with live official guides, a
+              context-aware ads engine (EAT time, Kenyan public holidays, audiences, and events),
+              direct private chats, self-managed Face or Email OTP two-factor sign-in, and
+              gesture-driven media viewers.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               {user ? (
@@ -383,13 +388,13 @@ export const InfoPage: React.FC = () => {
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
-                          <span>Time-aware partner banners</span>
+                          <span>Context-aware partner ads</span>
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
                         <span className="truncate font-semibold text-emerald-900 dark:text-emerald-200">
-                          Sponsored · Lunch 11:30–15:00 EAT
+                          Sponsored · Jamhuri Day · Lunch EAT
                         </span>
                         <span className="shrink-0 font-medium text-emerald-700 dark:text-emerald-400">
                           Partner page
@@ -582,15 +587,16 @@ export const InfoPage: React.FC = () => {
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Administrators create <span className="font-mono">#general</span> and topic rooms
                   with Public or Private member lists, pinned messages, interactive polls, event
-                  RSVPs, galleries, and editable room rules with a live viewer preview.
+                  RSVPs with selected event partners/sponsors, galleries, and editable room rules
+                  with a live viewer preview.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
                 <span>#room Format</span>
                 <span aria-hidden="true">·</span>
-                <span>Pinned Messages &amp; Polls</span>
+                <span>Polls &amp; Pins</span>
                 <span aria-hidden="true">·</span>
-                <span>Events &amp; RSVPs</span>
+                <span>Events &amp; Event Sponsors</span>
               </div>
             </motion.div>
 
@@ -632,7 +638,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-emerald-800 tabular-nums dark:text-emerald-300">
-                    03. Sponsors &amp; Time-Aware Ads Engine
+                    03. Context-Aware Sponsors &amp; Ads Engine
                   </span>
                   <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
                     <Handshake className="h-4 w-4" />
@@ -640,21 +646,24 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Partner Carousel, Dedicated Pages &amp; EAT Dayparting
+                  Kenyan Holidays, Audiences, Events &amp; Partner Carousels
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Local businesses fund Huduma via partner logo carousels on{' '}
-                  <span className="font-mono">/centre</span> (linking to{' '}
-                  <span className="font-mono">/partners/:slug</span>) and time-aware ads in
-                  chatrooms evaluated in East Africa Time — e.g. restaurant lunch offers from
-                  11:30–15:00 EAT. Includes weighted fairness scoring, click/impression tracking,
-                  and a built-in Ads Simulator.
+                  Partners fund Huduma via <span className="font-mono">/centre</span> logo carousels
+                  and event sponsorships (linking to <span className="font-mono">/partners/:slug</span>
+                  ). Chatroom ads evaluate EAT dayparts, official Kenyan public holidays &amp;
+                  observed Mondays, holiday eves, seasonal moments (payday, tax season, back to
+                  school, festive), privacy-safe audience hints (role, verified ID, county, device),
+                  and upcoming events with auto partner boosts, daily caps, weighted rotation, and a
+                  live Ads Simulator.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-200/70 pt-4 text-xs font-medium text-emerald-900 dark:border-emerald-900/50 dark:text-emerald-300">
-                <span>EAT Dayparts</span>
+                <span>EAT &amp; Kenyan Holidays</span>
                 <span aria-hidden="true">·</span>
-                <span>Logo Carousel</span>
+                <span>Audience &amp; Event Boosts</span>
+                <span aria-hidden="true">·</span>
+                <span>Caps &amp; Simulator</span>
                 <span aria-hidden="true">·</span>
                 <span>Ad-Free DMs</span>
               </div>
@@ -971,9 +980,9 @@ export const InfoPage: React.FC = () => {
                 Common Platform Questions
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                How <span className="font-mono font-semibold">#chatrooms</span>, sponsors &amp;
-                time-aware ads, department guides, face verification, media gestures, and offline
-                sync work across the hub.
+                How <span className="font-mono font-semibold">#chatrooms</span>, context-aware ads
+                (EAT time, Kenyan holidays, audiences &amp; events), event sponsors, department
+                guides, face verification, media gestures, and offline sync work across the hub.
               </p>
             </div>
 
