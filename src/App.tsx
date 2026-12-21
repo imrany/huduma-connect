@@ -46,6 +46,7 @@ import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
 import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
 import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
 import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
+import {AdminSponsorCreatePage} from './pages/AdminSponsorCreatePage.tsx';
 import {AdminSponsorsPage} from './pages/AdminSponsorsPage.tsx';
 import {AdminUserCreatePage} from './pages/AdminUserCreatePage.tsx';
 import {AdminUserEditPage} from './pages/AdminUserEditPage.tsx';
@@ -584,6 +585,12 @@ const adminSponsorsRoute = createRoute({
   component: AdminSponsorsPage,
 });
 
+const adminSponsorCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/sponsors/new',
+  component: AdminSponsorCreatePage,
+});
+
 const adminInfoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/info',
@@ -698,6 +705,7 @@ const routeTree = rootRoute.addChildren([
   adminBroadcastCreateRoute,
   adminPostersRoute,
   adminSponsorsRoute,
+  adminSponsorCreateRoute,
   adminInfoRoute,
   adminUsersRoute,
   adminUserCreateRoute,

@@ -213,6 +213,7 @@ export const AdminLayout: React.FC<{
                   to: '/admin/sponsors',
                   label: 'Sponsors & ads',
                   icon: Handshake,
+                  matchPrefix: ['/admin/sponsors'],
                 } satisfies NavItem,
               ]
             : []),

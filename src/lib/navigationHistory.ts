@@ -137,6 +137,8 @@ export function describeRouteLabel(
   if (pathname === '/admin/broadcasts') return 'Broadcasts & Email Log';
   if (pathname === '/admin/broadcasts/new') return 'New Announcement';
   if (pathname === '/admin/posters') return 'QR Posters';
+  if (pathname === '/admin/sponsors') return 'Sponsors & Ads';
+  if (pathname === '/admin/sponsors/new') return 'Add Huduma Partner';
   if (pathname === '/admin/users') return 'Users Directory';
   if (pathname === '/admin/users/new') return 'Create Account';
   if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return 'Edit Account';

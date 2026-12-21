@@ -309,15 +309,6 @@ export const AdminSponsorsPage: React.FC = () => {
     ]);
   };
 
-  const openCreateSponsor = () => {
-    setEditingSponsor(null);
-    setSponsorForm(EMPTY_SPONSOR_FORM);
-    setSponsorLogoFile(null);
-    setSponsorBannerFile(null);
-    setSponsorFormError(null);
-    setSponsorDialogOpen(true);
-  };
-
   const openEditSponsor = (s: SponsorRecord) => {
     setEditingSponsor(s);
     setSponsorForm({
@@ -347,6 +338,7 @@ export const AdminSponsorsPage: React.FC = () => {
 
   const handleSaveSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingSponsor) return;
     if (!sponsorForm.name.trim()) {
       setSponsorFormError('Partner name is required.');
       return;
@@ -372,15 +364,10 @@ export const AdminSponsorsPage: React.FC = () => {
       form.append('isActive', String(sponsorForm.isActive));
       if (sponsorLogoFile) form.append('logo', sponsorLogoFile);
       if (sponsorBannerFile) form.append('bannerImage', sponsorBannerFile);
-      if (editingSponsor) {
-        if (sponsorForm.removeLogo) form.append('removeLogo', 'true');
-        if (sponsorForm.removeBannerImage) form.append('removeBannerImage', 'true');
-        await api.updateAdminSponsor(editingSponsor.id, form);
-        toast.success(`${sponsorForm.name.trim()} changes are live.`, {title: 'Partner updated'});
-      } else {
-        await api.createAdminSponsor(form);
-        toast.success(`${sponsorForm.name.trim()} is now configured.`, {title: 'Partner added'});
-      }
+      if (sponsorForm.removeLogo) form.append('removeLogo', 'true');
+      if (sponsorForm.removeBannerImage) form.append('removeBannerImage', 'true');
+      await api.updateAdminSponsor(editingSponsor.id, form);
+      toast.success(`${sponsorForm.name.trim()} changes are live.`, {title: 'Partner updated'});
       setSponsorDialogOpen(false);
       await invalidateAll();
     } catch (err) {
@@ -693,10 +680,12 @@ export const AdminSponsorsPage: React.FC = () => {
             <Plus className="h-3.5 w-3.5" />
             <span>New ad</span>
           </Button>
-          <Button type="button" size="sm" onClick={openCreateSponsor}>
-            <Handshake className="h-3.5 w-3.5" />
-            <span>Add partner</span>
-          </Button>
+          <Link to="/admin/sponsors/new">
+            <Button type="button" size="sm">
+              <Handshake className="h-3.5 w-3.5" />
+              <span>Add partner</span>
+            </Button>
+          </Link>
         </div>
       }
     >
@@ -832,10 +821,12 @@ export const AdminSponsorsPage: React.FC = () => {
               </p>
               {!search && (
                 <div className="mt-4">
-                  <Button type="button" size="sm" onClick={openCreateSponsor}>
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add your first partner</span>
-                  </Button>
+                  <Link to="/admin/sponsors/new">
+                    <Button type="button" size="sm">
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add your first partner</span>
+                    </Button>
+                  </Link>
                 </div>
               )}
             </AdminEmptyState>
@@ -1006,10 +997,12 @@ export const AdminSponsorsPage: React.FC = () => {
                     <span>Create ad campaign</span>
                   </Button>
                 ) : (
-                  <Button type="button" size="sm" onClick={openCreateSponsor}>
-                    <Handshake className="h-3.5 w-3.5" />
-                    <span>Add partner first</span>
-                  </Button>
+                  <Link to="/admin/sponsors/new">
+                    <Button type="button" size="sm">
+                      <Handshake className="h-3.5 w-3.5" />
+                      <span>Add partner first</span>
+                    </Button>
+                  </Link>
                 )}
               </div>
             </AdminEmptyState>
@@ -1496,12 +1489,12 @@ export const AdminSponsorsPage: React.FC = () => {
         </AdminSection>
       )}
 
-      {/* SPONSOR CREATE/EDIT DIALOG */}
+      {/* SPONSOR EDIT DIALOG */}
       <Dialog open={sponsorDialogOpen} onOpenChange={setSponsorDialogOpen}>
         <DialogHeader>
-          <DialogTitle>{editingSponsor ? 'Edit partner' : 'Add Huduma partner'}</DialogTitle>
+          <DialogTitle>Edit partner</DialogTitle>
           <DialogDescription>
-            Configure branding, funding tier, contact info, and centre carousel visibility.
+            Update branding, funding tier, contact info, and centre carousel visibility.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void handleSaveSponsor(e)} className="mt-3 space-y-4">
@@ -1726,11 +1719,7 @@ export const AdminSponsorsPage: React.FC = () => {
               Cancel
             </Button>
             <Button type="submit" disabled={busyKey === 'save-sponsor'}>
-              {busyKey === 'save-sponsor'
-                ? 'Saving…'
-                : editingSponsor
-                  ? 'Save partner'
-                  : 'Create partner'}
+              {busyKey === 'save-sponsor' ? 'Saving…' : 'Save partner'}
             </Button>
           </DialogFooter>
         </form>
