@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import React, {useEffect, useRef, useState} from 'react';
+import {EnvironmentConfigImporter, type EnvironmentConfigImportPayload} from '../components/EnvironmentConfigImporter.tsx';
 import {HudumaCentreSelect} from '../components/HudumaCentreSelect.tsx';
 import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {ImagePickerDropzone} from '../components/ImagePickerDropzone.tsx';
@@ -248,33 +249,90 @@ export const LoginPage: React.FC = () => {
   const [setupDbBusy, setSetupDbBusy] = useState<'test' | 'connect' | 'sqlite' | null>(null);
   const [setupDbProbe, setSetupDbProbe] = useState<PostgresProbeResult | null>(null);
   const [setupDbSyncedFromBootstrap, setSetupDbSyncedFromBootstrap] = useState(false);
-  const [showSetupEnvPaste, setShowSetupEnvPaste] = useState(false);
-  const [setupEnvPasteText, setSetupEnvPasteText] = useState('');
+  const [showEnvironmentImporter, setShowEnvironmentImporter] = useState(false);
+  const [isApplyingEnvironment, setIsApplyingEnvironment] = useState(false);
+  const [lastAppliedEnvSummary, setLastAppliedEnvSummary] = useState<{
+    appliedCount: number;
+    syncedCount: number;
+    storageDriver: 'local' | 's3';
+    storageBucket: string | null;
+    warnings: string[];
+  } | null>(null);
 
-  const handleParseSetupEnvPaste = () => {
-    if (!setupEnvPasteText.trim()) return;
-    const lines = setupEnvPasteText.split(/\r?\n/);
-    let foundUrl = '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (key === 'DATABASE_URL' || key === 'POSTGRES_URL') {
-        foundUrl = val;
-      }
+  const handleApplySetupEnvironment = async ({
+    environmentText,
+    parsed,
+    connectDatabase,
+  }: EnvironmentConfigImportPayload): Promise<boolean> => {
+    resetFeedback();
+    if (bootstrap?.adminPasscodeRequired && !adminPasscode.trim()) {
+      fail('Enter the server setup passcode (ADMIN_PASSCODE) to apply environment variables.');
+      return false;
     }
-    if (foundUrl) {
-      setSetupDbChoice('postgres');
-      setSetupDbUrl(foundUrl);
-      toast.success('Extracted DATABASE_URL from pasted environment variables.');
-    } else {
-      toast.warning('No DATABASE_URL found in pasted environment variables.');
+
+    setIsApplyingEnvironment(true);
+    try {
+      const result = await api.applySetupEnvironment({
+        environmentText,
+        connectDatabase,
+        sslMode: parsed.detectedSslMode,
+        autoCreateDatabase: setupDbAutoCreate,
+        ...(adminPasscode ? {passcode: adminPasscode} : {}),
+      });
+
+      setLastAppliedEnvSummary({
+        appliedCount: result.appliedKeys.length,
+        syncedCount: result.syncedDatabaseKeys.length,
+        storageDriver: result.storage.driver,
+        storageBucket: result.storage.bucket,
+        warnings: result.warnings,
+      });
+
+      if (parsed.values.ADMIN_PASSCODE) {
+        setAdminPasscode(parsed.values.ADMIN_PASSCODE);
+      }
+
+      if (result.detectedDatabaseUrl && !result.databaseConnected) {
+        setSetupDbChoice('postgres');
+        setSetupDbUrl(result.detectedDatabaseUrl);
+        setSetupDbSslMode(result.detectedSslMode);
+        setSetupDbProbe(null);
+      }
+
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      setShowEnvironmentImporter(false);
+
+      if (result.databaseConnected) {
+        setSetupDbChoice('postgres');
+        setSetupDbUrl('');
+        setSetupDbProbe(null);
+        fireCelebrationConfetti();
+        if (result.hasExistingAdmin) {
+          clearSavedInputs();
+          const msg = `Applied ${result.appliedKeys.length} environment variable(s) and connected to existing PostgreSQL database "${result.databaseTarget?.database || ''}". Sign in with your existing account.`;
+          setNotice(msg);
+          toast.success(msg);
+          return true;
+        }
+        const msg = `Applied ${result.appliedKeys.length} environment variable(s), synced ${result.syncedDatabaseKeys.length} portable setting(s), and connected PostgreSQL "${result.databaseTarget?.database || ''}".`;
+        setNotice(msg);
+        toast.success(msg);
+        goToStep(2);
+        return true;
+      }
+
+      const summary = `Applied and saved ${result.appliedKeys.length} environment variable${result.appliedKeys.length === 1 ? '' : 's'} (${result.syncedDatabaseKeys.length} synced to database).`;
+      setNotice(summary);
+      toast.success(summary);
+      if (result.warnings.length > 0) {
+        toast.warning(result.warnings[0]);
+      }
+      return true;
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Failed to apply environment configuration.');
+      return false;
+    } finally {
+      setIsApplyingEnvironment(false);
     }
   };
 
@@ -2074,32 +2132,95 @@ export const LoginPage: React.FC = () => {
                             : 'Connecting an external PostgreSQL database (new centre or existing replica).'}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={setupDbBusy !== null}
-                        onClick={() => {
-                          if (setupDbChoice === 'sqlite') {
-                            resetFeedback();
-                            setSetupDbChoice('postgres');
-                          } else {
-                            void handleUseSetupSqlite();
-                          }
-                        }}
-                        className={outlineBtn}
-                      >
-                        {setupDbChoice === 'sqlite' ? (
-                          <>
-                            <Database className="h-3.5 w-3.5" />
-                            <span>Use external PostgreSQL</span>
-                          </>
-                        ) : (
-                          <>
-                            <HardDrive className="h-3.5 w-3.5" />
-                            <span>Use built-in SQLite</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={setupDbBusy !== null || isApplyingEnvironment}
+                          onClick={() => setShowEnvironmentImporter((v) => !v)}
+                          className={outlineBtn}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>
+                            {showEnvironmentImporter
+                              ? 'Hide .env importer'
+                              : 'Import .env configuration'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={setupDbBusy !== null || isApplyingEnvironment}
+                          onClick={() => {
+                            if (setupDbChoice === 'sqlite') {
+                              resetFeedback();
+                              setSetupDbChoice('postgres');
+                            } else {
+                              void handleUseSetupSqlite();
+                            }
+                          }}
+                          className={outlineBtn}
+                        >
+                          {setupDbChoice === 'sqlite' ? (
+                            <>
+                              <Database className="h-3.5 w-3.5" />
+                              <span>Use external PostgreSQL</span>
+                            </>
+                          ) : (
+                            <>
+                              <HardDrive className="h-3.5 w-3.5" />
+                              <span>Use built-in SQLite</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
+
+                    {showEnvironmentImporter && (
+                      <div className="space-y-3">
+                        {bootstrap?.adminPasscodeRequired && (
+                          <Field
+                            label="Server setup passcode"
+                            hint="Required before importing server environment variables."
+                          >
+                            {(id) => (
+                              <PasswordInput
+                                id={id}
+                                vis={adminPasscodeVis}
+                                value={adminPasscode}
+                                onChange={setAdminPasscode}
+                                required={false}
+                                placeholder="Enter ADMIN_PASSCODE"
+                                noun="passcode"
+                              />
+                            )}
+                          </Field>
+                        )}
+                        <EnvironmentConfigImporter
+                          mode="setup"
+                          isBusy={isApplyingEnvironment}
+                          disabled={setupDbBusy !== null}
+                          onApply={handleApplySetupEnvironment}
+                          onCancel={() => setShowEnvironmentImporter(false)}
+                        />
+                      </div>
+                    )}
+
+                    {lastAppliedEnvSummary && !showEnvironmentImporter && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                        <div className="font-semibold">
+                          Applied {lastAppliedEnvSummary.appliedCount} environment variable
+                          {lastAppliedEnvSummary.appliedCount === 1 ? '' : 's'} ·{' '}
+                          {lastAppliedEnvSummary.syncedCount} synced to database · Storage:{' '}
+                          {lastAppliedEnvSummary.storageDriver === 's3'
+                            ? `S3 (${lastAppliedEnvSummary.storageBucket || 'configured'})`
+                            : 'Local encrypted'}
+                        </div>
+                        {lastAppliedEnvSummary.warnings.length > 0 && (
+                          <p className="mt-1 text-amber-800 dark:text-amber-300">
+                            {lastAppliedEnvSummary.warnings.join(' ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {setupDbChoice === 'sqlite' ? (
                       <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
@@ -2164,36 +2285,12 @@ export const LoginPage: React.FC = () => {
                         <div className="pt-1">
                           <button
                             type="button"
-                            onClick={() => setShowSetupEnvPaste((v) => !v)}
+                            onClick={() => setShowEnvironmentImporter(true)}
                             className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                           >
-                            {showSetupEnvPaste ? 'Hide .env / variable paste' : 'Paste .env / project environment variables'}
+                            Import full .env project configuration
                           </button>
                         </div>
-
-                        {showSetupEnvPaste && (
-                          <div className="space-y-2 rounded-lg border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
-                            <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                              Paste your <code className="font-mono">.env</code> configuration block or environment variables below to automatically extract <code className="font-mono">DATABASE_URL</code>.
-                            </p>
-                            <textarea
-                              rows={4}
-                              value={setupEnvPasteText}
-                              onChange={(e) => setSetupEnvPasteText(e.target.value)}
-                              placeholder="DATABASE_URL=postgresql://user:pass@host:5432/db&#10;STORAGE_DRIVER=s3&#10;..."
-                              className="w-full rounded-md border border-neutral-300 bg-neutral-50 p-2.5 font-mono text-xs text-neutral-900 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-                            />
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                onClick={handleParseSetupEnvPaste}
-                                className={outlineBtn}
-                              >
-                                Extract &amp; apply DATABASE_URL
-                              </button>
-                            </div>
-                          </div>
-                        )}
 
                         <div className="grid gap-4 sm:grid-cols-2">
                           <Field label="TLS / SSL mode">

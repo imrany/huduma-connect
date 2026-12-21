@@ -204,7 +204,9 @@ const ROOM_CACHE_TTL_MS = 60_000;
 const WS_HEARTBEAT_INTERVAL_MS = 30_000;
 const WS_MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB backpressure limit per socket
 const PRESENCE_DEBOUNCE_MS = 150;
-const MAX_WS_CONNECTIONS = Math.max(100, Number(process.env.MAX_WS_CONNECTIONS) || 5000);
+function getMaxWsConnections(): number {
+  return Math.max(100, Number(process.env.MAX_WS_CONNECTIONS) || 5000);
+}
 
 const clients = new Set<ClientConnection>();
 const userSocketCounts = new Map<number, number>();
@@ -1384,7 +1386,7 @@ export function attachWebSocketServer(httpServer: HttpServer) {
       }
     });
 
-    if (clients.size >= MAX_WS_CONNECTIONS) {
+    if (clients.size >= getMaxWsConnections()) {
       ws.close(1013, 'Server busy');
       return;
     }

@@ -1215,6 +1215,22 @@ export function saveRuntimeSqliteProfile(sqliteBackup?: SqliteBackupMeta | null)
   });
 }
 
+function readSqliteOnlyBootstrapWrapKeySync(): string | null {
+  const dbPath = getConfiguredSqliteDbPath();
+  if (!fs.existsSync(dbPath)) return null;
+  const localDb = new BetterSqlite3(dbPath, {readonly: true});
+  try {
+    const existing = localDb
+      .prepare("SELECT value FROM app_config WHERE key = 'system_encryption_key' LIMIT 1")
+      .get() as {value: string} | undefined;
+    return existing?.value?.trim() || null;
+  } catch {
+    return null;
+  } finally {
+    localDb.close();
+  }
+}
+
 export function loadSavedRuntimePostgresConfigSync(): {
   config: ParsedPostgresConfig;
   target: MaskedPostgresTarget;
@@ -1225,13 +1241,18 @@ export function loadSavedRuntimePostgresConfigSync(): {
     if (!parsed || parsed.driver !== 'postgres' || !parsed.encryptedPayload) {
       return null;
     }
-    const masterKey = readLocalBootstrapWrapKeySync();
-    if (!masterKey) return null;
-    const plainJson = decryptScopedSecret(
-      parsed.encryptedPayload,
-      masterKey,
-      'huduma-db-runtime-v1',
+    const candidateKeys = Array.from(
+      new Set(
+        [readLocalBootstrapWrapKeySync(), readSqliteOnlyBootstrapWrapKeySync()].filter(
+          (k): k is string => Boolean(k && k.trim()),
+        ),
+      ),
     );
+    let plainJson: string | null = null;
+    for (const key of candidateKeys) {
+      plainJson = decryptScopedSecret(parsed.encryptedPayload, key, 'huduma-db-runtime-v1');
+      if (plainJson) break;
+    }
     if (!plainJson) return null;
     const cfg = JSON.parse(plainJson) as ParsedPostgresConfig;
     if (!cfg.host || !cfg.user || !cfg.database) return null;

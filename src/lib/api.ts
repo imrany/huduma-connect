@@ -1,3 +1,10 @@
+import type {
+  EnvironmentApplyResult,
+  EnvironmentSectionTestResult,
+  EnvironmentStatusSnapshot,
+  EnvironmentVariableCategory,
+  StorageRuntimeStatus,
+} from './environmentConfig.ts';
 import type {FaceQualityReport, FaceTargetPose} from './faceQuality.ts';
 import type {NationalIdKind, NationalIdVerificationStatus} from './nationalId.ts';
 import type {
@@ -1280,6 +1287,22 @@ export const api = {
     apiFetch<{ok: boolean; driver: 'sqlite'}>('/api/auth/setup-db/use-sqlite', {
       method: 'POST',
       body: JSON.stringify(body || {}),
+    }),
+
+  getSetupEnvironmentStatus: () =>
+    apiFetch<EnvironmentStatusSnapshot>('/api/auth/setup-environment'),
+
+  applySetupEnvironment: (body: {
+    environmentText?: string;
+    variables?: Record<string, string>;
+    connectDatabase?: boolean;
+    sslMode?: PgSslMode;
+    autoCreateDatabase?: boolean;
+    passcode?: string;
+  }) =>
+    apiFetch<EnvironmentApplyResult>('/api/auth/setup-environment/apply', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   registerCitizen: (body: {
@@ -3035,6 +3058,63 @@ export const api = {
         confirm: true,
         syncFromPostgresFirst: options?.syncFromPostgresFirst !== false,
       }),
+    }),
+
+  getAdminEnvironmentConfiguration: () =>
+    apiFetch<EnvironmentStatusSnapshot>('/api/admin/database/environment'),
+
+  applyAdminEnvironmentConfiguration: (body: {
+    environmentText?: string;
+    variables?: Record<string, string>;
+    syncToDatabase?: boolean;
+  }) =>
+    apiFetch<EnvironmentApplyResult & {environmentStatus: EnvironmentStatusSnapshot}>(
+      '/api/admin/database/environment/apply',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+
+  testAdminEnvironmentSection: (body: {
+    category: EnvironmentVariableCategory;
+    variables?: Record<string, string>;
+  }) =>
+    apiFetch<EnvironmentSectionTestResult>('/api/admin/database/environment/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  syncAdminEnvironmentToDatabase: () =>
+    apiFetch<{
+      ok: boolean;
+      syncedKeys: string[];
+      updatedAt: string;
+      environmentStatus: EnvironmentStatusSnapshot;
+    }>('/api/admin/database/environment/sync-db', {
+      method: 'POST',
+    }),
+
+  removeAdminEnvironmentVariable: (key: string) =>
+    apiFetch<{
+      ok: boolean;
+      removed: boolean;
+      storage: StorageRuntimeStatus;
+      warning: string | null;
+      environmentStatus: EnvironmentStatusSnapshot;
+    }>(`/api/admin/database/environment/${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
+
+  clearAdminEnvironmentVariables: () =>
+    apiFetch<{
+      ok: boolean;
+      removedCount: number;
+      storage: StorageRuntimeStatus;
+      warning: string | null;
+      environmentStatus: EnvironmentStatusSnapshot;
+    }>('/api/admin/database/environment', {
+      method: 'DELETE',
     }),
 
   updateMessageMediaLimit: (maxMessageMediaMb: number) =>

@@ -671,7 +671,7 @@ const AdminChromeScaffold: React.FC<{
             ? [
                 {
                   to: '/admin/settings/database',
-                  label: 'Database & storage',
+                  label: 'Database & Env',
                   icon: Database,
                   exact: true,
                 } satisfies NavItem,

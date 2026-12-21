@@ -6,16 +6,19 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cloud,
   Database,
   Eye,
   EyeOff,
   HardDrive,
   History,
+  KeyRound,
   Play,
   RefreshCw,
   RotateCcw,
   Server,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
@@ -27,6 +30,11 @@ import {
   AdminField,
   AdminSettingsSection,
 } from '../components/AdminUiPrimitives.tsx';
+import {
+  EnvironmentConfigImporter,
+  type EnvironmentConfigImportPayload,
+} from '../components/EnvironmentConfigImporter.tsx';
+import {EnvironmentSectionEditor} from '../components/EnvironmentSectionEditor.tsx';
 import {Button} from '../components/ui/button.tsx';
 import {Input, Select} from '../components/ui/input.tsx';
 import {useToast} from '../context/ToastContext.tsx';
@@ -42,6 +50,10 @@ import {
   type PgSslMode,
   type PostgresProbeResult,
 } from '../lib/api.ts';
+import type {
+  EnvironmentSectionTestResult,
+  EnvironmentVariableCategory,
+} from '../lib/environmentConfig.ts';
 
 const SSL_MODE_LABELS: Record<PgSslMode, string> = {
   auto: 'Auto-detect (SSL for external hosts, plain for localhost)',
@@ -71,6 +83,12 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     queryFn: () => api.getAdminDatabaseStatus(),
   });
 
+  const environmentStatusQuery = useQuery({
+    queryKey: ['admin-environment-configuration'],
+    enabled: Boolean(ready && isAdminAccount && isOnline),
+    queryFn: () => api.getAdminEnvironmentConfiguration(),
+  });
+
   // Progressive disclosure toggles: hide inactive DB migration / failover forms until toggled
   const [showPostgresSwitch, setShowPostgresSwitch] = useState(false);
   const [showSqliteRestoreConfirm, setShowSqliteRestoreConfirm] = useState(false);
@@ -88,41 +106,173 @@ export const AdminSettingsDatabasePage: React.FC = () => {
     useState<FullPostgresMigrationReport | null>(null);
   const [showAllTables, setShowAllTables] = useState(false);
   const [showMigrationEntries, setShowMigrationEntries] = useState(false);
-  const [showAdminEnvPaste, setShowAdminEnvPaste] = useState(false);
-  const [adminEnvPasteText, setAdminEnvPasteText] = useState('');
+  const [showEnvironmentImporter, setShowEnvironmentImporter] = useState(false);
+  const [showClearOverridesConfirm, setShowClearOverridesConfirm] = useState(false);
+  const [lastImportWarnings, setLastImportWarnings] = useState<string[]>([]);
+  const [envPrefilledPostgresUrl, setEnvPrefilledPostgresUrl] = useState(false);
 
-  const handleParseAdminEnvPaste = () => {
-    if (!adminEnvPasteText.trim()) return;
-    const lines = adminEnvPasteText.split(/\r?\n/);
-    let foundUrl = '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (key === 'DATABASE_URL' || key === 'POSTGRES_URL') {
-        foundUrl = val;
-      }
-    }
-    if (foundUrl) {
-      setDatabaseUrl(foundUrl);
-      setShowUrl(true);
-      toast.success('Extracted DATABASE_URL from pasted environment variables.');
-    } else {
-      toast.warning('No DATABASE_URL found in pasted environment variables.');
+  const handleApplyEnvironmentConfiguration = async ({
+    environmentText,
+  }: EnvironmentConfigImportPayload): Promise<boolean> => {
+    let appliedOk = false;
+    await runAction(
+      'apply-environment-configuration',
+      async () => {
+        const res = await api.applyAdminEnvironmentConfiguration({environmentText});
+        appliedOk = true;
+        setShowEnvironmentImporter(false);
+        setLastImportWarnings(res.warnings || []);
+
+        if (res.detectedDatabaseUrl) {
+          setDatabaseUrl(res.detectedDatabaseUrl);
+          setSslMode(res.detectedSslMode);
+          setProbeResult(null);
+          setNeedsOverwriteConfirm(false);
+          setOverwriteExisting(false);
+          setEnvPrefilledPostgresUrl(true);
+          setShowPostgresSwitch(true);
+          setTimeout(() => {
+            document.getElementById('db-postgres-migrate')?.scrollIntoView({behavior: 'smooth'});
+          }, 80);
+        }
+
+        await invalidateDatabaseAndAppQueries();
+        if (res.warnings.length > 0) {
+          toast.warning(res.warnings[0]);
+        }
+        return `Applied ${res.appliedKeys.length} environment variable${res.appliedKeys.length === 1 ? '' : 's'} (${res.syncedDatabaseKeys.length} synced to database).`;
+      },
+      'Failed to apply environment configuration',
+    );
+    return appliedOk;
+  };
+
+  const handleRemoveEnvironmentOverride = async (key: string) => {
+    await runAction(
+      `remove-env-${key}`,
+      async () => {
+        const res = await api.removeAdminEnvironmentVariable(key);
+        await invalidateDatabaseAndAppQueries();
+        if (res.warning) {
+          toast.warning(res.warning);
+        }
+        return `Removed saved override for ${key}.`;
+      },
+      `Failed to remove ${key}`,
+      'info',
+    );
+  };
+
+  const handleClearEnvironmentOverrides = async () => {
+    const ok = await runAction(
+      'clear-environment-overrides',
+      async () => {
+        const res = await api.clearAdminEnvironmentVariables();
+        await invalidateDatabaseAndAppQueries();
+        if (res.warning) {
+          toast.warning(res.warning);
+        }
+        return `Cleared ${res.removedCount} saved runtime environment override${res.removedCount === 1 ? '' : 's'}.`;
+      },
+      'Failed to clear saved environment overrides',
+      'warning',
+    );
+    if (ok) {
+      setShowClearOverridesConfirm(false);
     }
   };
 
+  const handleApplyEnvironmentSection = async ({
+    category,
+    variables,
+    syncToDatabase,
+  }: {
+    category: EnvironmentVariableCategory;
+    variables: Record<string, string>;
+    syncToDatabase: boolean;
+  }): Promise<boolean> => {
+    let appliedOk = false;
+    await runAction(
+      `apply-env-${category}`,
+      async () => {
+        const res = await api.applyAdminEnvironmentConfiguration({
+          variables,
+          syncToDatabase,
+        });
+        appliedOk = true;
+        setLastImportWarnings(res.warnings || []);
+
+        if (res.detectedDatabaseUrl) {
+          setDatabaseUrl(res.detectedDatabaseUrl);
+          setSslMode(res.detectedSslMode);
+          setProbeResult(null);
+          setNeedsOverwriteConfirm(false);
+          setOverwriteExisting(false);
+          setEnvPrefilledPostgresUrl(true);
+          setShowPostgresSwitch(true);
+          setTimeout(() => {
+            document.getElementById('db-postgres-migrate')?.scrollIntoView({behavior: 'smooth'});
+          }, 80);
+        }
+
+        await invalidateDatabaseAndAppQueries();
+        if (res.warnings.length > 0) {
+          toast.warning(res.warnings[0]);
+        }
+        return syncToDatabase
+          ? `Applied ${res.appliedKeys.length} setting${res.appliedKeys.length === 1 ? '' : 's'} (${res.syncedDatabaseKeys.length} synced to database).`
+          : `Applied ${res.appliedKeys.length} setting${res.appliedKeys.length === 1 ? '' : 's'} to runtime store. Use "Import applied to DB" when ready for portability.`;
+      },
+      'Failed to apply environment settings',
+    );
+    return appliedOk;
+  };
+
+  const handleTestEnvironmentSection = async ({
+    category,
+    variables,
+  }: {
+    category: EnvironmentVariableCategory;
+    variables: Record<string, string>;
+  }): Promise<EnvironmentSectionTestResult | null> => {
+    let testResult: EnvironmentSectionTestResult | null = null;
+    await runAction(
+      `test-env-${category}`,
+      async () => {
+        const res = await api.testAdminEnvironmentSection({category, variables});
+        testResult = res;
+        if (!res.ok) {
+          toast.warning(res.summary);
+          return '';
+        }
+        return `${res.summary} (${res.latencyMs} ms)`;
+      },
+      'Failed to test environment section',
+    );
+    return testResult;
+  };
+
+  const handleSyncEnvironmentToDatabase = async () => {
+    await runAction(
+      'sync-environment-to-db',
+      async () => {
+        const res = await api.syncAdminEnvironmentToDatabase();
+        await invalidateDatabaseAndAppQueries();
+        return res.syncedKeys.length > 0
+          ? `Imported ${res.syncedKeys.length} portable environment setting${res.syncedKeys.length === 1 ? '' : 's'} into the database.`
+          : 'No portable environment variables were found to sync.';
+      },
+      'Failed to import environment settings into database',
+    );
+  };
+
   const status = dbStatusQuery.data;
+  const environmentStatus = environmentStatusQuery.data;
 
   const invalidateDatabaseAndAppQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({queryKey: ['admin-database-status']}),
+      queryClient.invalidateQueries({queryKey: ['admin-environment-configuration']}),
       queryClient.invalidateQueries({queryKey: ['bootstrap-status']}),
       queryClient.invalidateQueries({queryKey: ['admin-overview']}),
       queryClient.invalidateQueries({queryKey: ['admin-config']}),
@@ -240,6 +390,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
       setProbeResult(null);
       setOverwriteExisting(false);
       setNeedsOverwriteConfirm(false);
+      setEnvPrefilledPostgresUrl(false);
       setShowPostgresSwitch(false);
       await invalidateDatabaseAndAppQueries();
     }
@@ -303,14 +454,20 @@ export const AdminSettingsDatabasePage: React.FC = () => {
 
   return (
     <AdminLayout
-      title="Database & storage"
-      description="Monitor your active database engine, verify schema migrations, and manage external PostgreSQL or built-in SQLite backup and recovery."
-      breadcrumbs={[{label: 'Configuration'}, {label: 'Database & storage'}]}
-      onRefresh={() => void dbStatusQuery.refetch()}
-      isRefreshing={dbStatusQuery.isFetching}
+      title="Database & Env"
+      description="Monitor your active database engine, edit and test sectioned environment variables with defaults, and sync portable settings into the database."
+      breadcrumbs={[{label: 'Configuration'}, {label: 'Database & Env'}]}
+      onRefresh={() => {
+        void dbStatusQuery.refetch();
+        void environmentStatusQuery.refetch();
+      }}
+      isRefreshing={dbStatusQuery.isFetching || environmentStatusQuery.isFetching}
       updatedAt={dbStatusQuery.dataUpdatedAt}
       isError={dbStatusQuery.isError}
-      onRetry={() => void dbStatusQuery.refetch()}
+      onRetry={() => {
+        void dbStatusQuery.refetch();
+        void environmentStatusQuery.refetch();
+      }}
       maxWidthClassName="max-w-4xl"
     >
       {!isAdminAccount ? (
@@ -482,7 +639,190 @@ export const AdminSettingsDatabasePage: React.FC = () => {
             </div>
           </AdminSettingsSection>
 
-          {/* 2. External PostgreSQL Migration Panel — Hidden unless toggled open */}
+          {/* 2. Project Environment Variables & Object Storage */}
+          <AdminSettingsSection
+            id="db-environment"
+            icon={<KeyRound className="h-4 w-4" />}
+            title="Project environment variables"
+            description="Edit, add, test, and apply environment variables grouped by service (SMTP, Object storage, Database, Web Push, Security, Runtime). Applied portable settings can be imported to the database so pulling the database restores your setup."
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleSyncEnvironmentToDatabase()}
+                  disabled={!isOnline || isBusy('sync-environment-to-db')}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  {isBusy('sync-environment-to-db')
+                    ? 'Syncing…'
+                    : environmentStatus?.pendingDatabaseSyncCount
+                      ? `Import applied to DB (${environmentStatus.pendingDatabaseSyncCount})`
+                      : 'Import applied to DB'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowEnvironmentImporter((v) => !v)}
+                  disabled={!isOnline}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {showEnvironmentImporter ? 'Hide .env importer' : 'Import .env'}
+                </Button>
+              </div>
+            }
+          >
+            {environmentStatus && (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Object storage
+                  </p>
+                  <p className="mt-1 inline-flex items-center gap-1.5 font-display text-lg font-semibold text-black dark:text-white">
+                    {environmentStatus.storage.driver === 's3' ? (
+                      <>
+                        <Cloud className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
+                        S3 storage
+                      </>
+                    ) : (
+                      <>
+                        <HardDrive className="h-4 w-4 text-neutral-600 dark:text-neutral-300" />
+                        Local encrypted
+                      </>
+                    )}
+                  </p>
+                  <p className="mt-1 truncate font-mono text-xs text-neutral-500 dark:text-neutral-400">
+                    {environmentStatus.storage.driver === 's3'
+                      ? `${environmentStatus.storage.bucket || ''}${environmentStatus.storage.region ? ` · ${environmentStatus.storage.region}` : ''}`
+                      : 'Encrypted files on disk'}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Configured variables
+                  </p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-black dark:text-white">
+                    {environmentStatus.totalConfigured}
+                  </p>
+                  <p className="mt-1 font-mono text-xs tabular-nums text-neutral-500 dark:text-neutral-400">
+                    {environmentStatus.savedRuntimeCount} saved runtime ·{' '}
+                    {environmentStatus.hostEnvCount} host env
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Synced to database
+                  </p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-black dark:text-white">
+                    {environmentStatus.databaseSyncedCount}
+                  </p>
+                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                    {environmentStatus.pendingDatabaseSyncCount > 0
+                      ? `${environmentStatus.pendingDatabaseSyncCount} pending portable sync`
+                      : environmentStatus.updatedAt
+                        ? `Updated ${formatAdminDateTime(environmentStatus.updatedAt)}`
+                        : 'Ready for portable sync'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {lastImportWarnings.length > 0 && !showEnvironmentImporter && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  {lastImportWarnings.map((warning, idx) => (
+                    <p key={idx}>{warning}</p>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLastImportWarnings([])}
+                  className="shrink-0 text-[11px] font-semibold underline hover:text-amber-950 dark:hover:text-amber-100"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {showEnvironmentImporter && (
+              <EnvironmentConfigImporter
+                mode="admin"
+                isBusy={isBusy('apply-environment-configuration')}
+                disabled={!isOnline}
+                onApply={handleApplyEnvironmentConfiguration}
+                onCancel={() => setShowEnvironmentImporter(false)}
+              />
+            )}
+
+            {environmentStatus && environmentStatus.catalog && (
+              <div className="space-y-3">
+                <EnvironmentSectionEditor
+                  catalog={environmentStatus.catalog}
+                  disabled={!isOnline}
+                  isBusyKey={isBusy}
+                  onApplySection={handleApplyEnvironmentSection}
+                  onTestSection={handleTestEnvironmentSection}
+                  onRemoveOverride={handleRemoveEnvironmentOverride}
+                />
+
+                {environmentStatus.savedRuntimeCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowClearOverridesConfirm((v) => !v)}
+                      disabled={!isOnline || isBusy('clear-environment-overrides')}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear all saved overrides ({environmentStatus.savedRuntimeCount})
+                    </Button>
+                  </div>
+                )}
+
+                {showClearOverridesConfirm && (
+                  <div className="space-y-2.5 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs text-red-900 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-200">
+                    <p className="font-semibold">
+                      Clear all {environmentStatus.savedRuntimeCount} saved runtime environment
+                      override{environmentStatus.savedRuntimeCount === 1 ? '' : 's'}?
+                    </p>
+                    <p className="leading-relaxed">
+                      Host environment variables stay intact. Database-synced keys cleared from the
+                      override store will revert to local defaults until re-imported.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={!isOnline || isBusy('clear-environment-overrides')}
+                        onClick={() => void handleClearEnvironmentOverrides()}
+                      >
+                        {isBusy('clear-environment-overrides')
+                          ? 'Clearing…'
+                          : 'Confirm clear overrides'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowClearOverridesConfirm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </AdminSettingsSection>
+
+          {/* 3. External PostgreSQL Migration Panel — Hidden unless toggled open */}
           {showPostgresSwitch && (
             <AdminSettingsSection
               id="db-postgres-migrate"
@@ -505,6 +845,17 @@ export const AdminSettingsDatabasePage: React.FC = () => {
               }
             >
               <div className="space-y-4">
+                {envPrefilledPostgresUrl && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      PostgreSQL connection URL and TLS mode were pre-filled from your imported{' '}
+                      <code className="font-mono">.env</code>. Test the connection below, then click{' '}
+                      <strong>Migrate all data &amp; switch to PostgreSQL</strong> when ready.
+                    </span>
+                  </div>
+                )}
+
                 <AdminField
                   label="PostgreSQL connection URL"
                   hint="Example: postgresql://huduma_user:strongpassword@db.example.com:5432/huduma_hub. Credentials are used for migration and encrypted at rest on the server — never saved in browser storage."
@@ -515,6 +866,7 @@ export const AdminSettingsDatabasePage: React.FC = () => {
                       value={databaseUrl}
                       onChange={(e) => {
                         setDatabaseUrl(e.target.value);
+                        setEnvPrefilledPostgresUrl(false);
                         setProbeResult(null);
                         setNeedsOverwriteConfirm(false);
                         setOverwriteExisting(false);
@@ -539,37 +891,15 @@ export const AdminSettingsDatabasePage: React.FC = () => {
                 <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowAdminEnvPaste((v) => !v)}
+                    onClick={() => {
+                      setShowEnvironmentImporter(true);
+                      document.getElementById('db-environment')?.scrollIntoView({behavior: 'smooth'});
+                    }}
                     className="text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                   >
-                    {showAdminEnvPaste ? 'Hide .env / variable paste' : 'Paste .env / project environment variables'}
+                    Import full .env project configuration
                   </button>
                 </div>
-
-                {showAdminEnvPaste && (
-                  <div className="space-y-2 rounded-lg border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                      Paste your <code className="font-mono">.env</code> configuration block or environment variables below to automatically extract <code className="font-mono">DATABASE_URL</code>.
-                    </p>
-                    <textarea
-                      rows={4}
-                      value={adminEnvPasteText}
-                      onChange={(e) => setAdminEnvPasteText(e.target.value)}
-                      placeholder="DATABASE_URL=postgresql://user:pass@host:5432/db&#10;STORAGE_DRIVER=s3&#10;..."
-                      className="w-full rounded-md border border-neutral-300 bg-neutral-50 p-2.5 font-mono text-xs text-neutral-900 focus:border-red-600 focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-                    />
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleParseAdminEnvPaste}
-                      >
-                        Extract &amp; apply DATABASE_URL
-                      </Button>
-                    </div>
-                  </div>
-                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <AdminField label="TLS / SSL mode">

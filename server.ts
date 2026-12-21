@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import './server/bootstrapEnv.ts';
 import crypto from 'crypto';
 import {and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql} from 'drizzle-orm';
 import express, {type NextFunction, type Request, type RequestHandler, type Response} from 'express';
@@ -117,12 +118,27 @@ import {
 import {
   activeStorageDriver,
   deleteStoredFile,
+  getStorageRuntimeStatus,
   initStorage,
   migrateLocalStorageToEncrypted,
   putStoredFile,
   readStoredFileBuffer,
   sendStoredFile,
 } from './server/storage.ts';
+import {
+  clearAllSavedEnvironmentVariables,
+  getEnvironmentConfigurationStatus,
+  hydrateEnvironmentFromDatabaseAppConfig,
+  removeSavedEnvironmentVariable,
+  saveAndApplyEnvironmentConfiguration,
+  syncAllAppliedEnvironmentToDatabase,
+  testEnvironmentSection,
+  validateAndNormalizeEnvironmentInput,
+} from './server/environmentConfig.ts';
+import {
+  ENVIRONMENT_CATEGORY_ORDER,
+  type EnvironmentVariableCategory,
+} from './src/lib/environmentConfig.ts';
 import {decryptText, encryptText} from './server/crypto.ts';
 import {
   cosineSimilarity,
@@ -281,6 +297,7 @@ await initStorage();
 await initDatabase();
 await migrateLocalStorageToEncrypted();
 await migrateDatabaseTextToEncrypted();
+await hydrateEnvironmentFromDatabaseAppConfig();
 await initWebPush();
 
 const AVATAR_COLORS = [
@@ -3555,6 +3572,8 @@ async function startServer() {
   const refreshRuntimeCachesAfterDbCutover = async () => {
     invalidateAppConfigCache();
     await resetAuthDatabaseCaches();
+    await hydrateEnvironmentFromDatabaseAppConfig();
+    await initStorage();
     invalidateWsDmCache();
     resetNotificationTransporter();
     if (await isWebPushConfigured()) {
@@ -3675,6 +3694,124 @@ async function startServer() {
       } catch (err) {
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Could not switch to local SQLite.',
+        });
+      }
+    },
+  );
+
+  // First-run setup step: inspect masked environment variable status before an admin exists
+  app.get('/api/auth/setup-environment', setupDbLimiter, async (_req: Request, res: Response) => {
+    try {
+      const existingAdmins = await db
+        .select({id: users.id})
+        .from(users)
+        .where(eq(users.role, 'admin'))
+        .limit(1);
+      if (existingAdmins.length > 0) {
+        res.status(403).json({
+          error: 'Initial setup is complete. Sign in as administrator to manage environment configuration.',
+        });
+        return;
+      }
+      const status = await getEnvironmentConfigurationStatus();
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to inspect environment configuration.',
+      });
+    }
+  });
+
+  // First-run setup step: import, persist (encrypted + DB synced), and apply full project environment variables
+  app.post(
+    '/api/auth/setup-environment/apply',
+    setupDbLimiter,
+    async (req: Request, res: Response) => {
+      if (!(await assertFirstRunSetupDbAccess(req, res))) return;
+      const {environmentText, variables, connectDatabase, sslMode, autoCreateDatabase} =
+        (req.body || {}) as {
+          environmentText?: string;
+          variables?: Record<string, string>;
+          connectDatabase?: boolean;
+          sslMode?: string;
+          autoCreateDatabase?: boolean;
+        };
+
+      if (
+        (typeof environmentText !== 'string' || !environmentText.trim()) &&
+        (!variables || typeof variables !== 'object' || Object.keys(variables).length === 0)
+      ) {
+        res.status(400).json({error: 'Paste your .env configuration before applying.'});
+        return;
+      }
+
+      try {
+        const shouldConnectDb = Boolean(connectDatabase);
+        // Validate every recognized variable before attempting any DB connection or mutation
+        const validated = validateAndNormalizeEnvironmentInput({environmentText, variables});
+        const {detectedDatabaseUrl, detectedSslMode} = validated;
+
+        let databaseConnected = false;
+        let databaseCreated = false;
+        let hasExistingAdmin = false;
+        let databaseTarget: {
+          host: string;
+          port: number;
+          database: string;
+          sslMode: 'auto' | 'require' | 'no-verify' | 'disable';
+        } | null = null;
+        let migrationsTotal: number | undefined;
+
+        if (shouldConnectDb && detectedDatabaseUrl) {
+          const resolvedSsl = normalizeSslMode(sslMode || detectedSslMode);
+          const dbResult = await configurePostgresForInitialSetup({
+            databaseUrl: detectedDatabaseUrl,
+            sslMode: resolvedSsl,
+            autoCreateDatabase: autoCreateDatabase !== false,
+          });
+          databaseConnected = true;
+          databaseCreated = dbResult.createdDatabase;
+          hasExistingAdmin = dbResult.hasExistingAdmin;
+          databaseTarget = dbResult.target;
+          migrationsTotal =
+            dbResult.migrationRunResult.applied.length + dbResult.migrationRunResult.skipped.length;
+        }
+
+        // Persist all recognized env variables encrypted on disk and sync portable settings into the active DB
+        const syncedResult = await saveAndApplyEnvironmentConfiguration({
+          environmentText,
+          variables,
+          persistDatabaseConnectionKeys: databaseConnected,
+          syncToDatabase: true,
+        });
+
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+
+        res.json({
+          ok: true,
+          appliedKeys: syncedResult.appliedKeys,
+          skippedKeys: syncedResult.skippedKeys,
+          invalidLines: syncedResult.invalidLines,
+          syncedDatabaseKeys: syncedResult.syncedDatabaseKeys,
+          requiresRestartKeys: syncedResult.requiresRestartKeys,
+          warnings: syncedResult.warnings,
+          detectedDatabaseUrl: syncedResult.detectedDatabaseUrl,
+          detectedSslMode: syncedResult.detectedSslMode,
+          databaseConnected,
+          ...(databaseConnected
+            ? {
+                databaseCreated,
+                hasExistingAdmin,
+                databaseTarget,
+                migrationsTotal,
+              }
+            : {}),
+          storage: getStorageRuntimeStatus(),
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: sanitizePgErrorMessage(err),
         });
       }
     },
@@ -20178,6 +20315,235 @@ async function startServer() {
       } catch (err) {
         res.status(500).json({
           error: sanitizePgErrorMessage(err),
+        });
+      }
+    },
+  );
+
+  // Full Admin only: inspect masked project environment variables and active storage status
+  app.get(
+    '/api/admin/database/environment',
+    requireAuth,
+    requireAdmin,
+    async (_req: AuthenticatedRequest, res: Response) => {
+      try {
+        const status = await getEnvironmentConfigurationStatus();
+        res.json(status);
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error ? err.message : 'Failed to load environment configuration.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: import, encrypt, persist, sync to database, and apply full project environment variables
+  app.post(
+    '/api/admin/database/environment/apply',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {environmentText, variables, syncToDatabase} = (req.body || {}) as {
+        environmentText?: string;
+        variables?: Record<string, string>;
+        syncToDatabase?: boolean;
+      };
+      if (
+        (typeof environmentText !== 'string' || !environmentText.trim()) &&
+        (!variables || typeof variables !== 'object' || Object.keys(variables).length === 0)
+      ) {
+        res.status(400).json({error: 'Provide environment variables or paste a .env configuration before applying.'});
+        return;
+      }
+
+      try {
+        const shouldSyncToDb = syncToDatabase !== false;
+        const result = await saveAndApplyEnvironmentConfiguration({
+          environmentText,
+          variables,
+          persistDatabaseConnectionKeys: false,
+          syncToDatabase: shouldSyncToDb,
+        });
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const environmentStatus = await getEnvironmentConfigurationStatus();
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'environment_configuration_applied',
+          summary: `Applied ${result.appliedKeys.length} project environment variable(s) (${result.appliedKeys.join(', ')}) and synced ${result.syncedDatabaseKeys.length} portable setting(s) to database.`,
+        });
+
+        res.json({
+          ok: true,
+          ...result,
+          databaseConnected: false,
+          environmentStatus,
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to apply environment configuration.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: test a section of environment variables (including optional unsaved draft values)
+  app.post(
+    '/api/admin/database/environment/test',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {category, variables} = (req.body || {}) as {
+        category?: string;
+        variables?: Record<string, string>;
+      };
+      const cleanCategory = String(category || '').trim() as EnvironmentVariableCategory;
+      if (!ENVIRONMENT_CATEGORY_ORDER.includes(cleanCategory)) {
+        res.status(400).json({error: 'Select a valid environment section to test.'});
+        return;
+      }
+
+      try {
+        const safeVars: Record<string, string> = {};
+        if (variables && typeof variables === 'object') {
+          for (const [key, value] of Object.entries(variables)) {
+            if (typeof value === 'string') {
+              safeVars[key] = value;
+            }
+          }
+        }
+        const testResult = await testEnvironmentSection({
+          category: cleanCategory,
+          variables: safeVars,
+        });
+        res.json(testResult);
+      } catch (err) {
+        res.status(500).json({
+          ok: false,
+          category: cleanCategory,
+          summary: 'Environment test failed',
+          detail: err instanceof Error ? err.message : 'Unable to test this environment section.',
+          latencyMs: 0,
+        });
+      }
+    },
+  );
+
+  // Full Admin only: explicitly import all active portable environment variables into the database for portability
+  app.post(
+    '/api/admin/database/environment/sync-db',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const synced = await syncAllAppliedEnvironmentToDatabase();
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const environmentStatus = await getEnvironmentConfigurationStatus();
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'environment_synced_to_database',
+          summary: `Synced ${synced.syncedKeys.length} portable environment variable(s) into database app_config (${synced.syncedKeys.join(', ') || 'none'}).`,
+        });
+
+        res.json({
+          ok: true,
+          ...synced,
+          environmentStatus,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Failed to sync environment variables into database.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: remove a saved runtime environment variable override
+  app.delete(
+    '/api/admin/database/environment/:key',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const rawKey = String(req.params.key || '').trim();
+      if (!rawKey) {
+        res.status(400).json({error: 'Specify an environment variable key to remove.'});
+        return;
+      }
+      try {
+        const removed = await removeSavedEnvironmentVariable(rawKey);
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const environmentStatus = await getEnvironmentConfigurationStatus();
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'environment_variable_removed',
+          summary: `Removed saved runtime environment override: ${rawKey}.`,
+        });
+
+        res.json({
+          ok: true,
+          ...removed,
+          environmentStatus,
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to remove environment variable.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: clear all saved runtime environment variable overrides
+  app.delete(
+    '/api/admin/database/environment',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const cleared = await clearAllSavedEnvironmentVariables();
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const environmentStatus = await getEnvironmentConfigurationStatus();
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'environment_configuration_cleared',
+          summary: `Cleared ${cleared.removedCount} saved runtime environment variable override(s).`,
+        });
+
+        res.json({
+          ok: true,
+          ...cleared,
+          environmentStatus,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to clear saved environment variables.',
         });
       }
     },

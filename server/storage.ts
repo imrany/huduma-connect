@@ -45,7 +45,7 @@ export const facesDir = path.resolve(uploadsDir, 'faces');
 export const idDocsDir = path.resolve(uploadsDir, 'id_docs');
 export const eventGalleryDir = path.resolve(uploadsDir, 'event_gallery');
 
-function resolveS3Config(): S3Config | null {
+function resolveS3Config(options?: {throwOnIncomplete?: boolean}): S3Config | null {
   const bucket = process.env.S3_BUCKET?.trim() || '';
   const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() || '';
   const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() || '';
@@ -53,7 +53,7 @@ function resolveS3Config(): S3Config | null {
 
   if (explicitDriver === 'local') return null;
   if (!bucket || !accessKeyId || !secretAccessKey) {
-    if (explicitDriver === 's3') {
+    if (explicitDriver === 's3' && options?.throwOnIncomplete !== false) {
       throw new Error(
         'STORAGE_DRIVER=s3 selected, but S3_BUCKET, S3_ACCESS_KEY_ID, or S3_SECRET_ACCESS_KEY is missing.',
       );
@@ -82,8 +82,240 @@ function resolveS3Config(): S3Config | null {
   };
 }
 
-const s3Config: S3Config | null = resolveS3Config();
-export const activeStorageDriver: StorageDriver = s3Config ? 's3' : 'local';
+let s3Config: S3Config | null = resolveS3Config({throwOnIncomplete: false});
+export let activeStorageDriver: StorageDriver = s3Config ? 's3' : 'local';
+
+export function getStorageRuntimeStatus(): {
+  driver: StorageDriver;
+  bucket: string | null;
+  region: string | null;
+  endpoint: string | null;
+  prefix: string | null;
+  forcePathStyle: boolean;
+  hasCredentials: boolean;
+} {
+  if (s3Config) {
+    return {
+      driver: 's3',
+      bucket: s3Config.bucket,
+      region: s3Config.region,
+      endpoint: s3Config.endpoint,
+      prefix: s3Config.prefix,
+      forcePathStyle: s3Config.forcePathStyle,
+      hasCredentials: true,
+    };
+  }
+  return {
+    driver: 'local',
+    bucket: null,
+    region: null,
+    endpoint: null,
+    prefix: null,
+    forcePathStyle: false,
+    hasCredentials: false,
+  };
+}
+
+export function reloadStorageConfig(): {
+  status: ReturnType<typeof getStorageRuntimeStatus>;
+  warning: string | null;
+} {
+  const explicitDriver = (process.env.STORAGE_DRIVER || 'auto').trim().toLowerCase();
+  const bucket = process.env.S3_BUCKET?.trim() || '';
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() || '';
+
+  if (explicitDriver === 's3' && (!bucket || !accessKeyId || !secretAccessKey)) {
+    s3Config = null;
+    activeStorageDriver = 'local';
+    return {
+      status: getStorageRuntimeStatus(),
+      warning:
+        'STORAGE_DRIVER=s3 is set, but S3_BUCKET, S3_ACCESS_KEY_ID, or S3_SECRET_ACCESS_KEY is missing. Staying on local encrypted storage until all S3 credentials are provided.',
+    };
+  }
+
+  const nextConfig = resolveS3Config({throwOnIncomplete: false});
+  s3Config = nextConfig;
+  activeStorageDriver = nextConfig ? 's3' : 'local';
+  return {
+    status: getStorageRuntimeStatus(),
+    warning: null,
+  };
+}
+
+export async function testStorageConnection(overrides?: {
+  driver?: string;
+  bucket?: string;
+  region?: string;
+  endpoint?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle?: string;
+  prefix?: string;
+}): Promise<{
+  ok: boolean;
+  driver: StorageDriver;
+  target: string;
+  summary: string;
+  detail: string;
+}> {
+  const explicitDriver = (
+    overrides?.driver ??
+    process.env.STORAGE_DRIVER ??
+    'auto'
+  )
+    .trim()
+    .toLowerCase();
+  const bucket = (overrides?.bucket ?? process.env.S3_BUCKET ?? '').trim();
+  const accessKeyId = (overrides?.accessKeyId ?? process.env.S3_ACCESS_KEY_ID ?? '').trim();
+  const secretAccessKey = (
+    overrides?.secretAccessKey ??
+    process.env.S3_SECRET_ACCESS_KEY ??
+    ''
+  ).trim();
+
+  const shouldUseS3 =
+    explicitDriver === 's3' ||
+    (explicitDriver !== 'local' && Boolean(bucket || accessKeyId || secretAccessKey));
+
+  if (!shouldUseS3) {
+    try {
+      await initStorage();
+      await fsPromises.mkdir(uploadsDir, {recursive: true});
+      const probePath = path.resolve(uploadsDir, `.storage-probe-${crypto.randomUUID()}.tmp`);
+      await fsPromises.writeFile(probePath, 'ok', 'utf8');
+      await fsPromises.unlink(probePath).catch(() => undefined);
+      return {
+        ok: true,
+        driver: 'local',
+        target: uploadsDir,
+        summary: 'Local encrypted storage is ready',
+        detail: `Verified read/write access to ${path.basename(uploadsDir)} on disk.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        driver: 'local',
+        target: uploadsDir,
+        summary: 'Local storage check failed',
+        detail:
+          err instanceof Error ? err.message : 'Unable to write to the local uploads directory.',
+      };
+    }
+  }
+
+  if (!bucket || !accessKeyId || !secretAccessKey) {
+    const missing = [
+      !bucket ? 'S3_BUCKET' : null,
+      !accessKeyId ? 'S3_ACCESS_KEY_ID' : null,
+      !secretAccessKey ? 'S3_SECRET_ACCESS_KEY' : null,
+    ].filter(Boolean);
+    return {
+      ok: false,
+      driver: 's3',
+      target: bucket || 'S3 bucket',
+      summary: 'Missing required S3 credentials',
+      detail: `Provide ${missing.join(', ')} to connect to S3-compatible object storage.`,
+    };
+  }
+
+  const region = (overrides?.region ?? process.env.S3_REGION ?? '').trim() || 'us-east-1';
+  const rawEndpoint =
+    (overrides?.endpoint ?? process.env.S3_ENDPOINT ?? '').trim() ||
+    `https://s3.${region}.amazonaws.com`;
+  let endpoint: string;
+  try {
+    const parsedEndpoint = new URL(rawEndpoint);
+    if (parsedEndpoint.protocol !== 'http:' && parsedEndpoint.protocol !== 'https:') {
+      return {
+        ok: false,
+        driver: 's3',
+        target: rawEndpoint,
+        summary: 'Invalid S3 endpoint URL',
+        detail: 'S3_ENDPOINT must begin with http:// or https://.',
+      };
+    }
+    endpoint = rawEndpoint.replace(/\/+$/, '');
+  } catch {
+    return {
+      ok: false,
+      driver: 's3',
+      target: rawEndpoint,
+      summary: 'Invalid S3 endpoint URL',
+      detail: 'Enter a valid S3_ENDPOINT URL (e.g. https://s3.amazonaws.com).',
+    };
+  }
+
+  const forcePathStyleRaw = (
+    overrides?.forcePathStyle ??
+    process.env.S3_FORCE_PATH_STYLE ??
+    ''
+  )
+    .trim()
+    .toLowerCase();
+  const hasCustomEndpoint = Boolean((overrides?.endpoint ?? process.env.S3_ENDPOINT ?? '').trim());
+  const forcePathStyle =
+    forcePathStyleRaw === 'true' ||
+    forcePathStyleRaw === '1' ||
+    (forcePathStyleRaw !== 'false' && hasCustomEndpoint);
+  const prefix = ((overrides?.prefix ?? process.env.S3_KEY_PREFIX ?? '').trim() || 'huduma').replace(
+    /^\/+|\/+$/g,
+    '',
+  );
+
+  const probeCfg: S3Config = {
+    bucket,
+    region,
+    endpoint,
+    accessKeyId,
+    secretAccessKey,
+    forcePathStyle,
+    prefix,
+  };
+
+  try {
+    const signed = buildS3Request(probeCfg, 'HEAD', prefix || '');
+    const resp = await fetch(signed.url, {
+      method: 'HEAD',
+      headers: signed.headers,
+      signal: AbortSignal.timeout(8_000),
+    });
+    // 200 (object/prefix exists) and 404 (bucket reachable, prefix empty) confirm valid endpoint & credentials.
+    if (resp.ok || resp.status === 404) {
+      return {
+        ok: true,
+        driver: 's3',
+        target: `${bucket} (${region})`,
+        summary: 'S3 object storage connection verified',
+        detail: `Authenticated to bucket "${bucket}" at ${new URL(endpoint).host} (HTTP ${resp.status}).`,
+      };
+    }
+    return {
+      ok: false,
+      driver: 's3',
+      target: `${bucket} (${region})`,
+      summary: `S3 responded with HTTP ${resp.status}`,
+      detail:
+        resp.status === 403
+          ? 'Access denied. Check S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION, and bucket permissions.'
+          : resp.status === 301 || resp.status === 400
+            ? 'Bucket region or path-style setting may not match the endpoint. Try toggling S3_FORCE_PATH_STYLE or verifying S3_REGION.'
+            : `Bucket check failed with HTTP ${resp.status} from ${new URL(endpoint).host}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      driver: 's3',
+      target: `${bucket} (${region})`,
+      summary: 'Could not reach S3 endpoint',
+      detail:
+        err instanceof Error
+          ? err.message
+          : 'Network error or timeout while connecting to object storage.',
+    };
+  }
+}
 
 function getLocalCategoryDir(category: StorageCategory): string {
   if (category === 'logos') return logosDir;
