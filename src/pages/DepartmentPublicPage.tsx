@@ -297,7 +297,7 @@ export const DepartmentPublicPage: React.FC = () => {
             <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
               The requested service department could not be located at this Huduma Centre.
             </p>
-            <Link to="/info" className="mt-5 inline-block">
+            <Link to="/centre" className="mt-5 inline-block">
               <Button>Return to Centre Directory</Button>
             </Link>
           </Card>

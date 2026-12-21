@@ -16,7 +16,7 @@ export const PrivacyPolicyPage: React.FC = () => {
     queryFn: () => api.getBootstrapStatus(),
     retry: 1,
   });
-  const backNav = useGoBack('/info', 'About System', {
+  const backNav = useGoBack('/centre', 'Huduma Centre', {
     isAuthenticated: Boolean(user),
     centreName: bootstrap?.branding?.centerName,
   });

@@ -317,7 +317,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           </Link>
         ) : (
           <Link
-            to={centreIsConfigured ? '/centre' : '/info'}
+            to={centreIsConfigured ? '/centre' : '/login'}
             aria-label="Huduma Hub home"
             className={brandClass}
           >
@@ -336,13 +336,6 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               className={`${hideExplore ? 'inline' : 'hidden sm:inline'} ${linkClass(activeTab === 'centre')}`}
             >
               Huduma Centre
-            </Link>
-            <Link
-              to="/info"
-              aria-current={activeTab === 'info' ? 'page' : undefined}
-              className={`${hideExplore ? 'inline' : 'hidden sm:inline'} ${linkClass(activeTab === 'info')}`}
-            >
-              About system
             </Link>
 
             {!hideExplore && (
@@ -402,16 +395,6 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                       }}
                     >
                       Centre events
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      icon={<Info className="h-3.5 w-3.5" />}
-                      onClick={() => {
-                        close();
-                        void navigate({to: '/info'});
-                      }}
-                    >
-                      About system
                     </DropdownMenuItem>
                   </>
                 )}

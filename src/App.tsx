@@ -108,7 +108,7 @@ function IndexRedirect() {
     return <Navigate to="/channels/$channelId" params={{channelId: 'general'}} />;
   }
   if (bootstrap && !bootstrap.hasAdmin) {
-    return <Navigate to="/info" />;
+    return <Navigate to="/login" />;
   }
   return <Navigate to="/centre" />;
 }
@@ -584,6 +584,15 @@ const adminSponsorsRoute = createRoute({
   component: AdminSponsorsPage,
 });
 
+const adminInfoRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/info',
+  beforeLoad: () => {
+    throw redirect({to: '/info', replace: true});
+  },
+  component: InfoPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -689,6 +698,7 @@ const routeTree = rootRoute.addChildren([
   adminBroadcastCreateRoute,
   adminPostersRoute,
   adminSponsorsRoute,
+  adminInfoRoute,
   adminUsersRoute,
   adminUserCreateRoute,
   adminUserEditRoute,

@@ -267,11 +267,22 @@ export const AdminLayout: React.FC<{
             icon: ShieldCheck,
             exact: true,
           },
+          ...(user?.role === 'admin'
+            ? [
+                {
+                  to: '/info',
+                  label: 'System info',
+                  icon: Info,
+                  exact: true,
+                } satisfies NavItem,
+              ]
+            : []),
         ],
       },
     ];
     return groups;
   }, [
+    user?.role,
     pendingDepartmentsCount,
     pendingVerificationsCount,
     canManageUsers,
@@ -403,12 +414,16 @@ export const AdminLayout: React.FC<{
     }
     items.push(
       {id: 'adm-sep', separator: true},
-      {
-        id: 'adm-info',
-        label: 'System info',
-        icon: <Info />,
-        onSelect: () => void navigate({to: '/info'}),
-      },
+      ...(user?.role === 'admin'
+        ? [
+            {
+              id: 'adm-info',
+              label: 'System info',
+              icon: <Info />,
+              onSelect: () => void navigate({to: '/info'}),
+            } satisfies MenuEntry,
+          ]
+        : []),
       {
         id: 'adm-account',
         label: 'Account settings',
@@ -417,7 +432,7 @@ export const AdminLayout: React.FC<{
       },
     );
     return items;
-  }, [centreName, canManageDepartments, navigate]);
+  }, [centreName, canManageDepartments, user?.role, navigate]);
 
   const operationsActive = activeMatch.group?.id === 'operations';
   const membersActive = activeMatch.group?.id === 'members';

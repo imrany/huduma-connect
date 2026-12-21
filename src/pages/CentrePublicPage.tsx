@@ -348,7 +348,7 @@ export const CentrePublicPage: React.FC = () => {
   };
 
   if (isLoading && !bootstrap) return null;
-  if (bootstrap && !bootstrap.hasAdmin) return <Navigate to="/info" />;
+  if (bootstrap && !bootstrap.hasAdmin) return <Navigate to="/login" />;
 
   const hasFilters = searchQuery.trim() !== '' || activeWing !== 'all';
 

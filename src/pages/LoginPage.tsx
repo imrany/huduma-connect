@@ -99,8 +99,8 @@ export const LoginPage: React.FC = () => {
   });
   const isFirstRunSetupEarly = Boolean(bootstrap && !bootstrap.hasAdmin);
   const backNav = useGoBack(
-    isFirstRunSetupEarly ? '/info' : '/centre',
-    isFirstRunSetupEarly ? 'About System' : bootstrap?.branding?.centerName || 'home',
+    '/centre',
+    bootstrap?.branding?.centerName || 'home',
     {
       isAuthenticated: Boolean(user),
       centreName: bootstrap?.branding?.centerName,

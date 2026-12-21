@@ -8,8 +8,10 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  Clock,
   FileText,
   Globe,
+  Handshake,
   Hash,
   KeyRound,
   Lock,
@@ -23,6 +25,7 @@ import {
   ScrollText,
   Share2,
   ShieldCheck,
+  Sparkles,
   Wifi,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
@@ -57,131 +60,131 @@ const ROLE_DATA: Record<
 > = {
   citizen: {
     label: 'Citizens & Clients',
-    headline: 'Direct counter guidance, private 1-to-1 chats, and verified account protection.',
+    headline: 'Direct counter guidance, private 1-to-1 chats, and self-managed account security.',
     summary:
-      'Register once with your email, Kenyan phone number, and National ID, join public #chatrooms and service desks, message people privately, and protect your account on one active device.',
+      'Register once with email, Kenyan phone, and National ID, join public #chatrooms and desks, browse local partner offers, message people privately, and manage verification on one active device.',
     steps: [
       {
         num: '01',
-        title: 'Identity & 2FA Setup',
+        title: 'Identity & Self-Managed 2FA',
         detail:
-          'Sign up with your full name, email, Kenyan phone (+254), and National ID. Verify your email or National ID, set an optional Quick Passcode, and enable either Face Verification or Email OTP two-factor authentication.',
+          'Verify your email or National ID, set an optional Quick Passcode, and enable Face Verification or Email OTP 2FA. Enrolled face data can be removed anytime even when all 6 angles are set up.',
       },
       {
         num: '02',
-        title: 'Rooms, Events & Private Chats',
+        title: 'Rooms, Events & Partner Offers',
         detail:
-          'Browse public or invited #chatrooms, vote in polls, RSVP to centre events, open listed or QR-linked department desks, and start direct 1-to-1 private chats right alongside your rooms.',
+          'Browse #chatrooms, vote in polls, RSVP to events, explore official department guides, discover local Huduma partners on the centre page, and view timely partner deals inside chatrooms.',
       },
       {
         num: '03',
-        title: 'Chat & Manage Your View',
+        title: 'Rich Media & Touch Gestures',
         detail:
-          'Share up to 10 attachments, voice notes, or quoted room messages. Tap a person’s name to view their profile, and use the chevron button, right-click, or press-and-hold to pin, mute, mark unread, clear, or delete a private chat.',
+          'Share up to 10 attachments, voice notes, or quoted messages. Expanded media auto-hides controls (hover top edge on desktop, tap on touch) with swipe, pinch-zoom, and double-tap gestures.',
       },
     ],
     highlights: [
-      'Works offline with automatic outbox syncing, browser alerts, per-chat mute, and sharing files from other apps',
-      'Single-device session protection with optional Face or Email OTP 2FA and HC-XXXX-XXXX backup codes',
-      'Private chat clear and delete apply only to your own view, plus one-time personal data export in Settings',
+      'Offline outbox syncing, browser push alerts, per-chat mute, and PWA share-sheet support',
+      'Real-time updates across all face verification cards when enrolling or removing face angles',
+      'Per-user private chat clear and delete plus personal data export in Account Settings',
     ],
   },
   department: {
     label: 'Department Desks',
-    headline: 'A dedicated counter inbox with flexible visibility and dual identity.',
+    headline: 'Dedicated counter inbox with live public guidance and dual handle replies.',
     summary:
-      'Operate an official agency counter with custom description, service hours, numbered room rules, live viewer preview, inquiry tracking, and Public directory or Unlisted (link & QR only) visibility.',
+      'Operate an official agency counter with custom description, service hours, numbered room rules, live official guidance for citizens, inquiry tracking, and Public or Unlisted (QR/link) visibility.',
     steps: [
       {
         num: '01',
         title: 'Desk Setup & Co-Managers',
         detail:
-          'Create a new officer account or link an existing Huduma Hub account to register your agency desk for administrator approval, then add co-managers when needed.',
+          'Create an officer account or link an existing Huduma Hub account to register your agency desk for admin approval, then add co-managers when needed.',
       },
       {
         num: '02',
-        title: 'Edit Chatroom & QR Posters',
+        title: 'Public Guide & QR Posters',
         detail:
-          'Use Edit chatroom to update room name, description, Access & Visibility, and rules with a Live Viewer Preview, plus print or export A4 counter QR posters.',
+          'Department public pages automatically pull fresh official guidance to orient visitors before they queue. Print or export A4 counter QR posters directly from Poster Studio.',
       },
       {
         num: '03',
         title: 'Triage, Dual Handle & DMs',
         detail:
-          'Reply to citizens under your official department handle, toggle between department and personal handles in #chatrooms, manage open/resolved inquiries with handoff notes, and message directly in private 1-to-1 chats.',
+          'Reply to citizens under your official department handle, toggle between department and personal handles in #chatrooms, triage inquiries with handoff notes, and message directly in 1-to-1 DMs.',
       },
     ],
     highlights: [
-      'Public directory listing or Unlisted mode reachable strictly via direct link and printed QR poster',
-      'Edit chatroom includes a live preview of how citizens see Rules & Description',
-      'Strictly isolated 1-to-1 citizen inquiry threads with face verification review and handoff notes',
+      'Public directory listing or Unlisted mode reachable strictly via direct link and QR poster',
+      'Live Official Guide section helps citizens prepare required documents before starting a chat',
+      'Strictly isolated 1-to-1 citizen inquiry threads unaffected by inline sponsored ad cards',
     ],
   },
   admin: {
     label: 'Centre Administrators',
-    headline: 'Dedicated pages and full governance over rooms, events, delivery, and security.',
+    headline: 'Full governance over rooms, sponsors, time-aware ads, delivery, and security.',
     summary:
-      'Manage custom #chatrooms and #general visibility on standalone pages, run polls and schedule events, approve department desks, and configure verification, alerts, and upload limits.',
+      'Manage #chatrooms, #general, service desks, funding partners, East Africa Time ad schedules, events, verification policies, alerts, and upload limits from dedicated Admin Console pages.',
     steps: [
       {
         num: '01',
-        title: 'Rooms, Polls & Events',
+        title: 'Rooms, Events & Sponsors',
         detail:
-          'Create #general and topic #chatrooms on the Chatrooms page (Public or Private with Manage Members), pin important notices, run interactive polls, and organize events with RSVP tracking.',
+          'Create #general and topic #chatrooms, run polls, manage events and RSVPs, and add local funding partners in Sponsors & ads with carousel visibility and dayparted ad campaigns.',
       },
       {
         num: '02',
         title: 'Security, Email & Push Alerts',
         detail:
-          'Configure Face Verification, SMTP email delivery (for verification, alerts, and Email OTP 2FA), automatic browser push alerts with test sends, and attachment limits from 1 MB to 100 MB.',
+          'Configure Face Verification, SMTP email delivery (verification, alerts, and Email OTP 2FA), automatic browser push alerts with test sends, and attachment limits (1 MB–100 MB).',
       },
       {
         num: '03',
-        title: 'Desks, Managers & Branding',
+        title: 'Desks, Managers & Auditing',
         detail:
-          'Approve or restrict department desks, delegate granular Manager permissions (or read-only monitor mode), customize centre branding and QR posters, and rely on unsaved-changes prompts in Admin Settings.',
+          'Approve or restrict department desks, delegate granular Manager permissions, customize centre branding and QR posters, and review compliance logs and the Ads Simulator.',
       },
     ],
     highlights: [
-      'Standalone Chatrooms & Events pages with chevron/context menus and Manage Members controls',
-      'Automatic browser notification setup plus optional SMTP email delivery and test alerts',
-      'Single-device session tracking, audit logs, and admin settings unsaved-changes navigation guard',
+      'Sponsors & ads manager with EAT dayparts, weighted scoring, and live preview simulator',
+      'Automated department Live Official Guide updates plus dedicated Events & Chatrooms pages',
+      'Single-device session tracking, audit logs, and admin settings unsaved-changes guard',
     ],
   },
 };
 
 const SYSTEM_FAQS = [
   {
-    q: 'How are #general and custom chatrooms created and organized?',
-    a: 'Administrators and authorized managers create #general and topic chatrooms from the dedicated Chatrooms page rather than seeding rooms automatically. Rooms display cleanly under the Huduma Centre using a # prefix, support pinned messages that stay reachable regardless of scroll depth, and include interactive polls and event cards.',
+    q: 'How does the time-aware Sponsors & Ads Engine work?',
+    a: 'All schedules evaluate against East Africa Time (Africa/Nairobi). Each campaign targets a preset daypart — All day, Breakfast (05:30–10:30), Lunch (11:30–15:00), Afternoon (15:00–17:30), Evening (17:30–21:30), Night (21:30–05:30), or a Custom HH:MM–HH:MM window (including overnight wrap-around) — plus weekdays, optional date ranges, and specific chatrooms. Eligible campaigns are scored by priority, tier boost (Platinum/Gold/Silver/Community), and fairness tie-breaking with weighted rotation.',
   },
   {
-    q: 'How do private 1-to-1 chats differ from department desk threads?',
-    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team, complete with open/resolved inquiry tracking and handoff notes. Private chats are direct 1-to-1 conversations between two individual accounts (citizens, officers, or administrators) listed right alongside your rooms in the sidebar—supporting replies, emoji reactions, editing or deleting your own messages, voice notes, up to 10 attachments, and quoting messages straight from chatrooms. Read-only managers cannot start or send private chats.',
+    q: 'Where do Huduma partners and sponsored ads appear?',
+    a: 'Active partners appear in the logo carousel on the public Huduma Centre page, and every logo links to its dedicated partner profile page (/partners/:slug). Time-aware banners run in non-blocked chatrooms and inline cards run inside public chatrooms, while private 1-to-1 DMs and staff inquiry threads remain ad-free.',
   },
   {
-    q: 'How do I mute, pin, clear, or delete a private chat?',
-    a: 'Click the chevron-down button on a private chat row in the sidebar, the active private chats list, or right beside the person’s name in the chat header (you can also right-click on desktop or press and hold on touch screens). Tap the person’s name in the header anytime to view or hide their profile. From the menu you can mark the chat as read or unread, pin it to the top, mute notifications (which stops push alerts, in-app pop-ups, and the unread badge count for that chat), copy the chat link, clear messages, or delete the chat after confirmation. Clearing or deleting only affects your own view—the other person keeps their copy, and a deleted chat reappears automatically if a new message arrives while previously cleared messages stay hidden.',
+    q: 'Can users remove their Face Verification even after setting up all 6 angles?',
+    a: 'Yes. Users can remove their enrolled face reference at any time from Account Settings by confirming their current password, even when all 6 angles are configured. All face verification status cards update in real time across the workspace.',
+  },
+  {
+    q: 'How does the Live Official Guide on department public pages work?',
+    a: 'Department public pages fetch and cache fresh official guidance and key public service info automatically so citizens see up-to-date requirements, links, and orientation details before opening a conversation with a desk officer.',
+  },
+  {
+    q: 'How do the expanded media viewer controls and gestures work?',
+    a: 'Across chatrooms, DMs, event galleries, and videos, the top overlay toolbar starts hidden for distraction-free viewing. On desktop and laptops it reveals when moving the cursor to the top edge; on touch devices it toggles by tapping the media or the small corner button. Touch gestures include swipe down to dismiss, swipe up to reveal controls, swipe left/right to navigate images, pinch-to-zoom, double-tap/double-click zoom, and pan while zoomed.',
   },
   {
     q: 'How do Public, Private, and Unlisted room Access & Visibility settings work?',
     a: 'Administrators set #general and custom #chatrooms to Public (open to all centre users) or Private (restricted to users added via Manage Members). Department service desks can be Public in the Huduma Centre directory or Unlisted, reachable strictly by direct link or printed QR poster.',
   },
   {
-    q: 'How do Two-Factor Authentication and Single-Device session limits work?',
-    a: 'In Settings you can enroll a face reference for Face Verification 2FA or enable Email OTP 2FA (when SMTP email delivery is configured by the administrator)—only one two-factor method is active at a time. Face verification can also assist with sign-in, unlocking locked accounts, recovery, and verifying a new device alongside quick passcodes and single-use HC-XXXX-XXXX backup codes. Each account stays active on one device at a time and tracks login sessions.',
+    q: 'How do private 1-to-1 chats differ from department desk threads?',
+    a: 'Department desk threads connect an individual citizen privately with an agency’s official desk team, complete with open/resolved inquiry tracking and handoff notes. Private chats are direct 1-to-1 conversations between two individual accounts supporting replies, reactions, voice notes, up to 10 attachments, pin, mute, mark unread, and per-user clear or delete.',
   },
   {
-    q: 'Where can I check or edit a chatroom’s rules, name, and visibility?',
-    a: 'Open the Room Information / Rules & Description panel inside any chatroom (or from the centre directory) to see the room’s Access & Visibility status, description, and numbered guidelines. Authorized admins and officers can click Edit chatroom to update the room name, description, access level, and rules alongside a Live Viewer Preview.',
-  },
-  {
-    q: 'How do browser push alerts and email notifications work?',
-    a: 'In Admin Settings, turning on browser alerts and saving an admin contact email or website link sets up push delivery securely on the server right away, and users can send themselves a test alert from Settings. Administrators can also configure SMTP for email verification, email alerts, and Email OTP 2FA. You can silence individual private chats anytime by muting them.',
-  },
-  {
-    q: 'What happens if my phone loses internet—and can I share files from other apps?',
-    a: 'Your recent rooms and messages stay saved on your device. Any messages or files you send while offline wait safely in the outbox and go out automatically once your connection returns. When installed as an app (PWA), Huduma Hub also appears in your device’s share sheet so you can forward photos, documents, or links straight into a room or department desk.',
+    q: 'What happens if my phone loses internet — and can I share files from other apps?',
+    a: 'Recent rooms and messages stay saved on your device, and any messages or files sent while offline wait safely in the outbox to send automatically on reconnect. When installed as an app (PWA), Huduma Hub appears in your device’s share sheet so you can forward photos, documents, or links straight into a room or department desk.',
   },
 ];
 
@@ -209,7 +212,7 @@ export const InfoPage: React.FC = () => {
     {
       title: `About Huduma Hub — ${centreDisplayName} Citizen Service & Department Hub`,
       description:
-        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, direct private 1-to-1 chats, and government department desks with offline-first PWA access.',
+        'Explore how Huduma Hub connects Kenyan citizens, reception #chatrooms, polls, events, local funding partners with time-aware EAT ads, live department guides, and private 1-to-1 chats.',
       path: '/info',
       image: branding?.heroImageUrl || '/og-image.png',
       imageAlt: 'Huduma Hub — Real-Time Citizen Service & Department Hub',
@@ -221,7 +224,7 @@ export const InfoPage: React.FC = () => {
         applicationCategory: 'GovernmentService',
         operatingSystem: 'All',
         description:
-          'Real-time citizen service rooms, polls, centre events, direct private 1-to-1 chats, isolated Huduma Centre department desks, and offline-first PWA support.',
+          'Real-time citizen service rooms, polls, centre events, sponsors and time-aware ads, live department guides, direct private 1-to-1 chats, and offline-first PWA support.',
         url: resolveSeoUrl('/info', '/info'),
       },
     },
@@ -270,11 +273,11 @@ export const InfoPage: React.FC = () => {
               Every Huduma desk, one verified conversation away.
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Huduma Hub replaces crowded reception queues with governed service spaces—combining
-              admin-created <span className="font-mono font-semibold">#chatrooms</span> and{' '}
-              <span className="font-mono font-semibold">#general</span> lobbies, polls and centre
-              events, isolated 1-to-1 department desks, direct private chats with per-chat controls,
-              and single-device protection with optional Face or Email OTP two-factor sign-in.
+              Huduma Hub replaces crowded reception queues with governed service spaces—combining{' '}
+              <span className="font-mono font-semibold">#chatrooms</span>, polls and centre events,
+              isolated 1-to-1 department desks with live official guides, local funding partners
+              with time-aware EAT ads, direct private chats, self-managed Face or Email OTP
+              two-factor sign-in, and gesture-driven media viewers.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               {user ? (
@@ -300,6 +303,14 @@ export const InfoPage: React.FC = () => {
                   <Button variant={user ? 'outline' : 'default'} size="lg">
                     <span>Visit {centreDisplayName}</span>
                     {!user && <ArrowRight className="h-4 w-4" />}
+                  </Button>
+                </Link>
+              )}
+              {user?.role === 'admin' && (
+                <Link to="/admin/sponsors">
+                  <Button variant="outline" size="lg">
+                    <Handshake className="h-4 w-4" />
+                    <span>Sponsors &amp; ads</span>
                   </Button>
                 </Link>
               )}
@@ -334,7 +345,7 @@ export const InfoPage: React.FC = () => {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setPreviewTab(tab.id)}
-                        className={`relative rounded-md px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                        className={`relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                           active
                             ? 'text-black dark:text-white'
                             : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -371,32 +382,28 @@ export const InfoPage: React.FC = () => {
                           <span>general</span>
                         </span>
                         <span className="inline-flex items-center gap-1">
-                          <Globe className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
-                          <span>Admin-created · Public or Private</span>
+                          <Clock className="h-3 w-3 text-[#15803D] dark:text-emerald-400" />
+                          <span>Time-aware partner banners</span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                        <span className="truncate font-semibold text-emerald-900 dark:text-emerald-200">
+                          Sponsored · Lunch 11:30–15:00 EAT
+                        </span>
+                        <span className="shrink-0 font-medium text-emerald-700 dark:text-emerald-400">
+                          Partner page
                         </span>
                       </div>
 
                       <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
                         <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
                           <span className="font-semibold text-black dark:text-white">Amina Wanjiku</span>
-                          <span className="font-mono tabular-nums">09:14</span>
+                          <span className="font-mono tabular-nums">12:14</span>
                         </div>
                         <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
                           Which counter handles NSSF member card updates today, and do I need a
                           photocopy of my National ID?
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="flex items-center justify-between text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-[#15803D] dark:text-emerald-400">
-                            NSSF Desk · Official Handle
-                          </span>
-                          <span className="font-mono tabular-nums">09:15</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                          Visit Counter 07 (East Wing) with your original National ID. Open our
-                          1-to-1 desk chat anytime to confirm details before queuing.
                         </p>
                       </div>
                     </motion.div>
@@ -454,7 +461,7 @@ export const InfoPage: React.FC = () => {
                           <Lock className="h-3.5 w-3.5 text-[#15803D] dark:text-emerald-400" />
                           <span>KRA Desk · Private Thread</span>
                         </span>
-                        <span>1-to-1 · Public or Unlisted</span>
+                        <span>1-to-1 · Live Official Guide</span>
                       </div>
 
                       <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
@@ -499,7 +506,7 @@ export const InfoPage: React.FC = () => {
                           <span>Grace Otieno</span>
                           <ChevronDown className="h-3 w-3 text-neutral-400" aria-hidden />
                         </span>
-                        <span>Online · Private 1-on-1 chat</span>
+                        <span>Ad-free · Private 1-on-1 chat</span>
                       </div>
 
                       <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
@@ -538,21 +545,21 @@ export const InfoPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Asymmetric Bento Architecture Grid (01 - 06) */}
+        {/* Bento Architecture Grid (01 - 08) */}
         <motion.section {...sectionReveal} className="py-12">
           <div className="max-w-2xl">
             <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
-              How Huduma Hub spaces and security work
+              How Huduma Hub spaces, partners, and security work
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-              Every chatroom, event, service desk, and private conversation enforces clear Access
-              &amp; Visibility rules—backed by offline syncing, browser and email alerts, and
-              verified single-device sessions.
+              Every chatroom, event, service desk, partner sponsorship, and private conversation
+              enforces clear rules—backed by offline syncing, real-time alerts, and self-managed
+              security.
             </p>
           </div>
 
           <div className="mt-8 grid gap-5 lg:grid-cols-12">
-            {/* 01 Wide Bento Card */}
+            {/* 01 Chatrooms, Polls & Events */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -574,9 +581,8 @@ export const InfoPage: React.FC = () => {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Administrators create <span className="font-mono">#general</span> and topic rooms
-                  from dedicated Chatrooms &amp; Events pages—choosing Public access or Private
-                  member lists, pinning key messages, running interactive polls, tracking event
-                  RSVPs, and editing guidelines with a Live Viewer Preview.
+                  with Public or Private member lists, pinned messages, interactive polls, event
+                  RSVPs, galleries, and editable room rules with a live viewer preview.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
@@ -585,12 +591,10 @@ export const InfoPage: React.FC = () => {
                 <span>Pinned Messages &amp; Polls</span>
                 <span aria-hidden="true">·</span>
                 <span>Events &amp; RSVPs</span>
-                <span aria-hidden="true">·</span>
-                <span>Manage Members</span>
               </div>
             </motion.div>
 
-            {/* 02 Compact Desk Privacy Bento Card */}
+            {/* 02 Thread Isolation */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -609,19 +613,84 @@ export const InfoPage: React.FC = () => {
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Desks appear in the Public directory or operate Unlisted via direct link &amp; QR
                   poster. Citizen inquiries stay strictly 1-to-1 with open/resolved tracking,
-                  handoff notes, and officers replying under their official department handle.
+                  handoff notes, and official department handles.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                 <span>1-to-1 Isolation</span>
                 <span aria-hidden="true">·</span>
                 <span>Public or Unlisted</span>
-                <span aria-hidden="true">·</span>
-                <span>Inquiry Triage</span>
               </div>
             </motion.div>
 
-            {/* 03 Private Direct Chats Bento Card */}
+            {/* 03 Sponsors & Time-Aware Ads Engine */}
+            <motion.div
+              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              transition={FAST_TRANSITION}
+              className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 dark:border-emerald-900/60 dark:bg-emerald-950/20 lg:col-span-7"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-emerald-800 tabular-nums dark:text-emerald-300">
+                    03. Sponsors &amp; Time-Aware Ads Engine
+                  </span>
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                    <Handshake className="h-4 w-4" />
+                    <Clock className="h-4 w-4" />
+                  </div>
+                </div>
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
+                  Partner Carousel, Dedicated Pages &amp; EAT Dayparting
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  Local businesses fund Huduma via partner logo carousels on{' '}
+                  <span className="font-mono">/centre</span> (linking to{' '}
+                  <span className="font-mono">/partners/:slug</span>) and time-aware ads in
+                  chatrooms evaluated in East Africa Time — e.g. restaurant lunch offers from
+                  11:30–15:00 EAT. Includes weighted fairness scoring, click/impression tracking,
+                  and a built-in Ads Simulator.
+                </p>
+              </div>
+              <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-200/70 pt-4 text-xs font-medium text-emerald-900 dark:border-emerald-900/50 dark:text-emerald-300">
+                <span>EAT Dayparts</span>
+                <span aria-hidden="true">·</span>
+                <span>Logo Carousel</span>
+                <span aria-hidden="true">·</span>
+                <span>Ad-Free DMs</span>
+              </div>
+            </motion.div>
+
+            {/* 04 Live Official Guides & Media Gestures */}
+            <motion.div
+              whileHover={prefersReducedMotion ? undefined : {y: -2}}
+              transition={FAST_TRANSITION}
+              className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900 lg:col-span-5"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
+                    04. Live Guides &amp; Media UX
+                  </span>
+                  <Sparkles className="h-4 w-4 text-red-600 dark:text-red-400" />
+                </div>
+                <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
+                  Real-Time Desk Guides &amp; Touch Gestures
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  Department public pages pull fresh official guidance to orient citizens. Expanded
+                  media viewers start with hidden toolbars (desktop top-edge hover reveal, tap
+                  toggle on touch) plus swipe-dismiss, swipe navigation, pinch-zoom, and double-tap
+                  zoom.
+                </p>
+              </div>
+              <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
+                <span>Live Official Guide</span>
+                <span aria-hidden="true">·</span>
+                <span>Swipe &amp; Pinch Zoom</span>
+              </div>
+            </motion.div>
+
+            {/* 05 Private Direct Chats */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -630,7 +699,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-neutral-700 tabular-nums dark:text-neutral-300">
-                    03. Private Direct Chats
+                    05. Private Direct Chats
                   </span>
                   <MessageCircle className="h-4 w-4 text-neutral-700 dark:text-neutral-300" />
                 </div>
@@ -638,22 +707,19 @@ export const InfoPage: React.FC = () => {
                   1-to-1 Messaging &amp; Chat Controls
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Start direct chats with citizens, officers, or admins right from the workspace
-                  sidebar. Quote room messages, share files and voice notes, tap a name to view
-                  their profile, or open the chevron options menu to pin, mute, mark unread, clear
-                  messages, or delete a chat for your view only.
+                  Direct chats between accounts stay ad-free and support quoted room messages,
+                  reactions, voice notes, up to 10 attachments, pin, mute, mark unread, and
+                  per-user clear or delete.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                 <span>Quote Room Messages</span>
                 <span aria-hidden="true">·</span>
                 <span>Pin &amp; Mute</span>
-                <span aria-hidden="true">·</span>
-                <span>Per-User Clear &amp; Delete</span>
               </div>
             </motion.div>
 
-            {/* 04 Interactive Offline Outbox, Push & Share Target Bento Card */}
+            {/* 06 Offline Sync, Alerts & Sharing */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -662,7 +728,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
-                    04. Offline Sync, Alerts &amp; Sharing
+                    06. Offline Sync, Alerts &amp; Sharing
                   </span>
                   <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
                     <Wifi className="h-4 w-4" />
@@ -674,9 +740,8 @@ export const InfoPage: React.FC = () => {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Write messages even when your signal drops—they sync automatically once you
-                  reconnect. Browser push alerts (with test notifications and per-chat mute) keep
-                  you updated right away after setup with an admin contact, and installing the app
-                  lets you share photos, files, or links directly from other apps into any room.
+                  reconnect. Browser push alerts keep you updated, and installing the app lets you
+                  share photos, files, or links straight from other apps into any room.
                 </p>
               </div>
 
@@ -685,7 +750,7 @@ export const InfoPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={triggerOutboxSimulation}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black whitespace-nowrap shrink-0 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-neutral-500"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 text-red-600 dark:text-red-400 ${
@@ -701,23 +766,13 @@ export const InfoPage: React.FC = () => {
                     </span>
                   </button>
 
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={outboxStep}
-                      initial={prefersReducedMotion ? false : {opacity: 0, y: 4}}
-                      animate={{opacity: 1, y: 0}}
-                      exit={prefersReducedMotion ? undefined : {opacity: 0, y: -4}}
-                      transition={FAST_TRANSITION}
-                      className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300"
-                    >
-                      {outboxStep === 'idle' && 'Ready offline or online'}
-                      {outboxStep === 'queued' && '1. Saved on this device'}
-                      {outboxStep === 'syncing' && '2. Reconnecting...'}
-                      {outboxStep === 'synced' && '3. Delivered & synced'}
-                    </motion.span>
-                  </AnimatePresence>
+                  <span className="font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                    {outboxStep === 'idle' && 'Ready offline or online'}
+                    {outboxStep === 'queued' && '1. Saved on this device'}
+                    {outboxStep === 'syncing' && '2. Reconnecting...'}
+                    {outboxStep === 'synced' && '3. Delivered & synced'}
+                  </span>
                 </div>
-
                 <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
                   <motion.div
                     className="h-full origin-left bg-[#15803D]"
@@ -738,7 +793,7 @@ export const InfoPage: React.FC = () => {
               </div>
             </motion.div>
 
-            {/* 05 Wide Identity, 2FA & Single-Device Bento Card */}
+            {/* 07 Verification & Self-Managed Face 2FA */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -747,7 +802,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-black tabular-nums dark:text-white">
-                    05. Verification, 2FA &amp; Device Security
+                    07. Verification, 2FA &amp; Device Security
                   </span>
                   <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
                     <ScanFace className="h-4 w-4" />
@@ -755,28 +810,25 @@ export const InfoPage: React.FC = () => {
                   </div>
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
-                  Face or Email OTP 2FA &amp; Single-Device Sessions
+                  Self-Managed Face or Email OTP 2FA &amp; Single-Device Sessions
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Accounts track login sessions and permit one active device at a time—switching to a
-                  new device requires verifying yourself first. Choose either live Face Verification
-                  or Email OTP two-factor authentication (one active at a time), backed by email and
-                  National ID checks, quick passcodes, and single-use{' '}
-                  <span className="font-mono">HC-XXXX-XXXX</span> recovery codes.
+                  Accounts stay active on one device at a time with login session tracking. Users
+                  choose Face Verification or Email OTP 2FA, backed by recovery codes, and can remove
+                  their enrolled face reference anytime (even with all 6 angles enrolled) with
+                  real-time updates across every status card.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-neutral-100 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                <span>Face or Email OTP 2FA</span>
+                <span>Face Removal Allowed</span>
+                <span aria-hidden="true">·</span>
+                <span>Live Card Sync</span>
                 <span aria-hidden="true">·</span>
                 <span>Single Active Device</span>
-                <span aria-hidden="true">·</span>
-                <span>National ID &amp; Email Checks</span>
-                <span aria-hidden="true">·</span>
-                <span>Recovery Codes</span>
               </div>
             </motion.div>
 
-            {/* 06 Compact Media, QR Posters & Themes Bento Card */}
+            {/* 08 Media, Posters & Themes */}
             <motion.div
               whileHover={prefersReducedMotion ? undefined : {y: -2}}
               transition={FAST_TRANSITION}
@@ -785,7 +837,7 @@ export const InfoPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-emerald-400">
-                    06. Media, Posters &amp; Themes
+                    08. Media, Posters &amp; Themes
                   </span>
                   <div className="flex items-center gap-2 text-[#15803D] dark:text-emerald-400">
                     <QrCode className="h-4 w-4" />
@@ -796,15 +848,12 @@ export const InfoPage: React.FC = () => {
                   Rich Attachments, QR Posters &amp; Themes
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                  Send up to 10 files per message with bundled image galleries, lightbox viewing,
-                  voice notes, and link previews. Print or export customized A4 QR posters for
-                  entrances and counters, and switch between Classic, Paper, Civic Sage, Cool Slate,
+                  Send up to 10 files per message with voice notes and link previews. Print A4 QR
+                  posters for counters and switch between Classic, Paper, Civic Sage, Cool Slate,
                   and Warm Sand in light or dark mode.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-4 text-xs font-medium text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
-                <span>Up to 10 Files &amp; Voice</span>
-                <span aria-hidden="true">·</span>
                 <span>A4 QR Poster Studio</span>
                 <span aria-hidden="true">·</span>
                 <span>5 Visual Themes</span>
@@ -821,7 +870,7 @@ export const InfoPage: React.FC = () => {
                 Access Roles Across the Platform
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Switch perspectives to inspect how each role uses Huduma Hub chatrooms.
+                Switch perspectives to inspect how each role uses Huduma Hub.
               </p>
             </div>
 
@@ -839,7 +888,7 @@ export const InfoPage: React.FC = () => {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setRoleTab(tabId)}
-                    className={`relative rounded-md px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                    className={`relative shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
                       active
                         ? 'text-black dark:text-white'
                         : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -870,11 +919,15 @@ export const InfoPage: React.FC = () => {
                 className="grid gap-8 lg:grid-cols-12"
               >
                 <div className="space-y-4 lg:col-span-5">
-                  <div className="text-xs font-semibold text-red-600 dark:text-red-400">{activeRole.label}</div>
+                  <div className="text-xs font-semibold text-red-600 dark:text-red-400">
+                    {activeRole.label}
+                  </div>
                   <h3 className="font-display text-2xl font-bold text-black dark:text-white">
                     {activeRole.headline}
                   </h3>
-                  <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{activeRole.summary}</p>
+                  <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                    {activeRole.summary}
+                  </p>
                   <ul className="space-y-2 border-t border-neutral-200 pt-4 text-xs text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
                     {activeRole.highlights.map((item) => (
                       <li key={item} className="flex items-start gap-2">
@@ -910,7 +963,7 @@ export const InfoPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Frequently Asked System Questions Accordion */}
+        {/* System FAQs Accordion */}
         <motion.section {...sectionReveal} className="py-12">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-4">
@@ -918,13 +971,13 @@ export const InfoPage: React.FC = () => {
                 Common Platform Questions
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                How <span className="font-mono font-semibold">#chatrooms</span>, private 1-to-1
-                chats, Access &amp; Visibility, two-factor sign-in, alerts, offline sync, and file
-                sharing work across the hub.
+                How <span className="font-mono font-semibold">#chatrooms</span>, sponsors &amp;
+                time-aware ads, department guides, face verification, media gestures, and offline
+                sync work across the hub.
               </p>
             </div>
 
-            <div className="divide-y divide-neutral-200 border-t border-b border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 lg:col-span-8">
+            <div className="divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 lg:col-span-8">
               {SYSTEM_FAQS.map((faq, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -962,7 +1015,7 @@ export const InfoPage: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Dedicated Huduma Centre Directory or First-Time Setup Launch */}
+        {/* Bottom CTA */}
         {bootstrap && (
           <motion.section {...sectionReveal}>
             {isFirstRunSetup ? (
@@ -976,8 +1029,8 @@ export const InfoPage: React.FC = () => {
                     Ready to launch your Huduma Centre service hub?
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                    Set up your branch identity, Huduma Centre emblem, and primary administrator account to
-                    configure security settings and create #general, topic #chatrooms, events, and service desks.
+                    Set up your branch identity, emblem, and primary administrator account to
+                    configure security settings and launch rooms, events, desks, and partners.
                   </p>
                 </div>
                 <Link to="/login">
@@ -995,12 +1048,11 @@ export const InfoPage: React.FC = () => {
                     <span>Active Huduma Centre Directory</span>
                   </div>
                   <h2 className="mt-2 font-display text-xl font-bold tracking-tight text-black dark:text-white">
-                    Looking for public #chatrooms, upcoming events, branch hours, or service desks?
+                    Looking for public #chatrooms, events, partners, or service desks?
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                    Visit the Huduma Centre directory to browse public #chatrooms, view upcoming
-                    centre events, review room Access &amp; Visibility rules, check branch hours,
-                    and connect with registered counters.
+                    Visit the Huduma Centre directory to browse public #chatrooms, upcoming events,
+                    local partners, branch hours, and registered counters.
                   </p>
                 </div>
                 <Link to="/centre">

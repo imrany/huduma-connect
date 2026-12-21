@@ -2006,12 +2006,6 @@ export const DirectMessagesPage: React.FC = () => {
         onSelect: () => void navigate({to: '/centre'}),
       },
       {
-        id: 'ws-system-info',
-        label: 'System info',
-        icon: <Info />,
-        onSelect: () => void navigate({to: '/info'}),
-      },
-      {
         id: 'ws-account-settings',
         label: 'Account settings',
         icon: <Settings />,
