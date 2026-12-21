@@ -1289,22 +1289,6 @@ export const api = {
       body: JSON.stringify(body || {}),
     }),
 
-  getSetupEnvironmentStatus: () =>
-    apiFetch<EnvironmentStatusSnapshot>('/api/auth/setup-environment'),
-
-  applySetupEnvironment: (body: {
-    environmentText?: string;
-    variables?: Record<string, string>;
-    connectDatabase?: boolean;
-    sslMode?: PgSslMode;
-    autoCreateDatabase?: boolean;
-    passcode?: string;
-  }) =>
-    apiFetch<EnvironmentApplyResult>('/api/auth/setup-environment/apply', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-
   registerCitizen: (body: {
     name: string;
     email: string;

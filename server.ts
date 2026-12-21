@@ -118,7 +118,6 @@ import {
 import {
   activeStorageDriver,
   deleteStoredFile,
-  getStorageRuntimeStatus,
   initStorage,
   migrateLocalStorageToEncrypted,
   putStoredFile,
@@ -133,7 +132,6 @@ import {
   saveAndApplyEnvironmentConfiguration,
   syncAllAppliedEnvironmentToDatabase,
   testEnvironmentSection,
-  validateAndNormalizeEnvironmentInput,
 } from './server/environmentConfig.ts';
 import {
   ENVIRONMENT_CATEGORY_ORDER,
@@ -3694,124 +3692,6 @@ async function startServer() {
       } catch (err) {
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Could not switch to local SQLite.',
-        });
-      }
-    },
-  );
-
-  // First-run setup step: inspect masked environment variable status before an admin exists
-  app.get('/api/auth/setup-environment', setupDbLimiter, async (_req: Request, res: Response) => {
-    try {
-      const existingAdmins = await db
-        .select({id: users.id})
-        .from(users)
-        .where(eq(users.role, 'admin'))
-        .limit(1);
-      if (existingAdmins.length > 0) {
-        res.status(403).json({
-          error: 'Initial setup is complete. Sign in as administrator to manage environment configuration.',
-        });
-        return;
-      }
-      const status = await getEnvironmentConfigurationStatus();
-      res.json(status);
-    } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to inspect environment configuration.',
-      });
-    }
-  });
-
-  // First-run setup step: import, persist (encrypted + DB synced), and apply full project environment variables
-  app.post(
-    '/api/auth/setup-environment/apply',
-    setupDbLimiter,
-    async (req: Request, res: Response) => {
-      if (!(await assertFirstRunSetupDbAccess(req, res))) return;
-      const {environmentText, variables, connectDatabase, sslMode, autoCreateDatabase} =
-        (req.body || {}) as {
-          environmentText?: string;
-          variables?: Record<string, string>;
-          connectDatabase?: boolean;
-          sslMode?: string;
-          autoCreateDatabase?: boolean;
-        };
-
-      if (
-        (typeof environmentText !== 'string' || !environmentText.trim()) &&
-        (!variables || typeof variables !== 'object' || Object.keys(variables).length === 0)
-      ) {
-        res.status(400).json({error: 'Paste your .env configuration before applying.'});
-        return;
-      }
-
-      try {
-        const shouldConnectDb = Boolean(connectDatabase);
-        // Validate every recognized variable before attempting any DB connection or mutation
-        const validated = validateAndNormalizeEnvironmentInput({environmentText, variables});
-        const {detectedDatabaseUrl, detectedSslMode} = validated;
-
-        let databaseConnected = false;
-        let databaseCreated = false;
-        let hasExistingAdmin = false;
-        let databaseTarget: {
-          host: string;
-          port: number;
-          database: string;
-          sslMode: 'auto' | 'require' | 'no-verify' | 'disable';
-        } | null = null;
-        let migrationsTotal: number | undefined;
-
-        if (shouldConnectDb && detectedDatabaseUrl) {
-          const resolvedSsl = normalizeSslMode(sslMode || detectedSslMode);
-          const dbResult = await configurePostgresForInitialSetup({
-            databaseUrl: detectedDatabaseUrl,
-            sslMode: resolvedSsl,
-            autoCreateDatabase: autoCreateDatabase !== false,
-          });
-          databaseConnected = true;
-          databaseCreated = dbResult.createdDatabase;
-          hasExistingAdmin = dbResult.hasExistingAdmin;
-          databaseTarget = dbResult.target;
-          migrationsTotal =
-            dbResult.migrationRunResult.applied.length + dbResult.migrationRunResult.skipped.length;
-        }
-
-        // Persist all recognized env variables encrypted on disk and sync portable settings into the active DB
-        const syncedResult = await saveAndApplyEnvironmentConfiguration({
-          environmentText,
-          variables,
-          persistDatabaseConnectionKeys: databaseConnected,
-          syncToDatabase: true,
-        });
-
-        await refreshRuntimeCachesAfterDbCutover();
-        broadcastConfigUpdated();
-
-        res.json({
-          ok: true,
-          appliedKeys: syncedResult.appliedKeys,
-          skippedKeys: syncedResult.skippedKeys,
-          invalidLines: syncedResult.invalidLines,
-          syncedDatabaseKeys: syncedResult.syncedDatabaseKeys,
-          requiresRestartKeys: syncedResult.requiresRestartKeys,
-          warnings: syncedResult.warnings,
-          detectedDatabaseUrl: syncedResult.detectedDatabaseUrl,
-          detectedSslMode: syncedResult.detectedSslMode,
-          databaseConnected,
-          ...(databaseConnected
-            ? {
-                databaseCreated,
-                hasExistingAdmin,
-                databaseTarget,
-                migrationsTotal,
-              }
-            : {}),
-          storage: getStorageRuntimeStatus(),
-        });
-      } catch (err) {
-        res.status(400).json({
-          error: sanitizePgErrorMessage(err),
         });
       }
     },
