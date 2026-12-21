@@ -83,7 +83,11 @@ import {
 } from './server/notifications.ts';
 import {createLinkPreviewHandler} from './server/link-preview.ts';
 import {createRateLimiter, getClientIp} from './server/rate-limit.ts';
-import {fetchSafeLogoAsset, lookupDepartmentProfile} from './server/web-intel.ts';
+import {
+  fetchDepartmentLiveGuide,
+  fetchSafeLogoAsset,
+  lookupDepartmentProfile,
+} from './server/web-intel.ts';
 import {
   startEventReminderScheduler,
   stopEventReminderScheduler,
@@ -9681,6 +9685,49 @@ async function startServer() {
       branding: await getBrandingPayload(),
     });
   });
+
+  const departmentLiveGuideLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 20,
+    keyPrefix: 'dept-live-guide',
+    keyGenerator: (req) => String((req as AuthenticatedRequest).user?.id || getClientIp(req)),
+  });
+
+  // Live Official Guide for Public Department Page (async scrape from official site/Wikidata, strictly DB-derived)
+  app.get(
+    '/api/public/departments/:slug/live-guide',
+    departmentLiveGuideLimiter,
+    async (req: Request, res: Response) => {
+      const dept = await getDepartmentBySlug(String(req.params.slug));
+      if (!dept || dept.isGeneral || getDeptRoomType(dept) === 'custom' || !dept.isApproved) {
+        res.status(404).json({error: 'Department not found'});
+        return;
+      }
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      try {
+        const guide = await fetchDepartmentLiveGuide({
+          name: dept.name,
+          shortCode: dept.shortCode,
+          companyEmail: dept.companyEmail,
+          forceRefresh,
+        });
+        res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'public, max-age=180');
+        res.json(guide);
+      } catch {
+        res.json({
+          found: false,
+          fetchedAt: new Date().toISOString(),
+          contactEmails: [],
+          contactPhones: [],
+          services: [],
+          requirements: [],
+          updates: [],
+          faqs: [],
+          helpfulLinks: [],
+        });
+      }
+    },
+  );
 
   // Channels visible to current user (citizens see #general + joined departments + invited custom rooms)
   app.get('/api/channels', requireAuth, async (req: AuthenticatedRequest, res: Response) => {

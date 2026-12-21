@@ -3,20 +3,26 @@ import {Link, useNavigate, useParams} from '@tanstack/react-router';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  ExternalLink,
   EyeOff,
   Globe,
   Hash,
+  HelpCircle,
   Lock,
   Mail,
   MapPin,
   MessageSquare,
+  Newspaper,
   Pencil,
   Phone,
   QrCode,
+  RefreshCw,
   ScanFace,
   ScrollText,
   ShieldCheck,
@@ -73,6 +79,26 @@ function parseAccentRgb(hex?: string | null): [number, number, number] {
   return [5, 150, 105];
 }
 
+function safeExternalHref(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatHostLabel(raw?: string | null): string | null {
+  const safe = safeExternalHref(raw);
+  if (!safe) return null;
+  try {
+    return new URL(safe).hostname.replace(/^www\./i, '');
+  } catch {
+    return null;
+  }
+}
+
 export const DepartmentPublicPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -84,12 +110,33 @@ export const DepartmentPublicPage: React.FC = () => {
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+  const [refreshingGuide, setRefreshingGuide] = useState(false);
 
   const {data, isLoading, error} = useQuery({
     queryKey: ['public-department', slug, user?.id],
     queryFn: () => api.getPublicDepartment(slug),
     retry: 1,
   });
+  const liveGuideQuery = useQuery({
+    queryKey: ['public-department-live-guide', slug],
+    queryFn: () => api.getPublicDepartmentLiveGuide(slug),
+    enabled: Boolean(data?.department && isOnline),
+    staleTime: 10 * 60 * 1000,
+    retry: 0,
+  });
+
+  const handleRefreshLiveGuide = async () => {
+    if (!isOnline || refreshingGuide) return;
+    setRefreshingGuide(true);
+    try {
+      const fresh = await api.getPublicDepartmentLiveGuide(slug, {refresh: true});
+      queryClient.setQueryData(['public-department-live-guide', slug], fresh);
+    } catch {
+      toast.error('Could not refresh live department info right now.');
+    } finally {
+      setRefreshingGuide(false);
+    }
+  };
   const backNav = useGoBack('/centre', data?.branding?.centerName || 'Huduma Centre', {
     isAuthenticated: Boolean(user),
     centreName: data?.branding?.centerName,
@@ -779,6 +826,383 @@ export const DepartmentPublicPage: React.FC = () => {
                       </ol>
                     )}
                   </div>
+                </section>
+              );
+            })()}
+
+            {/* Live Official Guide (real-time info fetched from official website / public directory) */}
+            {(() => {
+              const guide = liveGuideQuery.data;
+              const existingDesc = (dept.description || '').trim().toLowerCase();
+              const existingServices = new Set(
+                parseServicesList(dept.servicesOffered).map((s) => s.toLowerCase()),
+              );
+              const existingEmails = new Set(
+                dept.companyEmail ? [dept.companyEmail.trim().toLowerCase()] : [],
+              );
+              const existingPhones = new Set(
+                dept.companyPhone ? [dept.companyPhone.replace(/\s+/g, '')] : [],
+              );
+
+              const extraSummary =
+                guide?.summary && guide.summary.trim().toLowerCase() !== existingDesc
+                  ? guide.summary.trim()
+                  : null;
+              const extraServices = (guide?.services || []).filter(
+                (s) => !existingServices.has(s.trim().toLowerCase()),
+              );
+              const extraEmails = (guide?.contactEmails || []).filter(
+                (e) => !existingEmails.has(e.trim().toLowerCase()),
+              );
+              const extraPhones = (guide?.contactPhones || []).filter(
+                (p) => !existingPhones.has(p.replace(/\s+/g, '')),
+              );
+              const extraHours =
+                guide?.serviceHours &&
+                guide.serviceHours.trim().toLowerCase() !==
+                  (dept.serviceHours || '').trim().toLowerCase()
+                  ? guide.serviceHours.trim()
+                  : null;
+              const requirements = guide?.requirements || [];
+              const updates = guide?.updates || [];
+              const faqs = guide?.faqs || [];
+              const helpfulLinks = (guide?.helpfulLinks || []).filter((l) =>
+                Boolean(safeExternalHref(l.url)),
+              );
+              const sourceHref = safeExternalHref(guide?.websiteUrl);
+              const sourceHost = formatHostLabel(guide?.websiteUrl);
+              const hasAnyContent = Boolean(
+                extraSummary ||
+                  extraServices.length ||
+                  extraEmails.length ||
+                  extraPhones.length ||
+                  extraHours ||
+                  requirements.length ||
+                  updates.length ||
+                  faqs.length ||
+                  helpfulLinks.length ||
+                  sourceHref,
+              );
+
+              if (!liveGuideQuery.isLoading && !hasAnyContent && !isOnline) {
+                return null;
+              }
+
+              return (
+                <section className="space-y-6 border-b border-neutral-200 pb-12 dark:border-neutral-800">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <BookOpen className="h-4 w-4" style={{color: deptAccent}} aria-hidden />
+                        <h2 className="font-display text-xl font-bold text-black dark:text-white">
+                          Live Official Guide
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                        {guide?.found && sourceHref && sourceHost ? (
+                          <>
+                            Pulled from{' '}
+                            <a
+                              href={sourceHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold hover:underline"
+                              style={{color: deptAccent}}
+                            >
+                              <span>{sourceHost}</span>
+                              <ExternalLink className="h-3 w-3" aria-hidden />
+                            </a>
+                            {guide.fetchedAt && (
+                              <>
+                                {' '}
+                                · Updated{' '}
+                                {new Date(guide.fetchedAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </>
+                            )}
+                          </>
+                        ) : liveGuideQuery.isLoading ? (
+                          `Checking official public sources for ${dept.name}…`
+                        ) : (
+                          `Real-time citizen guidance from official public pages for ${dept.name}.`
+                        )}
+                      </p>
+                    </div>
+
+                    {isOnline && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={refreshingGuide || liveGuideQuery.isLoading}
+                        onClick={() => void handleRefreshLiveGuide()}
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${
+                            refreshingGuide || liveGuideQuery.isLoading ? 'animate-spin' : ''
+                          }`}
+                          aria-hidden
+                        />
+                        <span>{refreshingGuide ? 'Refreshing…' : 'Refresh'}</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  {liveGuideQuery.isLoading ? (
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="h-28 animate-pulse rounded-xl border border-neutral-200 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/70" />
+                      <div className="h-28 animate-pulse rounded-xl border border-neutral-200 bg-neutral-100/70 dark:border-neutral-800 dark:bg-neutral-900/70" />
+                    </div>
+                  ) : !hasAnyContent ? (
+                    <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50/40 px-5 py-6 text-center dark:border-neutral-700 dark:bg-neutral-900/40">
+                      <Globe
+                        className="mx-auto h-5 w-5 text-neutral-400 dark:text-neutral-500"
+                        aria-hidden
+                      />
+                      <p className="mt-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                        No live official page could be reached right now.
+                      </p>
+                      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                        Start a personal chat with {dept.name} officers above for accurate desk guidance.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {extraSummary && (
+                        <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 text-sm leading-relaxed text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
+                          {extraSummary}
+                        </div>
+                      )}
+
+                      <div className="grid gap-5 md:grid-cols-2">
+                        {requirements.length > 0 && (
+                          <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2
+                                className="h-4 w-4 shrink-0"
+                                style={{color: deptAccent}}
+                                aria-hidden
+                              />
+                              <h3 className="text-sm font-bold text-black dark:text-white">
+                                Requirements &amp; What to Prepare
+                              </h3>
+                            </div>
+                            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                              {requirements.map((item, idx) => (
+                                <li
+                                  key={`req-${idx}-${item.slice(0, 16)}`}
+                                  className="flex items-start gap-2"
+                                >
+                                  <span
+                                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                                    style={{backgroundColor: deptAccent}}
+                                    aria-hidden
+                                  />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {extraServices.length > 0 && (
+                          <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                            <div className="flex items-center gap-2">
+                              <Hash
+                                className="h-4 w-4 shrink-0"
+                                style={{color: deptAccent}}
+                                aria-hidden
+                              />
+                              <h3 className="text-sm font-bold text-black dark:text-white">
+                                Online Services Found
+                              </h3>
+                            </div>
+                            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+                              {extraServices.map((svc, idx) => (
+                                <li
+                                  key={`svc-${idx}-${svc.slice(0, 16)}`}
+                                  className="flex items-start gap-2"
+                                >
+                                  <Check
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    style={{color: deptAccent}}
+                                    aria-hidden
+                                  />
+                                  <span>{svc}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {updates.length > 0 && (
+                          <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                            <div className="flex items-center gap-2">
+                              <Newspaper
+                                className="h-4 w-4 shrink-0"
+                                style={{color: deptAccent}}
+                                aria-hidden
+                              />
+                              <h3 className="text-sm font-bold text-black dark:text-white">
+                                Latest Notices &amp; Updates
+                              </h3>
+                            </div>
+                            <ul className="mt-3 space-y-2.5 text-xs leading-relaxed">
+                              {updates.map((item, idx) => {
+                                const href = safeExternalHref(item.url);
+                                return (
+                                  <li key={`upd-${idx}-${item.title.slice(0, 16)}`}>
+                                    {href ? (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="group inline-flex items-start gap-1.5 font-medium text-neutral-800 transition hover:underline dark:text-neutral-200"
+                                      >
+                                        <span>{item.title}</span>
+                                        <ExternalLink
+                                          className="mt-0.5 h-3 w-3 shrink-0 text-neutral-400 group-hover:text-neutral-600 dark:group-hover:text-neutral-300"
+                                          aria-hidden
+                                        />
+                                      </a>
+                                    ) : (
+                                      <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                                        {item.title}
+                                      </span>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+
+                        {(extraHours || extraPhones.length > 0 || extraEmails.length > 0) && (
+                          <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                            <div className="flex items-center gap-2">
+                              <Phone
+                                className="h-4 w-4 shrink-0"
+                                style={{color: deptAccent}}
+                                aria-hidden
+                              />
+                              <h3 className="text-sm font-bold text-black dark:text-white">
+                                Additional Official Contacts &amp; Hours
+                              </h3>
+                            </div>
+                            <dl className="mt-3 space-y-2 text-xs text-neutral-700 dark:text-neutral-300">
+                              {extraHours && (
+                                <div className="flex items-start gap-2">
+                                  <Clock
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    style={{color: deptAccent}}
+                                    aria-hidden
+                                  />
+                                  <span>{extraHours}</span>
+                                </div>
+                              )}
+                              {extraPhones.map((phone) => (
+                                <div key={phone} className="flex items-center gap-2">
+                                  <Phone
+                                    className="h-3.5 w-3.5 shrink-0"
+                                    style={{color: deptAccent}}
+                                    aria-hidden
+                                  />
+                                  <span className="font-medium text-black dark:text-white">
+                                    {phone}
+                                  </span>
+                                </div>
+                              ))}
+                              {extraEmails.map((email) => (
+                                <div key={email} className="flex items-center gap-2">
+                                  <Mail
+                                    className="h-3.5 w-3.5 shrink-0"
+                                    style={{color: deptAccent}}
+                                    aria-hidden
+                                  />
+                                  <span className="break-all font-medium text-black dark:text-white">
+                                    {email}
+                                  </span>
+                                </div>
+                              ))}
+                            </dl>
+                          </div>
+                        )}
+                      </div>
+
+                      {faqs.length > 0 && (
+                        <div className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+                          <div className="flex items-center gap-2">
+                            <HelpCircle
+                              className="h-4 w-4 shrink-0"
+                              style={{color: deptAccent}}
+                              aria-hidden
+                            />
+                            <h3 className="text-sm font-bold text-black dark:text-white">
+                              Quick FAQs
+                            </h3>
+                          </div>
+                          <div className="mt-3 divide-y divide-neutral-200 dark:divide-neutral-800">
+                            {faqs.map((faq, idx) => (
+                              <details
+                                key={`faq-${idx}-${faq.question.slice(0, 16)}`}
+                                className="group py-2.5 first:pt-0 last:pb-0"
+                              >
+                                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-black dark:text-white">
+                                  <span>{faq.question}</span>
+                                  <ChevronDown
+                                    className="h-3.5 w-3.5 shrink-0 text-neutral-400 transition group-open:rotate-180"
+                                    aria-hidden
+                                  />
+                                </summary>
+                                <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                                  {faq.answer}
+                                </p>
+                              </details>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {(helpfulLinks.length > 0 || sourceHref) && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {sourceHref && (
+                            <a
+                              href={sourceHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:opacity-85"
+                              style={{
+                                borderColor: headerBorderColor,
+                                color: deptAccent,
+                              }}
+                            >
+                              <Globe className="h-3.5 w-3.5" aria-hidden />
+                              <span>Official Website</span>
+                              <ExternalLink className="h-3 w-3" aria-hidden />
+                            </a>
+                          )}
+                          {helpfulLinks.map((link) => {
+                            const href = safeExternalHref(link.url);
+                            if (!href) return null;
+                            return (
+                              <a
+                                key={`${link.kind}-${href}`}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 transition hover:border-neutral-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600"
+                              >
+                                <span>{link.label}</span>
+                                <ExternalLink className="h-3 w-3 text-neutral-400" aria-hidden />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </section>
               );
             })()}

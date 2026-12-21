@@ -1721,6 +1721,39 @@ export const api = {
       branding: AppBranding;
     }>(`/api/public/departments/${slug}`),
 
+  getPublicDepartmentLiveGuide: (slug: string, options?: {refresh?: boolean}) =>
+    apiFetch<{
+      found: boolean;
+      fetchedAt: string;
+      sourceName?: string;
+      websiteUrl?: string;
+      summary?: string;
+      serviceHours?: string;
+      contactEmails: string[];
+      contactPhones: string[];
+      services: string[];
+      requirements: string[];
+      updates: Array<{title: string; url?: string}>;
+      faqs: Array<{question: string; answer: string}>;
+      helpfulLinks: Array<{
+        label: string;
+        url: string;
+        kind:
+          | 'portal'
+          | 'services'
+          | 'contact'
+          | 'faq'
+          | 'requirements'
+          | 'updates'
+          | 'downloads'
+          | 'about';
+      }>;
+    }>(
+      `/api/public/departments/${encodeURIComponent(slug)}/live-guide${
+        options?.refresh ? '?refresh=1' : ''
+      }`,
+    ),
+
   getChannels: () =>
     apiFetch<{
       channels: CachedChannel[];

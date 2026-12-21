@@ -42,6 +42,46 @@ export interface WebKnowledgeSnippet {
   serviceHours: string | null;
 }
 
+export interface DepartmentLiveGuideLink {
+  label: string;
+  url: string;
+  kind:
+    | 'portal'
+    | 'services'
+    | 'contact'
+    | 'faq'
+    | 'requirements'
+    | 'updates'
+    | 'downloads'
+    | 'about';
+}
+
+export interface DepartmentLiveGuideFaq {
+  question: string;
+  answer: string;
+}
+
+export interface DepartmentLiveGuideUpdate {
+  title: string;
+  url?: string;
+}
+
+export interface DepartmentLiveGuide {
+  found: boolean;
+  fetchedAt: string;
+  sourceName?: string;
+  websiteUrl?: string;
+  summary?: string;
+  serviceHours?: string;
+  contactEmails: string[];
+  contactPhones: string[];
+  services: string[];
+  requirements: string[];
+  updates: DepartmentLiveGuideUpdate[];
+  faqs: DepartmentLiveGuideFaq[];
+  helpfulLinks: DepartmentLiveGuideLink[];
+}
+
 export interface SafeLogoAsset {
   bytes: Buffer;
   contentType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'image/x-icon';
@@ -54,8 +94,15 @@ interface CacheEntry<T> {
   data: T;
 }
 
+const LIVE_GUIDE_POSITIVE_TTL_MS = 15 * 60 * 1000;
+const LIVE_GUIDE_NEGATIVE_TTL_MS = 3 * 60 * 1000;
+const LIVE_GUIDE_FORCE_COOLDOWN_MS = 60 * 1000;
+const LIVE_GUIDE_DEADLINE_MS = 8500;
+
 const deptCache = new Map<string, CacheEntry<DepartmentLookupResult>>();
 const deptInFlight = new Map<string, Promise<DepartmentLookupResult>>();
+const liveGuideCache = new Map<string, CacheEntry<DepartmentLiveGuide>>();
+const liveGuideInFlight = new Map<string, Promise<DepartmentLiveGuide>>();
 
 // ---------------------------------------------------------------------------
 // Network safety & SSRF protection
@@ -936,7 +983,16 @@ interface ParsedPage {
   services: string[];
   logoCandidates: string[];
   accentColor?: string;
-  subLinks: {contact?: URL; services?: URL; about?: URL};
+  subLinks: {
+    contact?: URL;
+    services?: URL;
+    about?: URL;
+    faq?: URL;
+    requirements?: URL;
+    updates?: URL;
+    downloads?: URL;
+  };
+  portalLinks: Array<{label: string; url: string}>;
 }
 
 function parseHtmlPage(html: string, finalUrl: URL, isServicesPage = false): ParsedPage {
@@ -1012,28 +1068,73 @@ function parseHtmlPage(html: string, finalUrl: URL, isServicesPage = false): Par
     if (ldLogo && !logoCandidates.includes(ldLogo)) logoCandidates.unshift(ldLogo);
   }
 
-  // Discover same-origin /contact, /services, /about links
+  // Discover same-origin /contact, /services, /about, /faq, /requirements, /news, /downloads links
   const subLinks: ParsedPage['subLinks'] = {};
-  for (const hm of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>/gi)) {
-    const rawHref = hm[1].trim();
-    if (/^(mailto:|tel:|javascript:)/i.test(rawHref)) continue;
+  const portalLinks: Array<{label: string; url: string}> = [];
+  const seenPortals = new Set<string>();
+  for (const hm of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const attrs = parseAttrs(hm[1]);
+    const rawHref = (attrs.href || '').trim();
+    if (!rawHref || /^(mailto:|tel:|javascript:|#)/i.test(rawHref)) continue;
     let resolved: URL;
     try {
       resolved = new URL(decodeEntities(rawHref), finalUrl.href);
     } catch {
       continue;
     }
-    if (resolved.origin !== finalUrl.origin) continue;
-    if (/\.(css|js|png|jpg|jpeg|webp|gif|svg|pdf|zip|docx?|xlsx?)$/i.test(resolved.pathname)) {
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') continue;
+    if (resolved.username || resolved.password) continue;
+    if (resolved.port && resolved.port !== '80' && resolved.port !== '443') continue;
+    if (!checkUrlSafety(resolved.href).allowed) continue;
+
+    const anchorText = stripTags(hm[2]).replace(/\s+/g, ' ').trim();
+    const p = resolved.pathname.toLowerCase();
+
+    if (resolved.origin !== finalUrl.origin) {
+      if (
+        portalLinks.length < 3 &&
+        /\.(go\.ke|or\.ke|ac\.ke)$/i.test(resolved.hostname) &&
+        /(portal|itax|ecitizen|selfservice|self-service|e-?service|apply|online)/i.test(
+          `${resolved.hostname} ${p} ${anchorText}`,
+        ) &&
+        !/\.(pdf|zip|docx?|xlsx?)$/i.test(p)
+      ) {
+        const key = resolved.origin + resolved.pathname;
+        if (!seenPortals.has(key)) {
+          seenPortals.add(key);
+          const cleanLabel =
+            anchorText.length >= 3 && anchorText.length <= 42 && !isJunkText(anchorText) && checkTextAppropriateness(anchorText).allowed
+              ? anchorText
+              : resolved.hostname.replace(/^www\./i, '');
+          portalLinks.push({label: cleanLabel, url: resolved.href});
+        }
+      }
       continue;
     }
-    const p = resolved.pathname.toLowerCase();
+
+    if (/\.(css|js|png|jpg|jpeg|webp|gif|svg|pdf|zip|docx?|xlsx?)$/i.test(p)) {
+      continue;
+    }
     if (!subLinks.contact && /^\/(?:contact(?:-us)?|reach-us|get-in-touch|support|help)(?:\/|$)/.test(p)) {
       subLinks.contact = resolved;
     } else if (!subLinks.services && /^\/(?:our-)?services?(?:\/|$)/.test(p)) {
       subLinks.services = resolved;
     } else if (!subLinks.about && /^\/(?:about(?:-us)?|who-we-are|overview)(?:\/|$)/.test(p)) {
       subLinks.about = resolved;
+    } else if (!subLinks.faq && /^\/(?:faqs?|frequently-asked(?:-questions)?|help-cent(?:re|er))(?:\/|$)/.test(p)) {
+      subLinks.faq = resolved;
+    } else if (
+      !subLinks.requirements &&
+      /^\/(?:requirements?|eligibility|how-to-apply|apply|documents?|procedures?|guidelines?)(?:\/|$)/.test(p)
+    ) {
+      subLinks.requirements = resolved;
+    } else if (
+      !subLinks.updates &&
+      /^\/(?:news|notices?|announcements?|updates?|press(?:-releases)?|alerts?|advisories?)(?:\/|$)/.test(p)
+    ) {
+      subLinks.updates = resolved;
+    } else if (!subLinks.downloads && /^\/(?:downloads?|forms?|resources?|publications?)(?:\/|$)/.test(p)) {
+      subLinks.downloads = resolved;
     }
   }
 
@@ -1050,6 +1151,7 @@ function parseHtmlPage(html: string, finalUrl: URL, isServicesPage = false): Par
     logoCandidates,
     accentColor: extractBrandAccentColor(html),
     subLinks,
+    portalLinks,
   };
 }
 
@@ -1580,6 +1682,535 @@ export async function queryLiveWebKnowledge(rawQuery: string): Promise<WebKnowle
       : [],
     serviceHours: profile.serviceHours || null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Live Public Department Guide Extraction (Real-Time Citizen Guidance)
+// ---------------------------------------------------------------------------
+
+const FREE_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'yahoo.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'icloud.com',
+  'proton.me',
+  'protonmail.com',
+  'mail.com',
+  'aol.com',
+  'zoho.com',
+]);
+
+function extractDomainFromEmail(email?: string | null): string | null {
+  if (!email) return null;
+  const trimmed = email.trim().toLowerCase();
+  const at = trimmed.lastIndexOf('@');
+  if (at <= 0 || at === trimmed.length - 1) return null;
+  const domain = trimmed.slice(at + 1);
+  if (!domain.includes('.') || FREE_EMAIL_DOMAINS.has(domain)) return null;
+  if (!/^[a-z0-9.-]+\.[a-z]{2,12}$/.test(domain)) return null;
+  return domain;
+}
+
+function cleanSnippetLine(raw: string, minLen: number, maxLen: number): string | null {
+  const txt = decodeEntities(raw)
+    .replace(/^[\u2022\-\*\d.)\s]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (txt.length < minLen || txt.length > maxLen) return null;
+  if (isChallengeOrErrorText(txt) || isJunkText(txt) || NAV_NOISE_RE.test(txt)) return null;
+  if (/^https?:\/\//i.test(txt) || txt.includes('@')) return null;
+  if (!checkTextAppropriateness(txt).allowed) return null;
+  return txt;
+}
+
+function extractRequirementsFromHtml(html: string, isDedicatedPage: boolean): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw: string) => {
+    const clean = cleanSnippetLine(raw, 12, 160);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+
+  const mainMatch = html.match(/<main\b[\s\S]*?<\/main>/i);
+  const scope = mainMatch ? mainMatch[0] : html;
+
+  // Prefer list items right after requirement/eligibility headings
+  const headingRe =
+    /<h[1-5][^>]*>[^<]*\b(?:requirements?|required\s+documents?|what\s+to\s+bring|eligibility|how\s+to\s+apply|documents?\s+needed|you\s+will\s+need|prerequisites?)\b[^<]*<\/h[1-5]>([\s\S]{0,3500})/gi;
+  for (const m of scope.matchAll(headingRe)) {
+    for (const lm of m[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      push(stripTags(lm[1]));
+      if (out.length >= 6) return out;
+    }
+  }
+
+  if (isDedicatedPage && out.length < 3) {
+    for (const lm of scope.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const txt = stripTags(lm[1]);
+      if (/(id|card|passport|certificate|copy|copies|original|pin|form|fee|receipt|proof|letter|number|application|document|registration)/i.test(txt)) {
+        push(txt);
+      }
+      if (out.length >= 6) break;
+    }
+  }
+
+  return out;
+}
+
+function extractUpdatesFromHtml(
+  html: string,
+  baseUrl: URL,
+  isDedicatedPage: boolean,
+): DepartmentLiveGuideUpdate[] {
+  const out: DepartmentLiveGuideUpdate[] = [];
+  const seen = new Set<string>();
+
+  const push = (rawTitle: string, rawHref?: string) => {
+    const title = cleanSnippetLine(rawTitle, 18, 120);
+    if (!title) return;
+    const key = title.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    let url: string | undefined;
+    if (rawHref && !/^(mailto:|tel:|javascript:|#)/i.test(rawHref.trim())) {
+      try {
+        const resolved = new URL(decodeEntities(rawHref.trim()), baseUrl.href);
+        if (
+          (resolved.protocol === 'https:' || resolved.protocol === 'http:') &&
+          !resolved.username &&
+          !resolved.password &&
+          checkUrlSafety(resolved.href).allowed
+        ) {
+          url = resolved.href;
+        }
+      } catch {
+        url = undefined;
+      }
+    }
+    out.push({title, ...(url ? {url} : {})});
+  };
+
+  const mainMatch = html.match(/<main\b[\s\S]*?<\/main>/i);
+  const scope = mainMatch ? mainMatch[0] : html;
+
+  // Prefer headings containing links inside articles or dedicated news/notices pages
+  const chunks = isDedicatedPage
+    ? [scope]
+    : [...scope.matchAll(/<article\b[\s\S]*?<\/article>/gi)].map((m) => m[0]);
+
+  if (chunks.length === 0 && !isDedicatedPage) {
+    const noticeSec = scope.match(
+      /<h[1-4][^>]*>[^<]*\b(?:latest\s+)?(?:news|notices?|announcements?|updates?|press\s+releases?|advisories?)\b[^<]*<\/h[1-4]>([\s\S]{0,5000})/i,
+    );
+    if (noticeSec?.[1]) chunks.push(noticeSec[1]);
+  }
+
+  for (const chunk of chunks) {
+    for (const m of chunk.matchAll(
+      /<h[234][^>]*>[\s\S]*?<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>[\s\S]*?<\/h[234]>/gi,
+    )) {
+      push(stripTags(m[2]), m[1]);
+      if (out.length >= 5) return out;
+    }
+    if (out.length < 3) {
+      for (const m of chunk.matchAll(
+        /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi,
+      )) {
+        const href = m[1];
+        if (!/(news|notice|announcement|update|press|advisory|alert|public-notice)/i.test(href)) {
+          continue;
+        }
+        push(stripTags(m[2]), href);
+        if (out.length >= 5) return out;
+      }
+    }
+  }
+
+  return out;
+}
+
+function extractFaqsFromHtml(html: string): DepartmentLiveGuideFaq[] {
+  const out: DepartmentLiveGuideFaq[] = [];
+  const seen = new Set<string>();
+  const push = (rawQ: string, rawA: string) => {
+    const question = cleanSnippetLine(rawQ, 12, 140);
+    const answer = cleanSnippetLine(rawA, 20, 320);
+    if (!question || !answer) return;
+    const key = question.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({question, answer});
+  };
+
+  // JSON-LD FAQPage schema
+  for (const m of html.matchAll(
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+  )) {
+    try {
+      const parsed = JSON.parse(m[1]) as unknown;
+      const visit = (node: unknown) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+          node.forEach(visit);
+          return;
+        }
+        const obj = node as Record<string, unknown>;
+        if (Array.isArray(obj['@graph'])) visit(obj['@graph']);
+        if (String(obj['@type'] || '').toLowerCase() === 'faqpage' && Array.isArray(obj.mainEntity)) {
+          for (const item of obj.mainEntity) {
+            if (!item || typeof item !== 'object') continue;
+            const q = item as Record<string, unknown>;
+            const name = typeof q.name === 'string' ? q.name : '';
+            const ansObj = q.acceptedAnswer as Record<string, unknown> | undefined;
+            const text = ansObj && typeof ansObj.text === 'string' ? stripTags(ansObj.text) : '';
+            push(name, text);
+            if (out.length >= 5) return;
+          }
+        }
+      };
+      visit(parsed);
+    } catch {
+      // ignore malformed JSON-LD
+    }
+    if (out.length >= 5) return out;
+  }
+
+  // HTML <details><summary>Q</summary>A</details>
+  for (const m of html.matchAll(
+    /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi,
+  )) {
+    push(stripTags(m[1]), stripTags(m[2]));
+    if (out.length >= 5) break;
+  }
+
+  return out;
+}
+
+function storeLiveGuideCache(key: string, data: DepartmentLiveGuide) {
+  if (liveGuideCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = liveGuideCache.keys().next().value;
+    if (oldest) liveGuideCache.delete(oldest);
+  }
+  const hasRich = Boolean(
+    data.summary ||
+      data.requirements.length ||
+      data.updates.length ||
+      data.faqs.length ||
+      data.services.length ||
+      data.helpfulLinks.length,
+  );
+  liveGuideCache.set(key, {
+    at: Date.now(),
+    ttl: data.found && hasRich ? LIVE_GUIDE_POSITIVE_TTL_MS : LIVE_GUIDE_NEGATIVE_TTL_MS,
+    data,
+  });
+}
+
+export async function fetchDepartmentLiveGuide(input: {
+  name: string;
+  shortCode?: string | null;
+  companyEmail?: string | null;
+  forceRefresh?: boolean;
+}): Promise<DepartmentLiveGuide> {
+  const query = String(input.name || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  const shortCode = String(input.shortCode || '').trim().slice(0, 12);
+  const emailDomain = extractDomainFromEmail(input.companyEmail);
+  const cacheKey = `${query.toLowerCase()}|${shortCode.toLowerCase()}|${emailDomain || ''}`;
+
+  if (query.length < 2) {
+    return {
+      found: false,
+      fetchedAt: new Date().toISOString(),
+      contactEmails: [],
+      contactPhones: [],
+      services: [],
+      requirements: [],
+      updates: [],
+      faqs: [],
+      helpfulLinks: [],
+    };
+  }
+
+  const cached = liveGuideCache.get(cacheKey);
+  if (cached) {
+    const age = Date.now() - cached.at;
+    if (!input.forceRefresh && age < cached.ttl) {
+      return cached.data;
+    }
+    if (input.forceRefresh && age < LIVE_GUIDE_FORCE_COOLDOWN_MS) {
+      return cached.data;
+    }
+  }
+
+  const inflight = liveGuideInFlight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<DepartmentLiveGuide> => {
+    const deadlineAt = Date.now() + LIVE_GUIDE_DEADLINE_MS;
+    const candidates: URL[] = [];
+    if (emailDomain) {
+      for (const host of [`www.${emailDomain}`, emailDomain]) {
+        try {
+          candidates.push(new URL(`https://${host}/`));
+        } catch {
+          // ignore
+        }
+      }
+    }
+    for (const url of buildCandidateOfficialUrls(query)) {
+      if (!candidates.some((c) => c.hostname === url.hostname)) {
+        candidates.push(url);
+      }
+    }
+    if (shortCode && shortCode.toUpperCase() !== 'GEN') {
+      for (const url of buildCandidateOfficialUrls(shortCode)) {
+        if (!candidates.some((c) => c.hostname === url.hostname)) {
+          candidates.push(url);
+        }
+      }
+    }
+
+    const [probed, wiki] = await Promise.all([
+      probeCandidateSites(query, candidates.slice(0, 10), deadlineAt),
+      fetchWikiAndWikidata(query, deadlineAt),
+    ]);
+    let siteResult = probed;
+
+    if (!siteResult && wiki?.websiteUrl && deadlineAt - Date.now() > 900) {
+      try {
+        const officialUrl = new URL(wiki.websiteUrl);
+        const fetched = await fetchHtmlPage(officialUrl, deadlineAt);
+        if (fetched) {
+          siteResult = {
+            ...fetched,
+            parsed: parseHtmlPage(fetched.html, fetched.finalUrl, false),
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!siteResult && !wiki) {
+      const parentQuery = resolveParentProgramQuery(query);
+      if (parentQuery && parentQuery.toLowerCase() !== query.toLowerCase() && deadlineAt - Date.now() > 1000) {
+        const parentGuide = await fetchDepartmentLiveGuide({
+          name: parentQuery,
+          forceRefresh: false,
+        });
+        if (parentGuide.found) {
+          storeLiveGuideCache(cacheKey, parentGuide);
+          return parentGuide;
+        }
+      }
+      const empty: DepartmentLiveGuide = {
+        found: false,
+        fetchedAt: new Date().toISOString(),
+        contactEmails: [],
+        contactPhones: [],
+        services: [],
+        requirements: [],
+        updates: [],
+        faqs: [],
+        helpfulLinks: [],
+      };
+      storeLiveGuideCache(cacheKey, empty);
+      return empty;
+    }
+
+    // Fetch up to 4 informative same-origin subpages in parallel
+    let contactRaw: {html: string; finalUrl: URL; parsed: ParsedPage} | null = null;
+    let servicesRaw: {html: string; finalUrl: URL; parsed: ParsedPage} | null = null;
+    let reqRaw: {html: string; finalUrl: URL; parsed: ParsedPage} | null = null;
+    let faqRaw: {html: string; finalUrl: URL; parsed: ParsedPage} | null = null;
+    let updatesRaw: {html: string; finalUrl: URL; parsed: ParsedPage} | null = null;
+
+    if (siteResult && deadlineAt - Date.now() > 700) {
+      const {subLinks} = siteResult.parsed;
+      const [cRes, sRes, rRes, fRes, uRes] = await Promise.all([
+        subLinks.contact ? fetchHtmlPage(subLinks.contact, deadlineAt) : Promise.resolve(null),
+        subLinks.services ? fetchHtmlPage(subLinks.services, deadlineAt) : Promise.resolve(null),
+        subLinks.requirements
+          ? fetchHtmlPage(subLinks.requirements, deadlineAt)
+          : Promise.resolve(null),
+        subLinks.faq ? fetchHtmlPage(subLinks.faq, deadlineAt) : Promise.resolve(null),
+        subLinks.updates ? fetchHtmlPage(subLinks.updates, deadlineAt) : Promise.resolve(null),
+      ]);
+      if (cRes) contactRaw = {...cRes, parsed: parseHtmlPage(cRes.html, cRes.finalUrl, false)};
+      if (sRes) servicesRaw = {...sRes, parsed: parseHtmlPage(sRes.html, sRes.finalUrl, true)};
+      if (rRes) reqRaw = {...rRes, parsed: parseHtmlPage(rRes.html, rRes.finalUrl, false)};
+      if (fRes) faqRaw = {...fRes, parsed: parseHtmlPage(fRes.html, fRes.finalUrl, false)};
+      if (uRes) updatesRaw = {...uRes, parsed: parseHtmlPage(uRes.html, uRes.finalUrl, false)};
+    }
+
+    const dedupeStrings = (arr: string[], limit: number): string[] => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of arr) {
+        const clean = item.trim();
+        const key = clean.toLowerCase();
+        if (!clean || seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
+
+    const contactEmails = dedupeStrings(
+      [
+        ...(contactRaw?.parsed.emails || []),
+        ...(siteResult?.parsed.emails || []),
+        ...(wiki?.email ? [wiki.email] : []),
+      ],
+      3,
+    );
+    const contactPhones = dedupeStrings(
+      [
+        ...(contactRaw?.parsed.phones || []),
+        ...(siteResult?.parsed.phones || []),
+        ...(wiki?.phone ? [wiki.phone] : []),
+      ],
+      3,
+    );
+    const serviceHours =
+      contactRaw?.parsed.serviceHours ||
+      siteResult?.parsed.serviceHours ||
+      reqRaw?.parsed.serviceHours;
+    const services = dedupeStrings(
+      [...(servicesRaw?.parsed.services || []), ...(siteResult?.parsed.services || [])],
+      8,
+    );
+
+    const requirements = dedupeStrings(
+      [
+        ...(reqRaw ? extractRequirementsFromHtml(reqRaw.html, true) : []),
+        ...(servicesRaw ? extractRequirementsFromHtml(servicesRaw.html, false) : []),
+        ...(siteResult ? extractRequirementsFromHtml(siteResult.html, false) : []),
+      ],
+      6,
+    );
+
+    const updatesPool: DepartmentLiveGuideUpdate[] = [
+      ...(updatesRaw ? extractUpdatesFromHtml(updatesRaw.html, updatesRaw.finalUrl, true) : []),
+      ...(siteResult ? extractUpdatesFromHtml(siteResult.html, siteResult.finalUrl, false) : []),
+    ];
+    const updates: DepartmentLiveGuideUpdate[] = [];
+    const seenUpdates = new Set<string>();
+    for (const u of updatesPool) {
+      const key = u.title.toLowerCase();
+      if (seenUpdates.has(key)) continue;
+      seenUpdates.add(key);
+      updates.push(u);
+      if (updates.length >= 5) break;
+    }
+
+    const faqsPool: DepartmentLiveGuideFaq[] = [
+      ...(faqRaw ? extractFaqsFromHtml(faqRaw.html) : []),
+      ...(siteResult ? extractFaqsFromHtml(siteResult.html) : []),
+    ];
+    const faqs: DepartmentLiveGuideFaq[] = [];
+    const seenFaqs = new Set<string>();
+    for (const f of faqsPool) {
+      const key = f.question.toLowerCase();
+      if (seenFaqs.has(key)) continue;
+      seenFaqs.add(key);
+      faqs.push(f);
+      if (faqs.length >= 5) break;
+    }
+
+    const helpfulLinks: DepartmentLiveGuideLink[] = [];
+    const seenLinks = new Set<string>();
+    const addLink = (label: string, rawUrl: string | undefined, kind: DepartmentLiveGuideLink['kind']) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+        if (!checkUrlSafety(parsed.href).allowed) return;
+        const key = parsed.origin + parsed.pathname.replace(/\/+$/, '');
+        if (seenLinks.has(key)) return;
+        seenLinks.add(key);
+        helpfulLinks.push({label, url: parsed.href, kind});
+      } catch {
+        // ignore
+      }
+    };
+
+    if (siteResult) {
+      for (const portal of siteResult.parsed.portalLinks) {
+        addLink(portal.label, portal.url, 'portal');
+      }
+      addLink('Online Services', siteResult.parsed.subLinks.services?.href, 'services');
+      addLink('Requirements & How to Apply', siteResult.parsed.subLinks.requirements?.href, 'requirements');
+      addLink('FAQs & Help', siteResult.parsed.subLinks.faq?.href, 'faq');
+      addLink('Forms & Downloads', siteResult.parsed.subLinks.downloads?.href, 'downloads');
+      addLink('Notices & Updates', siteResult.parsed.subLinks.updates?.href, 'updates');
+      addLink('Contact Official Desk', siteResult.parsed.subLinks.contact?.href, 'contact');
+      addLink('About Department', siteResult.parsed.subLinks.about?.href, 'about');
+    }
+
+    const summary =
+      (siteResult?.parsed.descriptionFromMeta ? siteResult.parsed.description : undefined) ||
+      wiki?.description ||
+      siteResult?.parsed.description ||
+      servicesRaw?.parsed.description;
+    const websiteUrl = siteResult?.finalUrl.href || wiki?.websiteUrl;
+    const sourceName = wiki?.name || siteResult?.parsed.siteName || siteResult?.parsed.title;
+
+    const guide: DepartmentLiveGuide = {
+      found: Boolean(
+        summary ||
+          services.length ||
+          requirements.length ||
+          updates.length ||
+          faqs.length ||
+          helpfulLinks.length ||
+          contactEmails.length ||
+          contactPhones.length ||
+          websiteUrl,
+      ),
+      fetchedAt: new Date().toISOString(),
+      sourceName,
+      websiteUrl,
+      summary,
+      serviceHours,
+      contactEmails,
+      contactPhones,
+      services,
+      requirements,
+      updates,
+      faqs,
+      helpfulLinks: helpfulLinks.slice(0, 7),
+    };
+    storeLiveGuideCache(cacheKey, guide);
+    return guide;
+  })()
+    .catch(
+      (): DepartmentLiveGuide => ({
+        found: false,
+        fetchedAt: new Date().toISOString(),
+        contactEmails: [],
+        contactPhones: [],
+        services: [],
+        requirements: [],
+        updates: [],
+        faqs: [],
+        helpfulLinks: [],
+      }),
+    )
+    .finally(() => {
+      liveGuideInFlight.delete(cacheKey);
+    });
+
+  liveGuideInFlight.set(cacheKey, task);
+  return task;
 }
 
 // ---------------------------------------------------------------------------
