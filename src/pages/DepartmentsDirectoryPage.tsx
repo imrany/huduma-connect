@@ -154,7 +154,10 @@ export const DepartmentsDirectoryPage: React.FC = () => {
         <header className="space-y-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+              <h1
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 Huduma service departments
               </h1>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -203,7 +206,7 @@ export const DepartmentsDirectoryPage: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setFilter(tab.id)}
-                    className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                    className={`rounded-md px-3 py-1.5 font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[36px] ${
                       active
                         ? 'bg-white text-black shadow-2xs dark:bg-neutral-800 dark:text-white'
                         : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'

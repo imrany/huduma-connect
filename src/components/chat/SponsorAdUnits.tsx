@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link, useNavigate} from '@tanstack/react-router';
-import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Sparkles, X} from 'lucide-react';
+import {CalendarDays, Clock, ExternalLink, Handshake, MapPin, Tag, X} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {api, type ServedSponsorAd} from '../../lib/api.ts';
 
@@ -23,7 +23,7 @@ function detectClientDevice(): 'mobile' | 'desktop' {
 
 function ContextBadgeIcon({tag}: {tag?: ServedSponsorAd['contextTag']}) {
   if (tag === 'holiday' || tag === 'event') return <CalendarDays className="h-3 w-3" aria-hidden />;
-  if (tag === 'moment' || tag === 'custom') return <Sparkles className="h-3 w-3" aria-hidden />;
+  if (tag === 'moment' || tag === 'custom') return <Tag className="h-3 w-3" aria-hidden />;
   if (tag === 'audience') return <MapPin className="h-3 w-3" aria-hidden />;
   return <Clock className="h-3 w-3" aria-hidden />;
 }
@@ -107,7 +107,7 @@ export const ChatroomSponsorBanner: React.FC<{
     >
       <div
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-0.5"
+        className="h-0.5 w-full"
         style={{backgroundColor: accent}}
       />
       <div className="flex items-center gap-2.5 px-3 py-1.5 sm:px-4">
@@ -115,7 +115,7 @@ export const ChatroomSponsorBanner: React.FC<{
           to="/partners/$slug"
           params={{slug: ad.sponsorSlug}}
           aria-label={`View ${ad.sponsorName} partner page`}
-          className="shrink-0"
+          className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
         >
           {ad.sponsorLogoUrl ? (
             <img
@@ -136,10 +136,13 @@ export const ChatroomSponsorBanner: React.FC<{
         <button
           type="button"
           onClick={() => void handleClick(ad)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left transition hover:opacity-85"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded text-left transition hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
         >
-          <span className="hidden shrink-0 rounded bg-neutral-200/80 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-neutral-600 sm:inline dark:bg-neutral-800 dark:text-neutral-300">
+          <span className="hidden shrink-0 text-[11px] font-semibold text-neutral-500 sm:inline dark:text-neutral-400">
             Sponsored
+          </span>
+          <span className="hidden text-neutral-300 sm:inline dark:text-neutral-700" aria-hidden="true">
+            ·
           </span>
           <span className="truncate text-xs font-semibold text-black dark:text-white">
             {ad.headline}
@@ -150,18 +153,18 @@ export const ChatroomSponsorBanner: React.FC<{
             </span>
           )}
           {showBadge && (
-            <span className="hidden shrink-0 items-center gap-1 text-[10px] font-medium text-emerald-700 lg:inline-flex dark:text-emerald-400">
+            <span className="hidden shrink-0 items-center gap-1 text-[11px] font-medium text-emerald-700 lg:inline-flex dark:text-emerald-400">
               <ContextBadgeIcon tag={ad.contextTag} />
               <span>{ad.contextBadge || ad.windowBadge}</span>
             </span>
           )}
         </button>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => void handleClick(ad)}
-            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-semibold text-white transition hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-semibold text-white transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[36px]"
             style={{backgroundColor: accent}}
           >
             <span>{ad.ctaLabel || 'View'}</span>
@@ -172,9 +175,9 @@ export const ChatroomSponsorBanner: React.FC<{
             onClick={() => setDismissedIds((prev) => [...prev, ad.campaignId])}
             aria-label="Hide partner banner"
             title="Dismiss"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
           >
-            <X className="h-3 w-3" aria-hidden />
+            <X className="h-3.5 w-3.5" aria-hidden />
           </button>
         </div>
       </div>
@@ -246,8 +249,8 @@ export const ChatroomSponsoredCard: React.FC<{
         </Link>
 
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-neutral-500 dark:text-neutral-400">
-            <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+            <span className="inline-flex items-center gap-1 font-semibold">
               <Handshake className="h-3 w-3" aria-hidden />
               <span>Sponsored · {ad.sponsorName}</span>
             </span>

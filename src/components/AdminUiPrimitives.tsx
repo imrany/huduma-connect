@@ -5,7 +5,7 @@ import {MediaImage} from './MediaPlaceholder.tsx';
 
 export const ADMIN_FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600';
-export const ADMIN_ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${ADMIN_FOCUS_RING}`;
+export const ADMIN_ROW_BTN = `inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[36px] ${ADMIN_FOCUS_RING}`;
 export const ADMIN_ROW_NEUTRAL = `${ADMIN_ROW_BTN} border-neutral-200 bg-white text-neutral-800 hover:border-black hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white`;
 export const ADMIN_ROW_DANGER = `${ADMIN_ROW_BTN} border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-400 dark:hover:bg-red-950/50`;
 export const ADMIN_ROW_SOLID_DANGER = `${ADMIN_ROW_BTN} border-red-600 bg-red-600 text-white hover:bg-red-700`;
@@ -378,7 +378,7 @@ export const AdminMenuChevronTrigger: React.FC<{
     aria-expanded={open}
     aria-label={ariaLabel}
     title="Actions (or right-click row)"
-    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition disabled:cursor-not-allowed disabled:opacity-50 ${ADMIN_FOCUS_RING} ${
+    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ${ADMIN_FOCUS_RING} ${
       open
         ? 'border-neutral-400 bg-neutral-200 text-black dark:border-neutral-600 dark:bg-neutral-800 dark:text-white'
         : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400 hover:text-black dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-neutral-500 dark:hover:text-white'

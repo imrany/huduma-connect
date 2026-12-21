@@ -1,4 +1,4 @@
-import {Check, ChevronRight, CornerDownLeft, Sparkles, X} from 'lucide-react';
+import {Check, ChevronRight, CornerDownLeft, ListChecks, X} from 'lucide-react';
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {cn} from '../lib/utils.ts';
 
@@ -350,7 +350,7 @@ export const RequirementsAutocompleteInput: React.FC<RequirementsAutocompleteInp
           >
             <div className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-neutral-400 dark:text-neutral-500">
               <span className="flex items-center gap-1">
-                <Sparkles className="h-3 w-3 text-red-600 dark:text-red-400" />
+                <ListChecks className="h-3 w-3 text-red-600 dark:text-red-400" />
                 <span>Predictions for &ldquo;{cleanQuery}&rdquo;</span>
               </span>
               <span className="font-mono text-[10px] text-neutral-400">Press Tab ⇥</span>

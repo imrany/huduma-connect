@@ -1805,7 +1805,7 @@ export const LoginPage: React.FC = () => {
                     framed
                   />
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       Centre ready
                     </div>
                     <div className="truncate text-sm font-bold text-neutral-900 dark:text-white">
@@ -2119,11 +2119,11 @@ export const LoginPage: React.FC = () => {
               className="space-y-5"
             >
               <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                  <Mail className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  <Mail className="h-3.5 w-3.5" aria-hidden />
                   <span>Email verification required</span>
                 </div>
-                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white" style={{textWrap: 'balance'}}>
                   Verify your email to sign in
                 </h1>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -2190,11 +2190,11 @@ export const LoginPage: React.FC = () => {
               className="space-y-5"
             >
               <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                  <Mail className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
+                  <Mail className="h-3.5 w-3.5" aria-hidden />
                   <span>Two-factor email verification</span>
                 </div>
-                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white" style={{textWrap: 'balance'}}>
                   Enter verification code
                 </h1>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -2294,11 +2294,11 @@ export const LoginPage: React.FC = () => {
           ) : face2faChallenge ? (
             <motion.div key="face-2fa-challenge" {...pageAnim} className="space-y-5">
               <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                   <span>Two-factor face verification</span>
                 </div>
-                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white" style={{textWrap: 'balance'}}>
                   Verify your face to continue
                 </h1>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -2331,11 +2331,11 @@ export const LoginPage: React.FC = () => {
           ) : deviceChallenge ? (
             <motion.div key="device-challenge" {...pageAnim} className="space-y-5">
               <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                  <Smartphone className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden />
                   <span>Single-device protection</span>
                 </div>
-                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-neutral-900 dark:text-white" style={{textWrap: 'balance'}}>
                   Verify &amp; link this device
                 </h1>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">

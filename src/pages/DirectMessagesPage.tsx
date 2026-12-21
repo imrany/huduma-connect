@@ -2803,7 +2803,7 @@ export const DirectMessagesPage: React.FC = () => {
       </div>
 
       <div className="rounded-lg border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+        <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
           Private conversation
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -3614,12 +3614,12 @@ export const DirectMessagesPage: React.FC = () => {
                                             {msg.senderName}
                                           </span>
                                           {msg.senderDepartmentShortCode ? (
-                                            <span className="rounded bg-emerald-100 px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                                            <span className="rounded bg-emerald-100 px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                                               {msg.senderDepartmentShortCode}
                                             </span>
                                           ) : badge ? (
                                             <span
-                                              className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
+                                              className={`rounded px-1.5 py-px text-[10px] font-semibold ${
                                                 msg.senderRole === 'manager'
                                                   ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                                                   : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'

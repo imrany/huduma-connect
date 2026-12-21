@@ -9,7 +9,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  Sparkles,
 } from 'lucide-react';
 import React, {useState} from 'react';
 import {MediaImage} from '../components/MediaPlaceholder.tsx';
@@ -210,7 +209,10 @@ export const PartnerPublicPage: React.FC = () => {
                 )}
               </div>
 
-              <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl">
+              <h1
+                className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl"
+                style={{textWrap: 'balance'}}
+              >
                 {partner.name}
               </h1>
               {partner.tagline && (
@@ -223,7 +225,7 @@ export const PartnerPublicPage: React.FC = () => {
                 href={websiteHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black shadow transition hover:bg-neutral-100"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black shadow transition hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(pointer:coarse)]:min-h-[40px]"
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden />
                 <span>Visit website</span>
@@ -237,7 +239,10 @@ export const PartnerPublicPage: React.FC = () => {
           {/* Main column */}
           <div className="space-y-6 lg:col-span-2">
             <Card className="p-6">
-              <h2 className="font-display text-lg font-bold text-black dark:text-white">
+              <h2
+                className="font-display text-lg font-bold text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 About {partner.name}
               </h2>
               <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -245,7 +250,7 @@ export const PartnerPublicPage: React.FC = () => {
                   `${partner.name} partners with ${centerName} to help fund digital citizen support and community connectivity under Huduma.`}
               </p>
               <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200">
-                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <Handshake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                 <p>
                   This sponsor helps fund {centerName} under Huduma so citizens can keep accessing
                   live reception chatrooms, service desk updates, and event reminders at no cost.
@@ -271,9 +276,9 @@ export const PartnerPublicPage: React.FC = () => {
                   {promotions.map((promo) => {
                     const promoUrl = safeExternalUrl(promo.targetUrl);
                     return (
-                      <Card key={promo.id} className="overflow-hidden">
+                      <Card key={promo.id} className="flex flex-col overflow-hidden">
                         {promo.imageUrl && (
-                          <div className="aspect-[16/9] w-full overflow-hidden border-b border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950">
+                          <div className="aspect-[16/9] w-full shrink-0 overflow-hidden border-b border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-950">
                             <MediaImage
                               src={promo.imageUrl}
                               alt={promo.headline}
@@ -283,7 +288,7 @@ export const PartnerPublicPage: React.FC = () => {
                             />
                           </div>
                         )}
-                        <div className="flex h-full flex-col p-4">
+                        <div className="flex flex-1 flex-col p-4">
                           <div className="flex items-center justify-between gap-2 text-[11px]">
                             <span
                               className={`font-semibold ${
@@ -307,14 +312,16 @@ export const PartnerPublicPage: React.FC = () => {
                             </p>
                           )}
                           {promoUrl && (
-                            <button
-                              type="button"
-                              onClick={() => void handlePromoClick(promo.id, promoUrl)}
-                              className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-neutral-500"
-                            >
-                              <span>{promo.ctaLabel || 'Learn more'}</span>
-                              <ExternalLink className="h-3 w-3" aria-hidden />
-                            </button>
+                            <div className="mt-auto pt-3">
+                              <button
+                                type="button"
+                                onClick={() => void handlePromoClick(promo.id, promoUrl)}
+                                className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition hover:border-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[38px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:hover:border-neutral-500"
+                              >
+                                <span>{promo.ctaLabel || 'Learn more'}</span>
+                                <ExternalLink className="h-3 w-3" aria-hidden />
+                              </button>
+                            </div>
                           )}
                         </div>
                       </Card>
@@ -328,7 +335,7 @@ export const PartnerPublicPage: React.FC = () => {
           {/* Sidebar */}
           <div className="space-y-4">
             <Card className="p-5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <h2 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
                 Contact &amp; location
               </h2>
               <dl className="mt-3 space-y-3 text-xs">
@@ -408,7 +415,7 @@ export const PartnerPublicPage: React.FC = () => {
 
             {otherPartners.length > 0 && (
               <Card className="p-5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <h2 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
                   More Huduma partners
                 </h2>
                 <div className="mt-3 space-y-2">

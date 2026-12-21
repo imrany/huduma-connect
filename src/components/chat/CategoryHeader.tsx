@@ -10,7 +10,7 @@ export const CategoryHeader: React.FC<{
   controlsId?: string;
   action?: React.ReactNode;
 }> = ({label, count, collapsible = false, collapsed = false, onToggle, controlsId, action}) => (
-  <div className="flex items-center justify-between gap-1 px-1.5 pb-1 pt-4 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+  <div className="flex items-center justify-between gap-1 px-1.5 pb-1 pt-4 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
     {collapsible && onToggle ? (
       <button
         type="button"

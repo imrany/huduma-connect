@@ -14,27 +14,31 @@ const TOAST_STYLES: Record<
   }
 > = {
   success: {
-    container: 'border-emerald-200 bg-white text-black shadow-lg',
-    iconWrap: 'text-emerald-600',
-    title: 'text-emerald-800',
+    container:
+      'border-emerald-200 bg-white text-black shadow-lg dark:border-emerald-900/70 dark:bg-neutral-900 dark:text-neutral-100',
+    iconWrap: 'text-emerald-600 dark:text-emerald-400',
+    title: 'text-emerald-800 dark:text-emerald-300',
     Icon: CheckCircle2,
   },
   error: {
-    container: 'border-red-200 bg-white text-black shadow-lg',
-    iconWrap: 'text-red-600',
-    title: 'text-red-800',
+    container:
+      'border-red-200 bg-white text-black shadow-lg dark:border-red-900/70 dark:bg-neutral-900 dark:text-neutral-100',
+    iconWrap: 'text-red-600 dark:text-red-400',
+    title: 'text-red-800 dark:text-red-300',
     Icon: AlertCircle,
   },
   warning: {
-    container: 'border-amber-200 bg-white text-black shadow-lg',
-    iconWrap: 'text-amber-600',
-    title: 'text-amber-800',
+    container:
+      'border-amber-200 bg-white text-black shadow-lg dark:border-amber-900/70 dark:bg-neutral-900 dark:text-neutral-100',
+    iconWrap: 'text-amber-600 dark:text-amber-400',
+    title: 'text-amber-800 dark:text-amber-300',
     Icon: AlertTriangle,
   },
   info: {
-    container: 'border-neutral-200 bg-white text-black shadow-lg',
-    iconWrap: 'text-red-600',
-    title: 'text-black',
+    container:
+      'border-neutral-200 bg-white text-black shadow-lg dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
+    iconWrap: 'text-red-600 dark:text-red-400',
+    title: 'text-black dark:text-white',
     Icon: Bell,
   },
 };
@@ -66,7 +70,7 @@ export const Toaster: React.FC = () => {
               <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${style.iconWrap}`} />
               <div className="min-w-0 flex-1">
                 <div className={`text-xs font-semibold ${style.title}`}>{toast.title}</div>
-                <p className="mt-0.5 text-xs leading-relaxed text-neutral-700 break-words">
+                <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                   {toast.message}
                 </p>
               </div>
@@ -74,7 +78,7 @@ export const Toaster: React.FC = () => {
                 type="button"
                 onClick={() => dismiss(toast.id)}
                 aria-label="Dismiss notification"
-                className="shrink-0 rounded-md p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-black"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition hover:bg-neutral-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-white [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

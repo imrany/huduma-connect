@@ -5467,7 +5467,7 @@ export const ChatWorkspacePage: React.FC = () => {
             type="button"
             onClick={() => toggleSectionCollapsed('profile-queue')}
             aria-expanded={!isSectionCollapsed('profile-queue')}
-            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
           >
             <ChevronDown
               aria-hidden
@@ -5511,7 +5511,7 @@ export const ChatWorkspacePage: React.FC = () => {
         {!isSectionCollapsed('profile-queue') && (
           <div className="mt-2.5 space-y-2.5 border-t border-neutral-100 pt-2.5 text-xs dark:border-neutral-800">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label className="mb-1 block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                   Assigned Officer
                 </label>
                 <Select
@@ -5535,7 +5535,7 @@ export const ChatWorkspacePage: React.FC = () => {
               </div>
 
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label className="mb-1 block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                   Priority &amp; Queue Order
                 </label>
                 <div className="flex items-center gap-1.5">
@@ -5589,7 +5589,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label className="mb-1 block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                     Stage
                   </label>
                   <Select
@@ -5611,7 +5611,7 @@ export const ChatWorkspacePage: React.FC = () => {
                   </Select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label className="mb-1 block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                     Ticket State
                   </label>
                   <Select
@@ -5701,7 +5701,7 @@ export const ChatWorkspacePage: React.FC = () => {
                       type="button"
                       onClick={() => toggleSectionCollapsed('profile-face')}
                       aria-expanded={!isSectionCollapsed('profile-face')}
-                      className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                      className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                     >
                       <ChevronDown
                         aria-hidden
@@ -5930,7 +5930,7 @@ export const ChatWorkspacePage: React.FC = () => {
                 type="button"
                 onClick={() => toggleSectionCollapsed('profile-notes')}
                 aria-expanded={!isSectionCollapsed('profile-notes')}
-                className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
               >
                 <ChevronDown
                   aria-hidden
@@ -6057,7 +6057,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     type="button"
                     onClick={() => toggleSectionCollapsed('profile-identity')}
                     aria-expanded={!isSectionCollapsed('profile-identity')}
-                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[10px] font-bold uppercase tracking-wide text-neutral-500 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
                   >
                     <ChevronDown
                       aria-hidden
@@ -6130,7 +6130,7 @@ export const ChatWorkspacePage: React.FC = () => {
                     .filter((item) => item.value)
                     .map((item) => (
                       <div key={item.key}>
-                        <dt className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                        <dt className="flex items-center justify-between gap-2 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                           <span>{item.label}</span>
                           {item.isLocked && !isReadOnlyManager && item.requestScope && (
                             <button
@@ -6138,7 +6138,7 @@ export const ChatWorkspacePage: React.FC = () => {
                               onClick={() =>
                                 openDataAccessDialog(item.requestScope, item.requestPurpose)
                               }
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold normal-case text-red-600 hover:underline dark:text-red-400"
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-600 hover:underline dark:text-red-400"
                             >
                               <Lock className="h-2.5 w-2.5" />
                               <span>Request</span>
@@ -6175,7 +6175,7 @@ export const ChatWorkspacePage: React.FC = () => {
 
                 {selectedInquiry.citizenNationalIdCardUrl ? (
                   <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                       <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                       <span>Encrypted ID card on file</span>
                     </div>
@@ -6322,8 +6322,8 @@ export const ChatWorkspacePage: React.FC = () => {
 
       <div className="rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-            Desk Summary
+          <span className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+            Desk summary
           </span>
           {canEditActiveDesk && (
             <Link
@@ -6359,20 +6359,13 @@ export const ChatWorkspacePage: React.FC = () => {
           {activeChannel.servicesOffered && activeChannel.servicesOffered.trim() && (
             <div className="border-t border-neutral-100 pt-2 dark:border-neutral-800">
               <dt className="text-neutral-500 dark:text-neutral-400">Services offered</dt>
-              <dd className="mt-1 flex flex-wrap gap-1">
+              <dd className="mt-1 text-[11px] leading-relaxed text-neutral-700 dark:text-neutral-300">
                 {activeChannel.servicesOffered
                   .split(/[\r\n,;]+/)
                   .map((s) => s.trim())
                   .filter(Boolean)
                   .slice(0, 8)
-                  .map((service, idx) => (
-                    <span
-                      key={idx}
-                      className="rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-200"
-                    >
-                      {service}
-                    </span>
-                  ))}
+                  .join(' · ')}
               </dd>
             </div>
           )}
@@ -6495,7 +6488,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         onClick={() => void handleStartPrivateChat(p.id, p.role)}
                         aria-label={`Message ${p.name} privately`}
                         title={`Message ${p.name} privately`}
-                        className={`shrink-0 rounded p-1 text-neutral-500 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-500 opacity-0 transition hover:bg-neutral-200 hover:text-black focus:opacity-100 group-hover:opacity-100 dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-white [@media(hover:none)]:opacity-100 ${FOCUS_RING}`}
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
                       </button>
@@ -8093,18 +8086,18 @@ export const ChatWorkspacePage: React.FC = () => {
                                 {asDept && officerShortCode ? (
                                   <>
                                     <span
-                                      className="rounded px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wide text-white"
+                                      className="rounded px-1.5 py-px font-mono text-[10px] font-bold tracking-wide text-white"
                                       style={{backgroundColor: officerAccentColor || '#059669'}}
                                     >
                                       {officerShortCode}
                                     </span>
-                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                                    <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                                       Department
                                     </span>
                                   </>
                                 ) : badge && msg.senderRole !== 'department' ? (
                                   <span
-                                    className={`rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${
+                                    className={`rounded px-1.5 py-px text-[10px] font-semibold ${
                                       msg.senderRole === 'manager'
                                         ? 'bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                                         : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
@@ -8138,7 +8131,7 @@ export const ChatWorkspacePage: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => selectCitizen(msg.citizenId ?? null)}
-                                      className="rounded-full bg-neutral-100 px-2 py-px text-[11px] font-medium text-neutral-600 hover:bg-neutral-200 hover:text-black dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
+                                      className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-200 hover:text-black dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
                                     >
                                       in {msg.citizenName}’s chat
                                     </button>
@@ -9267,12 +9260,12 @@ export const ChatWorkspacePage: React.FC = () => {
                                   transition={FAST_TRANSITION}
                                   className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
                                 >
-                                  <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
+                                  <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-3.5 py-2 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400">
                                     <span>
                                       Mention Department or Member in{' '}
                                       {activeChannel?.isGeneral ? '#general' : activeChannel?.name}
                                     </span>
-                                    <span className="hidden font-mono text-[10px] normal-case text-neutral-400 sm:inline">
+                                    <span className="hidden font-mono text-[10px] font-normal text-neutral-400 sm:inline">
                                       ↑↓ navigate · Enter select
                                     </span>
                                   </div>

@@ -61,9 +61,10 @@ export const PrivacyPolicyPage: React.FC = () => {
               onClick={backNav.goBack}
               aria-label={backNav.label}
               title={backNav.label}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:text-neutral-400 dark:hover:text-white"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+              <span>{backNav.label}</span>
             </button>
             {!isFirstRunSetup && bootstrap?.hasAdmin && (
               <Link

@@ -207,11 +207,19 @@ export const AdminAttentionReminder: React.FC = () => {
     (h) => h.action !== 'department_registered' && h.action !== 'citizen_registered',
   )?.summary;
 
+  const isChatWorkspaceRoute =
+    pathname === '/channels' ||
+    pathname.startsWith('/channels/') ||
+    pathname === '/dm' ||
+    pathname.startsWith('/dm/');
+
   return (
     <aside
       role="region"
       aria-label="Administrator activity briefing"
-      className="fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-md rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 print:hidden"
+      className={`fixed right-4 z-40 w-[calc(100vw-2rem)] max-w-md rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 print:hidden ${
+        isChatWorkspaceRoute ? 'top-14' : 'bottom-4'
+      }`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -235,7 +243,7 @@ export const AdminAttentionReminder: React.FC = () => {
           type="button"
           onClick={dismissCurrent}
           aria-label="Remind me later"
-          className="rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
         >
           <X className="h-4 w-4" />
         </button>

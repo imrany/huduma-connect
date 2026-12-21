@@ -338,6 +338,14 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               Huduma Centre
             </Link>
 
+            <Link
+              to="/info"
+              aria-current={activeTab === 'info' ? 'page' : undefined}
+              className={`${hideExplore ? 'inline' : 'hidden md:inline'} ${linkClass(activeTab === 'info')}`}
+            >
+              About
+            </Link>
+
             {!hideExplore && (
               <DropdownMenu
                 align="left"
@@ -349,7 +357,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                     onClick={toggle}
                     aria-expanded={open}
                     aria-haspopup="menu"
-                    className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors sm:h-auto sm:px-1 sm:py-1 sm:text-sm sm:font-medium ${FOCUS_RING} ${
+                    className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors sm:h-auto sm:px-1 sm:py-1 sm:text-sm sm:font-medium [@media(pointer:coarse)]:min-h-[40px] ${FOCUS_RING} ${
                       light
                         ? 'text-white/85 hover:bg-white/10 hover:text-white sm:hover:bg-transparent'
                         : 'text-neutral-700 hover:bg-neutral-100 hover:text-black dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white sm:hover:bg-transparent sm:dark:hover:bg-transparent'
@@ -395,6 +403,15 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                       }}
                     >
                       Centre events
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Info className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        close();
+                        void navigate({to: '/info'});
+                      }}
+                    >
+                      About Huduma Hub
                     </DropdownMenuItem>
                   </>
                 )}

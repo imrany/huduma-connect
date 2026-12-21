@@ -270,7 +270,10 @@ export const PosterEditPage: React.FC = () => {
 
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl">
+              <h1
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white sm:text-3xl"
+                style={{textWrap: 'balance'}}
+              >
                 Edit Poster
               </h1>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -279,8 +282,9 @@ export const PosterEditPage: React.FC = () => {
             </div>
 
             {savedConfig && (
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                Saved
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                <Check className="h-3.5 w-3.5" aria-hidden />
+                <span>Saved</span>
               </span>
             )}
           </div>

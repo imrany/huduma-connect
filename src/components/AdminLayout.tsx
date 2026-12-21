@@ -901,7 +901,10 @@ export const AdminLayout: React.FC<{
             )}
 
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white">
+              <h1
+                className="font-display text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 {title}
               </h1>
               {description && (

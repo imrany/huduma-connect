@@ -117,7 +117,7 @@ export const AdminAuditLogPage: React.FC = () => {
               <li key={log.id} className="space-y-1 px-2 py-3.5 text-xs sm:px-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">
+                    <span className="text-xs font-semibold text-red-600 dark:text-red-400">
                       {AUDIT_CATEGORY_LABELS[log.category] || log.category}
                     </span>
                     <span className="text-neutral-300 dark:text-neutral-700">·</span>

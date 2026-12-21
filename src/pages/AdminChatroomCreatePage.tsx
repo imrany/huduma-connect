@@ -1,5 +1,5 @@
 import {Link, useNavigate, useSearch} from '@tanstack/react-router';
-import {Globe, Hash, Lock, Plus, Search, Sparkles} from 'lucide-react';
+import {Globe, Hash, ListChecks, Lock, Plus, Search} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AdminLayout} from '../components/AdminLayout.tsx';
 import {
@@ -317,7 +317,7 @@ export const AdminChatroomCreatePage: React.FC = () => {
                   }
                   className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <ListChecks className="h-3.5 w-3.5" aria-hidden />
                   <span>Insert starter rules</span>
                 </button>
                 <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -425,7 +425,7 @@ export const AdminChatroomCreatePage: React.FC = () => {
         )}
 
         {chatroomForm.isPublic && (
-          <p className="border-l-2 border-emerald-600 pl-3 text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
             All registered users at this Huduma Centre can open and chat in a public room immediately
             after it is created.
           </p>

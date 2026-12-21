@@ -5,13 +5,13 @@ import {
   ExternalLink,
   Handshake,
   ImagePlus,
+  Megaphone,
   Pause,
   Pencil,
   Play,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,6 +32,7 @@ import {
 import {Button} from '../components/ui/button.tsx';
 import {
   Dialog,
+  DialogBody,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -692,7 +693,7 @@ export const AdminSponsorsPage: React.FC = () => {
       {/* KPI summary */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
             Active partners
           </div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
@@ -703,7 +704,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </div>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
             Active campaigns
           </div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
@@ -714,7 +715,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </div>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
             Impressions
           </div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
@@ -722,7 +723,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </div>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
             Clicks · CTR
           </div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-black dark:text-white">
@@ -733,7 +734,7 @@ export const AdminSponsorsPage: React.FC = () => {
           </div>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
             <Clock className="h-3.5 w-3.5" aria-hidden />
             <span>Nairobi time (EAT)</span>
           </div>
@@ -834,7 +835,7 @@ export const AdminSponsorsPage: React.FC = () => {
             <div className={ADMIN_TABLE_SURFACE}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
+                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
                     <tr>
                       <th className="px-4 py-3">Partner</th>
                       <th className="px-4 py-3">Tier</th>
@@ -981,7 +982,7 @@ export const AdminSponsorsPage: React.FC = () => {
             </div>
           ) : filteredCampaigns.length === 0 ? (
             <AdminEmptyState>
-              <Sparkles className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+              <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
               <div className="font-semibold text-neutral-800 dark:text-neutral-200">
                 {search ? 'No campaigns match your filter' : 'No ad campaigns yet'}
               </div>
@@ -1010,7 +1011,7 @@ export const AdminSponsorsPage: React.FC = () => {
             <div className={ADMIN_TABLE_SURFACE}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
+                  <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
                     <tr>
                       <th className="px-4 py-3">Campaign</th>
                       <th className="px-4 py-3">Schedule (EAT)</th>
@@ -1099,8 +1100,7 @@ export const AdminSponsorsPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {c.isLiveNow ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                            <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                               Live now
                             </span>
                           ) : c.isActive ? (
@@ -1297,7 +1297,7 @@ export const AdminSponsorsPage: React.FC = () => {
                 disabled={simLoading}
                 onClick={() => void runSimulator()}
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Play className="h-3.5 w-3.5" aria-hidden />
                 <span>{simLoading ? 'Testing…' : 'Run preview'}</span>
               </Button>
             </div>
@@ -1365,7 +1365,7 @@ export const AdminSponsorsPage: React.FC = () => {
           {simResult && (
             <div className="mt-5 space-y-4">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/25">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                   <span>
                     Selected winner · {simResult.clock.date} {simResult.clock.timeLabel} EAT (
                     {simResult.clock.activeDaypartLabel})
@@ -1435,7 +1435,7 @@ export const AdminSponsorsPage: React.FC = () => {
               <div className={ADMIN_TABLE_SURFACE}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400">
+                    <thead className="border-b border-neutral-200 bg-neutral-50/80 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
                       <tr>
                         <th className="px-4 py-2.5">Campaign</th>
                         <th className="px-4 py-2.5">Window</th>
@@ -1490,14 +1490,19 @@ export const AdminSponsorsPage: React.FC = () => {
       )}
 
       {/* SPONSOR EDIT DIALOG */}
-      <Dialog open={sponsorDialogOpen} onOpenChange={setSponsorDialogOpen}>
-        <DialogHeader>
+      <Dialog
+        open={sponsorDialogOpen}
+        onOpenChange={setSponsorDialogOpen}
+        maxWidthClassName="max-w-2xl"
+      >
+        <DialogHeader onClose={() => setSponsorDialogOpen(false)}>
           <DialogTitle>Edit partner</DialogTitle>
           <DialogDescription>
             Update branding, funding tier, contact info, and centre carousel visibility.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void handleSaveSponsor(e)} className="mt-3 space-y-4">
+        <form onSubmit={(e) => void handleSaveSponsor(e)} className="flex min-h-0 flex-1 flex-col">
+          <DialogBody className="space-y-4">
           {sponsorFormError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
               {sponsorFormError}
@@ -1708,6 +1713,7 @@ export const AdminSponsorsPage: React.FC = () => {
               <span>Active</span>
             </label>
           </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -1726,15 +1732,20 @@ export const AdminSponsorsPage: React.FC = () => {
       </Dialog>
 
       {/* CAMPAIGN CREATE/EDIT DIALOG */}
-      <Dialog open={campaignDialogOpen} onOpenChange={setCampaignDialogOpen}>
-        <DialogHeader>
+      <Dialog
+        open={campaignDialogOpen}
+        onOpenChange={setCampaignDialogOpen}
+        maxWidthClassName="max-w-2xl"
+      >
+        <DialogHeader onClose={() => setCampaignDialogOpen(false)}>
           <DialogTitle>{editingCampaign ? 'Edit ad campaign' : 'New ad campaign'}</DialogTitle>
           <DialogDescription>
             Target a Nairobi time window so citizens see timely offers (e.g. lunch specials from
             11:30–15:00 EAT).
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => void handleSaveCampaign(e)} className="mt-3 space-y-4">
+        <form onSubmit={(e) => void handleSaveCampaign(e)} className="flex min-h-0 flex-1 flex-col">
+          <DialogBody className="space-y-4">
           {campaignFormError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
               {campaignFormError}
@@ -2341,6 +2352,7 @@ export const AdminSponsorsPage: React.FC = () => {
             />
             <span>Campaign active</span>
           </label>
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -2366,8 +2378,9 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={Boolean(deleteSponsorTarget)}
         onOpenChange={(open) => !open && setDeleteSponsorTarget(null)}
+        maxWidthClassName="max-w-md"
       >
-        <DialogHeader>
+        <DialogHeader onClose={() => setDeleteSponsorTarget(null)}>
           <DialogTitle>Remove partner?</DialogTitle>
           <DialogDescription>
             This permanently deletes <strong>{deleteSponsorTarget?.name}</strong> and all of its ad
@@ -2393,8 +2406,9 @@ export const AdminSponsorsPage: React.FC = () => {
       <Dialog
         open={Boolean(deleteCampaignTarget)}
         onOpenChange={(open) => !open && setDeleteCampaignTarget(null)}
+        maxWidthClassName="max-w-md"
       >
-        <DialogHeader>
+        <DialogHeader onClose={() => setDeleteCampaignTarget(null)}>
           <DialogTitle>Delete campaign?</DialogTitle>
           <DialogDescription>
             This permanently deletes <strong>{deleteCampaignTarget?.title}</strong> and its stats.

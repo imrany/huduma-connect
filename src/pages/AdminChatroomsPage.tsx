@@ -5,12 +5,12 @@ import {
   ChevronDown,
   Globe,
   Hash,
+  ListChecks,
   Lock,
   MessageSquare,
   Pencil,
   Plus,
   Search,
-  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -478,7 +478,7 @@ export const AdminChatroomsPage: React.FC = () => {
                           }
                           className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <ListChecks className="h-3.5 w-3.5" aria-hidden />
                           <span>Insert starter rules</span>
                         </button>
                         <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -507,8 +507,8 @@ export const AdminChatroomsPage: React.FC = () => {
                 </div>
 
                 {!chatroomForm.isPublic && (
-                  <p className="border-l-2 border-amber-500 pl-3 text-xs text-neutral-600 dark:text-neutral-400">
-                    When set to Private, only users added via <strong className="text-black dark:text-white">Members</strong> (and the primary administrator) can access this room.
+                  <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
+                    When set to Private, only users added via <strong className="font-semibold">Members</strong> (and the primary administrator) can access this room.
                   </p>
                 )}
 

@@ -24,13 +24,13 @@ import {
   Monitor,
   Moon,
   Palette,
+  PenTool,
   RefreshCw,
   Scale,
   ScanFace,
   Send,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
   Trash2,
   User,
@@ -1758,7 +1758,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                   Display mode
                 </p>
                 <div className="grid grid-cols-3 gap-2.5">
@@ -1776,7 +1776,7 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setUserThemePreference(opt.value)}
-                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[44px] ${
                           active
                             ? 'border-red-600 bg-red-600 text-white'
                             : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800'
@@ -1793,7 +1793,7 @@ export const SettingsPage: React.FC = () => {
 
             <div className="space-y-2.5 border-t border-neutral-100 pt-6 dark:border-neutral-800">
               <div className="flex items-baseline justify-between gap-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                   Theme palette
                 </p>
                 <span className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -1857,7 +1857,7 @@ export const SettingsPage: React.FC = () => {
 
             <div className="border-t border-neutral-100 pt-6 dark:border-neutral-800">
               <SettingRow
-                icon={<Sparkles className="h-4 w-4" />}
+                icon={<PenTool className="h-4 w-4" />}
                 title="Scribble & doodle background"
                 description={
                   doodleBackdropEnabled
@@ -2304,7 +2304,9 @@ export const SettingsPage: React.FC = () => {
                                   {enrolled ? (
                                     <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
-                                    <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
+                                    <span aria-hidden="true" className="text-[11px] leading-none opacity-60">
+                                      -
+                                    </span>
                                   )}
                                   <span>{label}</span>
                                 </span>
@@ -2554,7 +2556,7 @@ export const SettingsPage: React.FC = () => {
                               </span>
                             </div>
                             <span
-                              className={`font-semibold uppercase tracking-wide tabular-nums ${
+                              className={`font-semibold capitalize tabular-nums ${
                                 fv.status === 'verified'
                                   ? 'text-emerald-700 dark:text-emerald-400'
                                   : fv.status === 'mismatch' || fv.status === 'declined'
@@ -2597,13 +2599,18 @@ export const SettingsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-neutral-900 dark:text-white">
                         <span>Single-device sign-in protection is active</span>
                         {currentLinkedDevice && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            {linkedViaFace
-                              ? 'This device linked with face'
-                              : linkedViaPassword
-                                ? 'This device linked with password'
-                                : 'This device is linked'}
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                              ·
+                            </span>
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                            <span>
+                              {linkedViaFace
+                                ? 'This device linked with face'
+                                : linkedViaPassword
+                                  ? 'This device linked with password'
+                                  : 'This device is linked'}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -2647,7 +2654,7 @@ export const SettingsPage: React.FC = () => {
               {/* Linked devices */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <h3 className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                     Linked devices
                   </h3>
                   {mySessionsQuery.isFetching && (
@@ -2668,19 +2675,29 @@ export const SettingsPage: React.FC = () => {
                           className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-neutral-900 dark:text-white">
                                 {dev.deviceName}
                               </span>
                               {dev.isCurrent && (
-                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                  This device
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                    This device
+                                  </span>
+                                </>
                               )}
                               {!dev.isLinked && (
-                                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-                                  Unlinked
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                    Unlinked
+                                  </span>
+                                </>
                               )}
                             </div>
                             <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">
@@ -2726,7 +2743,7 @@ export const SettingsPage: React.FC = () => {
               {/* Login sessions */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <h3 className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                     Login sessions
                   </h3>
                   {(mySessionsQuery.data?.sessions || []).some((s) => s.isActive && !s.isCurrent) && (
@@ -2768,30 +2785,45 @@ export const SettingsPage: React.FC = () => {
                           className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-neutral-900 dark:text-white">
                                 {sess.deviceName}
                               </span>
                               {sess.isCurrent && sess.isActive && (
-                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                  Current session
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                    Current session
+                                  </span>
+                                </>
                               )}
                               {!sess.isCurrent && sess.isActive && (
-                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                  Active
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                    Active
+                                  </span>
+                                </>
                               )}
                               {!sess.isActive && (
-                                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-                                  {sess.revokedReason === 'switched_device'
-                                    ? 'Switched device'
-                                    : sess.revokedReason === 'account_locked'
-                                      ? 'Locked'
-                                      : sess.revokedReason
-                                        ? 'Ended'
-                                        : 'Expired'}
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                                    {sess.revokedReason === 'switched_device'
+                                      ? 'Switched device'
+                                      : sess.revokedReason === 'account_locked'
+                                        ? 'Locked'
+                                        : sess.revokedReason
+                                          ? 'Ended'
+                                          : 'Expired'}
+                                  </span>
+                                </>
                               )}
                             </div>
                             <p className="mt-0.5 text-neutral-600 dark:text-neutral-400">

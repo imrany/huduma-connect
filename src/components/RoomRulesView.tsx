@@ -178,29 +178,29 @@ export const RoomRulesContent: React.FC<{
       </div>
 
       {isDept && (deskLocation || channel.serviceHours) && (
-        <div
-          className="space-y-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-          style={{borderLeftColor: accent, borderLeftWidth: '3px'}}
-        >
-          {deskLocation && (
-            <div className="flex items-start gap-2">
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
-              <span>{deskLocation}</span>
-            </div>
-          )}
-          {channel.serviceHours && (
-            <div className="flex items-start gap-2">
-              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
-              <span>{channel.serviceHours}</span>
-            </div>
-          )}
+        <div className="overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+          <div className="h-0.5 w-full" style={{backgroundColor: accent}} aria-hidden />
+          <div className="space-y-1.5 px-3.5 py-3">
+            {deskLocation && (
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
+                <span>{deskLocation}</span>
+              </div>
+            )}
+            {channel.serviceHours && (
+              <div className="flex items-start gap-2">
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{color: accent}} />
+                <span>{channel.serviceHours}</span>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       <section aria-labelledby="room-description-heading">
-        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
           <BookOpen className="h-3.5 w-3.5" aria-hidden />
-          <h4 id="room-description-heading">Room Description</h4>
+          <h4 id="room-description-heading">Room description</h4>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-sm leading-relaxed text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-200">
           {channel.description?.trim() ? (
@@ -216,9 +216,9 @@ export const RoomRulesContent: React.FC<{
       {isDept && servicesList.length > 0 && (
         <section aria-labelledby="room-services-heading">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
               <Briefcase className="h-3.5 w-3.5" aria-hidden />
-              <h4 id="room-services-heading">Services Available at This Desk</h4>
+              <h4 id="room-services-heading">Services available at this desk</h4>
             </div>
             <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
               {servicesList.length}
@@ -240,9 +240,9 @@ export const RoomRulesContent: React.FC<{
       )}
 
       <section aria-labelledby="room-access-heading">
-        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
           <Users className="h-3.5 w-3.5" aria-hidden />
-          <h4 id="room-access-heading">Access &amp; Visibility</h4>
+          <h4 id="room-access-heading">Access &amp; visibility</h4>
         </div>
         <div className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 text-xs dark:border-neutral-800 dark:bg-neutral-900/70">
           {isDept ? (
@@ -316,9 +316,9 @@ export const RoomRulesContent: React.FC<{
 
       <section aria-labelledby="room-rules-heading">
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
             <ScrollText className="h-3.5 w-3.5" aria-hidden />
-            <h4 id="room-rules-heading">Chatroom Rules &amp; Guidelines</h4>
+            <h4 id="room-rules-heading">Chatroom rules &amp; guidelines</h4>
           </div>
           {rulesList.length > 0 && (
             <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -414,8 +414,8 @@ export const RoomRulesDrawer: React.FC<{
           >
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3.5 dark:border-neutral-800">
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                  Room Information
+                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                  Room information
                 </div>
                 <h2 className="truncate font-display text-base font-bold text-black dark:text-white">
                   {channel.isGeneral

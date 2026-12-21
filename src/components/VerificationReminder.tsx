@@ -214,11 +214,19 @@ export const VerificationReminder: React.FC = () => {
         ? 'Verify your Kenyan National ID or Maisha Namba to confirm your identity across Huduma desks.'
         : 'Enroll live face verification from your camera for one-tap device linking, desk checks, and account recovery.';
 
+  const isChatWorkspaceRoute =
+    pathname === '/channels' ||
+    pathname.startsWith('/channels/') ||
+    pathname === '/dm' ||
+    pathname.startsWith('/dm/');
+
   return (
     <aside
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 print:hidden"
+      className={`fixed right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-xl border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-900 print:hidden ${
+        isChatWorkspaceRoute ? 'top-14' : 'bottom-4'
+      }`}
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
@@ -233,7 +241,7 @@ export const VerificationReminder: React.FC = () => {
               type="button"
               onClick={snoozeAndHide}
               aria-label="Remind me later"
-              className="rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             >
               <X className="h-3.5 w-3.5" />
             </button>

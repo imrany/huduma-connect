@@ -848,7 +848,7 @@ export const AdminEventsPage: React.FC = () => {
                           )}
                           {selectedSponsors.length > 0 && (
                             <div className="mt-3 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
-                              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                              <div className="mb-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
                                 Supported by
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">

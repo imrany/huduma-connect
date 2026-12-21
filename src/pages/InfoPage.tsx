@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BarChart3,
   BellOff,
+  BookOpen,
   Building2,
   CalendarDays,
   Check,
@@ -25,7 +26,6 @@ import {
   ScrollText,
   Share2,
   ShieldCheck,
-  Sparkles,
   Wifi,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
@@ -513,7 +513,7 @@ export const InfoPage: React.FC = () => {
                       </div>
 
                       <div className="rounded-xl border border-neutral-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-                        <div className="mb-2 border-l-2 border-neutral-300 pl-2.5 text-[11px] text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+                        <div className="mb-2 rounded-lg border border-neutral-200/80 bg-neutral-50 px-2.5 py-2 text-[11px] text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/60 dark:text-neutral-400">
                           <span className="font-semibold text-neutral-700 dark:text-neutral-300">
                             #general · Amina Wanjiku
                           </span>
@@ -551,7 +551,10 @@ export const InfoPage: React.FC = () => {
         {/* Bento Architecture Grid (01 - 08) */}
         <motion.section {...sectionReveal} className="py-12">
           <div className="max-w-2xl">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+            <h2
+              className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+              style={{textWrap: 'balance'}}
+            >
               How Huduma Hub spaces, partners, and security work
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -673,7 +676,7 @@ export const InfoPage: React.FC = () => {
                   <span className="font-mono text-xs font-semibold text-red-600 tabular-nums dark:text-red-400">
                     04. Live Guides &amp; Media UX
                   </span>
-                  <Sparkles className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  <BookOpen className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden />
                 </div>
                 <h3 className="mt-3 font-display text-xl font-bold text-black dark:text-white">
                   Real-Time Desk Guides &amp; Touch Gestures
@@ -867,7 +870,10 @@ export const InfoPage: React.FC = () => {
         <motion.section {...sectionReveal}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+              <h2
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 Access Roles Across the Platform
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -968,7 +974,10 @@ export const InfoPage: React.FC = () => {
         <motion.section {...sectionReveal} className="py-12">
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-4">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+              <h2
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 Common Platform Questions
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -987,7 +996,7 @@ export const InfoPage: React.FC = () => {
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600 dark:text-white dark:hover:text-red-400"
+                      className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-black transition hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[48px] dark:text-white dark:hover:text-red-400"
                     >
                       <span>{faq.q}</span>
                       <ChevronDown

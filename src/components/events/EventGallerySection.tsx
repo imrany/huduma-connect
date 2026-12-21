@@ -204,7 +204,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
           <Images className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden />
           <h2
             id="event-gallery-heading"
-            className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+            className="text-xs font-semibold text-neutral-600 dark:text-neutral-400"
           >
             Event gallery
           </h2>

@@ -122,6 +122,7 @@ export const PartnerLogoCarousel: React.FC<{
           <h2
             id="huduma-partners-heading"
             className="mt-1 font-display text-lg font-bold tracking-tight text-black sm:text-xl dark:text-white"
+            style={{textWrap: 'balance'}}
           >
             Partners supporting {centerName}
           </h2>
@@ -146,7 +147,7 @@ export const PartnerLogoCarousel: React.FC<{
                 aria-label="Scroll partners left"
                 disabled={!canScrollLeft}
                 onClick={() => scrollTrack(-1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 transition hover:border-neutral-400 hover:text-black disabled:opacity-35 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 transition hover:border-neutral-400 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-35 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden />
               </button>
@@ -155,7 +156,7 @@ export const PartnerLogoCarousel: React.FC<{
                 aria-label="Scroll partners right"
                 disabled={!canScrollRight}
                 onClick={() => scrollTrack(1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 transition hover:border-neutral-400 hover:text-black disabled:opacity-35 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 transition hover:border-neutral-400 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-35 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-white [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden />
               </button>

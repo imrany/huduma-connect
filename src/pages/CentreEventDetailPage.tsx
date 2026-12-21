@@ -322,7 +322,7 @@ export const CentreEventDetailPage: React.FC = () => {
                   aria-haspopup="menu"
                   aria-expanded={Boolean(menuPos)}
                   aria-label="Event actions"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-800 shadow-2xs transition hover:bg-neutral-50 hover:text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-white"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-800 shadow-2xs transition hover:bg-neutral-50 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-white"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                   <span className="hidden sm:inline">Actions</span>
@@ -397,7 +397,7 @@ export const CentreEventDetailPage: React.FC = () => {
                 <div className="flex items-start gap-4 sm:gap-5">
                   <div className="flex w-14 shrink-0 flex-col items-center rounded-lg border border-neutral-200 bg-neutral-50 py-2 text-center dark:border-neutral-800 dark:bg-neutral-900">
                     <span
-                      className="font-mono text-[10px] font-bold uppercase tracking-wider"
+                      className="font-mono text-[10px] font-bold tracking-wide"
                       style={{color: accent}}
                     >
                       {parts.monthShort}
@@ -517,7 +517,7 @@ export const CentreEventDetailPage: React.FC = () => {
 
                 {ev.summary && (
                   <div>
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    <h2 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
                       About this event
                     </h2>
                     <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-neutral-800 dark:text-neutral-200">
@@ -559,19 +559,23 @@ export const CentreEventDetailPage: React.FC = () => {
                         <dt className="font-semibold text-black dark:text-white">
                           What citizens should bring
                         </dt>
-                        <dd className="mt-1.5 flex flex-wrap gap-1.5 text-neutral-600 dark:text-neutral-300">
-                          {ev.requirements
-                            .split(',')
-                            .map((item) => item.trim())
-                            .filter(Boolean)
-                            .map((item, idx) => (
-                              <span
-                                key={idx}
-                                className="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-xs text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
-                              >
-                                {item}
-                              </span>
-                            ))}
+                        <dd className="mt-1.5">
+                          <ul className="space-y-1.5 text-xs text-neutral-700 dark:text-neutral-300">
+                            {ev.requirements
+                              .split(',')
+                              .map((item) => item.trim())
+                              .filter(Boolean)
+                              .map((item, idx) => (
+                                <li key={idx} className="flex items-start gap-2">
+                                  <Check
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    style={{color: accent}}
+                                    aria-hidden
+                                  />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                          </ul>
                         </dd>
                       </div>
                     </div>
@@ -603,7 +607,7 @@ export const CentreEventDetailPage: React.FC = () => {
                   <section aria-labelledby="event-partners-heading" className="space-y-3">
                     <h2
                       id="event-partners-heading"
-                      className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400"
+                      className="text-xs font-semibold text-neutral-500 dark:text-neutral-400"
                     >
                       Event partners &amp; sponsors
                     </h2>

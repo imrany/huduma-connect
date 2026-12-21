@@ -1,7 +1,9 @@
 import {X} from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect} from 'react';
+import React, {createContext, useContext, useEffect, useId} from 'react';
 import {cn} from '../../lib/utils.ts';
+
+const DialogTitleIdContext = createContext<string | undefined>(undefined);
 
 interface DialogProps {
   open: boolean;
@@ -20,15 +22,22 @@ export const Dialog: React.FC<DialogProps> = ({
   className,
   style,
 }) => {
+  const titleId = useId();
+
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onOpenChange(false);
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onOpenChange]);
 
   return (
@@ -40,25 +49,28 @@ export const Dialog: React.FC<DialogProps> = ({
           exit={{opacity: 0}}
           transition={{duration: 0.14}}
           onClick={() => onOpenChange(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs sm:p-4"
         >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            initial={{scale: 0.96, opacity: 0, y: 6}}
-            animate={{scale: 1, opacity: 1, y: 0}}
-            exit={{scale: 0.96, opacity: 0, y: 6}}
-            transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
-            onClick={(e) => e.stopPropagation()}
-            style={style}
-            className={cn(
-              'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
-              maxWidthClassName,
-              className,
-            )}
-          >
-            {children}
-          </motion.div>
+          <DialogTitleIdContext.Provider value={titleId}>
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              initial={{scale: 0.96, opacity: 0, y: 6}}
+              animate={{scale: 1, opacity: 1, y: 0}}
+              exit={{scale: 0.96, opacity: 0, y: 6}}
+              transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
+              onClick={(e) => e.stopPropagation()}
+              style={style}
+              className={cn(
+                'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-black shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
+                maxWidthClassName,
+                className,
+              )}
+            >
+              {children}
+            </motion.div>
+          </DialogTitleIdContext.Provider>
         </motion.div>
       )}
     </AnimatePresence>
@@ -74,7 +86,7 @@ export const DialogHeader: React.FC<{
   <div
     style={style}
     className={cn(
-      'flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4 dark:border-neutral-800',
+      'flex items-start justify-between gap-4 border-b border-neutral-200 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-neutral-800',
       className,
     )}
   >
@@ -84,7 +96,7 @@ export const DialogHeader: React.FC<{
         type="button"
         onClick={onClose}
         aria-label="Close modal"
-        className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-500 transition hover:bg-neutral-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
       >
         <X className="h-4 w-4" />
       </button>
@@ -95,11 +107,17 @@ export const DialogHeader: React.FC<{
 export const DialogTitle: React.FC<{
   children: React.ReactNode;
   className?: string;
-}> = ({children, className}) => (
-  <h2 className={cn('font-display text-lg font-bold tracking-tight text-black dark:text-white', className)}>
-    {children}
-  </h2>
-);
+}> = ({children, className}) => {
+  const titleId = useContext(DialogTitleIdContext);
+  return (
+    <h2
+      id={titleId}
+      className={cn('font-display text-lg font-bold tracking-tight text-black dark:text-white', className)}
+    >
+      {children}
+    </h2>
+  );
+};
 
 export const DialogDescription: React.FC<{
   children: React.ReactNode;
@@ -112,7 +130,7 @@ export const DialogBody: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({children, className}) => (
-  <div className={cn('flex-1 overflow-y-auto px-6 py-5', className)}>{children}</div>
+  <div className={cn('flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5', className)}>{children}</div>
 );
 
 export const DialogFooter: React.FC<{
@@ -121,7 +139,7 @@ export const DialogFooter: React.FC<{
 }> = ({children, className}) => (
   <div
     className={cn(
-      'flex flex-wrap items-center justify-end gap-2.5 border-t border-neutral-200 bg-neutral-50 px-6 py-3.5 dark:border-neutral-800 dark:bg-neutral-950/60',
+      'flex flex-wrap items-center justify-end gap-2.5 border-t border-neutral-200 bg-neutral-50 px-4 py-3 sm:px-6 sm:py-3.5 dark:border-neutral-800 dark:bg-neutral-950/60',
       className,
     )}
   >

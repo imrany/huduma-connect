@@ -237,7 +237,7 @@ export const AdminSettingsPrivacyPage: React.FC = () => {
               </label>
 
               {cfg && !cfg.faceVerificationAutoSupported && (
-                <p className="border-l-2 border-amber-500 pl-3 text-xs text-amber-700 dark:text-amber-400">
+                <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
                   Local automated face models are not currently bundled on this server; checks fall
                   back to manual review until models are present.
                 </p>

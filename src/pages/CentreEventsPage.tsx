@@ -226,7 +226,7 @@ export const CentreEventsPage: React.FC = () => {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveTab(t.id)}
-                    className={`relative flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition sm:flex-none ${FOCUS_RING} ${
+                    className={`relative flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition [@media(pointer:coarse)]:min-h-[36px] sm:flex-none ${FOCUS_RING} ${
                       active
                         ? 'text-black dark:text-white'
                         : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
@@ -284,7 +284,7 @@ export const CentreEventsPage: React.FC = () => {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                    className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition [@media(pointer:coarse)]:min-h-[36px] ${FOCUS_RING} ${
                       active
                         ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
                         : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white'
@@ -421,6 +421,7 @@ export const CentreEventsPage: React.FC = () => {
                       className={`mt-0.5 font-display text-base font-bold text-black transition group-hover:text-red-600 dark:text-white dark:group-hover:text-red-400 ${
                         ev.isCancelled ? 'line-through' : ''
                       }`}
+                      style={{textWrap: 'balance'}}
                     >
                       {ev.title}
                     </h2>

@@ -278,9 +278,9 @@ export const DepartmentPublicPage: React.FC = () => {
           <button
             type="button"
             onClick={backNav.goBack}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black dark:text-neutral-400 dark:hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-neutral-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 [@media(pointer:coarse)]:min-h-[40px] dark:text-neutral-400 dark:hover:text-white"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
             <span>{backNav.label}</span>
           </button>
         </div>
@@ -995,9 +995,9 @@ export const DepartmentPublicPage: React.FC = () => {
                                   key={`req-${idx}-${item.slice(0, 16)}`}
                                   className="flex items-start gap-2"
                                 >
-                                  <span
-                                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-                                    style={{backgroundColor: deptAccent}}
+                                  <Check
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    style={{color: deptAccent}}
                                     aria-hidden
                                   />
                                   <span>{item}</span>
@@ -1149,7 +1149,7 @@ export const DepartmentPublicPage: React.FC = () => {
                                 key={`faq-${idx}-${faq.question.slice(0, 16)}`}
                                 className="group py-2.5 first:pt-0 last:pb-0"
                               >
-                                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-black dark:text-white">
+                                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1 text-xs font-semibold text-black [@media(pointer:coarse)]:min-h-[40px] dark:text-white">
                                   <span>{faq.question}</span>
                                   <ChevronDown
                                     className="h-3.5 w-3.5 shrink-0 text-neutral-400 transition group-open:rotate-180"

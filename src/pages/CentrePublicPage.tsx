@@ -686,7 +686,10 @@ export const CentrePublicPage: React.FC = () => {
 
         {/* How it works */}
         <motion.section {...sectionReveal} className="border-b border-neutral-200 py-10 dark:border-neutral-800">
-          <h2 className="font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl">
+          <h2
+            className="font-display text-xl font-bold tracking-tight text-black dark:text-white sm:text-2xl"
+            style={{textWrap: 'balance'}}
+          >
             How service works at {centerName}
           </h2>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -769,7 +772,10 @@ export const CentrePublicPage: React.FC = () => {
               <Hash className="h-4 w-4" aria-hidden />
               <span>{hasPublicGeneral ? 'Public reception room' : 'Private lobby · Service messaging'}</span>
             </div>
-            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+            <h2
+              className="mt-2 font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+              style={{textWrap: 'balance'}}
+            >
               {hasPublicGeneral
                 ? `#general${
                     generalChannel?.name &&
@@ -895,7 +901,10 @@ export const CentrePublicPage: React.FC = () => {
           >
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+                <h2
+                  className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                  style={{textWrap: 'balance'}}
+                >
                   Public centre chatrooms
                 </h2>
                 <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -1189,12 +1198,12 @@ export const CentrePublicPage: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => downloadEventIcs(ev, centerName)}
                               title="Download calendar invite (.ics)"
-                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 ${FOCUS_RING}`}
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition hover:border-black [@media(pointer:coarse)]:min-h-[40px] dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 ${FOCUS_RING}`}
                             >
                               <Download className="h-3.5 w-3.5" aria-hidden />
                               <span>.ics</span>
@@ -1240,7 +1249,10 @@ export const CentrePublicPage: React.FC = () => {
         <motion.section id="desks" {...sectionReveal} className="scroll-mt-24 py-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-black dark:text-white">
+              <h2
+                className="font-display text-2xl font-bold tracking-tight text-black dark:text-white"
+                style={{textWrap: 'balance'}}
+              >
                 Service desks &amp; counters
               </h2>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">

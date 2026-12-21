@@ -7,10 +7,10 @@ import {
   EyeOff,
   Globe,
   Hash,
+  ListChecks,
   Lock,
   RotateCcw,
   Save,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
@@ -572,7 +572,7 @@ export const RoomRulesPage: React.FC = () => {
                           }
                           className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <ListChecks className="h-3.5 w-3.5" aria-hidden />
                           <span>Insert starter rules</span>
                         </button>
                         <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -639,7 +639,7 @@ export const RoomRulesPage: React.FC = () => {
             <aside className="lg:col-span-5 lg:sticky lg:top-6">
               <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-5 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900/50">
                 <div className="mb-4 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                  <div className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                     Live Viewer Preview
                   </div>
                   <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">

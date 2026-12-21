@@ -3,7 +3,7 @@ import React from 'react';
 import {cn} from '../../lib/utils.ts';
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] cursor-pointer',
+  'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/35 dark:focus-visible:ring-red-500/45 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] cursor-pointer',
   {
     variants: {
       variant: {
@@ -19,12 +19,12 @@ export const buttonVariants = cva(
           'border border-red-200 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-600 dark:hover:text-white',
       },
       size: {
-        xs: 'h-7 px-2.5 text-[11px]',
-        sm: 'h-8 px-3 text-xs',
-        md: 'h-9 px-4 text-xs',
-        lg: 'h-11 px-6 text-sm',
-        icon: 'h-9 w-9 p-0',
-        'icon-sm': 'h-8 w-8 p-0',
+        xs: 'h-7 px-2.5 text-[11px] [@media(pointer:coarse)]:min-h-[36px]',
+        sm: 'h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-[40px]',
+        md: 'h-9 px-4 text-xs [@media(pointer:coarse)]:min-h-[40px]',
+        lg: 'h-11 px-6 text-sm [@media(pointer:coarse)]:min-h-[44px]',
+        icon: 'h-9 w-9 p-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10',
+        'icon-sm': 'h-8 w-8 p-0 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10',
       },
     },
     defaultVariants: {
