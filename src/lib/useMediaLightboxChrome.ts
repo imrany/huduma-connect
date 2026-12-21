@@ -15,10 +15,10 @@ function supportsDesktopHover(): boolean {
  * Controls hide/show state for expanded media viewer navbars.
  * - On desktop/laptop (hover + fine pointer): shows when cursor moves near the top edge
  *   and hides when cursor moves away from the top/bottom chrome bars.
- * - On touch devices: relies on explicit toggle button or tapping the media.
+ * - On touch devices: starts hidden and relies on explicit toggle button or tapping the media.
  */
 export function useMediaLightboxChrome(active: boolean) {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(false);
   const hideTimerRef = useRef<number | null>(null);
   const pinnedOpenRef = useRef(false);
   const wasInsideTopZoneRef = useRef(false);
@@ -73,14 +73,15 @@ export function useMediaLightboxChrome(active: boolean) {
       clearHideTimer();
       pinnedOpenRef.current = false;
       wasInsideTopZoneRef.current = false;
-      setVisible(true);
+      setVisible(false);
       return;
     }
 
-    // Start hidden on desktop/laptop when opening so the media fills the screen immediately;
-    // moving the cursor to the top reveals the navbar smoothly. Start visible on touch devices.
+    // Start hidden on all devices (desktop/laptop and touch) so media fills the screen immediately.
+    // On desktop/laptop, moving the cursor to the top reveals the navbar smoothly.
+    // On touch devices, tapping the media or using the small corner button toggles it.
     const desktopHover = supportsDesktopHover();
-    setVisible(!desktopHover);
+    setVisible(false);
     pinnedOpenRef.current = false;
     wasInsideTopZoneRef.current = false;
 
