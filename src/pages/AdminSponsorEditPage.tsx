@@ -177,17 +177,19 @@ export const AdminSponsorEditPage: React.FC = () => {
         description="The requested partner record could not be loaded."
         breadcrumbs={breadcrumbs}
       >
-        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
-          <Handshake className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            {isError
-              ? 'Unable to load partner details right now.'
-              : 'This partner may have been removed.'}
-          </p>
-          <div className="mt-4">
-            <Link to="/admin/sponsors" className={ADMIN_ROW_NEUTRAL}>
-              Back to Sponsors &amp; ads
-            </Link>
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
+            <Handshake className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              {isError
+                ? 'Unable to load partner details right now.'
+                : 'This partner may have been removed.'}
+            </p>
+            <div className="mt-4">
+              <Link to="/admin/sponsors" className={ADMIN_ROW_NEUTRAL}>
+                Back to Sponsors &amp; ads
+              </Link>
+            </div>
           </div>
         </div>
       </AdminLayout>
@@ -201,8 +203,10 @@ export const AdminSponsorEditPage: React.FC = () => {
         description="Update branding, funding tier, contact info, and centre carousel visibility."
         breadcrumbs={breadcrumbs}
       >
-        <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-          Loading partner details…
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+            Loading partner details…
+          </div>
         </div>
       </AdminLayout>
     );
@@ -393,12 +397,12 @@ export const AdminSponsorEditPage: React.FC = () => {
                     aria-label="Custom partner accent color"
                     value={form.accentColor}
                     onChange={(e) => setForm((f) => ({...f, accentColor: e.target.value}))}
-                    className="h-8 w-11 cursor-pointer rounded border border-neutral-300 bg-white p-0.5 sm:h-7 sm:w-10 dark:border-neutral-700 dark:bg-neutral-900"
+                    className="h-8 w-10 cursor-pointer rounded-md border border-neutral-300 bg-white p-0.5 sm:h-7 sm:w-10 dark:border-neutral-700 dark:bg-neutral-900"
                   />
                 </div>
               </div>
 
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-2.5">
                 <ImagePickerDropzone
                   className="min-w-0"
                   label="Partner logo"
@@ -421,18 +425,19 @@ export const AdminSponsorEditPage: React.FC = () => {
                   onError={(msg) => setFormError(msg)}
                 />
                 {sponsor.logoUrl && !logoFile && (
-                  <label className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                     <input
                       type="checkbox"
                       checked={form.removeLogo}
                       onChange={(e) => setForm((f) => ({...f, removeLogo: e.target.checked}))}
+                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
                     />
                     <span>Remove current logo</span>
                   </label>
                 )}
               </div>
 
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-2.5">
                 <ImagePickerDropzone
                   className="min-w-0"
                   label="Banner image (partner page)"
@@ -455,13 +460,14 @@ export const AdminSponsorEditPage: React.FC = () => {
                   onError={(msg) => setFormError(msg)}
                 />
                 {sponsor.bannerImageUrl && !bannerFile && (
-                  <label className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                     <input
                       type="checkbox"
                       checked={form.removeBannerImage}
                       onChange={(e) =>
                         setForm((f) => ({...f, removeBannerImage: e.target.checked}))
                       }
+                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
                     />
                     <span>Remove current banner</span>
                   </label>
@@ -493,7 +499,7 @@ export const AdminSponsorEditPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="min-w-0 space-y-4 lg:col-span-5 lg:row-span-2 lg:sticky lg:top-6">
+          <div className="min-w-0 space-y-4 lg:col-span-5 lg:row-span-2 lg:sticky lg:top-16">
             <div>
               <div className="mb-2 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
                 Public partner page preview

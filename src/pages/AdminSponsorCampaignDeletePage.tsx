@@ -64,22 +64,25 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
         title="Campaign not found"
         description="The requested ad campaign could not be loaded."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-2xl"
       >
-        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
-          <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            {isError
-              ? 'Unable to load campaign details right now.'
-              : 'This ad campaign may have already been deleted.'}
-          </p>
-          <div className="mt-4">
-            <Link
-              to="/admin/sponsors"
-              search={{tab: 'campaigns'}}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              Back to Ad campaigns
-            </Link>
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
+            <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              {isError
+                ? 'Unable to load campaign details right now.'
+                : 'This ad campaign may have already been deleted.'}
+            </p>
+            <div className="mt-4">
+              <Link
+                to="/admin/sponsors"
+                search={{tab: 'campaigns'}}
+                className={ADMIN_ROW_NEUTRAL}
+              >
+                Back to Ad campaigns
+              </Link>
+            </div>
           </div>
         </div>
       </AdminLayout>
@@ -92,9 +95,12 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
         title="Delete campaign"
         description="Confirm permanent removal of this ad campaign and its analytics."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-2xl"
       >
-        <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-          Loading campaign details…
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+            Loading campaign details…
+          </div>
         </div>
       </AdminLayout>
     );
@@ -105,10 +111,11 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
       title={`Delete ${campaign.title}?`}
       description="Confirm permanent removal of this ad campaign and its analytics."
       breadcrumbs={breadcrumbs}
+      maxWidthClassName="max-w-2xl"
     >
-      <div className="mx-auto max-w-2xl border-t border-neutral-200 pt-6 dark:border-neutral-800">
+      <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
         <div className="space-y-5 rounded-xl border border-red-200 bg-white p-6 dark:border-red-900/60 dark:bg-neutral-900">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
               <AlertTriangle className="h-5 w-5" aria-hidden />
             </div>
@@ -123,13 +130,13 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-1 rounded-lg border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/40">
+          <div className="space-y-1 rounded-lg bg-neutral-50 p-4 dark:bg-neutral-950/60">
             <div className="font-semibold text-black dark:text-white">{campaign.headline}</div>
             <div className="text-xs text-neutral-500 dark:text-neutral-400">
               Partner: {campaign.sponsorName || '—'} · {campaign.windowLabel} ·{' '}
               {formatDayList(campaign.daysOfWeek)}
             </div>
-            <div className="font-mono text-xs text-neutral-500 dark:text-neutral-400">
+            <div className="font-mono text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
               {campaign.impressions.toLocaleString()} views · {campaign.clicks.toLocaleString()}{' '}
               clicks · {campaign.ctr}% CTR
             </div>
@@ -144,7 +151,7 @@ export const AdminSponsorCampaignDeletePage: React.FC = () => {
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-4 sm:flex-row sm:items-center sm:justify-end dark:border-neutral-800">
+          <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-5 sm:flex-row sm:items-center sm:justify-end dark:border-neutral-800">
             <Link
               to="/admin/sponsors"
               search={{tab: 'campaigns'}}

@@ -278,22 +278,25 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         title="Campaign not found"
         description="The requested ad campaign could not be loaded."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-4xl"
       >
-        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
-          <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            {isError
-              ? 'Unable to load campaign details right now.'
-              : 'This ad campaign may have been removed.'}
-          </p>
-          <div className="mt-4">
-            <Link
-              to="/admin/sponsors"
-              search={{tab: 'campaigns'}}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              Back to Ad campaigns
-            </Link>
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
+            <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              {isError
+                ? 'Unable to load campaign details right now.'
+                : 'This ad campaign may have been removed.'}
+            </p>
+            <div className="mt-4">
+              <Link
+                to="/admin/sponsors"
+                search={{tab: 'campaigns'}}
+                className={ADMIN_ROW_NEUTRAL}
+              >
+                Back to Ad campaigns
+              </Link>
+            </div>
           </div>
         </div>
       </AdminLayout>
@@ -306,9 +309,12 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         title={isEditing ? 'Edit ad campaign' : 'New ad campaign'}
         description="Target a Nairobi time window so citizens see timely offers (e.g. lunch specials from 11:30–15:00 EAT)."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-4xl"
       >
-        <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-          Loading campaign details…
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+            Loading campaign details…
+          </div>
         </div>
       </AdminLayout>
     );
@@ -320,25 +326,28 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         title="New ad campaign"
         description="Add a partner before launching an ad campaign."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-4xl"
       >
-        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
-          <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            You need at least one sponsor partner before creating an ad campaign.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <Link
-              to="/admin/sponsors"
-              search={{tab: 'campaigns'}}
-              className={ADMIN_ROW_NEUTRAL}
-            >
-              Back to Sponsors &amp; ads
-            </Link>
-            <Link to="/admin/sponsors/new">
-              <Button type="button" size="sm">
-                Add partner first
-              </Button>
-            </Link>
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
+            <Megaphone className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              You need at least one sponsor partner before creating an ad campaign.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <Link
+                to="/admin/sponsors"
+                search={{tab: 'campaigns'}}
+                className={ADMIN_ROW_NEUTRAL}
+              >
+                Back to Sponsors &amp; ads
+              </Link>
+              <Link to="/admin/sponsors/new">
+                <Button type="button" size="sm">
+                  Add partner first
+                </Button>
+              </Link>
+            </div>
           </div>
         </div>
       </AdminLayout>
@@ -353,10 +362,11 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
       title={editingCampaign ? `Edit ${editingCampaign.title}` : 'New ad campaign'}
       description="Target a Nairobi time window so citizens see timely offers (e.g. lunch specials from 11:30–15:00 EAT)."
       breadcrumbs={breadcrumbs}
+      maxWidthClassName="max-w-4xl"
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="mx-auto max-w-4xl space-y-5 border-t border-neutral-200 pt-6 dark:border-neutral-800"
+        className="space-y-5 border-t border-neutral-200 pt-6 dark:border-neutral-800"
       >
         {formError && (
           <div
@@ -367,7 +377,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <AdminField label="Sponsor partner *">
             <Select
               id="camp-sponsor"
@@ -375,7 +385,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               disabled={Boolean(editingCampaign)}
               value={form.sponsorId}
               onChange={(e) => setForm((f) => ({...f, sponsorId: e.target.value}))}
-              className={ADMIN_FIELD}
+              className={`${ADMIN_FIELD} min-w-0`}
             >
               <option value="">Select partner…</option>
               {sponsors.map((s) => (
@@ -392,6 +402,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               value={form.title}
               onChange={(e) => setForm((f) => ({...f, title: e.target.value}))}
               placeholder="Weekday Lunch Special"
+              className={`${ADMIN_FIELD} min-w-0`}
             />
           </AdminField>
         </div>
@@ -403,6 +414,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             value={form.headline}
             onChange={(e) => setForm((f) => ({...f, headline: e.target.value}))}
             placeholder="Hot lunch plates from KSh 250 — 2 min from Huduma!"
+            className={`${ADMIN_FIELD} min-w-0`}
           />
         </AdminField>
 
@@ -413,16 +425,18 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             value={form.body}
             onChange={(e) => setForm((f) => ({...f, body: e.target.value}))}
             placeholder="Show your Huduma ticket for a free soda between 11:30 AM and 3:00 PM."
+            className={`${ADMIN_FIELD} min-w-0`}
           />
         </AdminField>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <AdminField label="Button label">
             <Input
               id="camp-cta"
               value={form.ctaLabel}
               onChange={(e) => setForm((f) => ({...f, ctaLabel: e.target.value}))}
               placeholder="View menu"
+              className={`${ADMIN_FIELD} min-w-0`}
             />
           </AdminField>
           <AdminField label="Placement">
@@ -432,7 +446,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               onChange={(e) =>
                 setForm((f) => ({...f, placement: e.target.value as AdPlacement}))
               }
-              className={ADMIN_FIELD}
+              className={`${ADMIN_FIELD} min-w-0`}
             >
               <option value="both">Banner &amp; inline card</option>
               <option value="banner">Chatroom banner only</option>
@@ -447,6 +461,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               max={100}
               value={form.priority}
               onChange={(e) => setForm((f) => ({...f, priority: e.target.value}))}
+              className={`${ADMIN_FIELD} min-w-0`}
             />
           </AdminField>
         </div>
@@ -457,10 +472,11 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             value={form.targetUrl}
             onChange={(e) => setForm((f) => ({...f, targetUrl: e.target.value}))}
             placeholder="https://example.co.ke/lunch-menu"
+            className={`${ADMIN_FIELD} min-w-0`}
           />
         </AdminField>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <AdminField label="Time window (EAT)">
             <Select
               id="camp-daypart"
@@ -468,7 +484,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               onChange={(e) =>
                 setForm((f) => ({...f, daypart: e.target.value as AdDaypart}))
               }
-              className={ADMIN_FIELD}
+              className={`${ADMIN_FIELD} min-w-0`}
             >
               {DAYPART_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -478,13 +494,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             </Select>
           </AdminField>
           {form.daypart === 'custom' && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <AdminField label="Start time">
                 <Input
                   id="camp-start-time"
                   type="time"
                   value={form.startTime}
                   onChange={(e) => setForm((f) => ({...f, startTime: e.target.value}))}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="End time">
@@ -493,6 +510,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   type="time"
                   value={form.endTime}
                   onChange={(e) => setForm((f) => ({...f, endTime: e.target.value}))}
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
             </div>
@@ -500,7 +518,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
         </div>
 
         <div>
-          <div className="mb-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-200">
+          <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
             Active days
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -526,7 +544,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
 
         {rooms.length > 0 && (
           <div>
-            <div className="mb-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-200">
+            <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
               Target chatrooms{' '}
               <span className="font-normal text-neutral-500">
                 (none selected = show in all rooms)
@@ -555,13 +573,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <AdminField label="Start date (optional)">
             <Input
               id="camp-start-date"
               type="date"
               value={form.startDate}
               onChange={(e) => setForm((f) => ({...f, startDate: e.target.value}))}
+              className={`${ADMIN_FIELD} min-w-0`}
             />
           </AdminField>
           <AdminField label="End date (optional)">
@@ -570,22 +589,23 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               type="date"
               value={form.endDate}
               onChange={(e) => setForm((f) => ({...f, endDate: e.target.value}))}
+              className={`${ADMIN_FIELD} min-w-0`}
             />
           </AdminField>
         </div>
 
-        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
           <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
             Public dates, Kenyan holidays &amp; seasonal moments
           </summary>
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-4">
             <AdminField label="Date rule">
               <Select
                 value={form.dateMode}
                 onChange={(e) =>
                   setForm((f) => ({...f, dateMode: e.target.value as AdDateMode}))
                 }
-                className={ADMIN_FIELD}
+                className={`${ADMIN_FIELD} min-w-0`}
               >
                 {DATE_MODE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -603,6 +623,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                     setForm((f) => ({...f, specificDatesText: e.target.value}))
                   }
                   placeholder="2026-12-12, 2026-12-25, 2027-01-01"
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
             )}
@@ -610,7 +631,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             {(form.dateMode === 'holidays_only' || form.dateMode === 'any') &&
               holidayCatalog.length > 0 && (
                 <div>
-                  <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                  <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                     Specific Kenyan public holidays{' '}
                     <span className="font-normal text-neutral-500">
                       (leave empty for all/any)
@@ -631,7 +652,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                                 : [...f.targetHolidayKeys, h.key],
                             }))
                           }
-                          className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                             selected
                               ? 'bg-emerald-700 text-white'
                               : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
@@ -642,13 +663,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                       );
                     })}
                   </div>
-                  <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-neutral-700 dark:text-neutral-300">
+                  <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
                     <input
                       type="checkbox"
                       checked={form.includeHolidayEve}
                       onChange={(e) =>
                         setForm((f) => ({...f, includeHolidayEve: e.target.checked}))
                       }
+                      className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
                     />
                     <span>Also run on holiday eve (1 day before)</span>
                   </label>
@@ -657,7 +679,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
 
             {Object.keys(momentLabels).length > 0 && (
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   Kenyan seasonal &amp; civic moments (match any selected)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -676,7 +698,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                               : [...f.targetMoments, key],
                           }))
                         }
-                        className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                           selected
                             ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                             : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
@@ -692,14 +714,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
           </div>
         </details>
 
-        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
           <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
             Audience, verification, county &amp; device targeting
           </summary>
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-4">
             {audienceOptions && (
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   Audience segments{' '}
                   <span className="font-normal text-neutral-500">(none selected = everyone)</span>
                 </div>
@@ -722,7 +744,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                               : [...f.targetAudiences, key],
                           }))
                         }
-                        className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                           selected
                             ? 'bg-emerald-700 text-white'
                             : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
@@ -742,16 +764,17 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   setForm((f) => ({...f, targetCountiesText: e.target.value}))
                 }
                 placeholder="e.g. Nairobi, Kiambu, Mombasa"
+                className={`${ADMIN_FIELD} min-w-0`}
               />
             </AdminField>
           </div>
         </details>
 
-        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
           <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
             Centre event awareness &amp; partner boost
           </summary>
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-4">
             <AdminField label="Event rule">
               <Select
                 value={form.targetEventMode}
@@ -761,7 +784,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                     targetEventMode: e.target.value as AdEventMode,
                   }))
                 }
-                className={ADMIN_FIELD}
+                className={`${ADMIN_FIELD} min-w-0`}
               >
                 {EVENT_MODE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -775,7 +798,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               (form.targetEventMode === 'during_event' ||
                 form.targetEventMode === 'event_partner_only') && (
                 <div>
-                  <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                  <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                     Filter by event category (optional)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -793,7 +816,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                                 : [...f.targetEventCategories, cat],
                             }))
                           }
-                          className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                             selected
                               ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                               : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
@@ -809,10 +832,10 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
 
             {form.targetEventMode === 'specific_events' && eventsList.length > 0 && (
               <div>
-                <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   Select linked events
                 </div>
-                <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-neutral-200 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900">
+                <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-neutral-200 bg-white p-2.5 dark:border-neutral-700 dark:bg-neutral-900">
                   {eventsList.map((ev) => {
                     const selected = form.targetEventIds.includes(ev.id);
                     return (
@@ -831,9 +854,10 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                                 : [...f.targetEventIds, ev.id],
                             }))
                           }
+                          className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
                         />
                         <span className="truncate font-medium">{ev.title}</span>
-                        <span className="ml-auto shrink-0 text-[10px] text-neutral-400">
+                        <span className="ml-auto shrink-0 font-mono text-[10px] text-neutral-400 tabular-nums">
                           {ev.eventDate}
                         </span>
                       </label>
@@ -843,13 +867,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
               </div>
             )}
 
-            <label className="inline-flex items-center gap-2 text-[11px] text-neutral-700 dark:text-neutral-300">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
               <input
                 type="checkbox"
                 checked={form.boostWhenEventPartner}
                 onChange={(e) =>
                   setForm((f) => ({...f, boostWhenEventPartner: e.target.checked}))
                 }
+                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
               />
               <span>
                 Automatically boost score when this partner sponsors an event today or this week
@@ -858,13 +883,13 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
           </div>
         </details>
 
-        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-3 dark:border-neutral-800 dark:bg-neutral-900/40">
+        <details className="rounded-lg border border-neutral-200 bg-neutral-50/50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
           <summary className="cursor-pointer select-none text-xs font-semibold text-black dark:text-white">
             Room types, rotation weight, daily cap &amp; custom badge
           </summary>
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-4">
             <div>
-              <div className="mb-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+              <div className="mb-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                 Target room types (none = all)
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -882,7 +907,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                             : [...f.targetRoomTypes, rt.value],
                         }))
                       }
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                         selected
                           ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                           : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
@@ -894,7 +919,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                 })}
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <AdminField label="Rotation weight (1–10)">
                 <Input
                   type="number"
@@ -904,6 +929,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({...f, rotationWeight: e.target.value}))
                   }
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="Daily impression cap">
@@ -915,6 +941,7 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({...f, dailyImpressionCap: e.target.value}))
                   }
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
               <AdminField label="Custom badge (optional)">
@@ -925,13 +952,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
                   onChange={(e) =>
                     setForm((f) => ({...f, contextNote: e.target.value}))
                   }
+                  className={`${ADMIN_FIELD} min-w-0`}
                 />
               </AdminField>
             </div>
           </div>
         </details>
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <ImagePickerDropzone
             label="Optional promotional image"
             file={imageFile}
@@ -953,13 +981,14 @@ export const AdminSponsorCampaignFormPage: React.FC = () => {
             onError={(msg) => setFormError(msg)}
           />
           {editingCampaign?.imageUrl && !imageFile && (
-            <label className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
               <input
                 type="checkbox"
                 checked={form.removeImage}
                 onChange={(e) =>
                   setForm((f) => ({...f, removeImage: e.target.checked}))
                 }
+                className="h-4 w-4 shrink-0 rounded border-neutral-300 accent-emerald-600"
               />
               <span>Remove current image</span>
             </label>

@@ -67,18 +67,21 @@ export const AdminSponsorDeletePage: React.FC = () => {
         title="Partner not found"
         description="The requested partner record could not be loaded."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-2xl"
       >
-        <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
-          <Handshake className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
-          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            {isError
-              ? 'Unable to load partner details right now.'
-              : 'This partner may have already been removed.'}
-          </p>
-          <div className="mt-4">
-            <Link to="/admin/sponsors" className={ADMIN_ROW_NEUTRAL}>
-              Back to Sponsors &amp; ads
-            </Link>
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-neutral-900">
+            <Handshake className="mx-auto mb-2 h-7 w-7 text-neutral-400" aria-hidden />
+            <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              {isError
+                ? 'Unable to load partner details right now.'
+                : 'This partner may have already been removed.'}
+            </p>
+            <div className="mt-4">
+              <Link to="/admin/sponsors" className={ADMIN_ROW_NEUTRAL}>
+                Back to Sponsors &amp; ads
+              </Link>
+            </div>
           </div>
         </div>
       </AdminLayout>
@@ -91,9 +94,12 @@ export const AdminSponsorDeletePage: React.FC = () => {
         title="Remove partner"
         description="Confirm permanent removal of this partner and its associated campaigns."
         breadcrumbs={breadcrumbs}
+        maxWidthClassName="max-w-2xl"
       >
-        <div className="rounded-xl border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-          Loading partner details…
+        <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+            Loading partner details…
+          </div>
         </div>
       </AdminLayout>
     );
@@ -104,10 +110,11 @@ export const AdminSponsorDeletePage: React.FC = () => {
       title={`Remove ${sponsor.name}?`}
       description="Confirm permanent removal of this partner and its associated campaigns."
       breadcrumbs={breadcrumbs}
+      maxWidthClassName="max-w-2xl"
     >
-      <div className="mx-auto max-w-2xl border-t border-neutral-200 pt-6 dark:border-neutral-800">
+      <div className="border-t border-neutral-200 pt-6 dark:border-neutral-800">
         <div className="space-y-5 rounded-xl border border-red-200 bg-white p-6 dark:border-red-900/60 dark:bg-neutral-900">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
               <AlertTriangle className="h-5 w-5" aria-hidden />
             </div>
@@ -122,7 +129,7 @@ export const AdminSponsorDeletePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-950/40">
+          <div className="flex flex-wrap items-center gap-3.5 rounded-lg bg-neutral-50 p-4 dark:bg-neutral-950/60">
             {sponsor.logoUrl ? (
               <img
                 src={sponsor.logoUrl}
@@ -137,8 +144,8 @@ export const AdminSponsorDeletePage: React.FC = () => {
                 {sponsor.name.slice(0, 2).toUpperCase()}
               </div>
             )}
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-black dark:text-white">{sponsor.name}</span>
                 <span
                   className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${tierBadgeClass(sponsor.tier)}`}
@@ -146,7 +153,7 @@ export const AdminSponsorDeletePage: React.FC = () => {
                   {tierLabel(sponsor.tier)}
                 </span>
               </div>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              <p className="text-xs text-neutral-500 tabular-nums dark:text-neutral-400">
                 {sponsor.category} · {linkedCampaignCount}{' '}
                 {linkedCampaignCount === 1 ? 'campaign' : 'campaigns'} ·{' '}
                 {(sponsor.impressions ?? 0).toLocaleString()} views ·{' '}
@@ -164,7 +171,7 @@ export const AdminSponsorDeletePage: React.FC = () => {
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-4 sm:flex-row sm:items-center sm:justify-end dark:border-neutral-800">
+          <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-5 sm:flex-row sm:items-center sm:justify-end dark:border-neutral-800">
             <Link
               to="/admin/sponsors"
               className={`${ADMIN_ROW_NEUTRAL} w-full justify-center sm:w-auto`}
