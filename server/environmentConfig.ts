@@ -322,31 +322,62 @@ export async function syncEnvironmentToDatabaseAppConfig(
 }
 
 /**
+ * Tracks which environment keys in `process.env` were populated from the active
+ * database's `app_config` table (as opposed to host env or local `runtime-env.json`).
+ * Allows multi-instance deployments to pull updated or cleared DB values live on refresh.
+ */
+const hydratedFromDbKeys = new Set<string>();
+
+/**
  * Loads portable environment configuration stored inside the active database's `app_config`
  * table into `process.env` (without overriding explicitly set host or saved runtime variables)
- * and reloads object storage so a pulled database works immediately out of the box.
+ * and reloads object storage so a pulled or updated database works immediately across instances.
  */
-export async function hydrateEnvironmentFromDatabaseAppConfig(): Promise<{
+export async function hydrateEnvironmentFromDatabaseAppConfig(options?: {
+  refresh?: boolean;
+}): Promise<{
   hydratedKeys: string[];
   storage: StorageRuntimeStatus;
   warning: string | null;
 }> {
+  if (options?.refresh) {
+    invalidateAppConfigCache();
+  }
   const hostKeys = getInitialHostEnvironmentKeys();
   const savedRuntime = readSavedRuntimeEnvironment().variables;
   const cfg = await getAppConfigMap();
   const hydratedKeys: string[] = [];
 
   for (const def of ENVIRONMENT_VARIABLE_DEFINITIONS) {
-    if (!def.appConfigKey) continue;
-    if (hostKeys.has(def.key)) continue;
-    if (savedRuntime[def.key]?.trim()) continue;
-    if (process.env[def.key]?.trim()) continue;
+    if (def.canonicalKey || !def.appConfigKey) continue;
+    if (hostKeys.has(def.key)) {
+      hydratedFromDbKeys.delete(def.key);
+      continue;
+    }
+    if (savedRuntime[def.key]?.trim()) {
+      hydratedFromDbKeys.delete(def.key);
+      continue;
+    }
 
-    const value = readDecryptedAppConfigValue(cfg[def.appConfigKey], def.isSecret);
-    if (!value) continue;
+    const dbValue = readDecryptedAppConfigValue(cfg[def.appConfigKey], def.isSecret);
+    const currentValue = (process.env[def.key] || '').trim();
+    const wasHydratedFromDb = hydratedFromDbKeys.has(def.key);
 
-    process.env[def.key] = value;
-    hydratedKeys.push(def.key);
+    if (dbValue) {
+      // Populate empty keys, OR update keys that originally came from the database.
+      if (!currentValue || wasHydratedFromDb) {
+        if (currentValue !== dbValue) {
+          process.env[def.key] = dbValue;
+          hydratedKeys.push(def.key);
+        }
+        hydratedFromDbKeys.add(def.key);
+      }
+    } else if (wasHydratedFromDb) {
+      // Key was cleared from the database on another instance.
+      delete process.env[def.key];
+      hydratedFromDbKeys.delete(def.key);
+      hydratedKeys.push(def.key);
+    }
   }
 
   const storageReload = reloadStorageConfig();
@@ -474,6 +505,7 @@ export async function saveAndApplyEnvironmentConfiguration(options: {
 
     nextSaved[key] = value;
     process.env[key] = value;
+    hydratedFromDbKeys.delete(key);
     appliedKeys.push(key);
     if (def.requiresRestart) {
       requiresRestartKeys.push(key);
@@ -541,6 +573,7 @@ export async function removeSavedEnvironmentVariable(
   const hostKeys = getInitialHostEnvironmentKeys();
   if (!hostKeys.has(canonicalKey)) {
     delete process.env[canonicalKey];
+    hydratedFromDbKeys.delete(canonicalKey);
   }
 
   if (def.appConfigKey) {
@@ -569,6 +602,7 @@ export async function clearAllSavedEnvironmentVariables(): Promise<{
     const def = ENVIRONMENT_DEFINITION_MAP.get(key);
     if (!hostKeys.has(key)) {
       delete process.env[key];
+      hydratedFromDbKeys.delete(key);
     }
     if (def?.appConfigKey) {
       await setAppConfigValue(def.appConfigKey, '');
@@ -969,7 +1003,20 @@ export async function getEnvironmentConfigurationStatus(): Promise<EnvironmentSt
 
     const isConfigured = sources.length > 0;
     const syncableToDatabase = Boolean(def.appConfigKey);
-    if (isConfigured && syncableToDatabase && !hasDatabase) {
+    const localRuntimeVal = hasHost
+      ? (process.env[def.key] || '').trim()
+      : hasSaved
+        ? (saved.variables[def.key] || '').trim()
+        : '';
+    const decryptedDbVal = hasDatabase
+      ? readDecryptedAppConfigValue(rawDbVal, def.isSecret)
+      : '';
+    const needsDatabaseSync = Boolean(
+      syncableToDatabase &&
+        localRuntimeVal &&
+        (!hasDatabase || (decryptedDbVal && localRuntimeVal !== decryptedDbVal)),
+    );
+    if (needsDatabaseSync) {
       pendingDatabaseSyncCount += 1;
     }
 
@@ -1009,6 +1056,7 @@ export async function getEnvironmentConfigurationStatus(): Promise<EnvironmentSt
       options: def.options,
       syncableToDatabase,
       syncedToDatabase: hasDatabase,
+      needsDatabaseSync,
       requiresRestart: Boolean(def.requiresRestart),
       isDatabaseConnection: Boolean(def.isDatabaseConnection),
       removable: hasSaved,

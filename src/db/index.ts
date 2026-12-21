@@ -1289,14 +1289,19 @@ export async function getDepartmentBySlug(slug: string) {
   return row;
 }
 
+const APP_CONFIG_CACHE_TTL_MS = 5_000;
 let cachedConfigMap: Record<string, string> | null = null;
+let cachedConfigMapAt = 0;
 
 export function invalidateAppConfigCache(): void {
   cachedConfigMap = null;
+  cachedConfigMapAt = 0;
 }
 
 export async function getAppConfigMap(): Promise<Record<string, string>> {
-  if (cachedConfigMap) return {...cachedConfigMap};
+  if (cachedConfigMap && Date.now() - cachedConfigMapAt < APP_CONFIG_CACHE_TTL_MS) {
+    return {...cachedConfigMap};
+  }
   const rows = await db.select().from(schema.appConfig);
   const map: Record<string, string> = {};
   for (const r of rows) {
@@ -1304,6 +1309,7 @@ export async function getAppConfigMap(): Promise<Record<string, string>> {
     map[r.key] = r.value;
   }
   cachedConfigMap = map;
+  cachedConfigMapAt = Date.now();
   return {...map};
 }
 

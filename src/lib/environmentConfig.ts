@@ -554,6 +554,7 @@ export interface EnvironmentVariableStatusItem {
   options?: readonly string[];
   syncableToDatabase: boolean;
   syncedToDatabase: boolean;
+  needsDatabaseSync?: boolean;
   requiresRestart: boolean;
   isDatabaseConnection: boolean;
   removable: boolean;

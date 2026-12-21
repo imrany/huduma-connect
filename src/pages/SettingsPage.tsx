@@ -2367,36 +2367,53 @@ export const SettingsPage: React.FC = () => {
                   </div>
 
                   {(() => {
-                    const showFace2faOption = Boolean(
-                      (faceAuthEnabled || user.face2faEnabled) && !user.email2faEnabled,
-                    );
-                    const showEmail2faOption = Boolean(
-                      (emailSupported || user.email2faEnabled) && !user.face2faEnabled,
-                    );
-                    if (!showFace2faOption && !showEmail2faOption) {
-                      return null;
-                    }
+                    const hasActive2fa = Boolean(user.face2faEnabled || user.email2faEnabled);
+                    const showFace2faOption = !user.email2faEnabled;
+                    const showEmail2faOption = !user.face2faEnabled;
+                    const face2faBlockedByAdmin = !faceAuthEnabled && !user.face2faEnabled;
+                    const email2faBlockedBySmtp = !emailSupported && !user.email2faEnabled;
+                    const email2faMissingAddress = !user.email && !user.email2faEnabled;
+                    const canEnableEmail2fa =
+                      Boolean(user.email2faEnabled) || (emailSupported && Boolean(user.email));
+                    const canToggleFace2fa =
+                      Boolean(user.face2faEnabled) ||
+                      (faceAuthEnabled && Boolean(user.hasFaceReference));
+
                     return (
-                      <div className="space-y-3">
-                        {showFace2faOption && showEmail2faOption && (
-                          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                            Choose one two-factor authentication method to enable for sign-in and department desk linking.
-                          </p>
-                        )}
+                      <div className="space-y-3 border-t border-neutral-200/70 pt-4 dark:border-neutral-800/70">
+                        <div className="space-y-0.5">
+                          <h4 className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
+                            <ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                            Two-factor authentication (2FA)
+                          </h4>
+                          {!hasActive2fa && (
+                            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                              You haven&apos;t set up 2FA yet. Choose one of the options below to
+                              add an extra verification step for sign-in and department desk
+                              linking.
+                            </p>
+                          )}
+                        </div>
 
                         {showFace2faOption && (
                           <div className="rounded-xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-neutral-800 dark:bg-neutral-950">
                             <SettingRow
-                              icon={<ShieldCheck className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
+                              icon={<ScanFace className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
                               title="Two-factor face verification (2FA)"
                               description={
-                                user.hasFaceReference
-                                  ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
-                                  : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
+                                face2faBlockedByAdmin
+                                  ? 'Face verification sign-in is currently disabled by the centre administrator.'
+                                  : user.hasFaceReference
+                                    ? 'Require a live face scan after password or passcode verification during sign-in, and before pulling your account details.'
+                                    : 'Enroll your face reference photo above to require a live face check during sign-in and authentication.'
                               }
                               control={
                                 <div className="flex items-center gap-2.5">
-                                  {!user.hasFaceReference ? (
+                                  {face2faBlockedByAdmin ? (
+                                    <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+                                      Unavailable
+                                    </span>
+                                  ) : !user.hasFaceReference ? (
                                     <Button
                                       type="button"
                                       variant="outline"
@@ -2435,11 +2452,17 @@ export const SettingsPage: React.FC = () => {
                                       face2faBusy ||
                                       email2faBusy ||
                                       !isOnline ||
-                                      !user.hasFaceReference
+                                      !canToggleFace2fa
                                     }
                                     onChange={async () => {
-                                      if (!user.hasFaceReference) return;
                                       const nextEnabled = !user.face2faEnabled;
+                                      if (nextEnabled && !faceAuthEnabled) {
+                                        toast.error(
+                                          'Face verification sign-in is disabled by the centre administrator.',
+                                        );
+                                        return;
+                                      }
+                                      if (nextEnabled && !user.hasFaceReference) return;
                                       if (nextEnabled && user.email2faEnabled) {
                                         toast.error(
                                           'Turn off Email OTP 2FA before enabling Face verification 2FA.',
@@ -2475,7 +2498,15 @@ export const SettingsPage: React.FC = () => {
                             <SettingRow
                               icon={<Mail className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
                               title="Two-factor email OTP (2FA)"
-                              description="Send a 6-digit verification code to your account email whenever you sign in with a password or passcode."
+                              description={
+                                email2faBlockedBySmtp
+                                  ? user.role === 'admin'
+                                    ? 'Send a 6-digit code to your email during sign-in. Configure SMTP under Admin Console → Database & Env or Email & alerts to enable.'
+                                    : 'Send a 6-digit code to your email during sign-in. Requires SMTP email delivery to be configured by an administrator.'
+                                  : email2faMissingAddress
+                                    ? 'Add an email address to your account to receive 6-digit sign-in verification codes.'
+                                    : 'Send a 6-digit verification code to your account email whenever you sign in with a password or passcode.'
+                              }
                               control={
                                 <div className="flex items-center gap-2.5">
                                   <span
@@ -2485,7 +2516,13 @@ export const SettingsPage: React.FC = () => {
                                         : 'text-neutral-500 dark:text-neutral-400'
                                     }`}
                                   >
-                                    {user.email2faEnabled ? 'Active' : 'Off'}
+                                    {user.email2faEnabled
+                                      ? 'Active'
+                                      : email2faBlockedBySmtp
+                                        ? 'Needs SMTP'
+                                        : email2faMissingAddress
+                                          ? 'No email'
+                                          : 'Off'}
                                   </span>
                                   <Switch
                                     label="Two-factor email OTP verification"
@@ -2494,13 +2531,19 @@ export const SettingsPage: React.FC = () => {
                                       email2faBusy ||
                                       face2faBusy ||
                                       !isOnline ||
-                                      (!user.email2faEnabled && !emailSupported)
+                                      !canEnableEmail2fa
                                     }
                                     onChange={async () => {
                                       const nextEnabled = !user.email2faEnabled;
                                       if (nextEnabled && !emailSupported) {
                                         toast.error(
                                           'Email OTP 2FA requires SMTP email delivery to be configured by the administrator.',
+                                        );
+                                        return;
+                                      }
+                                      if (nextEnabled && !user.email) {
+                                        toast.error(
+                                          'Add an email address to your account before enabling Email OTP 2FA.',
                                         );
                                         return;
                                       }

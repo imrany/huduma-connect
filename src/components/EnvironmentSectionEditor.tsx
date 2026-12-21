@@ -441,10 +441,10 @@ export const EnvironmentSectionEditor: React.FC<EnvironmentSectionEditorProps> =
                               </span>
                               <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
                                 {SOURCE_LABELS[item.activeSource]}
-                                {item.syncedToDatabase && item.activeSource !== 'database'
-                                  ? ' · Synced to DB'
-                                  : item.isConfigured && item.syncableToDatabase && !item.syncedToDatabase
-                                    ? ' · Pending DB sync'
+                                {item.needsDatabaseSync
+                                  ? ' · Pending DB sync'
+                                  : item.syncedToDatabase && item.activeSource !== 'database'
+                                    ? ' · Synced to DB'
                                     : ''}
                                 {item.requiresRestart ? ' · Restart' : ''}
                                 {item.isDatabaseConnection && !item.isConfigured

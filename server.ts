@@ -20207,6 +20207,10 @@ async function startServer() {
     requireAdmin,
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
+        const hydrated = await hydrateEnvironmentFromDatabaseAppConfig({refresh: true});
+        if (hydrated.hydratedKeys.length > 0) {
+          broadcastConfigUpdated();
+        }
         const status = await getEnvironmentConfigurationStatus();
         res.json(status);
       } catch (err) {

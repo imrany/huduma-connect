@@ -647,20 +647,20 @@ export const AdminSettingsDatabasePage: React.FC = () => {
             description="Edit, add, test, and apply environment variables grouped by service (SMTP, Object storage, Database, Web Push, Security, Runtime). Applied portable settings can be imported to the database so pulling the database restores your setup."
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleSyncEnvironmentToDatabase()}
-                  disabled={!isOnline || isBusy('sync-environment-to-db')}
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  {isBusy('sync-environment-to-db')
-                    ? 'Syncing…'
-                    : environmentStatus?.pendingDatabaseSyncCount
-                      ? `Import applied to DB (${environmentStatus.pendingDatabaseSyncCount})`
-                      : 'Import applied to DB'}
-                </Button>
+                {Boolean(environmentStatus && environmentStatus.pendingDatabaseSyncCount > 0) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleSyncEnvironmentToDatabase()}
+                    disabled={!isOnline || isBusy('sync-environment-to-db')}
+                  >
+                    <Database className="h-3.5 w-3.5" />
+                    {isBusy('sync-environment-to-db')
+                      ? 'Syncing…'
+                      : `Import applied to DB (${environmentStatus!.pendingDatabaseSyncCount})`}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
