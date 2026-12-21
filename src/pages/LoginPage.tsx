@@ -5,7 +5,9 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Database,
   Download,
+  HardDrive,
   KeyRound,
   Lock,
   Mail,
@@ -38,11 +40,14 @@ import {
   FaceTwoFactorChallengeError,
   setAuthToken,
   type BootstrapStatus,
+  type DbDriverType,
   type DeviceChallengeMethod,
   type DeviceChallengePayload,
   type EmailTwoFactorChallengePayload,
   type EmailVerificationChallengePayload,
   type FaceTwoFactorChallengePayload,
+  type PgSslMode,
+  type PostgresProbeResult,
   type UserProfile,
 } from '../lib/api.ts';
 import {fireCelebrationConfetti} from '../lib/confetti.ts';
@@ -64,7 +69,7 @@ import {usePersistedInput, usePasswordVisibility} from '../lib/usePersistedInput
 
 type LoginMethod = 'password' | 'passcode' | 'face' | 'forgot' | 'unlock';
 type RecoveryMethod = 'email' | 'code' | 'face';
-type SetupStep = 1 | 2 | 3;
+type SetupStep = 1 | 2 | 3 | 4;
 type RecoveryStep = 1 | 2 | 3;
 
 const RECOVERY_STEPS = [
@@ -161,7 +166,14 @@ export const LoginPage: React.FC = () => {
       : emailSupported && recoveryMethodRaw === 'email'
         ? 'email'
         : 'code';
-  const setupStep: SetupStep = setupStepRaw === '2' ? 2 : setupStepRaw === '3' ? 3 : 1;
+  const setupStep: SetupStep =
+    setupStepRaw === '2'
+      ? 2
+      : setupStepRaw === '3'
+        ? 3
+        : setupStepRaw === '4'
+          ? 4
+          : 1;
   const recoveryEmailSent = recoveryEmailSentRaw === '1';
   const acceptedTerms = acceptedTermsRaw === '1';
 
@@ -226,6 +238,16 @@ export const LoginPage: React.FC = () => {
   const [highestSetupStep, setHighestSetupStep] = useState<SetupStep>(setupStep);
   const [adminPasscode, setAdminPasscode] = useState('');
   const adminPasscodeVis = usePasswordVisibility();
+
+  // Setup-time database engine state (never persisted in localStorage)
+  const [setupDbChoice, setSetupDbChoice] = useState<DbDriverType>('sqlite');
+  const [setupDbUrl, setSetupDbUrl] = useState('');
+  const setupDbUrlVis = usePasswordVisibility();
+  const [setupDbSslMode, setSetupDbSslMode] = useState<PgSslMode>('auto');
+  const [setupDbAutoCreate, setSetupDbAutoCreate] = useState(true);
+  const [setupDbBusy, setSetupDbBusy] = useState<'test' | 'connect' | 'sqlite' | null>(null);
+  const [setupDbProbe, setSetupDbProbe] = useState<PostgresProbeResult | null>(null);
+  const [setupDbSyncedFromBootstrap, setSetupDbSyncedFromBootstrap] = useState(false);
 
   // Account fields
   const [fullName, setFullName] = usePersistedInput('', {storageKey: 'login-fullName'});
@@ -412,7 +434,13 @@ export const LoginPage: React.FC = () => {
   const effectiveSetupStep: SetupStep = !step1Ready ? 1 : setupStep;
   const reachableSetupStep: SetupStep = !step1Ready
     ? 1
-    : (Math.min(3, Math.max(2, highestSetupStep, effectiveSetupStep)) as SetupStep);
+    : (Math.min(4, Math.max(2, highestSetupStep, effectiveSetupStep)) as SetupStep);
+
+  useEffect(() => {
+    if (!bootstrap?.database || setupDbSyncedFromBootstrap) return;
+    setSetupDbChoice(bootstrap.database.driver);
+    setSetupDbSyncedFromBootstrap(true);
+  }, [bootstrap?.database, setupDbSyncedFromBootstrap]);
 
   const [pendingRecoveryGate, setPendingRecoveryGate] = useState<{
     token?: string;
@@ -639,6 +667,8 @@ export const LoginPage: React.FC = () => {
     supportPhoneTouchedRef.current = false;
     autoFilledSetupRef.current = {};
     lastSetupLookupRef.current = '';
+    setSetupDbUrl('');
+    setSetupDbProbe(null);
     clearRouteDraft('login');
   };
 
@@ -749,12 +779,119 @@ export const LoginPage: React.FC = () => {
     }
     if (effectiveSetupStep === 2) {
       goToStep(3);
+      return;
+    }
+    if (effectiveSetupStep === 3) {
+      const activeServerDriver = bootstrap?.database?.driver ?? 'sqlite';
+      if (setupDbChoice === 'postgres' && activeServerDriver !== 'postgres') {
+        fail(
+          'Connect and prepare your PostgreSQL database first, or select Built-in SQLite to continue.',
+          'PostgreSQL not connected yet',
+        );
+        return;
+      }
+      goToStep(4);
+    }
+  };
+
+  const handleTestSetupPostgres = async () => {
+    resetFeedback();
+    if (!setupDbUrl.trim()) {
+      fail('Paste your external PostgreSQL URL before testing the connection.');
+      return;
+    }
+    if (bootstrap?.adminPasscodeRequired && !adminPasscode.trim()) {
+      fail('Enter the server setup passcode (ADMIN_PASSCODE) to test database settings.');
+      return;
+    }
+    setSetupDbBusy('test');
+    try {
+      const probe = await api.setupDbTest({
+        databaseUrl: setupDbUrl.trim(),
+        sslMode: setupDbSslMode,
+        ...(adminPasscode ? {passcode: adminPasscode} : {}),
+      });
+      setSetupDbProbe(probe);
+      const summary = probe.databaseExists
+        ? `Connected to "${probe.target.database}" in ${probe.latencyMs}ms.`
+        : `Server reachable (${probe.latencyMs}ms). Database "${probe.target.database}" does not exist yet and will be created automatically.`;
+      setNotice(summary);
+      toast.success(summary);
+    } catch (err) {
+      setSetupDbProbe(null);
+      fail(err instanceof Error ? err.message : 'PostgreSQL connection test failed.');
+    } finally {
+      setSetupDbBusy(null);
+    }
+  };
+
+  const handleConnectSetupPostgres = async () => {
+    resetFeedback();
+    if (!setupDbUrl.trim()) {
+      fail('Paste your external PostgreSQL URL to connect.');
+      return;
+    }
+    if (bootstrap?.adminPasscodeRequired && !adminPasscode.trim()) {
+      fail('Enter the server setup passcode (ADMIN_PASSCODE) to configure PostgreSQL.');
+      return;
+    }
+    setSetupDbBusy('connect');
+    try {
+      const res = await api.setupDbConfigure({
+        databaseUrl: setupDbUrl.trim(),
+        sslMode: setupDbSslMode,
+        autoCreateDatabase: setupDbAutoCreate,
+        ...(adminPasscode ? {passcode: adminPasscode} : {}),
+      });
+      setSetupDbUrl('');
+      setSetupDbProbe(null);
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      if (res.hasExistingAdmin) {
+        clearSavedInputs();
+        const msg = `Connected to existing Huduma PostgreSQL database "${res.target.database}". Sign in with your administrator credentials.`;
+        setNotice(msg);
+        toast.success(msg);
+        return;
+      }
+      const msg = res.createdDatabase
+        ? `Created PostgreSQL database "${res.target.database}" and applied ${res.migrationsTotal} migrations.`
+        : `Connected PostgreSQL database "${res.target.database}" (${res.migrationsTotal} migrations ready).`;
+      toast.success(msg);
+      goToStep(4);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Failed to connect PostgreSQL database.');
+    } finally {
+      setSetupDbBusy(null);
+    }
+  };
+
+  const handleUseSetupSqlite = async () => {
+    resetFeedback();
+    const activeServerDriver = bootstrap?.database?.driver ?? 'sqlite';
+    setSetupDbChoice('sqlite');
+    setSetupDbProbe(null);
+    if (activeServerDriver === 'sqlite') {
+      return;
+    }
+    if (bootstrap?.adminPasscodeRequired && !adminPasscode.trim()) {
+      fail('Enter the server setup passcode (ADMIN_PASSCODE) to switch back to local SQLite.');
+      return;
+    }
+    setSetupDbBusy('sqlite');
+    try {
+      await api.setupDbUseSqlite(adminPasscode ? {passcode: adminPasscode} : undefined);
+      await queryClient.invalidateQueries({queryKey: ['bootstrap-status']});
+      toast.success('Switched back to built-in SQLite storage.');
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Failed to switch back to SQLite.');
+    } finally {
+      setSetupDbBusy(null);
     }
   };
 
   const handleInitialSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (effectiveSetupStep < 3) {
+    if (effectiveSetupStep < 4) {
       handleNextSetupStep();
       return;
     }
@@ -1704,12 +1841,12 @@ export const LoginPage: React.FC = () => {
                 Set up your Huduma service hub.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Configure your centre identity, Huduma Centre emblem, and primary administrator
+                Configure your centre identity, emblem, database storage, and primary administrator
                 account to launch the workspace.
               </p>
             </div>
             <nav aria-label="Setup progress" className="flex shrink-0 items-center gap-1.5 pt-3.5">
-              {([1, 2, 3] as const).map((step) => {
+              {([1, 2, 3, 4] as const).map((step) => {
                 const disabled = step === effectiveSetupStep || step > reachableSetupStep;
                 return (
                   <button
@@ -1717,7 +1854,7 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     disabled={disabled}
                     onClick={() => goToStep(step)}
-                    aria-label={`Step ${step} of 3${step <= reachableSetupStep && step !== effectiveSetupStep ? ', jump to step' : ''}`}
+                    aria-label={`Step ${step} of 4${step <= reachableSetupStep && step !== effectiveSetupStep ? ', jump to step' : ''}`}
                     aria-current={step === effectiveSetupStep ? 'step' : undefined}
                     className={`h-2 rounded-full transition-all ${
                       step === effectiveSetupStep
@@ -2032,7 +2169,7 @@ export const LoginPage: React.FC = () => {
                           </button>
                         )}
                         <button type="button" onClick={handleNextSetupStep} className={primaryBtn}>
-                          <span>Continue to admin account</span>
+                          <span>Continue to database setup</span>
                           <ArrowRight className="h-4 w-4" />
                         </button>
                       </div>
@@ -2044,10 +2181,259 @@ export const LoginPage: React.FC = () => {
                   <motion.div key="setup-step-3" {...stepAnim} className="space-y-5">
                     <div>
                       <h2 className="font-display text-2xl font-bold text-black dark:text-white">
-                        <span className="text-red-600 dark:text-red-400">03.</span> Primary administrator account
+                        <span className="text-red-600 dark:text-red-400">03.</span> Database storage
                       </h2>
                       <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                        Create your administrator login to launch the hub and manage departments.
+                        Use the built-in SQLite database or connect an external PostgreSQL server
+                        now. If the named PostgreSQL database does not exist yet, it will be created
+                        automatically and all schema migrations will run.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={setupDbBusy !== null}
+                        onClick={() => void handleUseSetupSqlite()}
+                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
+                          setupDbChoice === 'sqlite'
+                            ? 'border-red-600 bg-red-50/60 dark:border-red-500 dark:bg-red-950/30'
+                            : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700'
+                        }`}
+                      >
+                        <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-neutral-700 dark:text-neutral-300" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-neutral-900 dark:text-white">
+                            Built-in SQLite
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                            Zero-config local database. Ready immediately, and you can migrate all
+                            data to PostgreSQL later in Admin Console.
+                          </p>
+                          {(bootstrap?.database?.driver ?? 'sqlite') === 'sqlite' && (
+                            <div className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              Active engine
+                            </div>
+                          )}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={setupDbBusy !== null}
+                        onClick={() => {
+                          resetFeedback();
+                          setSetupDbChoice('postgres');
+                        }}
+                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
+                          setupDbChoice === 'postgres'
+                            ? 'border-red-600 bg-red-50/60 dark:border-red-500 dark:bg-red-950/30'
+                            : 'border-neutral-200 bg-white hover:border-neutral-300 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700'
+                        }`}
+                      >
+                        <Database className="mt-0.5 h-5 w-5 shrink-0 text-neutral-700 dark:text-neutral-300" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-neutral-900 dark:text-white">
+                            External PostgreSQL
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                            Connect Neon, Supabase, Render, RDS, or self-hosted PostgreSQL via
+                            connection URL.
+                          </p>
+                          {bootstrap?.database?.driver === 'postgres' && (
+                            <div className="mt-2 truncate text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              Connected · {bootstrap.database.target?.database || 'PostgreSQL'}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    </div>
+
+                    {setupDbChoice === 'postgres' && (
+                      <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                        <Field
+                          label="External PostgreSQL URL"
+                          hint="Include the database name at the end (e.g. postgresql://user:pass@host:5432/huduma_hub)."
+                        >
+                          {(id) => (
+                            <PasswordInput
+                              id={id}
+                              vis={setupDbUrlVis}
+                              value={setupDbUrl}
+                              onChange={(val) => {
+                                setSetupDbUrl(val);
+                                setSetupDbProbe(null);
+                              }}
+                              required={false}
+                              mono
+                              noun="connection URL"
+                              autoComplete="off"
+                              placeholder="postgresql://user:password@db.example.com:5432/huduma_hub"
+                            />
+                          )}
+                        </Field>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="TLS / SSL mode">
+                            {(id) => (
+                              <select
+                                id={id}
+                                value={setupDbSslMode}
+                                onChange={(e) => {
+                                  setSetupDbSslMode(e.target.value as PgSslMode);
+                                  setSetupDbProbe(null);
+                                }}
+                                className={inputCls}
+                              >
+                                <option value="auto">Auto (verify TLS on remote hosts)</option>
+                                <option value="require">Require verified TLS</option>
+                                <option value="no-verify">Allow self-signed TLS (no-verify)</option>
+                                <option value="disable">Disable TLS (local / private VPC)</option>
+                              </select>
+                            )}
+                          </Field>
+
+                          <div className="flex items-end pb-2">
+                            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300">
+                              <input
+                                type="checkbox"
+                                checked={setupDbAutoCreate}
+                                onChange={(e) => setSetupDbAutoCreate(e.target.checked)}
+                                className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-red-600 focus:ring-red-600"
+                              />
+                              <span>
+                                Create target database automatically if it does not exist on the
+                                server
+                              </span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {bootstrap?.adminPasscodeRequired && (
+                          <Field
+                            label="Server setup passcode"
+                            hint="Required before modifying server database configuration."
+                          >
+                            {(id) => (
+                              <PasswordInput
+                                id={id}
+                                vis={adminPasscodeVis}
+                                value={adminPasscode}
+                                onChange={setAdminPasscode}
+                                required={false}
+                                placeholder="Enter ADMIN_PASSCODE"
+                                noun="passcode"
+                              />
+                            )}
+                          </Field>
+                        )}
+
+                        {setupDbProbe && (
+                          <div className="rounded-lg border border-neutral-200 bg-white px-3.5 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-950">
+                            <div className="font-semibold text-neutral-900 dark:text-white">
+                              {setupDbProbe.databaseExists
+                                ? `Database "${setupDbProbe.target.database}" is ready (${setupDbProbe.latencyMs}ms)`
+                                : `Server reachable (${setupDbProbe.latencyMs}ms) · Database "${setupDbProbe.target.database}" will be created`}
+                            </div>
+                            <div className="mt-1 space-y-0.5 text-neutral-600 dark:text-neutral-400">
+                              <div>
+                                Host: {setupDbProbe.target.host}:{setupDbProbe.target.port} · SSL:{' '}
+                                {setupDbProbe.target.sslMode}
+                              </div>
+                              {setupDbProbe.serverVersion && (
+                                <div className="truncate">{setupDbProbe.serverVersion}</div>
+                              )}
+                              {!setupDbProbe.databaseExists && !setupDbProbe.canCreateDb && (
+                                <div className="font-medium text-amber-700 dark:text-amber-400">
+                                  Warning: this PostgreSQL user does not advertise CREATEDB privilege.
+                                  Pre-create "{setupDbProbe.target.database}" if creation fails.
+                                </div>
+                              )}
+                              {setupDbProbe.hasExistingAdmin && (
+                                <div className="font-medium text-emerald-700 dark:text-emerald-400">
+                                  Existing administrator found in PostgreSQL ({setupDbProbe.existingUsersCount}{' '}
+                                  users). Connecting will switch straight to Sign In.
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {bootstrap?.database?.driver === 'postgres' && !setupDbUrl.trim() && (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                            PostgreSQL is currently active ({bootstrap.database.target?.host}:
+                            {bootstrap.database.target?.port}/{bootstrap.database.target?.database}
+                            ). You can continue to create the administrator account or paste a
+                            different connection link above.
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
+                            onClick={() => void handleTestSetupPostgres()}
+                            className={outlineBtn}
+                          >
+                            <span>
+                              {setupDbBusy === 'test' ? 'Testing connection…' : 'Test connection'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={setupDbBusy !== null || !setupDbUrl.trim() || !isOnline}
+                            onClick={() => void handleConnectSetupPostgres()}
+                            className={primaryBtn}
+                          >
+                            <span>
+                              {setupDbBusy === 'connect'
+                                ? 'Creating DB & migrating schema…'
+                                : 'Connect & run migrations'}
+                            </span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <button
+                        type="button"
+                        disabled={setupDbBusy !== null}
+                        onClick={() => goToStep(2)}
+                        className={outlineBtn}
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back</span>
+                      </button>
+                      {(setupDbChoice === 'sqlite' ||
+                        bootstrap?.database?.driver === 'postgres') && (
+                        <button
+                          type="button"
+                          disabled={setupDbBusy !== null}
+                          onClick={handleNextSetupStep}
+                          className={primaryBtn}
+                        >
+                          <span>Continue to admin account</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+
+                {effectiveSetupStep === 4 && (
+                  <motion.div key="setup-step-4" {...stepAnim} className="space-y-5">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-black dark:text-white">
+                        <span className="text-red-600 dark:text-red-400">04.</span> Primary administrator account
+                      </h2>
+                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                        Create your administrator login to launch the hub and manage departments (
+                        {(bootstrap?.database?.driver ?? 'sqlite') === 'postgres'
+                          ? `PostgreSQL · ${bootstrap?.database?.target?.database || 'connected'}`
+                          : 'Built-in SQLite'}
+                        ).
                       </p>
                     </div>
 
@@ -2098,7 +2484,7 @@ export const LoginPage: React.FC = () => {
                     <TermsCheckbox checked={acceptedTerms} onChange={setAcceptedTerms} />
 
                     <div className="flex items-center justify-between pt-2">
-                      <button type="button" onClick={() => goToStep(2)} className={outlineBtn}>
+                      <button type="button" onClick={() => goToStep(3)} className={outlineBtn}>
                         <ArrowLeft className="h-4 w-4" />
                         <span>Back</span>
                       </button>

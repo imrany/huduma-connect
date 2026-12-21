@@ -45,6 +45,7 @@ import {AdminEventsPage} from './pages/AdminEventsPage.tsx';
 import {AdminMessagesPage} from './pages/AdminMessagesPage.tsx';
 import {AdminPostersPage} from './pages/AdminPostersPage.tsx';
 import {AdminSettingsCentrePage} from './pages/AdminSettingsCentrePage.tsx';
+import {AdminSettingsDatabasePage} from './pages/AdminSettingsDatabasePage.tsx';
 import {AdminSettingsDeliveryPage} from './pages/AdminSettingsDeliveryPage.tsx';
 import {AdminSettingsPrivacyPage} from './pages/AdminSettingsPrivacyPage.tsx';
 import {AdminSponsorCreatePage} from './pages/AdminSponsorCreatePage.tsx';
@@ -534,6 +535,12 @@ const adminSettingsPrivacyRoute = createRoute({
   component: AdminSettingsPrivacyPage,
 });
 
+const adminSettingsDatabaseRoute = createRoute({
+  getParentRoute: () => adminShellRoute,
+  path: '/admin/settings/database',
+  component: AdminSettingsDatabasePage,
+});
+
 const adminChatroomsRoute = createRoute({
   getParentRoute: () => adminShellRoute,
   path: '/admin/chatrooms',
@@ -724,6 +731,7 @@ const routeTree = rootRoute.addChildren([
     adminSettingsRoute,
     adminSettingsDeliveryRoute,
     adminSettingsPrivacyRoute,
+    adminSettingsDatabaseRoute,
   ]),
   adminInfoRoute,
   settingsRoute,

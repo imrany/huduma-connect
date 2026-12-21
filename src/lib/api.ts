@@ -118,10 +118,95 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 export const DEVELOPER_CONTACT_EMAIL = 'imranmat254@gmail.com';
 
+export type DbDriverType = 'sqlite' | 'postgres';
+export type PgSslMode = 'auto' | 'require' | 'no-verify' | 'disable';
+
+export interface MaskedPostgresTarget {
+  host: string;
+  port: number;
+  database: string;
+  sslMode: PgSslMode;
+  hasPassword?: boolean;
+}
+
+export interface PostgresProbeResult {
+  reachable: boolean;
+  databaseExists: boolean;
+  willAutoCreate: boolean;
+  canCreateDb: boolean;
+  serverVersion: string | null;
+  latencyMs: number;
+  target: MaskedPostgresTarget;
+  existingTablesCount: number;
+  hasExistingData: boolean;
+  existingUsersCount: number;
+  hasExistingAdmin: boolean;
+  sourceDriver?: DbDriverType;
+  sourceTables?: number;
+  sourceRows?: number;
+}
+
+export interface DatabaseMigrationEntry {
+  version: string;
+  name: string;
+  filename: string;
+  checksum: string;
+  status: 'applied' | 'pending' | 'checksum_mismatch';
+  appliedAt: string | null;
+  executionMs: number | null;
+}
+
+export interface DatabaseMigrationStatusReport {
+  driver: DbDriverType;
+  migrationsDir: string;
+  appliedCount: number;
+  pendingCount: number;
+  entries: DatabaseMigrationEntry[];
+}
+
+export interface DatabaseTableStats {
+  table: string;
+  rowsCopied: number;
+}
+
+export interface DatabaseRuntimeStatus {
+  driver: DbDriverType;
+  source: 'env' | 'configured' | 'local';
+  envConfigured: boolean;
+  envDriverOverride: string | null;
+  target: MaskedPostgresTarget | null;
+  sqliteFilename: string | null;
+  configuredAt: string | null;
+  migrationStatus: DatabaseMigrationStatusReport;
+  summary: {
+    totalTables: number;
+    totalRows: number;
+    tables: DatabaseTableStats[];
+  };
+}
+
+export interface FullPostgresMigrationReport {
+  createdDatabase: boolean;
+  serverVersion: string | null;
+  target: MaskedPostgresTarget;
+  migrationRunResult: {
+    driver: DbDriverType;
+    applied: Array<{version: string; name: string; filename: string; executionMs: number}>;
+    skipped: Array<{version: string; name: string; filename: string}>;
+  };
+  tablesMigrated: DatabaseTableStats[];
+  totalRowsCopied: number;
+  durationMs: number;
+}
+
 export interface BootstrapStatus {
   developerEmail?: string;
   hasAdmin: boolean;
   adminPasscodeRequired: boolean;
+  database?: {
+    driver: DbDriverType;
+    target: MaskedPostgresTarget | null;
+  };
   departmentSignupMode: DepartmentSignupMode;
   departmentSignupRestricted: boolean;
   branding: AppBranding;
@@ -1148,6 +1233,40 @@ export const api = {
     }>('/api/auth/claim-admin', {
       method: 'POST',
       body: form,
+    }),
+
+  setupDbTest: (body: {databaseUrl: string; sslMode?: PgSslMode; passcode?: string}) =>
+    apiFetch<PostgresProbeResult>('/api/auth/setup-db/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  setupDbConfigure: (body: {
+    databaseUrl: string;
+    sslMode?: PgSslMode;
+    autoCreateDatabase?: boolean;
+    passcode?: string;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      driver: 'postgres';
+      createdDatabase: boolean;
+      hasExistingAdmin: boolean;
+      hasExistingData: boolean;
+      existingUsersCount: number;
+      serverVersion: string | null;
+      target: MaskedPostgresTarget;
+      migrationsApplied: number;
+      migrationsTotal: number;
+    }>('/api/auth/setup-db/configure', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  setupDbUseSqlite: (body?: {passcode?: string}) =>
+    apiFetch<{ok: boolean; driver: 'sqlite'}>('/api/auth/setup-db/use-sqlite', {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
     }),
 
   registerCitizen: (body: {
@@ -2827,6 +2946,45 @@ export const api = {
     }>('/api/admin/config/test-email', {
       method: 'POST',
       body: JSON.stringify({recipientEmail}),
+    }),
+
+  getAdminDatabaseStatus: () => apiFetch<DatabaseRuntimeStatus>('/api/admin/database'),
+
+  runAdminDatabaseMigrations: () =>
+    apiFetch<{
+      ok: boolean;
+      migrationRunResult: FullPostgresMigrationReport['migrationRunResult'];
+      status: DatabaseRuntimeStatus;
+    }>('/api/admin/database/run-migrations', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  testAdminDatabasePostgres: (body: {databaseUrl: string; sslMode?: PgSslMode}) =>
+    apiFetch<PostgresProbeResult>('/api/admin/database/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  migrateAdminDatabaseToPostgres: (body: {
+    databaseUrl: string;
+    sslMode?: PgSslMode;
+    autoCreateDatabase?: boolean;
+    overwriteExisting?: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      report: FullPostgresMigrationReport;
+      status: DatabaseRuntimeStatus;
+    }>('/api/admin/database/migrate-postgres', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  switchAdminDatabaseToSqlite: () =>
+    apiFetch<{ok: boolean; status: DatabaseRuntimeStatus}>('/api/admin/database/switch-sqlite', {
+      method: 'POST',
+      body: JSON.stringify({confirm: true}),
     }),
 
   updateMessageMediaLimit: (maxMessageMediaMb: number) =>

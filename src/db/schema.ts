@@ -40,46 +40,66 @@ export type {
 
 export type PgAppSchema = typeof pgSchema;
 
-const active = (
-  resolveDbDriver() === 'postgres' ? pgSchema : sqliteSchema
-) as unknown as PgAppSchema;
+function createDialectProxyTable<K extends keyof PgAppSchema>(key: K): PgAppSchema[K] {
+  const getTarget = () =>
+    (resolveDbDriver() === 'postgres' ? pgSchema[key] : sqliteSchema[key]) as unknown as object;
 
-export const departments = active.departments;
-export const users = active.users;
-export const messages = active.messages;
-export const mediaAssets = active.mediaAssets;
-export const reactions = active.reactions;
-export const pushSubscriptions = active.pushSubscriptions;
-export const emailLogs = active.emailLogs;
-export const appConfig = active.appConfig;
-export const recoveryCodes = active.recoveryCodes;
-export const passwordResetTokens = active.passwordResetTokens;
-export const emailOtpChallenges = active.emailOtpChallenges;
-export const userDepartments = active.userDepartments;
-export const userSessions = active.userSessions;
-export const userDevices = active.userDevices;
-export const phoneChangeRequests = active.phoneChangeRequests;
-export const roomMembers = active.roomMembers;
-export const centreEvents = active.centreEvents;
-export const eventRsvps = active.eventRsvps;
-export const eventImages = active.eventImages;
-export const inquiryTickets = active.inquiryTickets;
-export const departmentTasks = active.departmentTasks;
-export const faceVerifications = active.faceVerifications;
-export const nationalIdVerifications = active.nationalIdVerifications;
-export const complianceAuditLogs = active.complianceAuditLogs;
-export const dataExportRequests = active.dataExportRequests;
-export const departmentDataAccessRequests = active.departmentDataAccessRequests;
-export const polls = active.polls;
-export const pollOptions = active.pollOptions;
-export const pollVotes = active.pollVotes;
-export const directConversations = active.directConversations;
-export const directMessages = active.directMessages;
-export const directMediaAssets = active.directMediaAssets;
-export const directReactions = active.directReactions;
-export const userFaceReferences = active.userFaceReferences;
-export const sponsors = active.sponsors;
-export const sponsorAdCampaigns = active.sponsorAdCampaigns;
-export const adDailyStats = active.adDailyStats;
-export const eventSponsors = active.eventSponsors;
+  return new Proxy(pgSchema[key] as unknown as object, {
+    get(_target, prop) {
+      const current = getTarget();
+      const value = Reflect.get(current, prop, current);
+      return typeof value === 'function' ? value.bind(current) : value;
+    },
+    has(_target, prop) {
+      return Reflect.has(getTarget(), prop);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(getTarget(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getTarget());
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(getTarget());
+    },
+  }) as unknown as PgAppSchema[K];
+}
 
+export const departments = createDialectProxyTable('departments');
+export const users = createDialectProxyTable('users');
+export const messages = createDialectProxyTable('messages');
+export const mediaAssets = createDialectProxyTable('mediaAssets');
+export const reactions = createDialectProxyTable('reactions');
+export const pushSubscriptions = createDialectProxyTable('pushSubscriptions');
+export const emailLogs = createDialectProxyTable('emailLogs');
+export const appConfig = createDialectProxyTable('appConfig');
+export const recoveryCodes = createDialectProxyTable('recoveryCodes');
+export const passwordResetTokens = createDialectProxyTable('passwordResetTokens');
+export const emailOtpChallenges = createDialectProxyTable('emailOtpChallenges');
+export const userDepartments = createDialectProxyTable('userDepartments');
+export const userSessions = createDialectProxyTable('userSessions');
+export const userDevices = createDialectProxyTable('userDevices');
+export const phoneChangeRequests = createDialectProxyTable('phoneChangeRequests');
+export const roomMembers = createDialectProxyTable('roomMembers');
+export const centreEvents = createDialectProxyTable('centreEvents');
+export const eventRsvps = createDialectProxyTable('eventRsvps');
+export const eventImages = createDialectProxyTable('eventImages');
+export const inquiryTickets = createDialectProxyTable('inquiryTickets');
+export const departmentTasks = createDialectProxyTable('departmentTasks');
+export const faceVerifications = createDialectProxyTable('faceVerifications');
+export const nationalIdVerifications = createDialectProxyTable('nationalIdVerifications');
+export const complianceAuditLogs = createDialectProxyTable('complianceAuditLogs');
+export const dataExportRequests = createDialectProxyTable('dataExportRequests');
+export const departmentDataAccessRequests = createDialectProxyTable('departmentDataAccessRequests');
+export const polls = createDialectProxyTable('polls');
+export const pollOptions = createDialectProxyTable('pollOptions');
+export const pollVotes = createDialectProxyTable('pollVotes');
+export const directConversations = createDialectProxyTable('directConversations');
+export const directMessages = createDialectProxyTable('directMessages');
+export const directMediaAssets = createDialectProxyTable('directMediaAssets');
+export const directReactions = createDialectProxyTable('directReactions');
+export const userFaceReferences = createDialectProxyTable('userFaceReferences');
+export const sponsors = createDialectProxyTable('sponsors');
+export const sponsorAdCampaigns = createDialectProxyTable('sponsorAdCampaigns');
+export const adDailyStats = createDialectProxyTable('adDailyStats');
+export const eventSponsors = createDialectProxyTable('eventSponsors');

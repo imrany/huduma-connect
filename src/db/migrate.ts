@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import {
-  activeDbDriver,
   closeDatabase,
+  getActiveDbDriver,
   getDatabaseMigrationStatus,
   runPendingMigrations,
 } from './index.ts';
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
 
     const result = await runPendingMigrations();
     console.log(
-      `Database migrations (${activeDbDriver}) complete: ${result.applied.length} applied, ${result.skipped.length} up to date.`,
+      `Database migrations (${getActiveDbDriver()}) complete: ${result.applied.length} applied, ${result.skipped.length} up to date.`,
     );
     for (const item of result.applied) {
       console.log(`  + applied ${item.filename} (${item.executionMs}ms)`);

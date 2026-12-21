@@ -81,6 +81,14 @@ export function invalidatePrimaryAdminCache(): void {
   cachedPrimaryAdminId = undefined;
 }
 
+export async function resetAuthDatabaseCaches(): Promise<void> {
+  cachedDbSecret = null;
+  invalidatePrimaryAdminCache();
+  invalidateAuthUserCache();
+  invalidateDeptApprovalCache();
+  await initAuthSecret();
+}
+
 const AUTH_CACHE_TTL_MS = 10_000;
 const AUTH_CACHE_MAX_ENTRIES = 5000;
 const sessionCache = new Map<string, {uid: number; exp: number; cachedUntil: number}>();

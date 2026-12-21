@@ -42,6 +42,7 @@ import {
   requireAuth,
   requireMonitorAccess,
   requireRight,
+  resetAuthDatabaseCaches,
   revokeAccessToken,
   revokeAllUserSessions,
   setSessionCookie,
@@ -191,15 +192,27 @@ import {
 } from './server/ws.ts';
 import {
   closeDatabase,
+  configurePostgresForInitialSetup,
   db,
+  getActiveDbDriver,
   getAppConfigMap,
+  getDatabaseRuntimeStatus,
   getDepartmentBySlug,
   initDatabase,
+  invalidateAppConfigCache,
   migrateDatabaseTextToEncrypted,
+  migrateDatabaseToExternalPostgres,
   pingDatabase,
+  runPendingMigrations,
   runTransaction,
   setAppConfigValue,
+  switchDatabaseToLocalSqlite,
+  switchInitialSetupBackToSqlite,
+  TargetPostgresNotEmptyError,
+  testExternalPostgresConnection,
+  type PgSslMode,
 } from './src/db/index.ts';
+import {normalizeSslMode, sanitizePgErrorMessage} from './src/db/postgresSetup.ts';
 import {evaluatePasswordStrength} from './src/lib/password.ts';
 import {formatKenyanNationalIdKind, validateKenyanNationalId} from './src/lib/nationalId.ts';
 import {validateKenyanPhone, validateKenyanSupportPhone} from './src/lib/phone.ts';
@@ -3370,10 +3383,39 @@ async function startServer() {
       .select({count: sql<number>`cast(count(*) as integer)`})
       .from(messages))[0];
     const signupPolicy = await getDepartmentSignupPolicy();
+    const hasAdminCount = (adminRow?.count || 0) > 0;
+    let setupDatabaseSummary: {
+      driver: 'sqlite' | 'postgres';
+      target: {
+        host: string;
+        port: number;
+        database: string;
+        sslMode: PgSslMode;
+      } | null;
+    } | null = null;
+    if (!hasAdminCount) {
+      try {
+        const dbStatus = await getDatabaseRuntimeStatus();
+        setupDatabaseSummary = {
+          driver: dbStatus.driver,
+          target: dbStatus.target
+            ? {
+                host: dbStatus.target.host,
+                port: dbStatus.target.port,
+                database: dbStatus.target.database,
+                sslMode: dbStatus.target.sslMode,
+              }
+            : null,
+        };
+      } catch {
+        setupDatabaseSummary = {driver: getActiveDbDriver(), target: null};
+      }
+    }
 
     res.json({
-      hasAdmin: (adminRow?.count || 0) > 0,
+      hasAdmin: hasAdminCount,
       adminPasscodeRequired: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      ...(setupDatabaseSummary ? {database: setupDatabaseSummary} : {}),
       departmentSignupMode: signupPolicy.mode,
       departmentSignupRestricted: signupPolicy.mode === 'restricted',
       branding: await getBrandingPayload(),
@@ -3500,6 +3542,141 @@ async function startServer() {
       res.status(404).end();
     }
   });
+
+  const setupDbLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 12,
+    keyPrefix: 'setup-db',
+    keyGenerator: (req) => getClientIp(req),
+  });
+
+  const refreshRuntimeCachesAfterDbCutover = async () => {
+    invalidateAppConfigCache();
+    await resetAuthDatabaseCaches();
+    invalidateWsDmCache();
+    resetNotificationTransporter();
+    if (await isWebPushConfigured()) {
+      await initWebPush();
+    }
+  };
+
+  const safeComparePasscode = (provided: string, expected: string): boolean => {
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  };
+
+  const assertFirstRunSetupDbAccess = async (
+    req: Request,
+    res: Response,
+  ): Promise<boolean> => {
+    try {
+      if (await hasAnyAdmin()) {
+        res.status(409).json({
+          error:
+            'Initial setup has already been completed. Sign in as administrator to manage database settings.',
+        });
+        return false;
+      }
+    } catch {
+      res.status(503).json({error: 'Unable to verify setup status.'});
+      return false;
+    }
+
+    const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
+    if (configuredPasscode) {
+      const provided = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+      if (!provided || !safeComparePasscode(provided, configuredPasscode)) {
+        res.status(403).json({error: 'Invalid administrator setup passcode.'});
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // First-run setup step: test an external PostgreSQL link
+  app.post('/api/auth/setup-db/test', setupDbLimiter, async (req: Request, res: Response) => {
+    if (!(await assertFirstRunSetupDbAccess(req, res))) return;
+    const {databaseUrl, sslMode} = (req.body || {}) as {
+      databaseUrl?: string;
+      sslMode?: string;
+    };
+    if (typeof databaseUrl !== 'string' || !databaseUrl.trim()) {
+      res.status(400).json({error: 'Provide an external PostgreSQL connection URL.'});
+      return;
+    }
+    try {
+      const probe = await testExternalPostgresConnection({
+        databaseUrl,
+        sslMode: normalizeSslMode(sslMode),
+      });
+      res.json(probe);
+    } catch (err) {
+      res.status(400).json({error: sanitizePgErrorMessage(err)});
+    }
+  });
+
+  // First-run setup step: connect PostgreSQL (auto-create DB if absent + apply schema migrations)
+  app.post(
+    '/api/auth/setup-db/configure',
+    setupDbLimiter,
+    async (req: Request, res: Response) => {
+      if (!(await assertFirstRunSetupDbAccess(req, res))) return;
+      const {databaseUrl, sslMode, autoCreateDatabase} = (req.body || {}) as {
+        databaseUrl?: string;
+        sslMode?: string;
+        autoCreateDatabase?: boolean;
+      };
+      if (typeof databaseUrl !== 'string' || !databaseUrl.trim()) {
+        res.status(400).json({error: 'Provide an external PostgreSQL connection URL.'});
+        return;
+      }
+      try {
+        const result = await configurePostgresForInitialSetup({
+          databaseUrl,
+          sslMode: normalizeSslMode(sslMode),
+          autoCreateDatabase: autoCreateDatabase !== false,
+        });
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        res.json({
+          ok: true,
+          driver: 'postgres',
+          createdDatabase: result.createdDatabase,
+          hasExistingAdmin: result.hasExistingAdmin,
+          hasExistingData: result.hasExistingData,
+          existingUsersCount: result.existingUsersCount,
+          serverVersion: result.serverVersion,
+          target: result.target,
+          migrationsApplied: result.migrationRunResult.applied.length,
+          migrationsTotal:
+            result.migrationRunResult.applied.length + result.migrationRunResult.skipped.length,
+        });
+      } catch (err) {
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
+  // First-run setup step: revert back to local SQLite before creating admin
+  app.post(
+    '/api/auth/setup-db/use-sqlite',
+    setupDbLimiter,
+    async (req: Request, res: Response) => {
+      if (!(await assertFirstRunSetupDbAccess(req, res))) return;
+      try {
+        await switchInitialSetupBackToSqlite();
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        res.json({ok: true, driver: 'sqlite'});
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Could not switch to local SQLite.',
+        });
+      }
+    },
+  );
 
   // First-run initial setup: configure app branding + #general + administrator account
   app.post(
@@ -19739,6 +19916,185 @@ async function startServer() {
         emailSupported: await isEmailConfigured(),
         signupEmailVerificationEnabled: true,
       });
+    },
+  );
+
+  const adminDbLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 15,
+    keyPrefix: 'admin-db',
+    keyGenerator: getRateLimitKey,
+  });
+
+  // Full Admin only: inspect current database driver, connection summary, migration status, & table counts
+  app.get(
+    '/api/admin/database',
+    requireAuth,
+    requireAdmin,
+    async (_req: AuthenticatedRequest, res: Response) => {
+      try {
+        const status = await getDatabaseRuntimeStatus();
+        res.json(status);
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to inspect database status.',
+        });
+      }
+    },
+  );
+
+  // Full Admin only: apply any pending SQL migrations on the active database
+  app.post(
+    '/api/admin/database/run-migrations',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const migrationRunResult = await runPendingMigrations();
+        const status = await getDatabaseRuntimeStatus();
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_migrations_executed',
+          summary: `Verified & ran database migrations on ${status.driver} (${migrationRunResult.applied.length} applied).`,
+        });
+        res.json({ok: true, migrationRunResult, status});
+      } catch (err) {
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
+  // Full Admin only: test an external PostgreSQL link without modifying active data
+  app.post(
+    '/api/admin/database/test',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {databaseUrl, sslMode} = (req.body || {}) as {
+        databaseUrl?: string;
+        sslMode?: string;
+      };
+      if (typeof databaseUrl !== 'string' || !databaseUrl.trim()) {
+        res.status(400).json({error: 'Provide an external PostgreSQL connection URL.'});
+        return;
+      }
+      try {
+        const [probe, currentStatus] = await Promise.all([
+          testExternalPostgresConnection({
+            databaseUrl,
+            sslMode: normalizeSslMode(sslMode),
+          }),
+          getDatabaseRuntimeStatus(),
+        ]);
+        res.json({
+          ...probe,
+          sourceDriver: currentStatus.driver,
+          sourceTables: currentStatus.summary.totalTables,
+          sourceRows: currentStatus.summary.totalRows,
+        });
+      } catch (err) {
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
+  // Full Admin only: auto-create DB if absent, run all schema migrations, copy ALL data, and cut over live to PostgreSQL
+  app.post(
+    '/api/admin/database/migrate-postgres',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const {databaseUrl, sslMode, autoCreateDatabase, overwriteExisting} = (req.body || {}) as {
+        databaseUrl?: string;
+        sslMode?: string;
+        autoCreateDatabase?: boolean;
+        overwriteExisting?: boolean;
+      };
+      if (typeof databaseUrl !== 'string' || !databaseUrl.trim()) {
+        res.status(400).json({error: 'Provide an external PostgreSQL connection URL.'});
+        return;
+      }
+      try {
+        const previousDriver = getActiveDbDriver();
+        const report = await migrateDatabaseToExternalPostgres({
+          databaseUrl,
+          sslMode: normalizeSslMode(sslMode),
+          autoCreateDatabase: autoCreateDatabase !== false,
+          overwriteExisting: Boolean(overwriteExisting),
+        });
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const status = await getDatabaseRuntimeStatus();
+
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_migrated_postgres',
+          summary: `Migrated from ${previousDriver} to PostgreSQL (${report.target.host}:${report.target.port}/${report.target.database}${report.createdDatabase ? ', database created automatically' : ''}); copied ${report.totalRowsCopied} rows across ${report.tablesMigrated.length} tables.`,
+        });
+
+        res.json({
+          ok: true,
+          report,
+          status,
+        });
+      } catch (err) {
+        if (err instanceof TargetPostgresNotEmptyError) {
+          res.status(409).json({
+            error: err.message,
+            code: 'TARGET_NOT_EMPTY',
+            existingTablesCount: err.existingTablesCount,
+            existingUsersCount: err.existingUsersCount,
+          });
+          return;
+        }
+        res.status(400).json({error: sanitizePgErrorMessage(err)});
+      }
+    },
+  );
+
+  // Full Admin only: switch active runtime database back to local SQLite
+  app.post(
+    '/api/admin/database/switch-sqlite',
+    requireAuth,
+    requireAdmin,
+    adminDbLimiter,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const current = await getDatabaseRuntimeStatus();
+        if (current.envConfigured) {
+          res.status(409).json({
+            error:
+              'Database engine is pinned via server environment variables (DATABASE_URL / PGHOST / DB_DRIVER). Remove those environment overrides to switch back to local SQLite.',
+          });
+          return;
+        }
+        await switchDatabaseToLocalSqlite();
+        await refreshRuntimeCachesAfterDbCutover();
+        broadcastConfigUpdated();
+        const status = await getDatabaseRuntimeStatus();
+        void recordComplianceAudit({
+          req,
+          actorUserId: req.user!.id,
+          targetUserId: null,
+          category: 'governance',
+          action: 'database_switched_sqlite',
+          summary: 'Switched active runtime database connection back to local SQLite storage.',
+        });
+        res.json({ok: true, status});
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to switch back to local SQLite.',
+        });
+      }
     },
   );
 

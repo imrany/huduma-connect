@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarDays,
   ChevronDown,
+  Database,
   Eye,
   FileCheck2,
   Handshake,
@@ -668,6 +669,12 @@ const AdminChromeScaffold: React.FC<{
           },
           ...(user?.role === 'admin'
             ? [
+                {
+                  to: '/admin/settings/database',
+                  label: 'Database & storage',
+                  icon: Database,
+                  exact: true,
+                } satisfies NavItem,
                 {
                   to: '/info',
                   label: 'System info',

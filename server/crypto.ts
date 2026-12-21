@@ -113,6 +113,76 @@ export function decryptText(value: string): string {
   }
 }
 
+export function encryptScopedSecret(
+  plaintext: string,
+  masterSecret: string,
+  contextInfo = 'huduma-db-runtime-v1',
+): string {
+  const cleanSecret = masterSecret.trim();
+  if (!cleanSecret) {
+    throw new Error('Master encryption secret is required');
+  }
+  const keyRaw = Buffer.from(
+    crypto.hkdfSync(
+      'sha256',
+      Buffer.from(cleanSecret, 'utf8'),
+      HKDF_SALT,
+      Buffer.from(contextInfo, 'ascii'),
+      32,
+    ),
+  );
+  const key = crypto.createSecretKey(keyRaw);
+  const iv = crypto.randomBytes(GCM_IV_BYTES);
+  const aad = Buffer.from(contextInfo, 'ascii');
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${TEXT_PREFIX}${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+export function decryptScopedSecret(
+  envelope: string,
+  masterSecret: string,
+  contextInfo = 'huduma-db-runtime-v1',
+): string | null {
+  const cleanSecret = masterSecret.trim();
+  if (!cleanSecret || !envelope || !envelope.startsWith(TEXT_PREFIX)) {
+    return null;
+  }
+  const rest = envelope.slice(TEXT_PREFIX.length);
+  const firstSep = rest.indexOf(':');
+  const secondSep = firstSep === -1 ? -1 : rest.indexOf(':', firstSep + 1);
+  if (firstSep === -1 || secondSep === -1) {
+    return null;
+  }
+  try {
+    const iv = Buffer.from(rest.slice(0, firstSep), 'base64url');
+    const tag = Buffer.from(rest.slice(firstSep + 1, secondSep), 'base64url');
+    const ciphertext = Buffer.from(rest.slice(secondSep + 1), 'base64url');
+    if (iv.length !== GCM_IV_BYTES || tag.length !== GCM_TAG_BYTES) {
+      return null;
+    }
+    const keyRaw = Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        Buffer.from(cleanSecret, 'utf8'),
+        HKDF_SALT,
+        Buffer.from(contextInfo, 'ascii'),
+        32,
+      ),
+    );
+    const key = crypto.createSecretKey(keyRaw);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAAD(Buffer.from(contextInfo, 'ascii'));
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 export interface EncryptedFileHeader {
   chunkSize: number;
   plaintextLength: number;

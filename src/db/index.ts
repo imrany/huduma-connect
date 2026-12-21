@@ -6,108 +6,66 @@ import {drizzle as drizzleSqlite} from 'drizzle-orm/better-sqlite3';
 import {drizzle as drizzlePg, type NodePgDatabase} from 'drizzle-orm/node-postgres';
 import fs from 'fs';
 import path from 'path';
-import {Pool, type PoolConfig} from 'pg';
+import {Pool} from 'pg';
 import {
   configureEncryptionMasterSecret,
   encryptText,
   isEncryptedTextEnvelope,
 } from '../../server/crypto.ts';
-import {resolveDbDriver, type DbDriver} from './driver.ts';
+import {
+  getConfiguredSqliteDbPath,
+  hasEnvPostgresConfig,
+  resolveDbDriver,
+  setActiveDbDriverRuntime,
+  type DbDriver,
+} from './driver.ts';
 import {
   getMigrationStatus,
   runDatabaseMigrations,
   type MigrationRunResult,
   type MigrationStatusReport,
 } from './migrator.ts';
+import {
+  buildPgPoolConfig,
+  ensurePostgresDatabaseAndPool,
+  getEnvPostgresConfig,
+  loadSavedRuntimePostgresConfigSync,
+  maskPostgresConfig,
+  migrateSqliteDataToPostgres,
+  parseAndValidatePostgresUrl,
+  probePostgresConnection,
+  sanitizePgErrorMessage,
+  saveRuntimePostgresProfile,
+  saveRuntimeSqliteProfile,
+  summarizeActiveDatabaseTables,
+  TargetPostgresNotEmptyError,
+  type FullMigrationReport,
+  type MaskedPostgresTarget,
+  type ParsedPostgresConfig,
+  type PgSslMode,
+  type PostgresProbeResult,
+  type TableCopyStats,
+} from './postgresSetup.ts';
 import * as schema from './schema.ts';
 import * as pgSchema from './schema.pg.ts';
 import * as sqliteSchema from './schema.sqlite.ts';
 
+export {TargetPostgresNotEmptyError, type PgSslMode};
+
 export type AppDatabase = NodePgDatabase<typeof pgSchema>;
-export const activeDbDriver: DbDriver = resolveDbDriver();
+export let activeDbDriver: DbDriver = resolveDbDriver();
 
 let sqliteInstance: Database.Database | null = null;
 let pgPoolInstance: Pool | null = null;
+let activePgTargetMeta: {
+  source: 'env' | 'configured';
+  target: MaskedPostgresTarget;
+  configuredAt: string | null;
+  rawConfig: ParsedPostgresConfig;
+} | null = null;
 
-function createPostgresPool(): Pool {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  const host = (process.env.PGHOST || process.env.SQL_HOST || '').trim();
-  const user = (process.env.PGUSER || process.env.SQL_USER || '').trim();
-  const password = process.env.PGPASSWORD ?? process.env.SQL_PASSWORD;
-  const database = (process.env.PGDATABASE || process.env.SQL_DB_NAME || '').trim();
-  const port = Number(process.env.PGPORT || 5432) || 5432;
-
-  const max = Math.min(100, Math.max(2, Number(process.env.PG_POOL_MAX) || 25));
-  const min = Math.max(0, Math.min(max, Number(process.env.PG_POOL_MIN) || 2));
-  const idleTimeoutMillis = Math.max(1000, Number(process.env.PG_IDLE_TIMEOUT_MS) || 30000);
-  const connectionTimeoutMillis = Math.max(
-    1000,
-    Number(process.env.PG_CONNECTION_TIMEOUT_MS) || 10000,
-  );
-  const statementTimeout = Math.max(1000, Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 15000);
-
-  const rawSsl = (process.env.PGSSL || '').trim().toLowerCase();
-  const ssl =
-    rawSsl === 'true' || rawSsl === 'require' || rawSsl === '1'
-      ? {rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== 'false'}
-      : rawSsl === 'no-verify'
-        ? {rejectUnauthorized: false}
-        : undefined;
-
-  let config: PoolConfig;
-  if (host && database && user) {
-    config = {
-      host,
-      port,
-      user,
-      password,
-      database,
-      max,
-      min,
-      idleTimeoutMillis,
-      connectionTimeoutMillis,
-      statement_timeout: statementTimeout,
-      keepAlive: true,
-      allowExitOnIdle: false,
-      ...(ssl ? {ssl} : {}),
-    };
-  } else if (databaseUrl && /^postgres(ql)?:\/\//i.test(databaseUrl)) {
-    config = {
-      connectionString: databaseUrl,
-      max,
-      min,
-      idleTimeoutMillis,
-      connectionTimeoutMillis,
-      statement_timeout: statementTimeout,
-      keepAlive: true,
-      allowExitOnIdle: false,
-      ...(ssl ? {ssl} : {}),
-    };
-  } else {
-    throw new Error(
-      'DB_DRIVER=postgres selected, but PostgreSQL connection settings are missing. Set DATABASE_URL or PGHOST, PGUSER, PGPASSWORD, and PGDATABASE (or SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME).',
-    );
-  }
-
-  const pool = new Pool(config);
-  pool.on('error', (err) => {
-    console.error('Unexpected PostgreSQL pool error:', err);
-  });
-  return pool;
-}
-
-function createDbInstance(): AppDatabase {
-  if (activeDbDriver === 'postgres') {
-    pgPoolInstance = createPostgresPool();
-    return drizzlePg(pgPoolInstance, {schema: pgSchema}) as unknown as AppDatabase;
-  }
-
-  const rawDataDir = process.env.DATA_DIR?.trim();
-  const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
-  const rawDbPath = process.env.DB_PATH?.trim();
-  const dbPath = rawDbPath
-    ? path.resolve(process.cwd(), rawDbPath)
-    : path.resolve(baseDataDir, 'huduma.db');
+function openSqliteConnection(): Database.Database {
+  const dbPath = getConfiguredSqliteDbPath();
   fs.mkdirSync(path.dirname(dbPath), {recursive: true});
 
   const sqlite = new Database(dbPath);
@@ -120,12 +78,95 @@ function createDbInstance(): AppDatabase {
   sqlite.pragma('mmap_size = 268435456');
   sqlite.pragma('wal_autocheckpoint = 1000');
   sqlite.pragma('journal_size_limit = 67108864');
-  sqliteInstance = sqlite;
-
-  return drizzleSqlite(sqlite, {schema: sqliteSchema}) as unknown as AppDatabase;
+  return sqlite;
 }
 
-export const db: AppDatabase = createDbInstance();
+function closeSqliteSafe(sqlite: Database.Database | null): void {
+  if (!sqlite) return;
+  try {
+    sqlite.pragma('optimize');
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+  } catch {
+    // ignore optimization errors on close
+  }
+  try {
+    sqlite.close();
+  } catch {
+    // ignore close failure
+  }
+}
+
+function createPostgresPoolFromStartup(): Pool {
+  const envCfg = getEnvPostgresConfig();
+  if (envCfg) {
+    activePgTargetMeta = {
+      source: 'env',
+      target: maskPostgresConfig(envCfg),
+      configuredAt: null,
+      rawConfig: envCfg,
+    };
+    const pool = new Pool(buildPgPoolConfig(envCfg));
+    pool.on('error', (err) => {
+      console.error('Unexpected PostgreSQL pool error:', sanitizePgErrorMessage(err));
+    });
+    return pool;
+  }
+
+  const saved = loadSavedRuntimePostgresConfigSync();
+  if (saved) {
+    activePgTargetMeta = {
+      source: 'configured',
+      target: saved.target,
+      configuredAt: saved.updatedAt || null,
+      rawConfig: saved.config,
+    };
+    const pool = new Pool(buildPgPoolConfig(saved.config));
+    pool.on('error', (err) => {
+      console.error('Unexpected PostgreSQL pool error:', sanitizePgErrorMessage(err));
+    });
+    return pool;
+  }
+
+  throw new Error(
+    'DB_DRIVER=postgres selected, but PostgreSQL connection settings are missing. Set DATABASE_URL or configure an external PostgreSQL link.',
+  );
+}
+
+function createInitialDbInstance(): AppDatabase {
+  if (activeDbDriver === 'postgres') {
+    pgPoolInstance = createPostgresPoolFromStartup();
+    return drizzlePg(pgPoolInstance, {schema: pgSchema}) as unknown as AppDatabase;
+  }
+
+  sqliteInstance = openSqliteConnection();
+  return drizzleSqlite(sqliteInstance, {schema: sqliteSchema}) as unknown as AppDatabase;
+}
+
+let activeDbInstance: AppDatabase = createInitialDbInstance();
+
+export function getActiveDbDriver(): DbDriver {
+  return activeDbDriver;
+}
+
+export const db: AppDatabase = new Proxy({} as AppDatabase, {
+  get(_target, prop) {
+    const instance = activeDbInstance as unknown as Record<PropertyKey, unknown>;
+    const value = Reflect.get(instance, prop, instance);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+  has(_target, prop) {
+    return Reflect.has(activeDbInstance as unknown as object, prop);
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    return Reflect.getOwnPropertyDescriptor(activeDbInstance as unknown as object, prop);
+  },
+  ownKeys() {
+    return Reflect.ownKeys(activeDbInstance as unknown as object);
+  },
+  getPrototypeOf() {
+    return Reflect.getPrototypeOf(activeDbInstance as unknown as object);
+  },
+});
 
 let sqliteTxMutex: Promise<void> = Promise.resolve();
 
@@ -225,6 +266,27 @@ async function initAtRestEncryptionKey(): Promise<void> {
 }
 
 export async function initDatabase(): Promise<void> {
+  if (activeDbDriver === 'postgres' && pgPoolInstance && activePgTargetMeta?.rawConfig) {
+    try {
+      await pgPoolInstance.query('SELECT 1');
+    } catch (err) {
+      const code = (err as {code?: string})?.code;
+      if (code === '3D000') {
+        const ensured = await ensurePostgresDatabaseAndPool(activePgTargetMeta.rawConfig, {
+          autoCreateDatabase: true,
+        });
+        await pgPoolInstance.end().catch(() => {});
+        pgPoolInstance = ensured.pool;
+        activeDbInstance = drizzlePg(pgPoolInstance, {schema: pgSchema}) as unknown as AppDatabase;
+        if (ensured.createdDatabase) {
+          console.log(`Created missing PostgreSQL database "${activePgTargetMeta.rawConfig.database}".`);
+        }
+      } else {
+        throw new Error(sanitizePgErrorMessage(err));
+      }
+    }
+  }
+
   const migrationResult = await runPendingMigrations();
   if (migrationResult.applied.length > 0) {
     const names = migrationResult.applied.map((m) => m.filename).join(', ');
@@ -233,6 +295,405 @@ export async function initDatabase(): Promise<void> {
     );
   }
   await initAtRestEncryptionKey();
+}
+
+export async function testExternalPostgresConnection(options: {
+  databaseUrl: string;
+  sslMode?: PgSslMode;
+}): Promise<PostgresProbeResult> {
+  const parsed = parseAndValidatePostgresUrl(options.databaseUrl, options.sslMode);
+  return await probePostgresConnection(parsed);
+}
+
+export async function configurePostgresForInitialSetup(options: {
+  databaseUrl: string;
+  sslMode?: PgSslMode;
+  autoCreateDatabase?: boolean;
+}): Promise<{
+  createdDatabase: boolean;
+  hasExistingAdmin: boolean;
+  hasExistingData: boolean;
+  existingUsersCount: number;
+  serverVersion: string | null;
+  target: MaskedPostgresTarget;
+  migrationRunResult: MigrationRunResult;
+}> {
+  const parsed = parseAndValidatePostgresUrl(options.databaseUrl, options.sslMode);
+  const ensured = await ensurePostgresDatabaseAndPool(parsed, {
+    autoCreateDatabase: options.autoCreateDatabase !== false,
+  });
+
+  try {
+    const migrationRunResult = await runDatabaseMigrations({
+      driver: 'postgres',
+      pgPool: ensured.pool,
+    });
+
+    const target = saveRuntimePostgresProfile(parsed, sqliteInstance);
+
+    const prevPg = pgPoolInstance;
+    const prevSqlite = sqliteInstance;
+
+    setActiveDbDriverRuntime('postgres');
+    activeDbDriver = 'postgres';
+    pgPoolInstance = ensured.pool;
+    sqliteInstance = null;
+    activePgTargetMeta = {
+      source: 'configured',
+      target,
+      configuredAt: new Date().toISOString(),
+      rawConfig: parsed,
+    };
+    activeDbInstance = drizzlePg(ensured.pool, {schema: pgSchema}) as unknown as AppDatabase;
+
+    if (prevPg && prevPg !== ensured.pool) {
+      await prevPg.end().catch(() => {});
+    }
+    if (prevSqlite) {
+      closeSqliteSafe(prevSqlite);
+    }
+
+    await initAtRestEncryptionKey();
+    invalidateAppConfigCache();
+
+    return {
+      createdDatabase: ensured.createdDatabase,
+      hasExistingAdmin: ensured.hasExistingAdmin,
+      hasExistingData: ensured.hasExistingData,
+      existingUsersCount: ensured.existingUsersCount,
+      serverVersion: ensured.serverVersion,
+      target,
+      migrationRunResult,
+    };
+  } catch (err) {
+    await ensured.pool.end().catch(() => {});
+    throw err;
+  }
+}
+
+export async function switchInitialSetupBackToSqlite(): Promise<void> {
+  const newSqlite = openSqliteConnection();
+  try {
+    await runDatabaseMigrations({
+      driver: 'sqlite',
+      sqlite: newSqlite,
+    });
+    saveRuntimeSqliteProfile();
+
+    const prevPg = pgPoolInstance;
+    const prevSqlite = sqliteInstance;
+
+    setActiveDbDriverRuntime('sqlite');
+    activeDbDriver = 'sqlite';
+    sqliteInstance = newSqlite;
+    pgPoolInstance = null;
+    activePgTargetMeta = null;
+    activeDbInstance = drizzleSqlite(newSqlite, {schema: sqliteSchema}) as unknown as AppDatabase;
+
+    if (prevPg) {
+      await prevPg.end().catch(() => {});
+    }
+    if (prevSqlite && prevSqlite !== newSqlite) {
+      closeSqliteSafe(prevSqlite);
+    }
+
+    await initAtRestEncryptionKey();
+    invalidateAppConfigCache();
+  } catch (err) {
+    closeSqliteSafe(newSqlite);
+    throw err;
+  }
+}
+
+export async function switchDatabaseToLocalSqlite(): Promise<void> {
+  await switchInitialSetupBackToSqlite();
+}
+
+export async function migrateDatabaseToExternalPostgres(options: {
+  databaseUrl: string;
+  sslMode?: PgSslMode;
+  autoCreateDatabase?: boolean;
+  overwriteExisting?: boolean;
+}): Promise<FullMigrationReport> {
+  const startedAt = Date.now();
+  const parsed = parseAndValidatePostgresUrl(options.databaseUrl, options.sslMode);
+
+  let sourceSqlite = sqliteInstance;
+  let openedTempSqlite = false;
+  if (!sourceSqlite && activeDbDriver === 'sqlite') {
+    sourceSqlite = openSqliteConnection();
+    openedTempSqlite = true;
+  }
+
+  const ensured = await ensurePostgresDatabaseAndPool(parsed, {
+    autoCreateDatabase: options.autoCreateDatabase !== false,
+  });
+
+  try {
+    let tablesMigrated: TableCopyStats[] = [];
+    let totalRowsCopied = 0;
+    let migrationRunResult: MigrationRunResult;
+
+    if (activeDbDriver === 'sqlite' && sourceSqlite) {
+      const migrated = await migrateSqliteDataToPostgres(sourceSqlite, ensured.pool, {
+        overwriteExisting: Boolean(options.overwriteExisting),
+      });
+      tablesMigrated = migrated.tablesMigrated;
+      totalRowsCopied = migrated.totalRowsCopied;
+      migrationRunResult = migrated.migrationRunResult;
+    } else if (activeDbDriver === 'postgres' && pgPoolInstance) {
+      // Switching from one Postgres server to another: copy SQLite fallback is unavailable,
+      // so verify migrations and run PG-to-PG copy if not identical target.
+      const prevMeta = activePgTargetMeta?.rawConfig;
+      const sameTarget =
+        prevMeta &&
+        prevMeta.host === parsed.host &&
+        prevMeta.port === parsed.port &&
+        prevMeta.database === parsed.database;
+      migrationRunResult = await runDatabaseMigrations({
+        driver: 'postgres',
+        pgPool: ensured.pool,
+      });
+      if (!sameTarget) {
+        const tempSqlite = openSqliteConnection();
+        try {
+          // Stage via a clean local SQLite snapshot only if desired, OR copy directly PG -> PG using same column intersection
+          await migratePostgresDataToPostgres(pgPoolInstance, ensured.pool, {
+            overwriteExisting: Boolean(options.overwriteExisting),
+          }).then((res) => {
+            tablesMigrated = res.tablesMigrated;
+            totalRowsCopied = res.totalRowsCopied;
+          });
+        } finally {
+          closeSqliteSafe(tempSqlite);
+        }
+      }
+    } else {
+      throw new Error('No active source database connection available to migrate from.');
+    }
+
+    const target = saveRuntimePostgresProfile(parsed, sourceSqlite);
+
+    const prevPg = pgPoolInstance;
+    const prevSqlite = sqliteInstance;
+
+    setActiveDbDriverRuntime('postgres');
+    activeDbDriver = 'postgres';
+    pgPoolInstance = ensured.pool;
+    sqliteInstance = null;
+    activePgTargetMeta = {
+      source: 'configured',
+      target,
+      configuredAt: new Date().toISOString(),
+      rawConfig: parsed,
+    };
+    activeDbInstance = drizzlePg(ensured.pool, {schema: pgSchema}) as unknown as AppDatabase;
+
+    if (prevPg && prevPg !== ensured.pool) {
+      await prevPg.end().catch(() => {});
+    }
+    if (prevSqlite) {
+      closeSqliteSafe(prevSqlite);
+    }
+    if (openedTempSqlite && sourceSqlite && sourceSqlite !== prevSqlite) {
+      closeSqliteSafe(sourceSqlite);
+    }
+
+    await initAtRestEncryptionKey();
+    invalidateAppConfigCache();
+
+    return {
+      createdDatabase: ensured.createdDatabase,
+      serverVersion: ensured.serverVersion,
+      target,
+      migrationRunResult,
+      tablesMigrated,
+      totalRowsCopied,
+      durationMs: Math.max(1, Date.now() - startedAt),
+    };
+  } catch (err) {
+    if (openedTempSqlite && sourceSqlite) {
+      closeSqliteSafe(sourceSqlite);
+    }
+    await ensured.pool.end().catch(() => {});
+    throw err;
+  }
+}
+
+async function migratePostgresDataToPostgres(
+  sourcePool: Pool,
+  destPool: Pool,
+  options?: {overwriteExisting?: boolean},
+): Promise<{tablesMigrated: TableCopyStats[]; totalRowsCopied: number}> {
+  const {MIGRATION_TABLE_ORDER, TargetPostgresNotEmptyError} = await import('./postgresSetup.ts');
+  const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+  const destTablesRes = await destPool.query<{table_name: string}>(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+  );
+  const destTables = new Set(destTablesRes.rows.map((r) => r.table_name));
+  let hasDestData = false;
+  let existingUsersCount = 0;
+
+  if (destTables.has('users')) {
+    const uRes = await destPool.query<{cnt: string}>('SELECT COUNT(*)::text AS cnt FROM users');
+    existingUsersCount = Number(uRes.rows[0]?.cnt || 0);
+  }
+  for (const t of MIGRATION_TABLE_ORDER) {
+    if (!destTables.has(t) || !IDENTIFIER_RE.test(t)) continue;
+    const eRes = await destPool.query<{has_row: boolean}>(
+      `SELECT EXISTS (SELECT 1 FROM "${t}" LIMIT 1) AS has_row`,
+    );
+    if (eRes.rows[0]?.has_row) {
+      hasDestData = true;
+      break;
+    }
+  }
+  if (hasDestData && !options?.overwriteExisting) {
+    throw new TargetPostgresNotEmptyError(destTables.size, existingUsersCount);
+  }
+
+  const client = await destPool.connect();
+  const tablesMigrated: TableCopyStats[] = [];
+  let totalRowsCopied = 0;
+
+  try {
+    await client.query('BEGIN');
+    if (hasDestData && options?.overwriteExisting) {
+      const truncateTargets = [...MIGRATION_TABLE_ORDER]
+        .reverse()
+        .filter((t) => destTables.has(t) && IDENTIFIER_RE.test(t))
+        .map((t) => `"${t}"`);
+      if (truncateTargets.length > 0) {
+        await client.query(`TRUNCATE TABLE ${truncateTargets.join(', ')} RESTART IDENTITY CASCADE`);
+      }
+    }
+
+    const srcTablesRes = await sourcePool.query<{table_name: string}>(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+    );
+    const srcTableSet = new Set(srcTablesRes.rows.map((r) => r.table_name));
+
+    for (const tableName of MIGRATION_TABLE_ORDER) {
+      if (!srcTableSet.has(tableName) || !destTables.has(tableName) || !IDENTIFIER_RE.test(tableName)) {
+        continue;
+      }
+      const srcColsRes = await sourcePool.query<{column_name: string}>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+        [tableName],
+      );
+      const srcColSet = new Set(srcColsRes.rows.map((c) => c.column_name));
+      const destColsRes = await client.query<{column_name: string}>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position",
+        [tableName],
+      );
+      const commonCols = destColsRes.rows
+        .map((c) => c.column_name)
+        .filter((name) => IDENTIFIER_RE.test(name) && srcColSet.has(name));
+
+      if (commonCols.length === 0) {
+        tablesMigrated.push({table: tableName, rowsCopied: 0});
+        continue;
+      }
+
+      const quotedCols = commonCols.map((c) => `"${c}"`).join(', ');
+      const orderClause = commonCols.includes('id') ? 'ORDER BY "id" ASC' : '';
+      const srcRowsRes = await sourcePool.query<Record<string, unknown>>(
+        `SELECT ${quotedCols} FROM "${tableName}" ${orderClause}`,
+      );
+      const rows = srcRowsRes.rows;
+
+      if (rows.length > 0) {
+        const batchSize = Math.max(1, Math.min(200, Math.floor(10000 / commonCols.length)));
+        for (let offset = 0; offset < rows.length; offset += batchSize) {
+          const batch = rows.slice(offset, offset + batchSize);
+          const params: unknown[] = [];
+          const valueTuples: string[] = [];
+          for (const row of batch) {
+            const placeholders: string[] = [];
+            for (const col of commonCols) {
+              params.push(row[col] === undefined ? null : row[col]);
+              placeholders.push(`$${params.length}`);
+            }
+            valueTuples.push(`(${placeholders.join(', ')})`);
+          }
+          await client.query(
+            `INSERT INTO "${tableName}" (${quotedCols}) VALUES ${valueTuples.join(', ')}`,
+            params,
+          );
+        }
+      }
+
+      if (commonCols.includes('id')) {
+        const seqRes = await client.query<{seq_name: string | null}>(
+          "SELECT pg_get_serial_sequence($1, 'id') AS seq_name",
+          [`public.${tableName}`],
+        );
+        const seqName = seqRes.rows[0]?.seq_name;
+        if (seqName) {
+          const maxRes = await client.query<{max_id: string | null}>(
+            `SELECT MAX("id")::text AS max_id FROM "${tableName}"`,
+          );
+          const maxId = maxRes.rows[0]?.max_id;
+          if (maxId === null || maxId === undefined) {
+            await client.query('SELECT setval($1::regclass, 1, false)', [seqName]);
+          } else {
+            await client.query('SELECT setval($1::regclass, $2::bigint, true)', [seqName, maxId]);
+          }
+        }
+      }
+
+      tablesMigrated.push({table: tableName, rowsCopied: rows.length});
+      totalRowsCopied += rows.length;
+    }
+
+    await client.query('COMMIT');
+    return {tablesMigrated, totalRowsCopied};
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getDatabaseRuntimeStatus(): Promise<{
+  driver: DbDriver;
+  source: 'env' | 'configured' | 'local';
+  envConfigured: boolean;
+  envDriverOverride: string | null;
+  target: MaskedPostgresTarget | null;
+  sqliteFilename: string | null;
+  configuredAt: string | null;
+  migrationStatus: MigrationStatusReport;
+  summary: {
+    totalTables: number;
+    totalRows: number;
+    tables: TableCopyStats[];
+  };
+}> {
+  const migrationStatus = await getDatabaseMigrationStatus();
+  const summary = await summarizeActiveDatabaseTables({
+    driver: activeDbDriver,
+    sqlite: sqliteInstance,
+    pgPool: pgPoolInstance,
+  });
+
+  const envDriver = (process.env.DB_DRIVER || process.env.DB_CLIENT || '').trim() || null;
+  const envConfigured = hasEnvPostgresConfig() || Boolean(envDriver && envDriver !== 'auto');
+
+  return {
+    driver: activeDbDriver,
+    source: activeDbDriver === 'postgres' ? activePgTargetMeta?.source || 'configured' : 'local',
+    envConfigured,
+    envDriverOverride: envDriver && envDriver !== 'auto' ? envDriver : null,
+    target: activeDbDriver === 'postgres' ? activePgTargetMeta?.target || null : null,
+    sqliteFilename:
+      activeDbDriver === 'sqlite' ? path.basename(getConfiguredSqliteDbPath()) : null,
+    configuredAt: activeDbDriver === 'postgres' ? activePgTargetMeta?.configuredAt || null : null,
+    migrationStatus,
+    summary,
+  };
 }
 
 function unencryptedRawSql(col: unknown) {
@@ -627,10 +1088,7 @@ export async function migrateDatabaseTextToEncrypted(): Promise<number> {
 
 export function getResolvedSqliteDbPath(): string | null {
   if (activeDbDriver !== 'sqlite') return null;
-  const rawDataDir = process.env.DATA_DIR?.trim();
-  const baseDataDir = rawDataDir ? path.resolve(process.cwd(), rawDataDir) : process.cwd();
-  const rawDbPath = process.env.DB_PATH?.trim();
-  return rawDbPath ? path.resolve(process.cwd(), rawDbPath) : path.resolve(baseDataDir, 'huduma.db');
+  return getConfiguredSqliteDbPath();
 }
 
 export async function createOnlineDatabaseBackup(backupFilePath: string): Promise<{
@@ -674,13 +1132,7 @@ export async function closeDatabase(): Promise<void> {
     pgPoolInstance = null;
   }
   if (sqliteInstance) {
-    try {
-      sqliteInstance.pragma('optimize');
-      sqliteInstance.pragma('wal_checkpoint(TRUNCATE)');
-    } catch {
-      // ignore optimization errors on close
-    }
-    sqliteInstance.close();
+    closeSqliteSafe(sqliteInstance);
     sqliteInstance = null;
   }
 }
