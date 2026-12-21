@@ -1,6 +1,8 @@
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
   Images,
   Loader2,
@@ -96,6 +98,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
   accentColor = '#DC2626',
 }) => {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [chromeVisible, setChromeVisible] = useState(true);
   const [fullLoadedUrl, setFullLoadedUrl] = useState<string | null>(null);
   const [fullErroredUrl, setFullErroredUrl] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
@@ -113,6 +116,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
 
   const closeLightbox = useCallback(() => {
     setActiveIndex(null);
+    setChromeVisible(true);
   }, []);
 
   const showPrev = useCallback(() => {
@@ -207,7 +211,10 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
             key={image.id}
             image={image}
             index={idx}
-            onOpen={() => setActiveIndex(idx)}
+            onOpen={() => {
+              setChromeVisible(true);
+              setActiveIndex(idx);
+            }}
           />
         ))}
       </div>
@@ -220,13 +227,17 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
           className="fixed inset-0 z-[90] flex flex-col bg-neutral-950/96 text-white backdrop-blur-sm"
           onClick={closeLightbox}
         >
-          {/* Top toolbar */}
+          {/* Slim overlay top toolbar (hide / show) */}
           <div
-            className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6"
+            className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md transition-all duration-200 sm:px-4 ${
+              chromeVisible
+                ? 'translate-y-0 opacity-100'
+                : 'pointer-events-none -translate-y-full opacity-0'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-medium text-neutral-300">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-300">
                 <span className="font-mono tabular-nums text-white">
                   {activeIndex + 1} / {images.length}
                 </span>
@@ -235,44 +246,70 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                     <span aria-hidden="true" className="text-neutral-600">
                       ·
                     </span>
-                    <span className="font-mono text-[11px] text-neutral-400 tabular-nums">
+                    <span className="font-mono text-[10px] text-neutral-400 tabular-nums">
                       {activeImage.width}×{activeImage.height}
                     </span>
                   </>
                 )}
               </div>
-              <div className="truncate text-xs text-neutral-400">{eventTitle}</div>
+              <div className="truncate text-[11px] text-neutral-400">{eventTitle}</div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1">
               <a
                 href={activeImage.downloadUrl}
                 download={activeImage.originalName || `event-photo-${activeImage.id}.webp`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+                title={
+                  activeImage.sizeBytes > 0
+                    ? `Download photo (${formatBytesCompact(activeImage.sizeBytes)})`
+                    : 'Download photo'
+                }
+                aria-label="Download photo"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download</span>
-                {activeImage.sizeBytes > 0 && (
-                  <span className="hidden font-mono text-[11px] text-white/75 tabular-nums sm:inline">
-                    ({formatBytesCompact(activeImage.sizeBytes)})
-                  </span>
-                )}
               </a>
 
               <button
                 type="button"
-                onClick={closeLightbox}
-                aria-label="Close gallery viewer"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+                onClick={() => setChromeVisible(false)}
+                title="Hide controls bar"
+                aria-label="Hide controls bar"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
               >
-                <X className="h-4 w-4" />
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={closeLightbox}
+                title="Close (Esc)"
+                aria-label="Close gallery viewer"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:border-red-500 hover:bg-red-600 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
+          {!chromeVisible && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setChromeVisible(true);
+              }}
+              title="Show controls bar"
+              aria-label="Show controls bar"
+              className="absolute right-2.5 top-2 z-30 inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+          )}
+
           {/* Main progressive photo stage */}
           <div
-            className="relative flex min-h-0 flex-1 items-center justify-center px-3 sm:px-14"
+            className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4"
             onClick={closeLightbox}
             onTouchStart={(e) => {
               touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -296,22 +333,27 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                   showPrev();
                 }}
                 aria-label="Previous photo"
-                className="absolute left-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:left-4"
+                className={`absolute left-2 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:left-3 ${
+                  chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+                }`}
               >
-                <ChevronLeft className="h-5 w-5" />
+                <ChevronLeft className="h-4 w-4" />
               </button>
             )}
 
             <div
-              className="relative flex max-h-full max-w-full items-center justify-center"
-              onClick={(e) => e.stopPropagation()}
+              className="relative flex max-h-full max-w-full cursor-pointer items-center justify-center"
+              onClick={(e) => {
+                e.stopPropagation();
+                setChromeVisible((v) => !v);
+              }}
             >
               {/* Instant cached thumbnail base layer while high-res WebP loads */}
               <img
                 src={activeImage.thumbUrl}
                 alt=""
                 aria-hidden="true"
-                className={`max-h-[72vh] max-w-[92vw] rounded-lg object-contain transition-opacity duration-200 ${
+                className={`max-h-[96vh] max-w-[96vw] rounded-lg object-contain transition-opacity duration-200 ${
                   isFullReady ? 'opacity-0' : 'opacity-90 blur-[2px]'
                 }`}
               />
@@ -326,7 +368,7 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                   fetchPriority="high"
                   onLoad={() => setFullLoadedUrl(activeImage.url)}
                   onError={() => setFullErroredUrl(activeImage.url)}
-                  className={`absolute max-h-[72vh] max-w-[92vw] rounded-lg object-contain shadow-2xl transition-opacity duration-200 ${
+                  className={`absolute max-h-[96vh] max-w-[96vw] rounded-lg object-contain shadow-2xl transition-opacity duration-200 ${
                     isFullReady ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -350,55 +392,63 @@ export const EventGallerySection: React.FC<EventGallerySectionProps> = ({
                   showNext();
                 }}
                 aria-label="Next photo"
-                className="absolute right-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:right-4"
+                className={`absolute right-2 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-white sm:right-3 ${
+                  chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+                }`}
               >
-                <ChevronRight className="h-5 w-5" />
+                <ChevronRight className="h-4 w-4" />
               </button>
             )}
           </div>
 
-          {/* Bottom caption + filmstrip */}
-          <div
-            className="shrink-0 space-y-2.5 px-4 pb-4 pt-2 sm:px-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {activeImage.caption && (
-              <p className="mx-auto max-w-2xl text-center text-xs leading-relaxed text-neutral-200 sm:text-sm">
-                {activeImage.caption}
-              </p>
-            )}
+          {/* Overlay bottom caption + filmstrip */}
+          {(activeImage.caption || images.length > 1) && (
+            <div
+              className={`absolute inset-x-0 bottom-0 z-30 space-y-2 border-t border-white/10 bg-black/70 px-3 py-2 backdrop-blur-md transition-all duration-200 sm:px-4 ${
+                chromeVisible
+                  ? 'translate-y-0 opacity-100'
+                  : 'pointer-events-none translate-y-full opacity-0'
+              }`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {activeImage.caption && (
+                <p className="mx-auto max-w-2xl text-center text-xs leading-relaxed text-neutral-200">
+                  {activeImage.caption}
+                </p>
+              )}
 
-            {images.length > 1 && (
-              <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5">
-                {images.map((thumb, idx) => {
-                  const selected = idx === activeIndex;
-                  return (
-                    <button
-                      key={thumb.id}
-                      type="button"
-                      onClick={() => setActiveIndex(idx)}
-                      aria-label={`Jump to photo ${idx + 1}`}
-                      aria-current={selected ? 'true' : undefined}
-                      style={selected ? {borderColor: accentColor} : undefined}
-                      className={`h-11 w-14 shrink-0 overflow-hidden rounded-md border-2 transition ${
-                        selected
-                          ? 'opacity-100'
-                          : 'border-transparent opacity-50 hover:opacity-85'
-                      }`}
-                    >
-                      <img
-                        src={thumb.thumbUrl}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-cover"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+              {images.length > 1 && (
+                <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-0.5">
+                  {images.map((thumb, idx) => {
+                    const selected = idx === activeIndex;
+                    return (
+                      <button
+                        key={thumb.id}
+                        type="button"
+                        onClick={() => setActiveIndex(idx)}
+                        aria-label={`Jump to photo ${idx + 1}`}
+                        aria-current={selected ? 'true' : undefined}
+                        style={selected ? {borderColor: accentColor} : undefined}
+                        className={`h-10 w-12 shrink-0 overflow-hidden rounded-md border-2 transition ${
+                          selected
+                            ? 'opacity-100'
+                            : 'border-transparent opacity-50 hover:opacity-85'
+                        }`}
+                      >
+                        <img
+                          src={thumb.thumbUrl}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

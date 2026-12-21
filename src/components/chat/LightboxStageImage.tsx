@@ -15,7 +15,8 @@ export const LightboxStageImage: React.FC<{
   prefersReducedMotion: boolean | null;
   streamMb?: number;
   sizeBytes?: number | null;
-}> = ({url, name, index, direction, prefersReducedMotion, streamMb, sizeBytes}) => {
+  onToggleChrome?: () => void;
+}> = ({url, name, index, direction, prefersReducedMotion, streamMb, sizeBytes, onToggleChrome}) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const effectiveStreamMb = readPreferredMediaStreamMb(streamMb);
   const streamChunkBytes = Math.round(effectiveStreamMb * 1024 * 1024);
@@ -90,17 +91,14 @@ export const LightboxStageImage: React.FC<{
   }, [effectiveSrc]);
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="relative flex h-full w-full items-center justify-center"
-    >
+    <div className="relative flex h-full w-full items-center justify-center">
       {status === 'loading' && (
         <div
           aria-live="polite"
           className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-neutral-300"
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
-            <Loader2 className="h-6 w-6 animate-spin text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
+            <Loader2 className="h-5 w-5 animate-spin text-white" />
           </div>
           <span className="text-xs font-medium text-neutral-300">
             {chunkProgress !== null ? `Streaming image… ${chunkProgress}%` : 'Loading image…'}
@@ -108,7 +106,10 @@ export const LightboxStageImage: React.FC<{
         </div>
       )}
       {status === 'error' ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-8 text-center text-neutral-300">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-8 text-center text-neutral-300"
+        >
           <ImageIcon className="h-7 w-7 text-neutral-400" />
           <p className="text-sm font-medium text-white">Unable to preview image</p>
           <p className="text-xs text-neutral-400">
@@ -124,6 +125,10 @@ export const LightboxStageImage: React.FC<{
           alt={name}
           decoding="async"
           referrerPolicy="no-referrer"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleChrome?.();
+          }}
           onLoad={() => {
             if (effectiveSrc) setStatus('loaded');
           }}
@@ -144,7 +149,9 @@ export const LightboxStageImage: React.FC<{
               : {opacity: 0, x: (direction || 1) * -48, scale: 0.97}
           }
           transition={{duration: 0.2, ease: EASE_OUT_EXPO}}
-          className="max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl"
+          className={`max-h-full max-w-full select-none rounded-lg object-contain shadow-2xl ${
+            onToggleChrome ? 'cursor-pointer' : ''
+          }`}
         />
       )}
     </div>

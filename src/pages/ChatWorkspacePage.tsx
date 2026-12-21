@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   CornerUpLeft,
   Download,
@@ -742,6 +743,7 @@ export const ChatWorkspacePage: React.FC = () => {
     index: number;
   } | null>(null);
   const [lightboxDirection, setLightboxDirection] = useState<1 | -1 | 0>(0);
+  const [lightboxChromeVisible, setLightboxChromeVisible] = useState(true);
   const [lightboxVideo, setLightboxVideo] = useState<VideoLightboxItem | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
   const [selectedRecipient, setSelectedRecipient] = useState<ChatParticipant | null>(null);
@@ -2348,6 +2350,7 @@ export const ChatWorkspacePage: React.FC = () => {
     index: number,
   ) => {
     setLightboxDirection(0);
+    setLightboxChromeVisible(true);
     setLightboxImage({items, index});
   };
 
@@ -5311,11 +5314,10 @@ export const ChatWorkspacePage: React.FC = () => {
                   });
                 }}
                 aria-label="Open video fullscreen with landscape view"
-                title="Open fullscreen / landscape view"
-                className="absolute right-2 top-2 z-10 inline-flex h-8 items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 text-[11px] font-semibold text-white backdrop-blur-xs transition hover:bg-black/90"
+                title="Expand video"
+                className="absolute right-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/20 bg-black/65 text-white backdrop-blur-xs transition hover:bg-black/90"
               >
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Expand</span>
+                <Maximize2 className="h-3 w-3" />
               </button>
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
@@ -9669,55 +9671,83 @@ export const ChatWorkspacePage: React.FC = () => {
               }}
               className="fixed inset-0 z-[80] flex flex-col bg-black/92 text-white backdrop-blur-md focus:outline-none"
             >
-              {/* Top control bar */}
+              {/* Slim overlay top control bar (hide / show) */}
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="flex shrink-0 items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6"
+                className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md transition-all duration-200 sm:px-4 ${
+                  lightboxChromeVisible
+                    ? 'translate-y-0 opacity-100'
+                    : 'pointer-events-none -translate-y-full opacity-0'
+                }`}
               >
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-white">
+                  <div className="truncate text-xs font-semibold text-white">
                     {activeItem.name}
                   </div>
                   {total > 1 && (
-                    <div className="font-mono text-xs text-neutral-400 tabular-nums">
+                    <div className="font-mono text-[10px] text-neutral-400 tabular-nums">
                       {lightboxImage.index + 1} / {total}
                     </div>
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
                     onClick={() => void downloadAttachment(activeItem.url, activeItem.name)}
                     aria-label="Download image"
                     title="Download image"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
                   >
-                    <Download className="h-4 w-4" />
-                    <span className="hidden sm:inline">Download</span>
+                    <Download className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => openExternal(activeItem.url)}
                     aria-label="Open original in new tab"
                     title="Open original"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
                   >
-                    <ExternalLink className="h-4 w-4" />
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxChromeVisible(false)}
+                    aria-label="Hide controls bar"
+                    title="Hide controls bar"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setLightboxImage(null)}
                     aria-label="Close gallery"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white transition hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-white/40"
+                    title="Close (Esc)"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:border-red-500 hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-white/40"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
+              {!lightboxChromeVisible && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxChromeVisible(true);
+                  }}
+                  aria-label="Show controls bar"
+                  title="Show controls bar"
+                  className="absolute right-2.5 top-2 z-30 inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+              )}
+
               {/* Animated main media stage */}
-              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 sm:p-8">
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-4">
                 {total > 1 && (
                   <>
                     <button
@@ -9727,9 +9757,11 @@ export const ChatWorkspacePage: React.FC = () => {
                         e.stopPropagation();
                         stepLightbox(-1);
                       }}
-                      className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:left-5"
+                      className={`absolute left-2 top-1/2 z-20 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:left-3 ${
+                        lightboxChromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+                      }`}
                     >
-                      <ChevronLeft className="h-5 w-5" />
+                      <ChevronLeft className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
@@ -9738,9 +9770,11 @@ export const ChatWorkspacePage: React.FC = () => {
                         e.stopPropagation();
                         stepLightbox(1);
                       }}
-                      className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:right-5"
+                      className={`absolute right-2 top-1/2 z-20 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white/50 sm:right-3 ${
+                        lightboxChromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+                      }`}
                     >
-                      <ChevronRight className="h-5 w-5" />
+                      <ChevronRight className="h-4 w-4" />
                     </button>
                   </>
                 )}
@@ -9755,15 +9789,20 @@ export const ChatWorkspacePage: React.FC = () => {
                     prefersReducedMotion={prefersReducedMotion}
                     streamMb={videoStreamChunkMb}
                     sizeBytes={activeItem.size}
+                    onToggleChrome={() => setLightboxChromeVisible((v) => !v)}
                   />
                 </AnimatePresence>
               </div>
 
-              {/* Thumbnail filmstrip for bundled photos */}
+              {/* Overlay thumbnail filmstrip for bundled photos */}
               {total > 1 && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="flex shrink-0 items-center justify-center gap-2 overflow-x-auto border-t border-white/10 px-4 py-3"
+                  className={`absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-1.5 overflow-x-auto border-t border-white/10 bg-black/70 px-3 py-2 backdrop-blur-md transition-all duration-200 ${
+                    lightboxChromeVisible
+                      ? 'translate-y-0 opacity-100'
+                      : 'pointer-events-none translate-y-full opacity-0'
+                  }`}
                 >
                   {lightboxImage.items.map((item, idx) => {
                     const isCurrent = idx === lightboxImage.index;
@@ -9773,7 +9812,7 @@ export const ChatWorkspacePage: React.FC = () => {
                         type="button"
                         onClick={() => jumpLightbox(idx)}
                         aria-label={`Jump to photo ${idx + 1}: ${item.name}`}
-                        className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg transition ${
+                        className={`relative h-10 w-10 shrink-0 overflow-hidden rounded-md transition ${
                           isCurrent
                             ? 'opacity-100'
                             : 'opacity-50 hover:opacity-85'
@@ -9791,7 +9830,7 @@ export const ChatWorkspacePage: React.FC = () => {
                           <motion.span
                             layoutId="lightbox-active-thumb"
                             transition={FAST_TRANSITION}
-                            className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-inset ring-white"
+                            className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-white"
                           />
                         )}
                       </button>

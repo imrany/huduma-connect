@@ -1,4 +1,13 @@
-import {Download, ExternalLink, Maximize2, Minimize2, RotateCw, X} from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {claimMediaPlayback, releaseMediaPlayback} from '../../lib/mediaPlaybackManager.ts';
@@ -49,6 +58,7 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
   const [landscapeRotated, setLandscapeRotated] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [orientationLocked, setOrientationLocked] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
 
   const unlockOrientation = useCallback(() => {
     try {
@@ -136,6 +146,7 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
   useEffect(() => {
     if (!video) return;
     setLandscapeRotated(false);
+    setControlsVisible(true);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -190,41 +201,41 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
       }}
       className="fixed inset-0 z-[120] flex flex-col bg-black/95 text-white backdrop-blur-xs select-none"
     >
-      {/* Top toolbar */}
+      {/* Slim overlay top toolbar (hide / show) */}
       <div
+        onClick={(e) => e.stopPropagation()}
         className={cn(
-          'z-20 flex items-center justify-between gap-3 border-b border-white/10 bg-black/80 px-4 py-3 backdrop-blur-sm transition-opacity',
-          landscapeRotated && 'absolute inset-x-0 top-0',
+          'absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 border-b border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md transition-all duration-200',
+          controlsVisible
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-full pointer-events-none opacity-0',
         )}
       >
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-white">{displayName}</div>
-          <div className="flex items-center gap-2 text-[11px] text-neutral-400">
+          <div className="truncate text-xs font-semibold text-white">{displayName}</div>
+          <div className="flex items-center gap-1.5 text-[10px] text-neutral-400">
             {sizeLabel && <span>{sizeLabel}</span>}
             {video.streamMb ? <span>{video.streamMb} MB stream</span> : null}
             {(landscapeRotated || orientationLocked) && (
-              <span className="font-medium text-emerald-400">Landscape view</span>
+              <span className="font-medium text-emerald-400">Landscape</span>
             )}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => void toggleLandscapeMode()}
             title={landscapeRotated || orientationLocked ? 'Exit landscape view (R)' : 'Rotate to landscape view (R)'}
             aria-label={landscapeRotated || orientationLocked ? 'Exit landscape view' : 'Landscape view'}
             className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition',
+              'inline-flex h-7 w-7 items-center justify-center rounded-md border transition',
               landscapeRotated || orientationLocked
                 ? 'border-emerald-500/60 bg-emerald-600/20 text-emerald-200 hover:bg-emerald-600/30'
                 : 'border-white/15 bg-white/10 text-white hover:bg-white/20',
             )}
           >
             <RotateCw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {landscapeRotated || orientationLocked ? 'Portrait' : 'Landscape'}
-            </span>
           </button>
 
           <button
@@ -232,9 +243,9 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
             onClick={() => void toggleFullscreen()}
             title={isFullscreen ? 'Exit fullscreen (F)' : 'Enter fullscreen (F)'}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
           >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
 
           <a
@@ -242,9 +253,9 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
             download={displayName}
             title="Download video"
             aria-label="Download video"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-3.5 w-3.5" />
           </a>
 
           <a
@@ -253,47 +264,76 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
             rel="noopener noreferrer"
             title="Open original video"
             aria-label="Open original video"
-            className="hidden h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20 sm:inline-flex"
+            className="hidden h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20 sm:inline-flex"
           >
-            <ExternalLink className="h-4 w-4" />
+            <ExternalLink className="h-3.5 w-3.5" />
           </a>
+
+          <button
+            type="button"
+            onClick={() => setControlsVisible(false)}
+            title="Hide controls bar"
+            aria-label="Hide controls bar"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close video player"
             title="Close (Esc)"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-red-600 hover:border-red-500"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/10 text-white transition hover:border-red-500 hover:bg-red-600"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
+      {/* Compact show-navbar button when controls are hidden */}
+      {!controlsVisible && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setControlsVisible(true);
+          }}
+          title="Show controls bar"
+          aria-label="Show controls bar"
+          className="absolute right-2.5 top-2 z-30 inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80"
+        >
+          <ChevronDown className="h-3.5 w-3.5" />
+        </button>
+      )}
+
       {/* Video stage */}
       <div
-        className="relative flex flex-1 items-center justify-center overflow-hidden p-2 sm:p-6"
+        className="relative flex flex-1 items-center justify-center overflow-hidden p-1 sm:p-4"
         onClick={(e) => {
-          if (e.target === e.currentTarget) handleClose();
+          if (e.target === e.currentTarget) {
+            setControlsVisible((v) => !v);
+          }
         }}
       >
         <div
           className={cn(
             'relative flex items-center justify-center transition-transform duration-300 ease-out',
             landscapeRotated
-              ? 'fixed left-1/2 top-1/2 h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 bg-black p-3'
+              ? 'fixed left-1/2 top-1/2 h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 bg-black p-2'
               : 'max-h-full w-full max-w-6xl',
           )}
         >
-          {landscapeRotated && (
+          {landscapeRotated && controlsVisible && (
             <button
               type="button"
               onClick={() => void toggleLandscapeMode()}
+              title="Exit rotated landscape view"
               aria-label="Exit rotated landscape view"
-              className="absolute right-4 top-4 z-30 inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-black/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm hover:bg-black"
+              className="absolute right-3 top-3 z-30 inline-flex h-7 items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 text-[11px] font-semibold text-white backdrop-blur-sm hover:bg-black"
             >
-              <RotateCw className="h-3.5 w-3.5" />
-              Exit Landscape
+              <RotateCw className="h-3 w-3" />
+              <span>Portrait</span>
             </button>
           )}
           <video
@@ -317,8 +357,8 @@ export const VideoLightbox: React.FC<VideoLightboxProps> = ({
             className={cn(
               'rounded-md bg-black object-contain shadow-2xl',
               landscapeRotated
-                ? 'max-h-[calc(100dvw-1.5rem)] max-w-[calc(100dvh-1.5rem)] w-full h-full'
-                : 'max-h-[calc(100dvh-6.5rem)] w-full',
+                ? 'h-full max-h-[calc(100dvw-1rem)] w-full max-w-[calc(100dvh-1rem)]'
+                : 'max-h-[calc(100dvh-1rem)] w-full',
             )}
           />
         </div>
