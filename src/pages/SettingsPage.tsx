@@ -440,7 +440,7 @@ export const SettingsPage: React.FC = () => {
         void queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]});
         toast.success(
           capture.user.faceReferenceLocked
-            ? 'All 6 face angles saved and locked to your account.'
+            ? 'All 6 face angles saved. Remove anytime with your password to re-enroll.'
             : 'Face reference angles saved securely to your account.',
         );
       } else if (capture.purpose === 'settings_link_device' && capture.status === 'completed') {
@@ -2209,10 +2209,10 @@ export const SettingsPage: React.FC = () => {
                         {user.hasFaceReference
                           ? hasMatchedFaceTest
                             ? hasAllFaceAngles
-                              ? 'Enrolled · Matched · Locked'
+                              ? 'Enrolled · Matched · 6/6 angles'
                               : 'Enrolled · Matched'
                             : hasAllFaceAngles
-                              ? 'Enrolled · Locked'
+                              ? 'Enrolled · 6/6 angles'
                               : 'Enrolled'
                           : 'Not enrolled'}
                       </span>
@@ -2249,7 +2249,7 @@ export const SettingsPage: React.FC = () => {
                         <p className="text-sm font-medium text-neutral-900 dark:text-white">
                           {user.hasFaceReference
                             ? hasAllFaceAngles
-                              ? 'All 6 face angles enrolled & locked'
+                              ? 'All 6 face angles enrolled'
                               : hasMatchedFaceTest
                                 ? 'Verified private face reference active'
                                 : 'Private face reference active'
@@ -2261,7 +2261,7 @@ export const SettingsPage: React.FC = () => {
                                 user.faceCapturedAt
                                   ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · `
                                   : ''
-                              }All 6 angles are set up and locked — your face verification cannot be changed or removed.`
+                              }All 6 angles are set up and preview is blurred for security. You can remove your face verification anytime with your password to re-enroll.`
                             : user.faceCapturedAt
                               ? `Captured ${new Date(user.faceCapturedAt).toLocaleDateString()} · ${
                                   (user.faceSampleCount || 1) > 1
@@ -2347,7 +2347,7 @@ export const SettingsPage: React.FC = () => {
                           Test match
                         </Button>
                       )}
-                      {user.hasFaceReference && !hasAllFaceAngles && (
+                      {user.hasFaceReference && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -3365,7 +3365,7 @@ export const SettingsPage: React.FC = () => {
       </Dialog>
 
       <Dialog
-        open={showRemoveFaceConfirm && !hasAllFaceAngles}
+        open={showRemoveFaceConfirm}
         onOpenChange={(open) => {
           if (!open) setShowRemoveFaceConfirm(false);
         }}
@@ -3374,7 +3374,7 @@ export const SettingsPage: React.FC = () => {
         <DialogHeader onClose={() => setShowRemoveFaceConfirm(false)}>
           <DialogTitle>Remove enrolled face reference?</DialogTitle>
           <DialogDescription>
-            Enter your current password to remove your enrolled portrait photo from Huduma Hub.
+            Enter your current password to remove your enrolled portrait photos from Huduma Hub.
             {user.face2faEnabled
               ? ' Two-factor face verification will also be turned off.'
               : ''}
@@ -3390,6 +3390,10 @@ export const SettingsPage: React.FC = () => {
               await Promise.all([
                 refreshUser(),
                 queryClient.invalidateQueries({queryKey: ['my-face-verifications', user.id]}),
+                queryClient.invalidateQueries({queryKey: ['face-verifications']}),
+                queryClient.invalidateQueries({queryKey: ['inquiries']}),
+                queryClient.invalidateQueries({queryKey: ['phone-change-requests']}),
+                queryClient.invalidateQueries({queryKey: ['admin-overview']}),
               ]);
               setShowRemoveFaceConfirm(false);
               setRemoveFacePassword('');

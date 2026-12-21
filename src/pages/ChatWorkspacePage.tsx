@@ -1301,7 +1301,9 @@ export const ChatWorkspacePage: React.FC = () => {
   });
 
   const citizenHasFaceSetup = Boolean(
-    user?.hasFaceReference || inquiryFaceData?.citizenHasFaceReference,
+    faceCitizenTargetId && faceCitizenTargetId === user?.id
+      ? user.hasFaceReference
+      : inquiryFaceData?.citizenHasFaceReference,
   );
   const deptRequiresFace = Boolean(
     isDepartmentRoom &&

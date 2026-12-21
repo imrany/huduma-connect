@@ -1081,9 +1081,17 @@ export async function broadcastInquiryTriage(params: {
 export function broadcastFaceVerificationUpdated(params: {
   userId: number;
   channelId?: number | null;
+  channelIds?: number[];
   verificationId?: number;
 }) {
   if (clients.size === 0) return;
+  const scopedChannels = new Set<number>();
+  if (typeof params.channelId === 'number') scopedChannels.add(params.channelId);
+  if (Array.isArray(params.channelIds)) {
+    for (const id of params.channelIds) {
+      if (typeof id === 'number' && Number.isFinite(id)) scopedChannels.add(id);
+    }
+  }
   const payload = JSON.stringify({
     type: 'face-verification:updated',
     userId: params.userId,
@@ -1096,9 +1104,9 @@ export function broadcastFaceVerificationUpdated(params: {
       c.user.id === params.userId ||
       c.user.role === 'admin' ||
       c.user.role === 'manager' ||
-      (typeof params.channelId === 'number' &&
-        c.user.role === 'department' &&
-        c.user.departmentId === params.channelId)
+      (c.user.role === 'department' &&
+        typeof c.user.departmentId === 'number' &&
+        scopedChannels.has(c.user.departmentId))
     ) {
       safeWsSend(c.ws, payload);
     }

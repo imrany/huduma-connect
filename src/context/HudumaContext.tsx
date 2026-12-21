@@ -923,8 +923,16 @@ export function HudumaProvider({children}: {children: React.ReactNode}) {
           } else if (payload.type === 'face-verification:updated') {
             void queryClient.invalidateQueries({queryKey: ['face-verifications']});
             void queryClient.invalidateQueries({queryKey: ['my-face-verifications']});
+            void queryClient.invalidateQueries({queryKey: ['phone-change-requests']});
             void queryClient.invalidateQueries({queryKey: ['inquiries']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});
+            void queryClient.invalidateQueries({queryKey: ['admin-attention']});
+            if (payload.userId === wsUserId) {
+              void api
+                .me()
+                .then((res) => setUser(res.user))
+                .catch(() => {});
+            }
           } else if (payload.type === 'national-id:updated') {
             void queryClient.invalidateQueries({queryKey: ['my-national-id-status']});
             void queryClient.invalidateQueries({queryKey: ['admin-overview']});

@@ -907,6 +907,38 @@ async function isCitizenAssociatedWithDepartment(
   return hasThread.length > 0 || hasJoined.length > 0 || hasTicket.length > 0;
 }
 
+async function emitUserFaceVerificationUpdated(
+  userId: number,
+  verificationId?: number,
+): Promise<void> {
+  try {
+    const [threadRows, ticketRows, joinedRows] = await Promise.all([
+      db
+        .selectDistinct({channelId: messages.channelId})
+        .from(messages)
+        .where(eq(messages.citizenId, userId)),
+      db
+        .selectDistinct({channelId: inquiryTickets.channelId})
+        .from(inquiryTickets)
+        .where(eq(inquiryTickets.citizenId, userId)),
+      db
+        .selectDistinct({channelId: userDepartments.departmentId})
+        .from(userDepartments)
+        .where(eq(userDepartments.userId, userId)),
+    ]);
+    const channelIds = Array.from(
+      new Set(
+        [...threadRows, ...ticketRows, ...joinedRows]
+          .map((r) => r.channelId)
+          .filter((id): id is number => typeof id === 'number' && Number.isFinite(id)),
+      ),
+    );
+    broadcastFaceVerificationUpdated({userId, channelIds, verificationId});
+  } catch {
+    broadcastFaceVerificationUpdated({userId, verificationId});
+  }
+}
+
 async function getActiveDepartmentDataAccessMap(channelId: number, citizenIds: number[]) {
   const result = new Map<
     number,
@@ -4417,6 +4449,7 @@ async function startServer() {
         completedAt: now,
         createdAt: now,
       });
+      void emitUserFaceVerificationUpdated(matched.id);
 
       if (assessment.status !== 'verified') {
         recordFaceTwoFactorChallengeFailure(rawChallenge);
@@ -5798,6 +5831,7 @@ async function startServer() {
         completedAt: now,
         createdAt: now,
       });
+      void emitUserFaceVerificationUpdated(userRow.id);
 
       if (assessment.status !== 'verified') {
         if (!userRow.isBlocked) {
@@ -5971,6 +6005,7 @@ async function startServer() {
         completedAt: now,
         createdAt: now,
       });
+      void emitUserFaceVerificationUpdated(userRow.id);
 
       if (assessment.status !== 'verified') {
         recordFaceTwoFactorChallengeFailure(rawChallenge);
@@ -6643,6 +6678,7 @@ async function startServer() {
           completedAt: now,
           createdAt: now,
         });
+        void emitUserFaceVerificationUpdated(userRow.id);
 
         if (assessment.status !== 'verified') {
           recordDeviceChallengeFailure(rawChallenge);
@@ -6856,6 +6892,7 @@ async function startServer() {
           completedAt: now,
           createdAt: now,
         });
+        void emitUserFaceVerificationUpdated(userRow.id);
 
         if (assessment.status !== 'verified') {
           res.status(401).json({
@@ -7000,6 +7037,7 @@ async function startServer() {
         completedAt: nowIso,
         createdAt: nowIso,
       });
+      void emitUserFaceVerificationUpdated(userRow.id);
 
       if (assessment.status !== 'verified') {
         res.status(401).json({
@@ -7661,7 +7699,7 @@ async function startServer() {
     if (existingAngleSummary.allAnglesEnrolled) {
       res.status(403).json({
         error:
-          'All 6 face angles are already set up. Your face verification is locked and cannot be changed.',
+          'All 6 face angles are already set up. Remove your face verification first if you want to re-enroll.',
       });
       return;
     }
@@ -7896,6 +7934,7 @@ async function startServer() {
       summary: `${existingAccount.faceReferenceUrl ? 'Updated' : 'Saved'} encrypted Face ID profile (${totalAngles} ${totalAngles === 1 ? 'angle' : 'angles'} active) with user consent.`,
     });
 
+    void emitUserFaceVerificationUpdated(user.id);
     res.json({user: serialized});
   });
 
@@ -7941,6 +7980,7 @@ async function startServer() {
       action: 'biometric_face_removed',
       summary: 'Account holder withdrew Face ID consent and deleted their saved photos.',
     });
+    void emitUserFaceVerificationUpdated(user.id);
     res.json({user: await serializeUser(updated)});
   });
 
@@ -8129,10 +8169,7 @@ async function startServer() {
       })
       .returning())[0];
 
-    broadcastFaceVerificationUpdated({
-      userId: user.id,
-      verificationId: inserted.id,
-    });
+    void emitUserFaceVerificationUpdated(user.id, inserted.id);
 
     res.status(201).json({
       verification:
@@ -8300,6 +8337,7 @@ async function startServer() {
         completedAt: now,
         createdAt: now,
       });
+      void emitUserFaceVerificationUpdated(user.id);
 
       if (assessment.status !== 'verified') {
         res.status(401).json({
@@ -8725,6 +8763,7 @@ async function startServer() {
         ? 'Enabled two-factor face verification for sign-in and department desk linking.'
         : 'Disabled two-factor face verification on account.',
     });
+    void emitUserFaceVerificationUpdated(user.id);
     res.json({
       user: await serializeUser(updated),
       face2faEnabled: Boolean(updated.face2faEnabled),
