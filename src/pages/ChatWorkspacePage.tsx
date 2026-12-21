@@ -101,7 +101,7 @@ import {useMediaViewerGestures} from '../lib/useMediaViewerGestures.ts';
 import {useVoiceCall} from '../context/VoiceCallContext.tsx';
 import {DepartmentIcon} from '../components/DepartmentIcon.tsx';
 import {EmojiPicker, QUICK_REACTIONS} from '../components/EmojiPicker.tsx';
-import {CentreLogo, HudumaLogoMark} from '../components/HudumaLogo.tsx';
+import {CentreLogo} from '../components/HudumaLogo.tsx';
 import {MediaImage, MediaVideo} from '../components/MediaPlaceholder.tsx';
 import {PWAInstallButton} from '../components/PWAInstallButton.tsx';
 import {RoomRulesDrawer, canEditRoomRules} from '../components/RoomRulesView.tsx';
@@ -1121,14 +1121,6 @@ export const ChatWorkspacePage: React.FC = () => {
   const dmConversations = useMemo(
     () => (citizenToCitizenDmEnabled ? dmConversationsData?.conversations || [] : []),
     [citizenToCitizenDmEnabled, dmConversationsData],
-  );
-
-  const totalDmUnread = useMemo(
-    () =>
-      citizenToCitizenDmEnabled
-        ? dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0)
-        : 0,
-    [citizenToCitizenDmEnabled, dmConversations],
   );
 
   const {data: channelsData, isLoading: loadingChannels} = useQuery({
@@ -4592,24 +4584,6 @@ export const ChatWorkspacePage: React.FC = () => {
         className="flex w-[72px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
-          {citizenToCitizenDmEnabled && (
-            <>
-              <RailButton
-                label="Private Chats"
-                accentColor="#525252"
-                badge={totalDmUnread}
-                onClick={() => {
-                  setMobileDrawerOpen(false);
-                  void navigate({to: '/dm'});
-                }}
-              >
-                <HudumaLogoMark variant="monochrome" className="h-full w-full" />
-              </RailButton>
-
-              <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-            </>
-          )}
-
           <RailButton
             label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''} (right-click or hold for options)`}
             active={Boolean(!inDept && (activeChannel?.isGeneral || isCustomRoom || !activeChannel))}

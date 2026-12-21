@@ -704,10 +704,6 @@ export const DirectMessagesPage: React.FC = () => {
     () => dmConversationsData?.conversations || [],
     [dmConversationsData],
   );
-  const totalDmUnread = useMemo(
-    () => dmConversations.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount || 0), 0),
-    [dmConversations],
-  );
   const allEvents = (eventsData?.events || []) as CentreEvent[];
   const todayStr = todayIsoDate();
   const upcomingEvents = useMemo(
@@ -2354,21 +2350,6 @@ export const DirectMessagesPage: React.FC = () => {
         className="flex w-[72px] shrink-0 flex-col items-center border-r border-neutral-200 bg-neutral-100 py-3 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <div className="flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-3 pb-2">
-          <RailButton
-            label="Private Chats"
-            active
-            accentColor="#525252"
-            badge={totalDmUnread}
-            onClick={() => {
-              setMobileDrawerOpen(false);
-              void navigate({to: '/dm'});
-            }}
-          >
-            <HudumaLogoMark variant="monochrome" className="h-full w-full" />
-          </RailButton>
-
-          <div className="my-0.5 h-0.5 w-8 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-
           <RailButton
             label={`${centreName}${generalChannel ? ` · #general${generalChannel.isPublic === false ? ' (Private)' : ''}` : ''}`}
             accentColor="#059669"
